@@ -397,15 +397,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
         return true;
       };
 
-      /** Adds the row of an entry `seen` holds to the lesson of each of `filedUnder` in its slot. */
-      const addRow = (
-        seenEntry: Seen,
-        filedUnder: Arr.NonEmptyReadonlyArray<Course.Id>,
-        of = seenEntry,
-      ) => {
-        const { entry, date, ids, start, end } = seenEntry;
-        const into = filedUnder.filter((id) => nameCourse(id, { ...of, date }));
-
+      /** Adds the row of an entry `seen` holds to the lesson of each course of `into` in its slot. */
+      const addRow = ({ entry, date, ids, start, end }: Seen, into: ReadonlyArray<Course.Id>) => {
         if (into.length === 0) return unattributedEntry(date, ids);
 
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
@@ -549,28 +542,36 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       /**
        * An outing is a lesson of its teacher's course when the import can tell which one, and stays
-       * where a run filed it once that course's own lessons have left the window.
+       * where a run filed it once that course's own lessons have left the window. Either course has
+       * its name and offers from its own lessons.
        */
-      const addOuting = (outing: Seen) => {
-        const ofTerm = taught[termOf(outing.date)?.id ?? ""] ?? [];
-        const key = Option.getOrUndefined(CourseKey.outingCourse(outing, ofTerm));
-        const of = ofTerm.find((each) => each.key === key);
+      const coursesOfOuting = (outing: Seen): ReadonlyArray<Course.Id> => {
+        const term = termOf(outing.date)?.id;
 
-        if (of !== undefined) return addRow(outing, coursesOf(of), of);
+        const own = Option.match(CourseKey.outingCourse(outing, taught[term ?? ""] ?? []), {
+          onNone: () => before.ofEntry(outing.date, outing.ids).map(({ courseId }) => courseId),
+          onSome: (course) => filed.along(course, term),
+        });
 
-        const earlier = before.entries.get(CourseFiling.entryKey(outing.date, outing.ids)) ?? [];
+        if (own.length > 0) return own.filter((id) => courses.has(id) || knownCourses.has(id));
 
-        return addRow(
-          outing,
-          Arr.isReadonlyArrayNonEmpty(earlier)
-            ? earlier
-            : [idOf(CourseKey.group(outing.family, outing.teachers))],
-        );
+        const apart = idOf(CourseKey.group(outing.family, outing.teachers));
+
+        return nameCourse(apart, outing) ? [apart] : [];
       };
 
       for (const each of seen) {
-        if (each.kind === "Outing") addOuting(each);
-        else addRow(each, coursesOf(each));
+        if (each.kind === "Outing") continue;
+
+        addRow(
+          each,
+          coursesOf(each).filter((id) => nameCourse(id, each)),
+        );
+      }
+
+      // After the lessons, which name the courses an outing goes to.
+      for (const each of seen) {
+        if (each.kind === "Outing") addRow(each, coursesOfOuting(each));
       }
 
       const lessons = [...slots.values()].map(merge);

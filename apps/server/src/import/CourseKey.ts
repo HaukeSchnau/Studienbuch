@@ -107,8 +107,8 @@ export const once = (meetings: Iterable<Meeting>): ReadonlySet<string> => {
 };
 
 /** A lesson of a course with a subject, as an outing looks for its own course among them. */
-export interface Taught {
-  readonly key: string;
+export interface Taught<Key extends string> {
+  readonly key: Key;
   readonly date: string;
   /** The planned teachers' short names. */
   readonly teachers: ReadonlyArray<string>;
@@ -121,11 +121,11 @@ export interface Taught {
  * its classes, or else the one of those that meets on its day. None when that leaves several, as
  * for a teacher with two courses in a grade who meets both that day.
  */
-export const outingCourse = (
-  outing: Omit<Taught, "key">,
-  taught: Iterable<Taught>,
-): Option.Option<string> => {
-  const days = new Map<string, Set<string>>();
+export const outingCourse = <Key extends string>(
+  outing: Omit<Taught<Key>, "key">,
+  taught: Iterable<Taught<Key>>,
+): Option.Option<Key> => {
+  const days = new Map<Key, Set<string>>();
 
   for (const lesson of taught) {
     if (
@@ -136,7 +136,7 @@ export const outingCourse = (
     }
   }
 
-  const only = (keys: ReadonlyArray<string>) =>
+  const only = (keys: ReadonlyArray<Key>) =>
     keys.length === 1 ? Option.fromUndefinedOr(keys[0]) : Option.none();
 
   const keys = [...days.keys()];

@@ -25,7 +25,7 @@ export interface Row extends CourseKey.Meeting {
   readonly ids: ReadonlyArray<number>;
 }
 
-export const entryKey = (date: string, ids: ReadonlyArray<number>) => `${date} ${ids.join("+")}`;
+const entryKey = (date: string, id: number) => `${date} ${id}`;
 
 const slotKey = (date: string, start: number) => `${date} ${start}`;
 
@@ -54,15 +54,15 @@ export const before = (previous: SchoolImport.ImportResult, terms: ReadonlyArray
     return course === undefined ? [] : [{ lesson, course }];
   });
 
-  const entries = new Map<string, Array<Course.Id>>();
+  const byEntry = new Map<string, Array<(typeof lessons)[number]["course"]>>();
 
-  for (const { lesson } of lessons) {
+  for (const { lesson, course } of lessons) {
     for (const ref of refs.get(lesson.id) ?? []) {
-      if (ref._tag !== "Entry") continue;
+      for (const id of ref._tag === "Entry" ? ref.ids : []) {
+        const key = entryKey(lesson.date, id);
 
-      const key = entryKey(ref.date, ref.ids);
-
-      entries.set(key, [...(entries.get(key) ?? []), lesson.courseId]);
+        byEntry.set(key, [...(byEntry.get(key) ?? []), course]);
+      }
     }
   }
 
@@ -70,8 +70,12 @@ export const before = (previous: SchoolImport.ImportResult, terms: ReadonlyArray
 
   return {
     filings: previous.filings.filter(({ termId }) => terms.includes(termId)),
-    /** The courses an entry was filed under, by {@link entryKey}. */
-    entries,
+    /**
+     * The courses an entry was filed under, by any of its numbers: a double lesson has two. With
+     * their subject and classes, as `inSlot`'s.
+     */
+    ofEntry: (date: string, ids: ReadonlyArray<number>) =>
+      Arr.dedupe(ids.flatMap((id) => byEntry.get(entryKey(date, id)) ?? [])),
     /** The courses with a lesson in a slot, with their subject and classes. */
     inSlot: (date: string, start: number) =>
       (bySlot[slotKey(date, start)] ?? []).map(({ course }) => course),
@@ -111,96 +115,20 @@ const weeksAtOnce = (rows: ReadonlyArray<Row>) =>
     ).flatMap((slot) => (new Set(slot.map(groupOf)).size > 1 ? [slot[0].week] : [])),
   ).size;
 
-/** One Halbjahr's filings, and the questions both kinds of run ask them. */
-const termOf = (
-  term: Term.Id,
-  rows: ReadonlyArray<Row>,
-  before: Before,
-  filings: ReadonlyArray<Filing>,
-) => {
-  const byName = new Map(filings.map((filing) => [filing.group, filing]));
-  const named = new Set(filings.flatMap(({ courseId, also }) => [courseId, ...also]));
-  const owned = new Set(filings.map(({ courseId }) => courseId));
-  const held = new Map<string, Set<Course.Id>>();
-  const last = new Map<Course.Id, string>();
+/** The courses a lesson goes to: its own, then the older ones that show it too. */
+type Courses = Arr.NonEmptyReadonlyArray<Course.Id>;
 
-  for (const row of rows) {
-    const filing = byName.get(groupOf(row));
-
-    for (const course of filing === undefined ? [] : [filing.courseId, ...filing.also]) {
-      held.set(slotOf(row), (held.get(slotOf(row)) ?? new Set()).add(course));
-
-      if ((last.get(course) ?? "") < row.date) last.set(course, row.date);
-    }
-  }
-
-  /** The courses `course`'s lessons go to: itself, and the older ones that show it too. */
-  const along = (course: Course.Id) => [
-    course,
-    ...(filings.find(({ courseId }) => courseId === course)?.also ?? []),
-  ];
-
-  /**
-   * Whether the course has lost the row's slot: no row there goes to it any more. A course of other
-   * classes has to have ended, or a lesson moved into its old slot would join it.
-   */
-  const hasLost = (row: Row) => (course: Course.Id) => {
-    const own = filings.filter(({ courseId }) => courseId === course);
-
-    return (
-      held.get(slotOf(row))?.has(course) !== true &&
-      (own.length === 0 ||
-        own.some(({ family }) => family === row.family) ||
-        (last.get(course) ?? "") < row.date)
-    );
-  };
-
-  /** Whether the course has a group to take over, and doesn't only show other groups' lessons. */
-  const hasGroup = (course: Course.Id) => owned.has(course) || !named.has(course);
-
-  /** The courses that had this very entry and lost it, as WebUntis keeps an entry's number. */
-  const numbered = (row: Row) =>
-    (before.entries.get(entryKey(row.date, row.ids)) ?? []).filter(hasLost(row));
-
-  /**
-   * The courses whose group the row may take over from: those that lost this entry, or after a new
-   * plan with new numbers, those of its subject and one of its classes that lost its slot.
-   */
-  const followed = (row: Row): ReadonlyArray<Course.Id> => {
-    const byNumber = numbered(row).filter(hasGroup);
-
-    if (byNumber.length > 0) return byNumber;
-
-    return before
-      .inSlot(row.date, row.start)
-      .flatMap(({ courseId, subject, classes }) =>
-        subject === row.subject && row.classes.some((each) => classes.has(each)) ? [courseId] : [],
-      )
-      .filter((course) => hasGroup(course) && hasLost(row)(course));
-  };
-
-  return {
-    term,
-    filings,
-    of: (group: string) => byName.get(group),
-    ofFamily: (family: string) => filings.filter((filing) => filing.family === family),
-    along,
-    numbered,
-    followed,
-  };
-};
-
-type TermFilings = ReturnType<typeof termOf>;
-
-/** Which courses each entry's lessons go to, the first its own. */
+/** Which courses each entry's lessons go to. */
 export interface Filed {
   readonly filings: ReadonlyArray<Filing>;
-  readonly of: (row: Row) => Arr.NonEmptyReadonlyArray<Course.Id>;
+  readonly of: (row: Row) => Courses;
+  /** Where another lesson of `course` goes, such as its outing. */
+  readonly along: (course: Course.Id, term: Term.Id | undefined) => Courses;
 }
 
 /**
  * Files the groups of `rows`, a run's window. Only the `nightly` run files a group it doesn't know.
- * A daytime run leaves the filings as they are, and `of` finds a new group's course by its slot.
+ * A daytime run leaves the filings as they are and finds a new group's course as the night would.
  */
 export const file = (input: {
   readonly rows: ReadonlyArray<Row>;
@@ -212,89 +140,141 @@ export const file = (input: {
   const once = CourseKey.once(rows);
   const isOnce = (row: Row) => once.has(CourseKey.onceKey(groupOf(row), row.date));
 
-  /** Whether the filing's course holds more than its group, so that a new one may be in it. */
-  const isWide = ({ courseId, group }: Filing) => courseId !== idOf(group);
+  /** One Halbjahr's `filings`, and where its rows go by them. `earlier` are the Halbjahre before. */
+  const termOf = (
+    ofTerm: ReadonlyArray<Row>,
+    filings: ReadonlyArray<Filing>,
+    earlier: ReadonlyArray<Filing>,
+  ) => {
+    const byName = new Map(filings.map((filing) => [filing.group, filing]));
+    const owned = new Set(filings.map(({ courseId }) => courseId));
+    const shown = new Set(filings.flatMap(({ also }) => also));
+    const held = new Map<string, Set<Course.Id>>();
+    const last = new Map<Course.Id, string>();
 
-  /**
-   * Groups of a checkpoint without filings: each under the course of its own a run gave it, else
-   * the family's. A family's course that was offered may be chosen, so it goes on with every group.
-   */
-  const adopted = (term: Term.Id, family: string, groups: ReadonlyArray<string>) => {
-    const whole = idOf(family);
-    const also = before.offered(whole, term) ? [whole] : [];
-    const split = groups.some((group) => before.known(idOf(group)));
+    const filingOf = (row: Row) =>
+      row.teachers.length === 0 ? undefined : byName.get(groupOf(row));
 
-    return groups.flatMap((group): ReadonlyArray<Filing> => {
-      if (before.known(idOf(group))) {
-        return [{ termId: term, family, group, courseId: idOf(group), also }];
+    const coursesOf = ({ courseId, also }: Filing): Courses => [courseId, ...also];
+
+    for (const row of ofTerm) {
+      const filing = filingOf(row);
+
+      for (const course of filing === undefined ? [] : coursesOf(filing)) {
+        held.set(slotOf(row), (held.get(slotOf(row)) ?? new Set()).add(course));
+
+        if ((last.get(course) ?? "") < row.date) last.set(course, row.date);
       }
-
-      return split || also.length === 0
-        ? []
-        : [{ termId: term, family, group, courseId: whole, also: [] }];
-    });
-  };
-
-  /** The filing of a group no filing of the Halbjahr names, from its planned rows. */
-  const filingOf = (
-    known: TermFilings,
-    group: string,
-    ofGroup: Arr.NonEmptyReadonlyArray<Row>,
-    ofFamily: ReadonlyArray<Row>,
-  ): Filing => {
-    const { term } = known;
-    const [{ family }] = ofGroup;
-    const own = idOf(group);
-
-    const under = (courseId: Course.Id, also: ReadonlyArray<Course.Id> = []): Filing => ({
-      termId: term,
-      family,
-      group,
-      courseId,
-      also: sorted(also.filter((each) => each !== courseId)),
-    });
-
-    const possible = sorted(ofGroup.flatMap(known.followed));
-    const [only, ...others] = possible;
-
-    // It takes over from the one group that lost its slots, with all its lessons went to.
-    if (only !== undefined && others.length === 0) return under(only, known.along(only));
-
-    // It could follow any of these, so each of them shows it.
-    if (only !== undefined) return under(own, possible.flatMap(known.along));
-
-    const whole = idOf(family);
-
-    const earlier = before.filings.findLast(
-      (filing) => filing.group === group && filing.termId < term,
-    );
-
-    // The course its students took last Halbjahr, unless other groups may have been in it.
-    if (earlier !== undefined && earlier.courseId !== whole) return under(earlier.courseId);
-
-    const siblings = known.ofFamily(family);
-    const [sibling] = siblings;
-
-    if (sibling !== undefined) {
-      const isOneCourse = siblings.every(({ courseId }) => courseId === sibling.courseId);
-
-      // Beside the family's one course both show. In a family that is split, another group is
-      // another course, which the family's old course shows too.
-      return isOneCourse && isWide(sibling)
-        ? under(sibling.courseId, sibling.also)
-        : under(
-            own,
-            siblings.flatMap(({ also }) => also),
-          );
     }
 
-    // Nobody can have chosen a course of the family yet, so the first meeting at once decides.
-    return under(weeksAtOnce(ofFamily) > 0 || before.known(own) ? own : whole);
+    const along = (course: Course.Id): Courses => {
+      const filing = filings.find(({ courseId }) => courseId === course);
+
+      return filing === undefined ? [course] : coursesOf(filing);
+    };
+
+    /** Whether nothing in the row's slot goes to the course any more. */
+    const isLost = (row: Row, course: Course.Id) => held.get(slotOf(row))?.has(course) !== true;
+
+    /** The courses of the row's subject that had this entry and lost its slot. */
+    const lostEntry = (row: Row) =>
+      before
+        .ofEntry(row.date, row.ids)
+        .flatMap(({ courseId, subject }) =>
+          subject === row.subject && isLost(row, courseId) ? [courseId] : [],
+        );
+
+    /**
+     * The same by the slot, for a new plan with new numbers: courses of the row's subject and one
+     * of its classes. One of other classes has to have ended, or a lesson moved into its old slot
+     * would join it.
+     */
+    const lostSlot = (row: Row) =>
+      before.inSlot(row.date, row.start).flatMap(({ courseId, subject, classes }) => {
+        const own = filings.filter((filing) => filing.courseId === courseId);
+
+        return subject === row.subject &&
+          row.classes.some((each) => classes.has(each)) &&
+          isLost(row, courseId) &&
+          (own.length === 0 ||
+            own.some(({ family }) => family === row.family) ||
+            (last.get(courseId) ?? "") < row.date)
+          ? [courseId]
+          : [];
+      });
+
+    /** Whether the course has a group to take over, and doesn't only show other groups' lessons. */
+    const hasGroup = (course: Course.Id) => owned.has(course) || !shown.has(course);
+
+    /**
+     * Where the lessons of a group no filing names go, from its rows: on from the group whose
+     * lessons it took, else as in the Halbjahr before, else with its family. `undefined` when the
+     * Halbjahr has no course of the family yet.
+     */
+    const place = (ofGroup: Arr.NonEmptyReadonlyArray<Row>): Courses | undefined => {
+      const [{ family }] = ofGroup;
+      const group = groupOf(ofGroup[0]);
+
+      const followed = sorted(
+        ofGroup.flatMap((row) => {
+          const byNumber = lostEntry(row).filter(hasGroup);
+
+          return byNumber.length > 0 ? byNumber : lostSlot(row).filter(hasGroup);
+        }),
+      );
+
+      const [only, ...others] = followed;
+
+      if (only !== undefined) {
+        // It could follow any of several, so each of them shows it.
+        return others.length === 0 ? along(only) : [idOf(group), ...followed.flatMap(along)];
+      }
+
+      const past = earlier.findLast((filing) => filing.group === group);
+
+      // The course its students took last Halbjahr, unless other groups may have been in it.
+      if (past !== undefined && past.courseId !== idOf(family)) return along(past.courseId);
+
+      const siblings = filings.filter((filing) => filing.family === family);
+      const [sibling] = siblings;
+
+      if (sibling === undefined) return undefined;
+
+      // Beside the family's one course both show. Of a family that is split, another group is
+      // another course, which the family's old course shows too.
+      return siblings.every(({ courseId }) => courseId === sibling.courseId)
+        ? coursesOf(sibling)
+        : [idOf(group), ...siblings.flatMap(({ also }) => also)];
+    };
+
+    return { filings, filingOf, coursesOf, along, lostEntry, place };
   };
+
+  /**
+   * The groups of a family that no checkpoint has filings of, as an import before them left it:
+   * each in the course of its own that the Halbjahr offers, else in the family's. A family's
+   * course that is offered may be chosen, so it goes on with every group.
+   */
+  const adopted = (term: Term.Id, ofTerm: ReadonlyArray<Row>): ReadonlyArray<Filing> =>
+    Object.entries(Arr.groupBy(ofTerm, ({ family }) => family)).flatMap(([family, ofFamily]) => {
+      if (before.filings.some((filing) => filing.family === family)) return [];
+
+      const whole = idOf(family);
+      const also = before.offered(whole, term) ? [whole] : [];
+      const groups = sorted(ofFamily.map(groupOf));
+      const own = groups.filter((group) => before.offered(idOf(group), term));
+
+      return own.length > 0
+        ? own.map((group) => ({ termId: term, family, group, courseId: idOf(group), also }))
+        : also.flatMap((courseId) =>
+            groups.map((group) => ({ termId: term, family, group, courseId, also: [] })),
+          );
+    });
 
   /** Gives each group of a course its own once two of them met at once in enough weeks. */
   const split = (filings: ReadonlyArray<Filing>, planned: ReadonlyArray<Row>) => {
     const courseOf = new Map(filings.map(({ group, courseId }) => [group, courseId]));
+    const taken = new Set(filings.flatMap(({ courseId, also }) => [courseId, ...also]));
 
     const apart = new Set(
       [...courseOf.values()].filter(
@@ -304,119 +284,129 @@ export const file = (input: {
       ),
     );
 
-    return filings.map((filing): Filing => {
-      const { courseId: whole, group, also } = filing;
+    // The course may be named after one of its groups, which then needs another id.
+    const unused = (key: string): Course.Id => {
+      const id = idOf(key);
 
-      if (!apart.has(whole)) return filing;
+      if (taken.has(id)) return unused(`${key}+`);
 
-      // The group the course is named after needs another id, or the course would be both.
-      const courseId = isWide(filing) ? idOf(group) : idOf(`${group}+`);
+      taken.add(id);
 
-      return { ...filing, courseId, also: sorted([...also, whole]) };
-    });
-  };
+      return id;
+    };
 
-  const night = (
-    term: Term.Id,
-    all: ReadonlyArray<Row>,
-    planned: ReadonlyArray<Row>,
-  ): ReadonlyArray<Filing> => {
-    const stored = before.filings.filter(({ termId }) => termId === term);
-    const isStored = new Set(stored.map(({ group }) => group));
-    const byFamily = Arr.groupBy(planned, ({ family }) => family);
-
-    const legacy = Object.entries(byFamily).flatMap(([family, ofFamily]) =>
-      before.filings.some((filing) => filing.family === family)
-        ? []
-        : adopted(term, family, sorted(ofFamily.map(groupOf))),
+    return Arr.sort(filings, byGroup).map((filing) =>
+      apart.has(filing.courseId)
+        ? {
+            ...filing,
+            courseId: unused(filing.group),
+            also: sorted([...filing.also, filing.courseId]),
+          }
+        : filing,
     );
-
-    // Every new group is filed against the same filings, so their order decides nothing.
-    const known = termOf(term, all, before, [...stored, ...legacy]);
-    const isKnown = new Set([...isStored, ...legacy.map(({ group }) => group)]);
-
-    const found = Object.entries(Arr.groupBy(planned, groupOf)).flatMap(([group, ofGroup]) =>
-      isKnown.has(group)
-        ? []
-        : [filingOf(known, group, ofGroup, byFamily[ofGroup[0].family] ?? ofGroup)],
-    );
-
-    return split([...known.filings, ...found], planned);
   };
 
   // A substitute's or an added row says nothing about a group, nor does one without a teacher.
-  const planned = rows.filter(
-    (row) =>
-      (row.status === "Regular" || row.status === "Cancelled") &&
-      row.teachers.length > 0 &&
-      !isOnce(row),
-  );
+  const isPlanned = (row: Row) =>
+    (row.status === "Regular" || row.status === "Cancelled") &&
+    row.teachers.length > 0 &&
+    !isOnce(row);
+
+  /** The Halbjahr's filings after a night: the stored ones, and one for each new group. */
+  const night = (
+    term: Term.Id,
+    ofTerm: ReadonlyArray<Row>,
+    stored: ReadonlyArray<Filing>,
+    earlier: ReadonlyArray<Filing>,
+  ) => {
+    // Every new group is filed against the same filings, so their order decides nothing.
+    const known = termOf(ofTerm, stored, earlier);
+    const planned = ofTerm.filter(isPlanned);
+    const fresh = planned.filter((row) => known.filingOf(row) === undefined);
+
+    const found = Object.entries(Arr.groupBy(fresh, groupOf)).map(([group, ofGroup]): Filing => {
+      const [{ family }] = ofGroup;
+      const apart = weeksAtOnce(planned.filter((row) => row.family === family)) > 0;
+
+      // Nobody can have chosen a course of a new family, so the first meeting at once decides.
+      const [courseId, ...also] = known.place(ofGroup) ?? [idOf(apart ? group : family)];
+
+      return {
+        termId: term,
+        family,
+        group,
+        courseId,
+        also: sorted(also.filter((each) => each !== courseId)),
+      };
+    });
+
+    return split([...stored, ...found], planned);
+  };
 
   const terms = sorted([
     ...before.filings.map(({ termId }) => termId),
     ...rows.flatMap(({ term }) => term ?? []),
   ]);
 
-  const filed = new Map(
-    terms.map((term) => {
-      const inTerm = (row: Row) => row.term === term;
+  const filed = new Map<Term.Id, ReturnType<typeof termOf>>();
+  const all: Array<Filing> = [];
 
-      const filings = nightly
-        ? night(term, rows.filter(inTerm), planned.filter(inTerm))
-        : before.filings.filter(({ termId }) => termId === term);
+  for (const term of terms) {
+    const ofTerm = rows.filter((row) => row.term === term);
+    const earlier = [...all];
 
-      return [term, termOf(term, rows.filter(inTerm), before, filings)] as const;
-    }),
+    const stored = [
+      ...before.filings.filter(({ termId }) => termId === term),
+      ...adopted(term, ofTerm.filter(isPlanned)),
+    ];
+
+    const filings = nightly ? night(term, ofTerm, stored, earlier) : stored;
+
+    filed.set(term, termOf(ofTerm, filings, earlier));
+    all.push(...filings);
+  }
+
+  const cancelled = new Set(
+    rows.flatMap((row) => (row.status === "Cancelled" ? [`${row.family} ${slotOf(row)}`] : [])),
   );
 
-  const of = (row: Row): Arr.NonEmptyReadonlyArray<Course.Id> => {
+  const of = (row: Row): Courses => {
     const known = row.term === undefined ? undefined : filed.get(row.term);
-    const group = groupOf(row);
-    const own = idOf(group);
-    const filing = row.teachers.length === 0 ? undefined : known?.of(group);
-
-    // Another group's teacher may give a course one lesson, which keeps its entry's number.
-    if (filing !== undefined) {
-      return [
-        filing.courseId,
-        ...sorted([...filing.also, ...(known?.numbered(row).flatMap(known.along) ?? [])]),
-      ];
-    }
-
-    if (row.teachers.length > 0 && before.known(own)) return [own];
-
-    const ofDay = idOf(CourseKey.onceKey(group, row.date));
-
-    // Another group in a cancelled lesson's slot. Until a night made its course, the entry stays
-    // out, rather than undo the cancellation of the course beside it.
-    if (isOnce(row) || before.known(ofDay)) return [ofDay];
 
     if (known === undefined) return [idOf(row.family)];
 
-    const followed = known.followed(row).flatMap(known.along);
+    const filing = known.filingOf(row);
 
-    if (Arr.isArrayNonEmpty(followed)) return Arr.dedupe(followed);
+    // Another group's teacher may give a course one lesson, which keeps its entry's number.
+    if (filing !== undefined) {
+      const courses: Courses = [
+        filing.courseId,
+        ...filing.also,
+        ...known.lostEntry(row).flatMap(known.along),
+      ];
 
-    const siblings = known.ofFamily(row.family);
-    const [sibling] = siblings;
+      return Arr.dedupe(courses);
+    }
 
-    if (sibling === undefined) return [idOf(row.family)];
+    const ofDay = idOf(CourseKey.onceKey(groupOf(row), row.date));
 
-    const isOneCourse = siblings.every(({ courseId }) => courseId === sibling.courseId);
+    // Another group in a cancelled lesson's slot has a course of that day, which a night makes. By
+    // day its entry stays out, rather than undo the cancellation of the course beside it.
+    const isBeside =
+      isOnce(row) ||
+      (!nightly && row.status === "Regular" && cancelled.has(`${row.family} ${slotOf(row)}`));
 
-    const courses: Arr.NonEmptyReadonlyArray<Course.Id> = [
-      isOneCourse ? sibling.courseId : own,
-      ...siblings.flatMap(({ also }) => also),
-    ];
+    if (isBeside || before.known(ofDay)) return [ofDay];
 
-    return Arr.dedupe(courses);
+    const placed: Courses = known.place([row]) ?? [idOf(row.family)];
+
+    return Arr.dedupe(placed);
   };
 
   return {
-    filings: Arr.sort(
-      [...filed.values()].flatMap(({ filings }) => filings),
-      byGroup,
-    ),
+    filings: nightly ? Arr.sort(all, byGroup) : before.filings,
     of,
+    along: (course, term) =>
+      (term === undefined ? undefined : filed.get(term)?.along(course)) ?? [course],
   };
 };
