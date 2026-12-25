@@ -11,7 +11,9 @@ export function useEntered(draft: HomeworkInput.Draft) {
   const [sent, setSent] = useState<HomeworkInput.Draft>();
   const [closing, setClosing] = useState(false);
 
-  const taken = sent !== undefined && Object.keys(draft).length === 0;
+  // An edit saved without a change sends an empty draft, which says nothing by staying empty.
+  const taken =
+    sent !== undefined && Object.keys(sent).length > 0 && Object.keys(draft).length === 0;
 
   return {
     touched: taken ? sent : draft,

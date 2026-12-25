@@ -32,21 +32,29 @@ function Entered() {
 it.each([
   {
     how: "a saved one stays on screen and takes nothing more",
-    answer: [],
+    presses: ["Speichern", "Entwurf weg"],
     shows: "Gedicht lernen, fertig",
   },
-  { how: "a refused one is a draft like before", answer: ["Abgelehnt"], shows: "leer, offen" },
-])("of what a sheet sent, $how", async ({ answer, shows }) => {
+  {
+    how: "a refused one is a draft like before",
+    presses: ["Speichern", "Abgelehnt", "Entwurf weg"],
+    shows: "leer, offen",
+  },
+  {
+    how: "an edit without a change still takes text while it is saved",
+    presses: ["Entwurf weg", "Speichern"],
+    shows: "leer, offen",
+  },
+])("of what a sheet sent, $how", async ({ presses, shows }) => {
   await using view = await render(
     <RegistryProvider>
       <Entered />
     </RegistryProvider>,
   );
 
-  await view.getByRole("button", { name: "Speichern" }).click();
   await expect.element(view.getByText("Gedicht lernen, offen")).toBeVisible();
 
-  for (const name of [...answer, "Entwurf weg"]) await view.getByRole("button", { name }).click();
+  for (const name of presses) await view.getByRole("button", { name }).click();
 
   await expect.element(view.getByText(shows)).toBeVisible();
 });
