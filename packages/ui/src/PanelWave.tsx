@@ -14,7 +14,7 @@ export function PanelWave({ color }: { readonly color: string }) {
         width="100%"
         height="100%"
         viewBox="0 0 390 330"
-        stretch
+        preserveAspectRatio="none"
         paths={[{ d: wave, fill: color }]}
       />
     </View>

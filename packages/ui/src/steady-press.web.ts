@@ -34,7 +34,8 @@ const inPlace = (event: GestureResponderEvent) => {
 /**
  * steady-press.ts on the web: a mouse that lets go where it went down presses the button it went
  * down on, even when the button has moved away by then. The browser sends `click` in the same task
- * as the release, so a click that came presses once and the fallback after it does nothing.
+ * as the release, so a click that came presses once and the fallback after it does nothing. A button
+ * that is gone by then, as with a sheet that closed under the press, isn't pressed.
  */
 export const steadyPress = (
   onPress: () => void,
@@ -53,7 +54,7 @@ export const steadyPress = (
 
     waiting.add(button);
     setTimeout(() => {
-      if (waiting.delete(button)) onPress();
+      if (waiting.delete(button) && button.isConnected) onPress();
     }, 0);
   },
 });
