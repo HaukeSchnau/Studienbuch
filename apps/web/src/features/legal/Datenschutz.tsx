@@ -121,11 +121,12 @@ export function Datenschutz() {
         Browser selbst in Ihrem Browserprofil. Wer eine vollständige Kopie dieses Profils hat, kann
         Ihre Einträge deshalb lesen. Nutzen auch andere den Computer, wählen Sie bei der Anmeldung
         „Öffentlicher Computer“. Dann speichert die App Ihre Einträge und Schlüssel nicht auf diesem
-        Computer. Während einer Registrierung oder einer Passwort-Zurücksetzung behält der Browser
-        Ihre E-Mail-Adresse, bis alle Browserfenster geschlossen sind, und länger, wenn er die
-        letzte Sitzung wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am
-        Ende alle Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für
-        iPhone und Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
+        Computer. Während einer Registrierung, einer Passwort-Zurücksetzung oder während Sie eine
+        E-Mail-Adresse hinzufügen, behält der Browser Ihre E-Mail-Adresse, bis alle Browserfenster
+        geschlossen sind, und länger, wenn er die letzte Sitzung wiederherstellt. Schließen Sie auf
+        einem öffentlichen Computer deshalb am Ende alle Browserfenster. Die Programmdateien der App
+        behält der Browser. Die Apps für iPhone und Android verwahren den Schlüssel im geschützten
+        Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
@@ -133,18 +134,25 @@ export function Datenschutz() {
       <ul>
         <li>
           Kontodaten: Ihre Anmeldedaten. Das sind die öffentlichen Schlüsseldaten Ihres Passkeys und
-          ein Prüfwert Ihrer Notfallkarte, aus dem sich die Karte nicht zurückrechnen lässt;
-          biometrische Merkmale verlassen Ihr Gerät nicht. Eine E-Mail-Adresse und ein Passwort,
-          dieses nur als kryptografischer Hash, speichern wir nur, wenn sich jemand mit dieser
-          E-Mail-Adresse angemeldet hat. Bestätigt niemand die Adresse mit dem Code, den wir an sie
-          senden, löschen wir beides nach spätestens drei Stunden (Abschnitt 5). Konten ohne
-          E-Mail-Adresse erhalten eine zufällige interne Kennung, an die nie eine E-Mail geht.
+          ein Prüfwert Ihrer Notfallkarte, aus dem sich die Karte nicht zurückrechnen lässt, mit der
+          Angabe, ob sie schon jemand benutzt hat; biometrische Merkmale verlassen Ihr Gerät nicht.
+          Eine E-Mail-Adresse und ein Passwort, dieses nur als kryptografischer Hash, speichern wir
+          nur, wenn sich jemand mit dieser E-Mail-Adresse angemeldet oder sie in der App zu einem
+          Konto hinzugefügt hat, sowie den Zeitpunkt, zu dem das Passwort zuletzt zurückgesetzt
+          wurde. Bestätigt niemand eine neue Anmeldung mit dem Code, den wir an die Adresse senden,
+          löschen wir beides nach spätestens drei Stunden (Abschnitt 5). Eine Adresse, die Sie einem
+          bestehenden Konto hinzufügen, gilt erst mit dem Code; bestätigen Sie sie nicht, löschen
+          wir sie nach spätestens zwei Stunden, und Ihr Konto bleibt, wie es war. Ändern oder
+          entfernen Sie Ihre Adresse, schicken wir an die bisherige Adresse einmal einen Hinweis.
+          Konten ohne E-Mail-Adresse erhalten eine zufällige interne Kennung, an die nie eine E-Mail
+          geht.
         </li>
         <li>
-          Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Kennung des Browsers oder der
-          App (User-Agent), eine zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu
-          denen sich Ihre Geräte melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken.
-          IP-Adressen speichern wir dabei nicht.
+          Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Art der Anmeldung (Passwort,
+          Passkey oder Notfallkarte), die Kennung des Browsers oder der App (User-Agent), eine
+          zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu denen sich Ihre Geräte
+          melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken. IP-Adressen speichern
+          wir dabei nicht.
         </li>
         <li>
           zu jeder Änderung, die ein Gerät überträgt: welches Gerät welchen Eintrag wann geändert
@@ -226,9 +234,12 @@ export function Datenschutz() {
         Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
       </p>
       <p>
-        Ohne E-Mail-Adresse meldet die Notfallkarte Sie auch an. Wer die Karte hat, kommt in Ihr
-        Konto und kann Ihre Einträge lesen. Bewahren Sie sie deshalb sicher auf, und ersetzen Sie
-        sie in der App, wenn Sie sie verloren haben; die alte Karte gilt dann nicht mehr.
+        Haben Sie Ihr Konto ohne E-Mail-Adresse angelegt oder Ihre Adresse entfernt, meldet die
+        Notfallkarte Sie an, auch wenn Sie später eine Adresse hinzufügen. Eine E-Mail-Adresse
+        bringt Sie über „Passwort vergessen“ nur in Ihr Konto zurück; Ihre verschlüsselten Einträge
+        öffnet sie nicht. Wer die Karte hat, kommt in Ihr Konto und kann Ihre Einträge lesen.
+        Bewahren Sie sie deshalb sicher auf, und ersetzen Sie sie in der App, wenn Sie sie verloren
+        haben. Die alte Karte gilt nicht mehr, sobald Sie die neue bestätigt haben.
       </p>
 
       <h3>Übernahme aus dem Stundenplansystem</h3>
@@ -323,31 +334,35 @@ export function Datenschutz() {
         Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und Steuerrecht, bleiben unberührt.
       </p>
       <p>
-        Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht. Ein Konto,
-        dessen E-Mail-Adresse nie bestätigt wurde, löschen wir mit allen seinen Daten spätestens
-        drei Stunden nach der letzten Anmeldung mit dieser Adresse oder der letzten Anforderung
-        eines Bestätigungscodes für sie. Abgelaufene Sitzungen sowie Bestätigungs- und
-        Wiederherstellungstoken löscht der Server stündlich. Diese Einträge zu Abrufen der
-        Schlüsselsicherung löschen wir nach 12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie
-        mit ihm. Die Angaben zu übertragenen Änderungen löschen wir 90&nbsp;Tage, nachdem der Server
-        die Änderung beantwortet hat. Hat sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen
-        wir seine Kennung für den Abgleich und alle Angaben, die noch für es bereitliegen. Von
-        gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der
-        Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die so
-        lange nicht abgeglichen haben. Ihr Konto können Sie jederzeit in der App löschen. Ein Konto,
-        mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
-        seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
-        hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
-        noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen
-        Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage,
-        bevor wir es deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben
-        haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
-        13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
-        Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
-        sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
-        Endet der Einsatz an Ihrer Schule, zeigt die App vorher einen letzten Hinweis, mit dem Sie
-        Ihre Einträge sichern können; sobald Sie ihn bestätigen, löscht sie die Kopie. Auf anderen
-        Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
+        Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht. Entfernen
+        Sie Ihre E-Mail-Adresse in der App, löschen wir sie und Ihr Passwort, sobald der Hinweis an
+        die Adresse verschickt ist. Ein Konto, das mit einer E-Mail-Adresse angelegt wurde, die nie
+        bestätigt wurde, löschen wir mit allen seinen Daten spätestens drei Stunden nach der letzten
+        Anmeldung mit dieser Adresse oder der letzten Anforderung eines Bestätigungscodes für sie.
+        Abgelaufene Sitzungen sowie Bestätigungs- und Wiederherstellungstoken löscht der Server
+        stündlich. Diese Einträge zu Abrufen der Schlüsselsicherung löschen wir nach
+        12&nbsp;Monaten; löschen Sie Ihr Konto, löschen wir sie mit ihm. Die Angaben zu übertragenen
+        Änderungen löschen wir 90&nbsp;Tage, nachdem der Server die Änderung beantwortet hat. Hat
+        sich ein Gerät 12&nbsp;Monate lang nicht gemeldet, löschen wir seine Kennung für den
+        Abgleich und alle Angaben, die noch für es bereitliegen. Von gelöschten Einträgen behalten
+        wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der Eintrag lag, seine Kennung und
+        den Tag der Löschung. So löschen ihn auch Geräte, die so lange nicht abgeglichen haben. Ihr
+        Konto können Sie jederzeit in der App löschen. Haben Sie Ihr Passwort in den letzten
+        24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst danach oder sofort mit einem
+        Passkey. Ein Konto, mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen
+        hat, löschen wir mit seinen Daten auf unseren Servern; vorher weist die App auf den Geräten
+        des Kontos darauf hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail,
+        sofern es die Adresse noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen
+        wir es nicht wegen Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben
+        mindestens 30&nbsp;Tage, bevor wir es deswegen löschen. Dafür speichern wir, wann wir die
+        Sperre zuletzt aufgehoben haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder
+        abgleicht. Für die Frist von 13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem
+        sich zuletzt eines seiner Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei
+        der Löschung noch angemeldet sind, löschen ihre Kopie, wenn sie sich innerhalb von
+        13&nbsp;Monaten wieder verbinden. Endet der Einsatz an Ihrer Schule, zeigt die App vorher
+        einen letzten Hinweis, mit dem Sie Ihre Einträge sichern können; sobald Sie ihn bestätigen,
+        löscht sie die Kopie. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
+        die Websitedaten löschen.
       </p>
       <p>
         In diesen Fällen behalten wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert

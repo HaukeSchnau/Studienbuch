@@ -17,7 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
-import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
+import { PendingStep } from "../../infra/auth/PendingStep.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
@@ -374,6 +374,16 @@ export const sendCode = Effect.fn("Account.sendCode")(function* (email: string) 
   yield* api.sendCode(email.trim()).pipe(Effect.mapError(problem));
 });
 
+/** The signed-in account's address. None without one, or once the server ended the session. */
+export const ownAddress = Effect.fn("Account.ownAddress")(function* (token: Redacted.Redacted) {
+  return yield* (yield* AuthApi.Service)
+    .address(token)
+    .pipe(
+      Effect.catchTags({ "AuthApi.Refused": () => Effect.succeedNone }),
+      Effect.mapError(problem),
+    );
+});
+
 /** Mails a reset code to `email` if it has an account. The answer doesn't say whether it has. */
 export const requestPasswordReset = Effect.fn("Account.requestPasswordReset")(function* (
   email: string,
@@ -535,8 +545,8 @@ const encodeKept = Schema.encodeEffect(Kept);
  * and it goes. So does an entry that doesn't parse, which only another build could have written.
  */
 const restore = Effect.gen(function* () {
-  const store = yield* PendingSignUp.Store;
-  const text = yield* store.get.pipe(Effect.orElseSucceed(() => Option.none<string>()));
+  const store = yield* PendingStep.Store;
+  const text = yield* store.get("sign-up").pipe(Effect.orElseSucceed(() => Option.none<string>()));
 
   if (Option.isNone(text)) return Option.none<SigningUp>();
 
@@ -549,7 +559,7 @@ const restore = Effect.gen(function* () {
     Effect.catchTags({ SchemaError: () => Effect.succeedNone }),
   );
 
-  if (Option.isNone(live)) yield* Effect.ignore(store.remove);
+  if (Option.isNone(live)) yield* Effect.ignore(store.remove("sign-up"));
 
   return Option.map(live, (kept): SigningUp => ({ ...kept, password: Option.none() }));
 });
@@ -570,15 +580,15 @@ export const confirmations = Layer.effect(Confirmations)(
 
 /** Sets the sign-up waiting for its code, and keeps it on the device without its password. */
 const waitForCode = Effect.fn("Account.waitForCode")(function* (next: Option.Option<SigningUp>) {
-  const store = yield* PendingSignUp.Store;
+  const store = yield* PendingStep.Store;
   const { signingUp } = yield* Confirmations;
 
   // A store that refuses costs only the way back after a restart; this run holds it in memory.
   yield* Effect.ignore(
     Option.match(next, {
-      onNone: () => store.remove,
+      onNone: () => store.remove("sign-up"),
       onSome: ({ email, reservation }) =>
-        Effect.flatMap(encodeKept({ email, reservation }), store.set),
+        Effect.flatMap(encodeKept({ email, reservation }), (text) => store.set("sign-up", text)),
     }),
   );
 
@@ -1014,9 +1024,10 @@ export const signUpWithPasskey = Effect.fn("Account.signUpWithPasskey")(function
 });
 
 /**
- * "Mit Notfallkarte anmelden", for an account without an address. A typo stops before anything
- * leaves the device. The card then goes to the account's key state, which opens the notebook with
- * it, or gives the account's first key its wrapper (`NotebookKeys.settle`). Answers the account.
+ * "Mit Notfallkarte anmelden", for an account that signed up without an address. A typo stops
+ * before anything leaves the device. The card then goes to the account's key state, which opens the
+ * notebook with it, or gives the account's first key its wrapper (`NotebookKeys.settle`). Answers
+ * the account.
  */
 export const signInWithCard = Effect.fn("Account.signInWithCard")(function* (
   typed: string,
@@ -1233,6 +1244,9 @@ const changesLoss = (
 
 const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
   kept: Option.none(),
+  devices: Option.some(
+    "Danach öffnen nur noch deine anderen Geräte dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.",
+  ),
   lost: Option.some(
     "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
@@ -1254,7 +1268,7 @@ export const signOutWarning = (
   const paragraphs = Arr.getSomes([notebookLoss[atSignOut], ...changesLoss(onlyHere)]);
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
-    ? Option.some({ paragraphs, offerCard: atSignOut === "lost" })
+    ? Option.some({ paragraphs, offerCard: atSignOut === "lost" || atSignOut === "devices" })
     : Option.none();
 };
 

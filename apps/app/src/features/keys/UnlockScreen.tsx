@@ -36,6 +36,9 @@ function Unlock({ accountId }: { readonly accountId: string }) {
   const now = status.pipe(AsyncResult.value, Option.getOrUndefined);
   const current = now?._tag;
 
+  const nothingOpens =
+    now?._tag === "Locked" && Option.exists(now.opens, ({ passkey: any, card }) => !any && !card);
+
   // A device whose key the account renewed elsewhere holds one, and unlocks again here.
   const behind = Option.contains(KeysState.useHeld(accountId), "keys-behind");
 
@@ -90,6 +93,15 @@ function Unlock({ accountId }: { readonly accountId: string }) {
         Studienbuch selbst hat keinen Schlüssel zu deinem Notizbuch. Nur deine Geräte, dein Passkey
         und deine Notfallkarte können es öffnen.
       </Text>
+      {/* The rest of `NotebookKeys.lockedSentence`, which has no room above the tabs. Words approved
+          by the legal thread on 25.12.2026. */}
+      {nothingOpens ? (
+        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
+          Öffne Studienbuch auf einem Gerät, auf dem dein Notizbuch noch offen ist, und erstell dort
+          eine Notfallkarte. Damit entsperrst du es hier. Gibt es kein solches Gerät mehr, kann
+          niemand deine Einträge öffnen, auch Studienbuch nicht. Stundenplan und Kurse bleiben.
+        </Text>
+      ) : null}
       {/* Without a passkey or card the notebook stays shut, and the student needs a way out. */}
       <SignOutButton />
     </HeroScreen>

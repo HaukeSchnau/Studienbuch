@@ -3,6 +3,7 @@ import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
 import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
+import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -14,6 +15,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
@@ -161,6 +163,32 @@ const isInvalid = Schema.is(Keys.Invalid);
 
 /** A refusal's `Keys.Invalid` reason, or its tag. */
 const reason = (error: { readonly _tag: string }) => (isInvalid(error) ? error.reason : error._tag);
+
+/** An account with its first generation published from a session a moment old. */
+const started = Effect.fnUntraced(function* (account: string, fill: number, address: boolean) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* address ? SchoolTesting.account(account) : withoutAddress(account);
+  const first = yield* firstDevice(account, fill);
+  const session = yield* signedIn(account, 0);
+
+  yield* sql.withTransaction(
+    KeyStore.publishFirst(account, first.record, Option.some({ wrapper: first.device, session })),
+  );
+
+  /** "Notfallkarte erstellen" on `from`, by an app that confirms the card later. */
+  const make = (from: string, card: number, options: KeyStore.NewCard = { confirms: true }) =>
+    Effect.flatMap(cardFrom(`${account}-card-${card}`, card, first.keys), (wrapper) =>
+      KeyStore.newCard(account, from, wrapper, loginOf(card), options),
+    );
+
+  const confirm = (from: string, card: number) =>
+    KeyStore.confirmCard(account, from, loginOf(card)).pipe(
+      Effect.as("confirmed"),
+      Effect.catch((error) => Effect.succeed(reason(error))),
+    );
+
+  return { ...first, session, make, confirm };
+});
 
 describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18", () => {
   layer(
@@ -648,6 +676,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             session,
             yield* cardFrom("rosa-card-226", 226, rosa.keys),
             loginOf(226),
+            { confirms: true },
           );
 
           const before = yield* signsIn;
@@ -793,6 +822,371 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             emailWrappers: ["juno-device", "juno-card-2"],
             emailSessions: 2,
             emailDue: [false, true],
+          });
+        }),
+    );
+    // S2 and S6 (every-way-to-lose-the-notebook.md): a new card retired the old one, and counted on
+    // the student's other devices, before the student had its code.
+    it.effect.each([
+      {
+        app: "this release",
+        account: "wolf",
+        fill: 20,
+        options: { confirms: true },
+        made: { cards: ["counts", "opens"], dead: 0, due: false },
+      },
+      {
+        app: "the release before",
+        account: "willi",
+        fill: 25,
+        options: {},
+        made: { cards: ["gone", "counts"], dead: 0, due: true },
+      },
+    ])(
+      "an email account's new card opens the notebook at once, and counts and retires the old one once confirmed, or at once from $app",
+      ({ account, fill, options, made }) =>
+        Effect.gen(function* () {
+          const student = yield* started(account, fill, true);
+          const [old, next] = [fill + 2, fill + 3];
+          const oldCard = yield* cardFrom(`${account}-card-${old}`, old, student.keys);
+          yield* KeyStore.addWrapper(account, student.session, oldCard, Option.none());
+
+          const now = Effect.gen(function* () {
+            return {
+              ...(yield* KeyStoreTesting.cardsOf(account, [old, next])),
+              due: yield* KeyStore.renewalDue(account),
+            };
+          });
+
+          const answer = yield* student.make(student.session, next, options);
+          const afterMaking = yield* now;
+          // The answer was lost, and the device sends the same card again.
+          const resent = afterMaking.due ? "added" : yield* student.make(student.session, next);
+
+          if (options.confirms === true) yield* student.confirm(student.session, next);
+
+          expect({
+            answer,
+            afterMaking,
+            resent,
+            after: yield* now,
+            // D60: an email account's card signs in nowhere.
+            signsIn: yield* CardLogins.signsIn(account),
+          }).toEqual({
+            answer: "added",
+            afterMaking: made,
+            resent: "added",
+            after: { cards: ["gone", "counts"], dead: 0, due: true },
+            signsIn: false,
+          });
+        }),
+    );
+
+    // S5: two devices show a new card each. Whichever the student confirms first is the card, and
+    // the other device hears that its own is gone. Never a card that counts and opens nothing.
+    it.effect.each([
+      { account: "arne", fill: 40, address: true, order: "B, then A" },
+      { account: "asta", fill: 45, address: true, order: "A, then B" },
+      { account: "ayla", fill: 50, address: true, order: "both at once" },
+      { account: "bela", fill: 55, address: false, order: "B, then A" },
+      { account: "bine", fill: 60, address: false, order: "A, then B" },
+      { account: "bodo", fill: 65, address: false, order: "both at once" },
+    ])(
+      "of two new cards the first confirmed stays, with an address: $address, confirmed $order",
+      ({ account, fill, address, order }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const student = yield* started(account, fill, address);
+          const laptop = yield* signedIn(account, 1);
+          const [a, b] = [fill + 2, fill + 3];
+          const made = [yield* student.make(student.session, a), yield* student.make(laptop, b)];
+          const before = yield* KeyStoreTesting.cardsOf(account, [a, b]);
+          // That look opened the notebook with both, which nobody did here.
+          yield* sql`update auth_account set used = null where "userId" = ${account}`;
+
+          const confirmA = student.confirm(student.session, a);
+          const confirmB = student.confirm(laptop, b);
+
+          const said =
+            order === "A, then B"
+              ? yield* Effect.all({ a: confirmA, b: confirmB }, { concurrency: 1 })
+              : yield* Effect.all(
+                  { b: confirmB, a: confirmA },
+                  { concurrency: order === "both at once" ? 2 : 1 },
+                );
+
+          const aWins = said.a === "confirmed";
+          const { cards, dead } = yield* KeyStoreTesting.cardsOf(account, [a, b]);
+
+          const signsIn = yield* Effect.forEach(
+            [a, b],
+            (card) => Effect.map(CardLogins.owner(loginOf(card)), Option.isSome),
+            { concurrency: 1 },
+          );
+
+          expect({
+            made,
+            before: before.cards,
+            said: Arr.sort([said.a, said.b], Order.String),
+            first: order === "both at once" || aWins === (order === "A, then B"),
+            cards,
+            dead,
+            signsIn,
+            sessions: (yield* KeyStoreTesting.sessions(account)).length,
+          }).toEqual({
+            made: ["added", "added"],
+            before: ["opens", "opens"],
+            said: ["confirmed", "unstaged"],
+            first: true,
+            cards: aWins ? ["counts", "gone"] : ["gone", "counts"],
+            dead: 0,
+            signsIn: address ? [false, false] : [aWins, !aWins],
+            // Nobody signed in with either card, so none of the student's devices is signed out.
+            sessions: 2,
+          });
+        }),
+    );
+
+    // An account without an address, whose first card signs in before the student says that they have
+    // it. Whoever photographed it uses a client that never confirms it, as only the app does.
+    it.effect.each([
+      { account: "ilse", fill: 85, used: "by nobody", ended: false },
+      { account: "imke", fill: 90, used: "to sign in", ended: true },
+      { account: "inga", fill: 95, used: "to open the notebook", ended: true },
+    ])(
+      "a second card after a first one used $used signs the other devices out: $ended",
+      ({ account, fill, used, ended }) =>
+        Effect.gen(function* () {
+          const student = yield* started(account, fill, false);
+          const [first, second] = [fill + 2, fill + 3];
+          yield* student.make(student.session, first);
+
+          const other =
+            used === "to sign in"
+              ? Option.getOrThrow(
+                  yield* CardLogins.signInWith(loginOf(first), () => signedIn(account, 1)),
+                )
+              : yield* signedIn(account, 1);
+
+          if (used === "to open the notebook") {
+            yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+          }
+
+          yield* KeyStore.addWrapper(
+            account,
+            other,
+            yield* KeyStoreTesting.device(`${account}-other`, fill + 4, student.keys),
+            Option.none(),
+          );
+          yield* student.make(student.session, second);
+          const said = yield* student.confirm(student.session, second);
+          const { wrappers } = yield* KeyStore.state(account, Option.some(student.session));
+
+          expect({
+            said,
+            sessions: yield* KeyStoreTesting.sessions(account),
+            due: yield* KeyStore.renewalDue(account),
+            // What the renewal seals to.
+            listed: wrappers.map(({ statement }) => statement.id),
+          }).toEqual({
+            said: "confirmed",
+            sessions: ended ? [student.session] : [student.session, other],
+            due: true,
+            listed: [
+              `${account}-device`,
+              ...(ended ? [] : [`${account}-other`]),
+              `${account}-card-${second}`,
+            ],
+          });
+        }),
+    );
+
+    it.effect(
+      "an app one release back replaces a card that waits on another device, which then hears so",
+      () =>
+        Effect.gen(function* () {
+          const vroni = yield* started("vroni", 70, true);
+          const laptop = yield* signedIn("vroni", 1);
+          yield* vroni.make(vroni.session, 72);
+          yield* vroni.make(laptop, 73, {});
+
+          expect({
+            said: yield* vroni.confirm(vroni.session, 72),
+            now: yield* KeyStoreTesting.cardsOf("vroni", [72, 73]),
+          }).toEqual({ said: "unstaged", now: { cards: ["gone", "counts"], dead: 0 } });
+        }),
+    );
+
+    // The phone was offline for longer than a sign-in stays fresh. "Not fresh" would leave its card
+    // waiting for good, and the student without a word.
+    it.effect("a card another one retired is refused as that, however old the sign-in", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const xenja = yield* started("xenja", 75, true);
+        const laptop = yield* signedIn("xenja", 1);
+        yield* xenja.make(xenja.session, 77);
+        yield* xenja.make(laptop, 78);
+        yield* xenja.confirm(laptop, 78);
+        yield* sql`delete from key_renewal where account_id = 'xenja'`;
+        yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${xenja.session}`;
+        const late = yield* cardFrom("xenja-card-77", 77, xenja.keys);
+
+        expect(
+          reason(
+            yield* Effect.flip(
+              KeyStore.addWrapper("xenja", xenja.session, late, Option.some(loginOf(77))),
+            ),
+          ),
+        ).toBe("statement");
+      }),
+    );
+
+    // Confirming retires the old card, as only a fresh sign-in may (ADR 0025, ADR 0043).
+    it.effect(
+      "a session older than ten minutes confirms only the card it made, and a fresh one any whose code it knows",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const wim = yield* started("wim", 80, true);
+          const laptop = yield* signedIn("wim", 30);
+          const tablet = yield* signedIn("wim", 2);
+          yield* wim.make(wim.session, 82);
+          const older = yield* wim.confirm(laptop, 82);
+          const wrongCode = yield* wim.confirm(tablet, 83);
+          const untouched = yield* KeyStoreTesting.cardsOf("wim", [82]);
+
+          // Writing the code down took longer than a fresh sign-in lasts.
+          yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${wim.session}`;
+          const own = yield* wim.confirm(wim.session, 82);
+
+          yield* wim.make(tablet, 84);
+          const another = yield* wim.confirm(wim.session, 84);
+          const fresh = yield* wim.confirm(yield* signedIn("wim", 1), 84);
+
+          expect({
+            older,
+            wrongCode,
+            untouched: untouched.cards,
+            own,
+            another,
+            fresh,
+            now: yield* KeyStoreTesting.cardsOf("wim", [82, 84]),
+          }).toEqual({
+            older: "Keys.NotFresh",
+            wrongCode: "unstaged",
+            untouched: ["opens"],
+            own: "confirmed",
+            another: "Keys.NotFresh",
+            fresh: "confirmed",
+            now: { cards: ["gone", "counts"], dead: 0 },
+          });
+        }),
+    );
+
+    // The card that stays once the address goes. The old one never signed in, so nobody else can
+    // have signed in with it, and the other devices stay signed in.
+    it.effect(
+      "a new card of an email account signs in once typed back, retires the old one and ends no session",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account("romy");
+          const romy = yield* firstDevice("romy", 250);
+          const session = yield* signedIn("romy", 0);
+          const laptop = yield* signedIn("romy", 30);
+
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              "romy",
+              romy.record,
+              Option.some({ wrapper: romy.device, session }),
+            ),
+          );
+          yield* KeyStore.newCard(
+            "romy",
+            session,
+            yield* cardFrom("romy-card-1", 251, romy.keys),
+            loginOf(251),
+          );
+
+          const now = Effect.gen(function* () {
+            const cards = yield* sql<{ readonly id: string }>`
+              select id from key_wrapper
+              where account_id = 'romy' and kind = ${Wrapper.kindByte.code}
+            `;
+
+            const sessions = yield* sql<{ readonly id: string }>`
+              select id from auth_session where "userId" = 'romy' order by id
+            `;
+
+            return {
+              opens: cards.map(({ id }) => id),
+              signsIn: yield* CardLogins.signsIn("romy"),
+              sessions: sessions.map(({ id }) => id),
+              due: yield* KeyStore.renewalDue("romy"),
+            };
+          });
+
+          const before = yield* now;
+
+          const answer = yield* KeyStore.newCard(
+            "romy",
+            session,
+            yield* cardFrom("romy-card-2", 252, romy.keys),
+            loginOf(252),
+            { confirms: true, signsIn: true },
+          );
+
+          const waiting = yield* now;
+          const ended = yield* KeyStore.confirmCard("romy", session, loginOf(252));
+          const both = [laptop, session].toSorted();
+
+          const confirmed = yield* now;
+
+          // Later, another account's student leaves such a card before typing it back, and
+          // "Notfallkarte erstellen" makes it count without a login. Then nothing waits any more.
+          yield* SchoolTesting.account("tina");
+          const tina = yield* firstDevice("tina", 260);
+          const tinas = yield* signedIn("tina", 0);
+
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              "tina",
+              tina.record,
+              Option.some({ wrapper: tina.device, session: tinas }),
+            ),
+          );
+
+          const left = yield* cardFrom("tina-card-1", 261, tina.keys);
+          yield* KeyStore.newCard("tina", tinas, left, loginOf(261), { signsIn: true });
+          const counts = yield* KeyStore.newCard("tina", tinas, left, loginOf(261));
+          const stillStaged = (yield* KeyStore.state("tina", Option.some(tinas))).staged.length;
+          yield* sql`delete from key_renewal where account_id = 'tina'`;
+
+          // The app that confirms leaves nothing staged either.
+          const next = yield* cardFrom("tina-card-2", 262, tina.keys);
+          yield* KeyStore.newCard("tina", tinas, next, loginOf(262), { signsIn: true });
+
+          const waits = yield* KeyStore.newCard("tina", tinas, next, loginOf(262), {
+            confirms: true,
+          });
+
+          expect({
+            before,
+            answer,
+            waiting,
+            ended,
+            confirmed,
+            counts: [counts, stillStaged],
+            waits: [waits, (yield* KeyStore.state("tina", Option.some(tinas))).staged.length],
+          }).toEqual({
+            before: { opens: ["romy-card-1"], signsIn: false, sessions: both, due: false },
+            answer: "staged",
+            waiting: before,
+            ended: [],
+            confirmed: { opens: ["romy-card-2"], signsIn: true, sessions: both, due: true },
+            counts: ["added", 0],
+            waits: ["added", 0],
           });
         }),
     );

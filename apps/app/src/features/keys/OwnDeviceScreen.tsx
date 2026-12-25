@@ -16,7 +16,7 @@ export const ownDevice =
  */
 export function OwnDeviceScreen() {
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       <AuthHeading>Weiter auf deinem Gerät</AuthHeading>
       <Lead>{ownDevice}</Lead>
       <View style={styles.signOut}>

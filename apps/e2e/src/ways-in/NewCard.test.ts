@@ -1,0 +1,496 @@
+import { describe, expect, layer } from "@effect/vitest";
+import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
+import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
+import { Wrapper } from "@stu/e2ee";
+import { Postgres18 } from "@stu/sync/testing";
+import * as Effect from "effect/Effect";
+import * as MutableRef from "effect/MutableRef";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import { AppServerTesting } from "../device/AppServerTesting.ts";
+
+type Device = Effect.Success<ReturnType<typeof AppServerTesting.device>>;
+
+/** A device of `account` that signed in `minutes` ago, online. */
+const signedIn = Effect.fnUntraced(function* (
+  account: string,
+  minutes: number,
+  options: AppServerTesting.Options = {},
+) {
+  const session = yield* KeyStoreTesting.signedIn(account, minutes);
+  const device = yield* AppServerTesting.device(account, session, options);
+  yield* device.online;
+
+  return device;
+});
+
+/** `signedIn`, whose key calls stop arriving while `offline` holds true. */
+const onAndOff = Effect.fnUntraced(function* (account: string, minutes: number) {
+  const offline = MutableRef.make(false);
+
+  const device = yield* signedIn(account, minutes, {
+    network: () => (MutableRef.get(offline) ? "loses the call" : "delivers"),
+  });
+
+  return { ...device, offline: (now: boolean) => Effect.sync(() => MutableRef.set(offline, now)) };
+});
+
+/** Starts the account's notebook on its first device, with one homework. */
+const written = Effect.fnUntraced(function* (account: string, first: Device) {
+  yield* first.run(NotebookKeys.settle);
+  yield* first.settled;
+
+  yield* first.write(
+    yield* AppServerTesting.decodeHomework({
+      notebook: `notebook-${account}`,
+      id: "7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55",
+      courseId: "MA23",
+      title: "Seite 42",
+      dueOn: "2027-01-11",
+    }),
+  );
+  yield* first.settled;
+});
+
+/** `written`, with the student's own passkey. */
+const started = Effect.fnUntraced(function* <D extends Device>(account: string, first: D) {
+  yield* written(account, first);
+  yield* AppServerTesting.passkeyRow(account, "own");
+  yield* first.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-own`, output));
+
+  return first;
+});
+
+const output = Redacted.make(new Uint8Array(32).fill(7));
+
+const withPasskey = (account: string) =>
+  NotebookKeys.usePasskey(`${account}-cred-own`, Option.some(output));
+
+const isProblem = Schema.is(NotebookKeys.Problem);
+
+/** `done`, or why the key step refused. */
+const outcome = <A, E, R>(step: Effect.Effect<A, E | NotebookKeys.Problem, R>) =>
+  step.pipe(
+    Effect.as<string>("done"),
+    Effect.catchIf(isProblem, ({ reason }) => Effect.succeed<string>(reason)),
+  );
+
+/** What the card opens on another new device. */
+const opensElsewhere = Effect.fnUntraced(function* (
+  account: string,
+  minutes: number,
+  card: NotebookKeys.NewCard,
+) {
+  const device = yield* signedIn(account, minutes);
+  const code = Redacted.value(card.text);
+  const said = yield* device.run(outcome(NotebookKeys.unlockWithCode(code)));
+
+  if (said === "done") yield* device.settled;
+
+  return { said, homework: yield* device.homework };
+});
+
+const opened = { said: "done", homework: ["Seite 42"] };
+const closed = { said: "no-match", homework: [] };
+
+/** Whether "Geräte und Schlüssel" counts a Notfallkarte on the device. */
+const countsCard = (device: Device) =>
+  Effect.map(device.run(NotebookKeys.summary), NotebookKeys.holdsCard);
+
+/** What the card step shows on the device: a code to keep, that another card counts, or nothing. */
+const cardStep = (device: Device) =>
+  Effect.map(
+    device.run(NotebookKeys.pendingCard),
+    Option.match({
+      onNone: () => "nothing",
+      onSome: (card) =>
+        NotebookKeys.inCardStep(card) ? (card.replaced ? "replaced" : "the code") : "nothing",
+    }),
+  );
+
+describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () => {
+  layer(AppServerTesting.server, { excludeTestServices: true })((it) => {
+    // S2: the server had retired the old card, and the new code was in the tab's memory only.
+    it.effect("on a public computer whose answer got lost leaves the old card opening", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("pia");
+        const phone = yield* started("pia", yield* signedIn("pia", 1));
+        const old = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        const library = yield* signedIn("pia", 0, {
+          publicComputer: true,
+          network: (body) => (body.includes("Keys.newCard") ? "loses the answer" : "delivers"),
+        });
+
+        yield* library.run(NotebookKeys.unlockWithCode(Redacted.value(old.text)));
+        const said = yield* library.run(outcome(NotebookKeys.replaceCard));
+
+        // The tab closes.
+        expect({ said, old: yield* opensElsewhere("pia", 3, old) }).toEqual({
+          said: "offline",
+          old: opened,
+        });
+      }),
+    );
+
+    // S5: "Fertig" went through on the phone, and the student filed a dead card.
+    it.effect.each([
+      { account: "uli", first: "laptop" },
+      { account: "uta", first: "phone" },
+    ])(
+      "opens the notebook only if its device was the first to confirm: the $first was",
+      ({ account, first }) =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student(account);
+          const phone = yield* started(account, yield* signedIn(account, 5));
+          const laptop = yield* signedIn(account, 0);
+          yield* laptop.run(withPasskey(account));
+          yield* laptop.settled;
+          const onPhone = yield* phone.run(NotebookKeys.replaceCard);
+          const onLaptop = yield* laptop.run(NotebookKeys.replaceCard);
+          const order = first === "phone" ? [phone, laptop] : [laptop, phone];
+
+          for (const device of order) yield* device.run(NotebookKeys.cardSaved);
+
+          const wins = { opens: opened, says: "nothing" };
+          const loses = { opens: closed, says: "replaced" };
+
+          expect({
+            phone: {
+              opens: yield* opensElsewhere(account, 3, onPhone),
+              says: yield* cardStep(phone),
+            },
+            laptop: {
+              opens: yield* opensElsewhere(account, 4, onLaptop),
+              says: yield* cardStep(laptop),
+            },
+          }).toEqual(
+            first === "phone" ? { phone: wins, laptop: loses } : { phone: loses, laptop: wins },
+          );
+        }),
+    );
+
+    // S6: the first start showed the code, the student closed the app, and the laptop said
+    // "Abgesichert".
+    it.effect("counts on another device once its code was typed somewhere, not before", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("vic");
+        const phone = yield* started("vic", yield* signedIn("vic", 5));
+        const card = yield* phone.run(NotebookKeys.firstCard);
+        const laptop = yield* signedIn("vic", 0);
+        yield* laptop.run(withPasskey("vic"));
+        yield* laptop.settled;
+        const shown = yield* countsCard(laptop);
+        // The student had written it down, and types it on a new phone.
+        const typed = yield* opensElsewhere("vic", 3, card);
+
+        expect({ shown, typed, after: yield* countsCard(laptop) }).toEqual({
+          shown: false,
+          typed: opened,
+          after: true,
+        });
+      }),
+    );
+
+    // The second time the server knows no waiting card by this code any more, which reads like a card
+    // another one replaced. The same goes for a device that typed the code a moment earlier.
+    it.effect("stays the student's when their word reaches the server twice", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("ada");
+
+        const phone = yield* started(
+          "ada",
+          yield* signedIn("ada", 5, {
+            network: (body) => (body.includes("Keys.confirmCard") ? "delivers twice" : "delivers"),
+          }),
+        );
+
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({ says: yield* cardStep(phone), counts: yield* countsCard(phone) }).toEqual({
+          says: "nothing",
+          counts: true,
+        });
+      }),
+    );
+
+    // The answer to "Notfallkarte erstellen" was lost, the key step found the card on the server, and
+    // the student pressed again: a second card would leave the first one with nobody to show it.
+    it.effect("is the same one when the student asks again after a lost answer", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("bea");
+        const lost = MutableRef.make(false);
+
+        const phone = yield* started(
+          "bea",
+          yield* signedIn("bea", 5, {
+            network: (body) =>
+              body.includes("Keys.newCard") && !MutableRef.getAndSet(lost, true)
+                ? "loses the answer"
+                : "delivers",
+          }),
+        );
+
+        const first = yield* phone.run(outcome(NotebookKeys.replaceCard));
+        yield* phone.run(NotebookKeys.settle);
+        const again = yield* phone.run(NotebookKeys.replaceCard);
+
+        const cards = yield* sql`
+          select 1 from key_wrapper where account_id = 'bea' and kind = ${Wrapper.kindByte.code}
+        `;
+
+        expect({
+          first,
+          cards: cards.length,
+          again: yield* opensElsewhere("bea", 3, again),
+        }).toEqual({
+          first: "offline",
+          cards: 1,
+          again: opened,
+        });
+      }),
+    );
+
+    // The student left the new code without a press. A card that counts by now, as they typed it
+    // elsewhere, is the one they want replaced; one they removed is gone.
+    it.effect.each([
+      { account: "enya", since: "typed elsewhere" },
+      { account: "erna", since: "removed" },
+    ])("is a new one after the last was $since", ({ account, since }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student(account);
+        const phone = yield* started(account, yield* signedIn(account, 5));
+        const last = yield* phone.run(NotebookKeys.replaceCard);
+
+        if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
+        else yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+
+        yield* phone.run(NotebookKeys.settle);
+        const next = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({
+          another: Redacted.value(next.text) !== Redacted.value(last.text),
+          next: yield* opensElsewhere(account, 4, next),
+          last: yield* opensElsewhere(account, 2, last),
+        }).toEqual({ another: true, next: opened, last: closed });
+      }),
+    );
+
+    // The laptop's card retired the phone's, which also made a renewal due. The phone meets both.
+    it.effect("comes at once where another device's card replaced the last one", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("fee");
+        const phone = yield* started("fee", yield* signedIn("fee", 5));
+        const laptop = yield* signedIn("fee", 0);
+        yield* laptop.run(withPasskey("fee"));
+        yield* laptop.settled;
+        yield* phone.settled;
+        yield* laptop.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.settled;
+        yield* phone.settled;
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.cardSaved);
+
+        expect(yield* phone.run(outcome(NotebookKeys.replaceCard))).toBe("done");
+      }),
+    );
+
+    // The device stays online, so nothing would start its key status again.
+    it.effect("whose press met a busy server counts with the next round of the key upkeep", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("cleo");
+        const busy = MutableRef.make(true);
+
+        const phone = yield* started(
+          "cleo",
+          yield* signedIn("cleo", 5, {
+            network: (body) =>
+              body.includes("Keys.confirmCard") && MutableRef.get(busy)
+                ? "loses the call"
+                : "delivers",
+          }),
+        );
+
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+        const goesOn = yield* phone.run(NotebookKeys.upkeep(() => Effect.void));
+        const before = yield* countsCard(phone);
+        MutableRef.set(busy, false);
+        const more = yield* phone.run(NotebookKeys.upkeep(() => Effect.void));
+
+        expect({ goesOn, before, more, after: yield* countsCard(phone) }).toEqual({
+          goesOn: true,
+          before: false,
+          more: false,
+          after: true,
+        });
+      }),
+    );
+
+    // A password reset elsewhere ended the session that made the card, and the new one is no longer
+    // fresh when the student presses.
+    it.effect("whose press needs a fresh sign-in says so, and counts after one", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("dora");
+        const phone = yield* started("dora", yield* signedIn("dora", 5));
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* sql`delete from auth_session where id = 'dora-5'`;
+        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 60));
+        yield* phone.settled;
+        yield* phone.run(NotebookKeys.cardSaved);
+        const heard = MutableRef.make(Option.none<NotebookKeys.Reason>());
+
+        yield* phone.run(
+          NotebookKeys.upkeep((_, card) =>
+            Effect.sync(() => {
+              if (card !== undefined) MutableRef.set(heard, card);
+            }),
+          ),
+        );
+
+        const why = MutableRef.get(heard);
+        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 0));
+        yield* phone.run(NotebookKeys.settle);
+
+        expect({ why, after: yield* countsCard(phone), step: yield* cardStep(phone) }).toEqual({
+          why: Option.some("not-fresh"),
+          after: true,
+          step: "nothing",
+        });
+      }),
+    );
+
+    // S3: each device counted the other as a way back, so both signed out without a word. The other
+    // one may also be an installation that is long gone.
+    it.effect("is offered at sign-out where only other devices open the notebook", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("zoe");
+        const phone = yield* started("zoe", yield* signedIn("zoe", 5));
+        const laptop = yield* signedIn("zoe", 0);
+        yield* laptop.run(withPasskey("zoe"));
+        yield* laptop.settled;
+
+        const both = Effect.all(
+          [phone.run(NotebookKeys.atSignOut), laptop.run(NotebookKeys.atSignOut)],
+          { concurrency: 2 },
+        );
+
+        const withThePasskey = yield* both;
+        // The student removed it.
+        yield* sql`
+          delete from key_wrapper where account_id = 'zoe' and kind = ${Wrapper.kindByte.prf}
+        `;
+        const devicesOnly = yield* both;
+        // A code nobody confirmed is no way back either.
+        yield* laptop.run(NotebookKeys.replaceCard);
+        const waiting = yield* both;
+        yield* laptop.run(NotebookKeys.cardSaved);
+
+        expect({ withThePasskey, devicesOnly, waiting, confirmed: yield* both }).toEqual({
+          withThePasskey: ["kept", "kept"],
+          devicesOnly: ["devices", "devices"],
+          waiting: ["devices", "devices"],
+          confirmed: ["kept", "kept"],
+        });
+      }),
+    );
+
+    // The trap: a student with one device, no passkey and a forgotten password. "Kurz bestätigen"
+    // wanted the password, and "Passwort vergessen?" came only after signing out, which took the key.
+    it.effect("can be made on the only device right after a password reset", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("yara");
+        const phone = yield* signedIn("yara", 30);
+        yield* written("yara", phone);
+        const stale = yield* phone.run(outcome(NotebookKeys.replaceCard));
+
+        // What Better Auth and `onPasswordReset` do, then the sign-in with the new password.
+        yield* sql.withTransaction(
+          Effect.andThen(
+            sql`delete from auth_session where "userId" = 'yara'`,
+            KeyStore.authSteps.removed("yara"),
+          ),
+        );
+        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("yara", 0));
+        yield* phone.run(NotebookKeys.settle);
+
+        const card = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({
+          stale,
+          here: yield* phone.homework,
+          elsewhere: yield* opensElsewhere("yara", 3, card),
+        }).toEqual({ stale: "not-fresh", here: ["Seite 42"], elsewhere: opened });
+      }),
+    );
+
+    it.effect("whose press found no connection lets the student go on, and counts later", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("wim");
+        const phone = yield* started("wim", yield* onAndOff("wim", 5));
+        const laptop = yield* signedIn("wim", 0);
+        yield* laptop.run(withPasskey("wim"));
+        yield* phone.run(NotebookKeys.firstCard);
+        yield* phone.offline(true);
+        yield* phone.run(NotebookKeys.cardSaved);
+        const offline = { step: yield* cardStep(phone), counts: yield* countsCard(laptop) };
+        yield* phone.offline(false);
+        yield* phone.run(NotebookKeys.settle);
+
+        expect({
+          offline,
+          online: { step: yield* cardStep(phone), counts: yield* countsCard(laptop) },
+          kept: Option.isSome(yield* phone.run(NotebookKeys.pendingCard)),
+        }).toEqual({
+          offline: { step: "nothing", counts: false },
+          online: { step: "nothing", counts: true },
+          kept: false,
+        });
+      }),
+    );
+
+    it.effect(
+      "whose press came too late says so once the device is back, until the student read it",
+      () =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student("xenia");
+          const phone = yield* started("xenia", yield* onAndOff("xenia", 5));
+          const laptop = yield* signedIn("xenia", 0);
+          yield* laptop.run(withPasskey("xenia"));
+          yield* laptop.settled;
+          const late = yield* phone.run(NotebookKeys.replaceCard);
+          yield* phone.offline(true);
+          yield* phone.run(NotebookKeys.cardSaved);
+          yield* laptop.run(NotebookKeys.replaceCard);
+          yield* laptop.run(NotebookKeys.cardSaved);
+          yield* phone.offline(false);
+          yield* phone.run(NotebookKeys.settle);
+          // A restart changes nothing about it.
+          yield* phone.run(NotebookKeys.settle);
+          const says = yield* cardStep(phone);
+          const held = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
+          yield* phone.run(NotebookKeys.leaveCard(held.code));
+
+          expect({
+            says,
+            late: yield* opensElsewhere("xenia", 3, late),
+            left: yield* cardStep(phone),
+          }).toEqual({ says: "replaced", late: closed, left: "nothing" });
+        }),
+    );
+  });
+});

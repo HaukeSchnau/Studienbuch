@@ -81,6 +81,9 @@ export const onlyDevices = AccountState.memory(false);
  */
 export const signInProblem = AccountState.memory(Option.none<NotebookKeys.Reason>());
 
+/** Why the server hasn't taken the card the device holds yet, as the last key step heard it. */
+export const cardProblem = AccountState.memory(Option.none<NotebookKeys.Reason>());
+
 const ofAccount =
   (accountId: string) =>
   <A extends { readonly accountId: string }>(offered: Option.Option<A>) =>
@@ -177,6 +180,8 @@ export const status = Atom.family((accountId: string) =>
           ? NotebookKeys.Status.Unanswered({ why: why.value })
           : found;
 
+      get.set(cardProblem, settled.card);
+
       // A card signed in, so an older passkey that still waited here isn't to blame.
       const problem = Option.firstSomeOf(
         Option.isSome(card)
@@ -243,10 +248,13 @@ export const reconciled = Atom.family((accountId: string) =>
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
       // What a try sent, such as this device's own wrapper, shows on "Geräte und Schlüssel".
-      const flag = (found: NotebookKeys.Reconciled) =>
+      const flag = (found: NotebookKeys.Reconciled, card?: Option.Option<NotebookKeys.Reason>) =>
         Effect.sync(() => {
           get.set(stands, found);
+
+          if (card !== undefined) get.set(cardProblem, card);
           get.registry.refresh(summary(accountId));
+          get.registry.refresh(pendingCard(accountId));
         });
 
       const count = (state: Keys.State) =>
@@ -449,6 +457,12 @@ export const unlockWithCode = Atom.family((accountId: string) =>
   ),
 );
 
+/** The passkey the student used in a prompt. */
+export interface UsedPasskey {
+  readonly credentialId: string;
+  readonly can: NewPasskey;
+}
+
 /**
  * A passkey prompt, which also signs in again, and its PRF output: "Mit Passkey" on a locked
  * device, which fails when the passkey can't open the notebook. Answers which one it was.
@@ -509,19 +523,92 @@ export const withPassword = Atom.family((accountId: string) =>
   ),
 );
 
-/** How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked when it shows. */
-export const waysIn = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
+/**
+ * "Passwort vergessen?" on this signed-in device: mails a code to the account's own address, and
+ * answers it. The student types none, as a reset of another account would change its password.
+ */
+export const requestPasswordReset = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
-      const api = yield* AuthApi.Service;
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
       if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-      return yield* api.waysIn(token.value);
+      const address = yield* Account.ownAddress(token.value).pipe(
+        // The server knows no session by the token, or the address went on another device.
+        Effect.flatMap(
+          Effect.fromOption(() => NotebookKeys.Problem.make({ reason: "signed-out" })),
+        ),
+      );
+
+      yield* Account.requestPasswordReset(address);
+
+      return address;
     }),
   ),
+);
+
+/** `AccountState.resetPassword` on this signed-in device, whose sign-in after it keeps its choice. */
+export const resetPassword = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly email: string;
+    readonly code: string;
+    readonly password: string;
+  }>()(
+    ({ email, code, password }, get) =>
+      Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+        Account.attempt(Account.resetPassword(email, code, password, publicComputer)),
+      ).pipe(Effect.ensuring(refresh(accountId, get))),
+    oneAttempt,
+  ),
+);
+
+/** `AccountState.signInAfterReset` on this signed-in device. */
+export const signInAfterReset = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{ readonly email: string; readonly password: string }>()(
+    ({ email, password }, get) =>
+      Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+        Account.attempt(Account.signInAfterReset(email, password, publicComputer)),
+      ).pipe(Effect.ensuring(refresh(accountId, get))),
+    oneAttempt,
+  ),
+);
+
+/**
+ * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ */
+export const newPasswordUntil = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Effect.andThen(
+      get.result(status(accountId)),
+      Effect.flatMap(KeyServer.Service, (server) => server.state),
+    ).pipe(
+      Effect.zipWith(DateTime.now, ({ newPasswordUntil: until }, now) =>
+        until === null ? Option.none() : Option.some({ until, now }),
+      ),
+    ),
+  ),
+);
+
+/**
+ * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
+ * between two of them may have given the account's card its login.
+ */
+export const waysIn = Atom.family((accountId: string) =>
+  runtime(accountId)
+    .atom(
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const api = yield* AuthApi.Service;
+        const token = Option.flatMap(yield* store.current, (signed) => signed.token);
+
+        if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
+
+        return yield* api.waysIn(token.value);
+      }),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**
@@ -532,6 +619,16 @@ export const waysIn = Atom.family((accountId: string) =>
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
     NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+  ),
+);
+
+/**
+ * The new card before the account's address goes (`NotebookKeys.replaceCardToSignIn`), as
+ * `createRecoveryCode`.
+ */
+export const createSignInCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -611,8 +708,11 @@ export const saveCard = Atom.family((accountId: string) =>
               )
             : settled;
 
-        if (Option.isSome(again.card)) {
-          return yield* NotebookKeys.Problem.make({ reason: again.card.value });
+        // Without an answer the student goes on, and the device sends their word later (`cardSaved`).
+        const refused = Option.filter(again.card, (reason) => !NotebookKeys.isUnanswered(reason));
+
+        if (Option.isSome(refused)) {
+          return yield* NotebookKeys.Problem.make({ reason: refused.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -667,7 +767,15 @@ export const readBack = Atom.family((accountId: string) =>
           return yield* NotebookKeys.Problem.make({ reason: "not-this-card" });
         }
 
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        // The device compared the code itself, so without a connection the student goes on.
+        yield* Account.attempt(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        ).pipe(
+          Effect.catchTags({
+            "Account.Problem": (problem) =>
+              problem.reason === "offline" ? Effect.void : Effect.fail(problem),
+          }),
+        );
         yield* NotebookKeys.cardSaved;
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
@@ -675,7 +783,7 @@ export const readBack = Atom.family((accountId: string) =>
 );
 
 /**
- * The read-back of a new card on "Geräte und Schlüssel" for an account without an address: only now
+ * The read-back of a new card on "Geräte und Schlüssel" for an account whose card signs in: only now
  * does it count (`NotebookKeys.confirmCard`).
  */
 export const confirmCard = Atom.family((accountId: string) =>
@@ -725,11 +833,12 @@ export const addPasskey = Atom.family((accountId: string) =>
   ),
 );
 
-/** "Als PDF sichern": the card's text as a PDF made on the device, dated today (`PdfFile.save`). */
-export const cardPdf = Logging.runtime.fn((text: Redacted.Redacted, get) =>
-  Effect.flatMap(DateTime.now, (now) =>
-    PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now))),
-  ),
+/** "Als PDF sichern": the card as a PDF made on the device, dated today (`PdfFile.save`). */
+export const cardPdf = Logging.runtime.fn(
+  ({ text, signsIn }: { readonly text: Redacted.Redacted; readonly signsIn: boolean }, get) =>
+    Effect.flatMap(DateTime.now, (now) =>
+      PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now), signsIn)),
+    ),
 );
 
 const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailable.make());

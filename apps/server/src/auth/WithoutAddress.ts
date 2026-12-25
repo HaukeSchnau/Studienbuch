@@ -295,7 +295,7 @@ export const plugin = (callbacks: Callbacks) => {
     (ctx) =>
       run(
         Effect.flatMap(
-          CardLogins.signingIn(ctx.body.login, (account) => signIn(ctx, account)),
+          CardLogins.signInWith(ctx.body.login, (account) => signIn(ctx, account)),
           Option.match({
             onNone: () => Requests.refused("UNAUTHORIZED", unknownCard),
             onSome: Effect.succeed,

@@ -1,12 +1,10 @@
-import { Press } from "@stu/ui/Press";
-import { Icon } from "@stu/ui/Icon";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
-import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import {
   Platform,
@@ -20,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { PageBar, type PageBarProps } from "./PageBar.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
@@ -106,8 +105,6 @@ export function HeroScreen({
   const { color } = Theme.useTheme();
   const wave = day !== undefined;
   const router = useRouter();
-  const navigation = useNavigation();
-  const route = useRoute();
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
   const overCanvas = !wave || cover.overCanvas;
@@ -118,28 +115,9 @@ export function HeroScreen({
   const wide = window.width >= Tokens.layout.wideBreakpoint;
   const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
-  const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
-
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
-      {/* iOS's header has a back button only above another screen of the same stack, so the
-          first screen of a group, as Geräte und Schlüssel above the tabs, brings its own. */}
-      {back !== undefined && bar === undefined && Platform.OS === "ios" && firstInStack ? (
-        <Stack.Screen
-          options={{
-            headerLeft: () => (
-              <Press
-                accessibilityRole="button"
-                accessibilityLabel="Zurück"
-                hitSlop={12}
-                onPress={() => Navigate.back(router, back)}
-              >
-                <Icon name="back" color={color.accent} size={28} />
-              </Press>
-            ),
-          }}
-        />
-      ) : null}
+      {back === undefined || bar !== undefined ? null : <HeaderBack to={back} />}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}

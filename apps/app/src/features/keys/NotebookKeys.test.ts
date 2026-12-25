@@ -280,7 +280,12 @@ describe("NotebookKeys", () => {
       [AsyncResult.initial(), none, false, none],
       [AsyncResult.initial(true), none, false, none],
       [AsyncResult.success(unlocked), Option.some(true), false, none],
-      [AsyncResult.success(NotebookKeys.Status.Locked()), Option.some(false), true, none],
+      [
+        AsyncResult.success(NotebookKeys.Status.Locked({ opens: Option.none() })),
+        Option.some(false),
+        true,
+        none,
+      ],
       [AsyncResult.success(NotebookKeys.Status.NotHere()), Option.some(false), true, none],
       [AsyncResult.success(busy), Option.some(false), false, Option.some("busy")],
       [AsyncResult.fail(refused), Option.some(false), false, Option.some("not-stored")],
@@ -568,7 +573,14 @@ describe("NotebookKeys", () => {
         const card = yield* text.pipe(Redacted.value, NotebookKeys.typedCard);
         const opened = (yield* own.run(typed(card))).status;
 
-        const unsaved = { code, text, endsAtSaved: false, unsaved: true, replacing: false };
+        const unsaved = {
+          code,
+          text,
+          endsAtSaved: false,
+          unsaved: true,
+          replacing: false,
+          replaced: false,
+        };
 
         assert.deepStrictEqual(
           {
@@ -964,7 +976,7 @@ describe("NotebookKeys", () => {
           withCard: "kept",
           cardLost: "lost",
           locked: "kept",
-          twoDevices: "kept",
+          twoDevices: "devices",
           securedBy: "devices",
           demoAccount: "kept",
           tabletStatus: "Unanswered",
@@ -1188,7 +1200,7 @@ describe("NotebookKeys", () => {
   // QA 12.12. (e), F1: an operator's lock ends every session. The device that signs in with the
   // card second holds the generation the first one renewed past, and no seal of its own reaches it.
   it.effect(
-    "a card sign-in on a device behind a renewal elsewhere opens the newest key with that card",
+    "on a device behind a renewal elsewhere a card opens the newest key, and one the student confirms there still counts",
     () =>
       Effect.gen(function* () {
         const server = yield* fakeServer;
@@ -1201,31 +1213,43 @@ describe("NotebookKeys", () => {
         yield* laptop.run(NotebookKeys.unlockWithCode(text));
         yield* laptop.run(NotebookKeys.reconcile);
 
-        const { wrappers } = yield* Ref.get(server.stored);
+        const renewedOnTheLaptop = Effect.gen(function* () {
+          const { wrappers } = yield* Ref.get(server.stored);
 
-        yield* Ref.set(
-          server.unbound,
-          wrappers.flatMap(({ statement }) =>
-            statement.kind === Wrapper.kindByte.device ? [statement.id] : [],
-          ),
-        );
+          yield* Ref.set(
+            server.unbound,
+            wrappers.flatMap(({ statement }) =>
+              statement.kind === Wrapper.kindByte.device ? [statement.id] : [],
+            ),
+          );
 
-        yield* Ref.set(server.due, true);
+          yield* Ref.set(server.due, true);
 
-        for (const each of [laptop, phone]) {
-          yield* Ref.set(each.serverSession, yield* server.signIn);
-        }
+          for (const each of [laptop, phone]) {
+            yield* Ref.set(each.serverSession, yield* server.signIn);
+          }
 
-        yield* laptop.run(typed(code));
-        yield* laptop.run(NotebookKeys.reconcile);
+          yield* laptop.run(typed(code));
+          yield* laptop.run(NotebookKeys.reconcile);
+        });
+
+        yield* renewedOnTheLaptop;
         const settled = yield* phone.run(typed(code));
         const stands = yield* phone.run(NotebookKeys.reconcile);
         const { records } = yield* Ref.get(server.stored);
         const newest = records.at(-1);
         const last = (yield* Ref.get(phone.unlocked)).at(-1);
+        // The phone shows a new card, and the laptop renews once more before the press.
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* renewedOnTheLaptop;
+        const waiting = (yield* Ref.get(server.unconfirmed)).size;
+        yield* phone.run(NotebookKeys.cardSaved);
 
         assert.deepStrictEqual(
           {
+            waiting,
+            confirmed: (yield* Ref.get(server.unconfirmed)).size === 0,
+            pressed: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
             generations: records.map((record) => record.generation),
             status: settled.status._tag,
             card: settled.card,
@@ -1234,6 +1258,9 @@ describe("NotebookKeys", () => {
             stands,
           },
           {
+            waiting: 1,
+            confirmed: true,
+            pressed: true,
             generations: [0, 1],
             status: "Unlocked",
             card: Option.none(),
@@ -1354,7 +1381,7 @@ describe("NotebookKeys", () => {
         const answered = yield* Fiber.join(reconciling);
         // The server lists the wrapper as the laptop's own now, so the next round sends nothing.
         yield* laptop.run(NotebookKeys.reconcile);
-        const sends = (yield* Ref.get(server.logins)).length;
+        const sends = (yield* Ref.get(server.logins)).filter(Option.isNone).length;
 
         yield* Ref.set(server.due, true);
         yield* phone.run(NotebookKeys.reconcile);
@@ -1605,7 +1632,7 @@ describe("NotebookKeys", () => {
       );
 
       yield* Ref.set(server.stored, { records: [record0, record1], wrappers: renewed });
-      const stale = yield* reasonOf(phone.run(createCard));
+      const stale = yield* reasonOf(phone.run(NotebookKeys.summary));
       yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
       const latest = (yield* Ref.get(phone.unlocked)).at(-1);
 
@@ -1781,6 +1808,48 @@ describe("NotebookKeys", () => {
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  it.effect("a locked notebook names only the ways in that open it", () =>
+    Effect.gen(function* () {
+      const says = (
+        phone: Effect.Success<ReturnType<typeof device>>,
+        refused = Option.none<NotebookKeys.Reason>(),
+      ) =>
+        Effect.map(phone.run(NotebookKeys.status), (now) =>
+          NotebookKeys.lockedSentence(AsyncResult.success(now), refused),
+        );
+
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      const laptop = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      const none = yield* says(laptop);
+      const output = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+      yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
+      const passkey = yield* says(laptop);
+      const refused = yield* says(laptop, Option.some("passkey-no-match"));
+      yield* phone.run(createCard);
+
+      assert.deepStrictEqual(
+        {
+          none: /Passkey|deiner Notfallkarte/u.test(none),
+          noneHelps: none.includes("erstell dort eine Notfallkarte"),
+          passkey,
+          refused: refused === none,
+          both: yield* says(laptop),
+          afterRefusal: yield* says(laptop, Option.some("passkey-no-match")),
+        },
+        {
+          none: false,
+          noneHelps: true,
+          passkey: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey.",
+          refused: true,
+          both: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
+          afterRefusal: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deiner Notfallkarte.",
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // A new card retires the old one once the server holds it. For an account without an address
   // the new one is then the only way in, so a lost answer and a restart must not lose it.
   it.effect(
@@ -1868,7 +1937,7 @@ describe("NotebookKeys", () => {
   // QA P7: a card-only account's new card retired the old one before the student had typed it
   // back once.
   it.effect(
-    "a new card of an account without an address counts only once typed back, and an email account's at once",
+    "a new card of an account without an address counts only once typed back, and an email account's opens beside the old one until the student has it",
     () =>
       Effect.gen(function* () {
         const made = (address: boolean) =>
@@ -1968,8 +2037,11 @@ describe("NotebookKeys", () => {
           {
             email: {
               readBack: email.made.readBack,
-              codes: yield* email.codes,
-              oldOpens: yield* email.oldOpens,
+              made: { codes: yield* email.codes, oldOpens: yield* email.oldOpens },
+              saved: yield* Effect.andThen(
+                email.phone.run(NotebookKeys.cardSaved),
+                Effect.all({ codes: email.codes, oldOpens: email.oldOpens }, { concurrency: 1 }),
+              ),
             },
             readBack: pia.made.readBack,
             staged: { ...staged, login: Option.isSome(staged.login) },
@@ -1990,7 +2062,11 @@ describe("NotebookKeys", () => {
             },
           },
           {
-            email: { readBack: false, codes: 1, oldOpens: "no-match" },
+            email: {
+              readBack: false,
+              made: { codes: 2, oldOpens: "opens" },
+              saved: { codes: 1, oldOpens: "no-match" },
+            },
             readBack: true,
             staged: {
               codes: 1,
@@ -2038,10 +2114,11 @@ describe("NotebookKeys", () => {
       const login = yield* loginNow;
       const pending = Option.isNone(yield* phone.run(NotebookKeys.pendingCard));
 
-      // An account that has an address by now takes the card staged again at once.
+      // Another account's card no longer signs in by now. The one typed back still will.
       const next = yield* phone.run(NotebookKeys.replaceCard);
       const staged = yield* Ref.get(server.staged);
       const nextId = Option.map(staged, ({ wrapper }) => wrapper.statement.id);
+      const nextLogin = Option.map(staged, (card) => card.login);
 
       yield* Ref.set(server.staged, Option.none());
       yield* Ref.set(server.cardOnly, false);
@@ -2059,6 +2136,7 @@ describe("NotebookKeys", () => {
           pending,
           withAddress: cards,
           withAddressPending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
+          withAddressLogin: yield* Ref.get(server.cardLogin),
         },
         {
           stale: "not-staged",
@@ -2067,14 +2145,66 @@ describe("NotebookKeys", () => {
           pending: true,
           withAddress: Option.toArray(nextId),
           withAddressPending: true,
+          withAddressLogin: nextLogin,
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // Before an email account's address goes. A card the server took without a login, as one whose
+  // answer was lost, would sign in nowhere afterwards, so it makes way for one that does.
+  it.effect(
+    "an email account's card that shall sign in waits for its read-back, and gets a login",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+
+        const cards = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+          wrappers
+            .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+            .map(({ statement }) => statement.id),
+        );
+
+        yield* Ref.set(server.loseAnswer, true);
+        const lost = yield* reasonOf(phone.run(NotebookKeys.replaceCard));
+        const before = yield* cards;
+
+        const made = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        const waiting = { cards: yield* cards, login: yield* Ref.get(server.cardLogin) };
+        // The student left and came back: the same card shows again.
+        const again = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        const staged = yield* Ref.get(server.staged);
+
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+
+        assert.deepStrictEqual(
+          {
+            lost,
+            readBack: made.readBack,
+            waiting,
+            same: Redacted.value(again.text) === Redacted.value(made.text),
+            confirmed: { cards: yield* cards, login: yield* Ref.get(server.cardLogin) },
+          },
+          {
+            lost: "offline",
+            readBack: true,
+            waiting: { cards: before, login: Option.none() },
+            same: true,
+            confirmed: {
+              cards: Option.toArray(Option.map(staged, ({ wrapper }) => wrapper.statement.id)),
+              login: Option.map(staged, ({ login }) => login),
+            },
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // Another device made a new card while this one still showed the old one, or held it to send.
   it.effect(
-    "a card a newer one retired stops its work here: the card step says so, a saved one goes",
+    "a card another one retired stops its work here, and the card step says so, also for one the student has",
     () =>
       Effect.gen(function* () {
         const server = yield* fakeServer;
@@ -2102,7 +2232,7 @@ describe("NotebookKeys", () => {
         yield* phone.run(NotebookKeys.leaveCard(first));
 
         const saved = (yield* tablet.run(NotebookKeys.settle)).card;
-        const again = (yield* tablet.run(NotebookKeys.settle)).card;
+        const again = Option.isSome((yield* tablet.run(NotebookKeys.settle)).card);
 
         assert.deepStrictEqual(
           {
@@ -2111,15 +2241,18 @@ describe("NotebookKeys", () => {
             afterWeiter: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
             saved,
             again,
-            tabletKeeps: Option.isNone(yield* tablet.run(NotebookKeys.pendingCard)),
+            tabletSays: Option.map(
+              yield* tablet.run(NotebookKeys.pendingCard),
+              (card) => card.replaced && NotebookKeys.inCardStep(card),
+            ),
           },
           {
             unsaved: Option.some("no-match"),
             keptForTheStep: true,
             afterWeiter: true,
             saved: Option.some("no-match"),
-            again: Option.none(),
-            tabletKeeps: true,
+            again: false,
+            tabletSays: Option.some(true),
           },
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

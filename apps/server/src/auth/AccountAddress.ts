@@ -46,6 +46,14 @@ export interface Callbacks {
   };
   /** Where a mail sends whoever didn't ask for the change. */
   readonly impressum: string;
+  /** What opens the account's notebook besides its devices (`Auth.KeySteps`). */
+  readonly openedBy: (
+    account: string,
+  ) => Effect.Effect<
+    { readonly started: boolean; readonly card: boolean; readonly passkey: boolean },
+    SqlError.SqlError,
+    SqlClient.SqlClient
+  >;
 }
 
 /** Routes `Auth` limits per client address, as it does every route that takes a code. */
@@ -64,14 +72,19 @@ const lastWayIn = {
   message: "Without this address the account has no way to sign in",
 };
 
+const newCardFirst = {
+  code: Accounts.newCardFirst,
+  message: "Without this address nothing would lead back to both the account and its notebook",
+};
+
 const noticeNotSent = {
   code: Accounts.noticeNotSent,
   message: "The old address's notice wasn't sent, so the address stays",
 };
 
-const rateLimited = {
-  code: Accounts.rateLimited,
-  message: "Too many requests. Please try again later.",
+const tooManyCodes = {
+  code: Accounts.tooManyCodes,
+  message: "Too many codes requested within an hour",
 };
 
 /** The address a request names, as Better Auth stores it. A placeholder is none. */
@@ -106,19 +119,27 @@ export const signsIn = Effect.fn("AccountAddress.signsIn")(function* (account: s
 });
 
 /**
- * Who may take their address off: every account that keeps a passkey or a card that signs in, also
- * one that signed up with the address. The one place that decides it.
+ * Why the account's address has to stay, if it has to. Afterwards something must sign in, and
+ * something besides the devices must open the notebook, also for an account that signed up with it.
+ * A card that only opens stops the removal even beside a passkey: once that is lost, the card would
+ * reach no account. A card the student hasn't confirmed is neither. The one place that decides it.
  */
-const mayRemove = Effect.fn("AccountAddress.mayRemove")(function* (account: string) {
+const staysFor = Effect.fn("AccountAddress.staysFor")(function* (
+  account: string,
+  openedBy: Callbacks["openedBy"],
+) {
   const sql = yield* SqlClient.SqlClient;
 
-  const left = yield* sql`
-    select 1 from auth_passkey where "userId" = ${account}
-    union all
-    select 1 from auth_account where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-  `;
+  const passkeys = yield* sql`select 1 from auth_passkey where "userId" = ${account}`;
+  const signsIn = { card: yield* CardLogins.confirmed(account), passkey: passkeys.length > 0 };
 
-  return left.length > 0;
+  const opens = yield* openedBy(account);
+  const stranded = opens.card && !signsIn.card;
+  const closed = opens.started && !opens.card && !opens.passkey;
+
+  if (stranded || closed) return Option.some(newCardFirst);
+
+  return signsIn.card || signsIn.passkey ? Option.none() : Option.some(lastWayIn);
 });
 
 /**
@@ -204,7 +225,7 @@ const isTaken = (error: SqlError.SqlError | APIError) =>
   SqlError.isSqlError(error) && error.reason._tag === "UniqueViolation";
 
 export const make = (callbacks: Callbacks) => {
-  const { run, impressum } = callbacks;
+  const { run, impressum, openedBy } = callbacks;
   const changes = new WeakMap<Request, Change>();
   // A signed-in account could otherwise mail codes to any number of addresses.
   const asked = Limits.make("1 hour");
@@ -302,7 +323,7 @@ export const make = (callbacks: Callbacks) => {
         const now = yield* Clock.currentTimeMillis;
 
         if (Option.isSome(asked.blocked(account, EmailCodes.mailsPerHour, now))) {
-          return yield* Requests.refused("TOO_MANY_REQUESTS", rateLimited);
+          return yield* Requests.refused("TOO_MANY_REQUESTS", tooManyCodes);
         }
 
         // As for every code mail, one within the cooldown answers alike and mails nothing. A code
@@ -427,9 +448,9 @@ export const make = (callbacks: Callbacks) => {
               // Under the lock, so a reset that ended the session meanwhile counts.
               yield* Requests.fresh(account, session);
 
-              if (!(yield* mayRemove(account))) {
-                return yield* Requests.refused("BAD_REQUEST", lastWayIn);
-              }
+              const stays = yield* staysFor(account, openedBy);
+
+              if (Option.isSome(stays)) return yield* Requests.refused("BAD_REQUEST", stays.value);
 
               yield* sql`
                 delete from auth_account

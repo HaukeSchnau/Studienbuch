@@ -138,6 +138,7 @@ function Step({
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why={why}
           onConfirmed={() => {
             state.setConfirming(false);
@@ -195,7 +196,7 @@ function Step({
   if (!list.fresh) {
     return (
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
-        <ConfirmSignIn accountId={accountId} why={why} onConfirmed={readAgain} />
+        <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );
   }
@@ -271,7 +272,7 @@ function Step({
     const outcome: Done = {
       name: lost.title,
       renewed: !devicesOnly,
-      keeps: [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card)].filter(
+      keeps: [...rows.devices, ...rows.passkeys, ...WaysIn.cards(rows)].filter(
         (row) =>
           row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
           !(row.kind === "device" && step.choice.sessions.has(row.session)),
@@ -326,8 +327,12 @@ function Step({
     >
       <Card padded>
         <WayRow row={lost} struck />
+        {/* Words approved by the legal thread on 25.12.2026. */}
         <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles von deinem Konto. Bis dahin schützt es seine Displaysperre.`}
+          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es die Kopie deiner Einträge darauf. Bis dahin kommt jeder an deine Einträge darauf, der es entsperren kann.`}
+        </Text>
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          {`Was ${WaysIn.theDevice(lost.title)} noch nicht übertragen hat, geht dabei verloren.`}
         </Text>
         {lockedOut ? null : (
           <Text variant="headline">

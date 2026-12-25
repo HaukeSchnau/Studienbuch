@@ -16,6 +16,7 @@ import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { AddressRow } from "../account/AddressRow.tsx";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
@@ -29,8 +30,8 @@ import { Profile } from "./Profile.ts";
 
 /**
  * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
- * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
- * the account. Settings that have no feature yet stay out.
+ * the account's email address, the app lock and the app's own pages (about, feedback, diagnostics),
+ * and signing out or deleting the account. Settings that have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -70,6 +71,9 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
         <EntriesRow accountId={accountId} />
+      </SettingsGroup>
+      <SettingsGroup title="Konto">
+        <AddressRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />

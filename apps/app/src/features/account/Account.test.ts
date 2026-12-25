@@ -30,8 +30,8 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
-import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
-import { PendingSignUpTesting } from "../../infra/auth/PendingSignUpTesting.ts";
+import { PendingStep } from "../../infra/auth/PendingStep.ts";
+import { PendingStepTesting } from "../../infra/auth/PendingStepTesting.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
@@ -74,10 +74,10 @@ const store = storeOn(MemoryKeychain.layer());
 /** One run of the app on a device with these stores, so a test can restart it. */
 const confirmations = (
   keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer(),
-  signUps = PendingSignUpTesting.layer,
+  steps = PendingStepTesting.layer,
 ) =>
   Account.confirmations.pipe(
-    Layer.provideMerge(signUps),
+    Layer.provideMerge(steps),
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
@@ -99,12 +99,12 @@ const later = reservation("1970-01-01T04:00:00Z");
  */
 const device = Effect.gen(function* () {
   const { keychain, refuse } = yield* KeychainTesting.make;
-  const signUps = Layer.succeedContext(yield* Layer.build(PendingSignUpTesting.layer));
+  const steps = Layer.succeedContext(yield* Layer.build(PendingStepTesting.layer));
 
   return {
     refuse,
     run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
-      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, signUps)])),
+      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, steps)])),
   };
 });
 
@@ -1345,7 +1345,7 @@ describe("Account", () => {
     Effect.gen(function* () {
       const run = yield* restarts;
       const api = AuthApiTesting.layer({ signUp: () => Effect.void });
-      const stored = PendingSignUp.Store.use((entry) => entry.get);
+      const stored = PendingStep.Store.use((entry) => entry.get("sign-up"));
 
       yield* run(Account.signUp("lena@example.org", "lenas-passwort-123", soon), api);
 
@@ -1881,6 +1881,7 @@ describe("Account", () => {
         [changes(0), lost],
         [changes(2), lost],
         [changes(2, 1), lost],
+        [changes(0), AsyncResult.success("devices" as const)],
         [changes(0), AsyncResult.success("unknown" as const)],
         [changes(0), AsyncResult.initial()],
         [changes(0), failed],
@@ -1903,6 +1904,7 @@ describe("Account", () => {
       "1 with card",
       "2 with card",
       "3 with card",
+      "1 with card",
       "1",
       "1",
       "1",

@@ -49,6 +49,8 @@ export interface Passkey extends Base {
 
 export interface Card extends Base {
   readonly kind: "card";
+  /** The student has it (`Keys.Listed.confirmed`). */
+  readonly confirmed: boolean;
 }
 
 /** A wrapper no row explains, such as a passkey link whose passkey is gone. */
@@ -62,15 +64,23 @@ export type Row = Device | Passkey | Card | Unknown;
 export interface Rows {
   readonly devices: ReadonlyArray<Device>;
   readonly passkeys: ReadonlyArray<Passkey>;
+  /** The Notfallkarte that counts, which every check for a way back reads. */
   readonly card: Option.Option<Card>;
+  /** New ones that open the notebook until the student confirms one, or another device does. */
+  readonly waiting: Option.Option<Card>;
   readonly unknown: ReadonlyArray<Unknown>;
 }
 
-/** "heute", "gestern" or the date, by calendar day in Germany's zone as `Dates` reads it. */
-const lastUse = (at: DateTime.Utc, now: DateTime.Utc) => {
+/**
+ * When a device was last there, by calendar day in Germany's zone as `Dates` reads it. The server
+ * notes it once in 24 hours, so the device may have been there after any day but today.
+ */
+const lastActive = (at: DateTime.Utc, now: DateTime.Utc) => {
   const ago = CivilTime.daysUntil(Dates.date(at), Dates.date(now));
 
-  return ago === 0 ? "heute" : ago === 1 ? "gestern" : `am ${Dates.day(at)}`;
+  return ago === 0
+    ? "zuletzt aktiv heute"
+    : `mindestens bis ${ago === 1 ? "gestern" : `zum ${Dates.day(at)}`} aktiv`;
 };
 
 const joined = (separator: string, ...all: ReadonlyArray<string | undefined>) =>
@@ -133,10 +143,7 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
         title: device.current ? names.here : Option.getOrElse(nameOf(device.id), () => unnamed),
         detail: device.current
           ? parts("Dieses Gerät", opens)
-          : parts(
-              `Angemeldet am ${signedIn}, zuletzt aktiv ${lastUse(device.renewedAt, now)}`,
-              opens,
-            ),
+          : parts(`Angemeldet am ${signedIn}, ${lastActive(device.renewedAt, now)}`, opens),
         wrappers,
       };
     });
@@ -152,7 +159,9 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       passkey.createdAt === null
         ? undefined
         : joined(" ", `Hinzugefügt am ${Dates.day(passkey.createdAt)}`, on(wrappers)),
-      passkey.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(passkey.lastUsed)}`,
+      passkey.lastUsed === null
+        ? undefined
+        : `öffnete dein Notizbuch zuletzt am ${Dates.day(passkey.lastUsed)}`,
       passkey.backedUp ? "synchronisiert" : undefined,
     );
 
@@ -168,29 +177,45 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
     };
   });
 
-  const codes = ofKind(Wrapper.kindByte.code);
-  const [oldestCode] = codes;
+  const made = (cardsMade: typeof listed) => {
+    const [oldest] = cardsMade;
 
-  const card = Option.map(Option.fromNullishOr(list.card), (found): Card => ({
+    return oldest === undefined
+      ? undefined
+      : joined(" ", `Erstellt am ${Dates.day(oldest.createdAt)}`, on([oldest.statement.id]));
+  };
+
+  const all = ofKind(Wrapper.kindByte.code);
+  const codes = all.filter((code) => code.confirmed);
+  const unconfirmed = all.filter((code) => !code.confirmed);
+
+  // Its login alone signs in, as after a restore.
+  const counts = codes.length > 0 || unconfirmed.length === 0;
+
+  const card = Option.map(Option.fromNullishOr(counts ? list.card : null), (found): Card => ({
     kind: "card",
     key: "card",
+    confirmed: true,
     title: "Notfallkarte",
     detail: parts(
-      oldestCode === undefined
-        ? undefined
-        : joined(
-            " ",
-            `Erstellt am ${Dates.day(oldestCode.createdAt)}`,
-            on([oldestCode.statement.id]),
-          ),
+      made(codes),
       found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
       found.signsIn ? "meldet dich an" : undefined,
     ),
     wrappers: codes.map(({ statement }) => statement.id),
   }));
 
+  const waiting = Option.map(Option.fromNullishOr(made(unconfirmed)), (since): Card => ({
+    kind: "card",
+    key: "card:waiting",
+    confirmed: false,
+    title: "Neue Notfallkarte",
+    detail: parts(since, "noch nicht bestätigt"),
+    wrappers: unconfirmed.map(({ statement }) => statement.id),
+  }));
+
   const explained = new Set(
-    [...devices, ...passkeys, ...Option.toArray(card)].flatMap((row) => row.wrappers),
+    [...devices, ...passkeys, ...cards({ card, waiting })].flatMap((row) => row.wrappers),
   );
 
   const unknown = listed
@@ -203,14 +228,23 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       wrappers: [statement.id],
     }));
 
-  return { devices, passkeys, card, unknown };
+  return { devices, passkeys, card, waiting, unknown };
 };
+
+/** Both rows of Notfallkarten, the one that counts first. */
+export const cards = ({ card, waiting }: Pick<Rows, "card" | "waiting">) => [
+  ...Option.toArray(card),
+  ...Option.toArray(waiting),
+];
 
 /** What a removal names: other devices' sessions, passkeys and the card. */
 export interface Chosen {
   readonly sessions: ReadonlySet<string>;
   readonly passkeys: ReadonlySet<string>;
+  /** The Notfallkarte that counts, which takes the ones that wait with it. */
   readonly card: boolean;
+  /** Only the ones that wait. */
+  readonly unconfirmed: boolean;
 }
 
 /** The ways in that `rows` shows as ticks in `keys`, plus the devices `removing` names. */
@@ -225,6 +259,7 @@ export const chosen = (
   ]),
   passkeys: new Set(all.passkeys.filter((row) => keys.has(row.key)).map((row) => row.passkey)),
   card: Option.exists(all.card, (row) => keys.has(row.key)),
+  unconfirmed: Option.exists(all.waiting, (row) => keys.has(row.key)),
 });
 
 /**
@@ -260,7 +295,9 @@ export const dropped = (list: Api.List, all: Rows, choice: Chosen): ReadonlySet<
 
   return new Set([
     ...all.devices.filter((row) => choice.sessions.has(row.session)).flatMap((row) => row.wrappers),
-    ...(choice.card ? Option.toArray(all.card).flatMap((row) => row.wrappers) : []),
+    ...cards(all)
+      .filter((row) => choice.card || (choice.unconfirmed && !row.confirmed))
+      .flatMap((row) => row.wrappers),
     ...links,
   ]);
 };
@@ -477,12 +514,9 @@ export const review = (
 ): Review => {
   const removed = new Set([removing]);
 
-  const others = [
-    ...all.devices,
-    ...all.passkeys,
-    ...Option.toArray(all.card),
-    ...all.unknown,
-  ].filter((row) => !(row.kind === "device" && row.session === removing));
+  const others = [...all.devices, ...all.passkeys, ...cards(all), ...all.unknown].filter(
+    (row) => !(row.kind === "device" && row.session === removing),
+  );
 
   const tickable = (row: Row) =>
     row.kind === "device" ? !row.current : row.kind !== "unknown" && !locked;
@@ -501,13 +535,50 @@ export const review = (
     reconnecting: new Set(locked ? [] : reconnecting(all, choice, drops).map((row) => row.key)),
     marked: others.filter((row) => marked(list, row, removed)),
     kept: others.filter((row) => !marked(list, row, removed)),
-    others: choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card),
+    others:
+      choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card || choice.unconfirmed),
     last: !locked
       ? lastWayElsewhere(all, drops)
       : opensElsewhere(all) && !opensElsewhere(all, ended)
         ? Option.some(lockedOut)
         : Option.none(),
   };
+};
+
+/**
+ * How an account's email address goes: by what stays, a card that signs in (`card`) or a passkey that
+ * opens the notebook. Else a card comes first, in place of one that only opens (`new-card`) or as the
+ * only one, or `later`, while a due renewal keeps the server from taking one. `none`: nothing stays.
+ */
+export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "later" | "none";
+
+/** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
+export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
+  const cardsHeld = keys.wrappers.filter(
+    ({ statement }) => statement.kind === Wrapper.kindByte.code,
+  );
+
+  const opens = {
+    // Nobody may have the code of a card the student hasn't confirmed.
+    card: cardsHeld.some(({ confirmed }) => confirmed),
+    // A link whose passkey is gone opens nothing any more.
+    passkey: keys.wrappers.some(
+      ({ statement }) =>
+        statement.kind === Wrapper.kindByte.prf &&
+        passkeys.some((passkey) => passkey.credentialId === statement.credentialId),
+    ),
+  };
+
+  // `signsIn` is true for the login of a card that waits, too.
+  const signsIn = card?.signsIn === true && (opens.card || cardsHeld.length === 0);
+
+  if (opens.card && !signsIn) return keys.renewal ? "later" : "new-card";
+
+  if (keys.records.length > 0 && !opens.card && !opens.passkey) {
+    return keys.renewal ? "later" : "first-card";
+  }
+
+  return signsIn ? "card" : passkeys.length > 0 ? "passkey" : "none";
 };
 
 const decodeName = Schema.decodeUnknownOption(DeviceName.Name);

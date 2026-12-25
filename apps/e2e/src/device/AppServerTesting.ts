@@ -46,6 +46,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -122,21 +123,49 @@ export interface Options {
   readonly publicComputer?: boolean;
   /** What an earlier run of the app left in this device's keychain. */
   readonly keychain?: Keychain.Store["Service"];
+  /** What the network does to a key call with this body. It delivers each by default. */
+  readonly network?: (body: string) => Network;
 }
+
+/**
+ * Whether a call arrives, is lost on its way, was taken and its answer is lost, or arrives twice, as
+ * when something on the way sends it again.
+ */
+export type Network = "delivers" | "loses the call" | "loses the answer" | "delivers twice";
+
+const bodyOf = ({ body }: HttpClientRequest.HttpClientRequest) =>
+  body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : "";
+
+/** Does to each call what `network` says of its body. */
+const over = (client: HttpClient.HttpClient, network: (body: string) => Network) =>
+  HttpClient.transform(client, (answer, request) => {
+    const does = network(bodyOf(request));
+
+    if (does === "delivers") return answer;
+
+    if (does === "delivers twice") return Effect.andThen(answer, answer);
+
+    const lost = Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({ request }),
+      }),
+    );
+
+    return does === "loses the call" ? lost : Effect.andThen(answer, lost);
+  });
 
 /** What one installation of the app runs on, signed in to `account` with the session `token` names. */
 const layers = (
   account: string,
   tokens: SubscriptionRef.SubscriptionRef<string>,
   origin: URL,
-  { publicComputer = false, keychain }: Options,
+  { publicComputer = false, keychain, network = () => "delivers" }: Options,
 ) => {
   const protocol = RpcClient.layerProtocolHttp({ url: `${origin.origin}${Api.path}` }).pipe(
     Layer.provide(
       Layer.effect(HttpClient.HttpClient)(
-        Effect.map(
-          HttpClient.HttpClient,
-          HttpClient.mapRequestEffect((request) =>
+        Effect.map(HttpClient.HttpClient, (client) =>
+          HttpClient.mapRequestEffect(over(client, network), (request) =>
             Effect.map(SubscriptionRef.get(tokens), (token) =>
               HttpClientRequest.bearerToken(request, token),
             ),
@@ -308,7 +337,11 @@ export const device = Effect.fnUntraced(function* (
     );
   });
 
-  return { confirm, run, online, latch, settled, write, homework, waiting, held };
+  /** A new sign-in after the session ended, which leaves nothing to sign out. */
+  const signInAgain = (next: string) =>
+    Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token));
+
+  return { confirm, signInAgain, run, online, latch, settled, write, homework, waiting, held };
 });
 
 /** A student's account with a notebook nobody wrote in yet, at a school. */

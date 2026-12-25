@@ -449,7 +449,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
 
 ## An Art. 17 request through the school
 
-A student who can sign in deletes their account under Profil, "Konto löschen". One who can't, for
+A student who can sign in deletes their account under Profil, "Konto löschen". For 24 hours after
+"Passwort vergessen?" only a passkey does, not the new password (ADR 0056). A student who can't, for
 example because the account is locked, asks their school. The school is the controller: it checks
 who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer within a month
 (Art. 12(3), Art. 28(3)(e)). Urbs never checks identity itself and deletes only on the instruction.

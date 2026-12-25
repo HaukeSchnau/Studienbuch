@@ -69,6 +69,15 @@ export const cardSignUpPath = "/sign-up/recovery-code";
 /** Signs in to the account that a card's `login` belongs to, which signed up without an address. */
 export const cardSignInPath = "/sign-in/recovery-code";
 
+/** The logins an account signs in with, a list of `{ providerId }`. */
+export const loginsPath = "/list-accounts";
+
+/** The `providerId` of an account's password. */
+export const passwordLogin = "credential";
+
+/** The `providerId` of a Notfallkarte that signs in. */
+export const cardLogin = "recovery-code";
+
 /** The one answer to a login that belongs to no account. */
 export const unknownCard = "UNKNOWN_RECOVERY_CODE";
 
@@ -105,8 +114,15 @@ export const sameAddress = "EMAIL_IS_THE_SAME";
 /** The answer to a removal that would leave the account neither a passkey nor a card that signs in. */
 export const lastWayIn = "LAST_WAY_IN";
 
+/**
+ * The answer to a removal that would leave a student outside: a Notfallkarte that opens the notebook
+ * and signs in nowhere, or nothing that opens the notebook but the devices. A card that does both
+ * comes first (`Keys.newCard`).
+ */
+export const newCardFirst = "NEW_CARD_FIRST";
+
 /** The answer when the old address's notice didn't go out, so the address stayed. */
 export const noticeNotSent = "NOTICE_NOT_SENT";
 
 /** The answer to an account's sixth code request for an address within an hour. */
-export const rateLimited = "RATE_LIMITED";
+export const tooManyCodes = "TOO_MANY_CODES";

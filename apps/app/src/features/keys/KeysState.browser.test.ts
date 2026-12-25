@@ -69,6 +69,7 @@ const device = (
           wrappers: [],
           renewal: false,
           staged: [],
+          newPasswordUntil: null,
           droppedCard: false,
           restoredTo: null,
         });

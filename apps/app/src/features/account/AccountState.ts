@@ -3,7 +3,7 @@ import type { Access } from "@stu/api/Access";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import type { Demo } from "@stu/api/Demo";
 import { CryptoSuite } from "@stu/e2ee";
-import { SyncQuery } from "@stu/sync/client";
+import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -21,7 +21,7 @@ import { useEffect } from "react";
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { download } from "../../infra/device/download.ts";
 import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
@@ -32,6 +32,7 @@ import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Offered } from "../keys/Offered.ts";
 import { Account } from "./Account.ts";
+import { Address } from "./Address.ts";
 import { Deletion } from "./Deletion.ts";
 import { DeletionServer } from "./DeletionServer.ts";
 import { PasskeyCheck } from "./PasskeyCheck.ts";
@@ -46,12 +47,13 @@ const deletionServer = Layer.effect(DeletionServer.Service)(
   RpcClient.make(AccountDeletion.Rpcs).pipe(Effect.map(DeletionServer.over)),
 ).pipe(Layer.provide(ApiProtocol.authenticated(Effect.succeedNone)));
 
-const runtime = Atom.runtime(
+/** The device's runtime for the account flows, which `AddressState` runs its steps on too. */
+export const runtime = Atom.runtime(
   Layer.mergeAll(
     authenticator,
     deletionServer,
     CryptoSuite.layer,
-    Account.confirmations.pipe(Layer.provideMerge(signUpStore)),
+    Layer.mergeAll(Account.confirmations, Address.layer).pipe(Layer.provideMerge(stepStore)),
   ).pipe(Layer.provideMerge(AccountEngine.device)),
 ).pipe(Atom.keepAlive);
 
@@ -395,10 +397,10 @@ export const signOut = runtime
 
 /**
  * Why this device last wiped the account it held, so the start says why everything is gone:
- * another device removed it ("Gerät entfernen"), the account was deleted, or it was deleted because
- * Studienbuch ended at the school.
+ * another device removed it ("Gerät entfernen"), perhaps with changes it hadn't sent, the account
+ * was deleted, or it was deleted because Studienbuch ended at the school.
  */
-export type Wipe = Exclude<DeletionServer.Ending, "perhapsSchoolEnded">;
+export type Wipe = Exclude<DeletionServer.Ending, "perhapsSchoolEnded"> | "removedWithUnsent";
 
 /** The device's last `Wipe`. Memory only, like `signedOut`: the next sign-out or a reload clears it. */
 export const wiped = Atom.make(Option.none<Wipe>()).pipe(Atom.keepAlive);
@@ -426,14 +428,25 @@ const onEngine = <A, E>(accountId: string, effect: Effect.Effect<A, E, AccountEn
 
 /**
  * Why the server ended `accountId`. Where it can't tell a deletion at the school's end from another,
- * the device reads before the wipe whether its school's end has come (`NotebookSchool.ended`).
+ * the device reads before the wipe whether its school's end has come (`NotebookSchool.ended`), and a
+ * removed one whether it still held changes.
  */
 const wipeOf = (accountId: string, why: DeletionServer.Ending) =>
   why === "perhapsSchoolEnded"
     ? Effect.map(onEngine(accountId, NotebookSchool.ended), (ended): Wipe =>
         ended ? "schoolEnded" : "accountDeleted",
       )
-    : Effect.succeed<Wipe>(why);
+    : why === "deviceRemoved"
+      ? onEngine(accountId, holdsUnsent).pipe(
+          Effect.map((held): Wipe => (held ? "removedWithUnsent" : why)),
+          // An engine that can't open names no unsent changes.
+          Effect.orElseSucceed((): Wipe => why),
+        )
+      : Effect.succeed<Wipe>(why);
+
+const holdsUnsent = Effect.flatMap(SyncClient.Service, (sync) =>
+  Effect.map(sync.status.get, ({ waiting }) => waiting > 0),
+);
 
 /**
  * The session a removed device signed in with while it asked why its old one ended, read in the
