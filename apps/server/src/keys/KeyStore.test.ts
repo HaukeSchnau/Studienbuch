@@ -1114,6 +1114,40 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
+    // Confirming retires the older card, and a renewal that has a card to go to leaves a passkey out.
+    it.effect.each([
+      { has: "nothing else", account: "wenke", fill: 300, late: "confirmed" },
+      { has: "an older card", account: "wilma", fill: 310, late: "Keys.NotFresh" },
+      { has: "a passkey", account: "wolke", fill: 320, late: "Keys.NotFresh" },
+    ])(
+      "a card confirmed an hour after it was made, beside $has: $late",
+      ({ has, account, fill, late }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const student = yield* started(account, fill, true);
+
+          if (has === "an older card") {
+            yield* student.make(student.session, fill + 2);
+            yield* student.confirm(student.session, fill + 2);
+          }
+
+          if (has === "a passkey") {
+            yield* passkeyRow(account, `${account}-pk`, `${account}-cred`);
+            const link = yield* passkey("link", `${account}-cred`, fill + 3, student.keys);
+            yield* KeyStore.addWrapper(account, student.session, link, Option.none());
+          }
+
+          const maker = yield* signedIn(account, 1);
+          const made = yield* student.make(maker, fill + 4);
+          yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${maker}`;
+
+          expect({ made, late: yield* student.confirm(maker, fill + 4) }).toEqual({
+            made: "added",
+            late,
+          });
+        }),
+    );
+
     // The card that stays once the address goes. The old one never signed in, so nobody else can
     // have signed in with it, and the other devices stay signed in.
     it.effect(

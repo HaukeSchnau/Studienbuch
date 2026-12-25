@@ -1160,8 +1160,8 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 /**
  * The student has the card with this login (`Keys.confirmCard`): one the session staged, or one that
  * waits in `key_wrapper`. It becomes the account's only card, sealed as it was made or as a renewal
- * since left it (`rotate`). Making it checked a fresh sign-in, so the session that made it needs none
- * here, and any other session does. A resend after a lost answer changes nothing again.
+ * since left it (`rotate`). A staged card needs no fresh sign-in again, because staging it checked
+ * one. A resend after a lost answer changes nothing again.
  */
 export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
   account: string,
@@ -1187,7 +1187,13 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
         const waiting = (yield* unconfirmedCards(account)).find((card) => card.login === digest);
 
         if (waiting !== undefined) {
-          if (waiting.session !== session && !(yield* FreshSignIn.isFresh(account, session))) {
+          // Confirming retires the older card, and a renewal that has a card to go to leaves the
+          // passkeys out. An account's first way in takes nothing away, so it may count later.
+          const { card, passkey, untilRenewal } = yield* openedBy(account);
+          const own = waiting.session === session;
+          const first = !card && !passkey && !untilRenewal;
+
+          if (!(own && first) && !(yield* FreshSignIn.isFresh(account, session))) {
             return yield* Keys.NotFresh.make();
           }
 
