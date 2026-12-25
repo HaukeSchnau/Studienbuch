@@ -40,31 +40,32 @@ export interface TextProps extends NativeTextProps {
 /**
  * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
  * style, as Android scales `sp` by itself. A long word breaks at a syllable, by the platform or by
- * useSyllables. An address never does, nor a code with `android_hyphenationFrequency="none"`.
+ * useSyllables, but never an address, nor a code with `android_hyphenationFrequency="none"`.
  */
 export function Text({
   variant = "body",
   weight,
   style,
-  android_hyphenationFrequency: wanted,
+  android_hyphenationFrequency = "normal",
   ...props
 }: TextProps) {
   const { color } = Theme.useTheme();
   const syllables = useSyllables(props);
-  const frequency = wanted ?? (Syllables.haveAddress(props.children) ? "none" : "normal");
-  const breaks = frequency !== "none";
+  const breaks = android_hyphenationFrequency !== "none";
+  // Firefox hyphenates an address too, where the phones leave it alone. Soft hyphens still count.
+  const own = Platform.OS === "web" && (!breaks || Syllables.haveAddress(props.children));
   const token: (typeof Tokens.type)[Variant] = Tokens.type[variant];
 
   return (
     <NativeText
       dynamicTypeRamp={token.ios}
-      android_hyphenationFrequency={frequency}
+      android_hyphenationFrequency={android_hyphenationFrequency}
       maxFontSizeMultiplier={"maxScale" in token ? token.maxScale : undefined}
       style={[
         styles[variant],
         { color: color.ink },
         weight === undefined ? null : { fontWeight: weights[weight] },
-        breaks || Platform.OS !== "web" ? null : unbroken,
+        own ? unbroken : null,
         style,
       ]}
       {...props}

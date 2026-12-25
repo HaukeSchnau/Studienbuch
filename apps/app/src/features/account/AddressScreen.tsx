@@ -7,6 +7,7 @@ import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -730,9 +731,9 @@ function Confirmed({
     <Step title="E-Mail-Adresse">
       <Card padded>
         <Lead>
-          <Text variant="title2" selectable>
+          <Heading variant="title2" selectable>
             {email}
-          </Text>
+          </Heading>
           <Text>
             Damit meldest du dich auch mit Passwort an. Hast du dein Passwort vergessen, tipp bei
             der Anmeldung auf „Passwort vergessen“. Vor einer Löschung wegen langer Nichtnutzung

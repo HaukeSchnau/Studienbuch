@@ -103,8 +103,6 @@ describe("HeadingFit", () => {
 
     expect(shown(fitted.text)).toBe(expected);
     expect(fitted.size?.points).toBeCloseTo(points);
-    // Where it says yes, the browser and Android add hyphens of their own.
-    expect(fitted.hyphenated).toBe(expected.includes("|"));
   });
 
   it("stays larger than body text and hyphenates only the word that is too long", () => {

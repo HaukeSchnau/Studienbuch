@@ -13,8 +13,11 @@ export const whole = (text: string) => text.replaceAll(softHyphen, "");
 // With the accented and Cyrillic ones a student's name may have.
 const vowel = "[aeiouyà-æè-ïò-öø-ýąęěőůűıаеёиоуыэюяіїє]";
 
-/** Consonants that begin a syllable together: "Be-schreibung", and behind another one "Wiesen-grund". */
-const together = `sch[lmnrw]|(?<!${vowel})(?:pf[lr]|[bdfgpt]r|[bfgp]l|(?<!c)k[lr])`;
+/**
+ * Consonants that begin a syllable together: "Be-schreibung", and behind another one "Wiesen-grund".
+ * Not where "sch" ends a word of its own, as in "Deutsch-note", "Englisch-note" and "Mensch-lichkeit".
+ */
+const together = `(?<!deut|men|wun|i)sch[lmnrw]|(?<!${vowel})(?:pf[lr]|[bdfgpt]r|[bfgp]l|(?<!c)k[lr])`;
 
 /** Between a vowel and the last consonant before the next one, as German breaks: "Wirt-schaft". */
 const syllable = new RegExp(
@@ -22,12 +25,20 @@ const syllable = new RegExp(
   "giu",
 );
 
-/** Joints the letters don't show: "Ein-stellung" beside "Diens-tag", and "Haus-aufgaben". */
-const joint =
-  /(?<=^\P{L}*(?:ab|an|auf|aus|be|bildschirm|durch|ein|ent|er|frei|ge|her|hin|mit|um|unter|ver|vor|wiederher|zu|über))(?=s[pt])|(?<=haus)(?=auf)/giu;
+const prefix =
+  "ab|an|auf|aus|be|bildschirm|durch|ein|ent|er|frei|ge|her|hin|mit|um|unter|ver|vor|wiederher|zu|über";
 
-/** An address, a link or a code, which a hyphen would change. */
-const literal = /[@/_\d]|\.\p{L}/u;
+/**
+ * Joints the letters don't show: a prefix before "st" and "sp", as "Ein-stellung" beside "Diens-tag",
+ * but not "Best-note", "Erst-korrektur" or "Ges-tern", and "Haus-aufgaben".
+ */
+const joint = new RegExp(
+  `(?<=^\\P{L}*(?:${prefix}))(?=st(?:r|${vowel})|sp(?:l|r|${vowel}))(?!ste(?:[mnrs]|ns|rn)?(?!\\p{L}))|(?<=haus)(?=auf)`,
+  "giu",
+);
+
+/** An address, a link or a name made for machines, which a hyphen would change. */
+const literal = /[@_]|:\/\/|\.\p{L}/u;
 
 /** A word with a soft hyphen between its syllables, unless it says itself where it breaks. */
 export const ofWord = (word: string) =>
@@ -38,6 +49,6 @@ export const ofWord = (word: string) =>
 /** A text whose long words may break at their syllables. Shorter ones fit every line. */
 export const ofText = (text: string) => text.replace(/\S*\p{L}{8}\S*/gu, ofWord);
 
-/** Whether words show an email address, which someone may copy by eye, so no hyphen may join it. */
+/** Whether words show an email address, which someone may copy by eye. */
 export const haveAddress = (children: ReactNode) =>
   [children].flat().some((part) => Predicate.isString(part) && part.includes("@"));

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Tokens } from "@stu/ui/Tokens";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { View } from "react-native";
 import { page } from "vite-plus/test/browser";
@@ -47,11 +48,16 @@ it("a long word breaks at a syllable in a narrow window, and a code or address k
           Angemeldet
         </Text>
         <Text testID="address">magdalena@beispielschule.example</Text>
+        <Heading variant="headline" testID="title">
+          Versuchsprotokoll an magdalena@beispielschule.example
+        </Heading>
       </View>
     </>,
   );
 
   await expect.poll(() => lines(view.getByTestId("word").element())).toEqual(["Ange", "meldet"]);
   expect(lines(view.getByTestId("code").element())).not.toEqual(["Ange", "meldet"]);
-  expect(getComputedStyle(view.getByTestId("address").element()).hyphens).toBe("manual");
+
+  for (const id of ["address", "title"])
+    expect(getComputedStyle(view.getByTestId(id).element()).hyphens).toBe("manual");
 });
