@@ -602,8 +602,8 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 /**
  * The next generation of `keys`, sealed to every device, card and staged card `state` lists that the
  * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
- * next key epoch (`SyncClient.renewal`). Fails `noWayIn` when no way in would keep it, and
- * `keys-missing` while the notebook's keys aren't all here.
+ * next key epoch (`SyncClient.renewal`). Fails `keys-missing` while the notebook's keys aren't all
+ * here, and `noWayIn` when no way in would keep it.
  */
 const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
   keys: AccountKey.Keys,
@@ -645,6 +645,12 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
       .filter(({ id, kind }) => kind !== Wrapper.kindByte.prf && !dropped.has(id)),
   );
 
+  const staged = yield* sealTo(state.staged);
+  const rekeyed = yield* (yield* Keyring).rekey(next, record);
+
+  if (Option.isNone(rekeyed)) return yield* problem("keys-missing");
+
+  // Read last: `rekey` waits for a sync round, and somebody else may have signed in meanwhile.
   const atHand = yield* (yield* PasskeyAtHand).get;
 
   const links = Option.isNone(atHand)
@@ -652,14 +658,12 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     : [yield* wrap("prf", atHand.value.prf, next, { credentialId: atHand.value.credentialId })];
 
   if (wrappers.length + links.length === 0) return yield* noWayIn(state);
-
-  const staged = yield* sealTo(state.staged);
-  const rekeyed = yield* (yield* Keyring).rekey(next, record);
-
-  if (Option.isNone(rekeyed)) return yield* problem("keys-missing");
+  const sealed = new Set(wrappers.map(({ statement }) => statement.id));
 
   return {
     next,
+    /** Whether a device or a confirmed card keeps the key, whatever becomes of the new link. */
+    stays: state.wrappers.some((each) => each.confirmed && sealed.has(each.statement.id)),
     records: [...state.records, record],
     rotation: Keys.Rotation.make({ record, wrappers, staged, links, ...rekeyed.value }),
   };
@@ -715,9 +719,10 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
       "Keys.Stale": () => Effect.fail(problem("stale")),
       "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
       // The server left the new link out, as when the sign-in got too old for one meanwhile, or as a
-      // server of the release before does, and then nothing is left to seal to.
+      // server of the release before does. Then nothing is left that surely opens the notebook: no
+      // way in at all, or a card nobody confirmed in place of a passkey's link.
       "Keys.Invalid": (refused) =>
-        built.rotation.wrappers.length === 0 ? Effect.fail(noWayIn(state)) : Effect.die(refused),
+        built.stays ? Effect.die(refused) : Effect.fail(noWayIn(state)),
     }),
   );
 

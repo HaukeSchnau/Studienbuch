@@ -5,6 +5,7 @@ import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { AddressRemoval } from "@stu/app/src/features/ways-in/AddressRemoval.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
+import { WaysIn } from "@stu/server/src/account/WaysIn.ts";
 import { Wrapper } from "@stu/e2ee";
 import { AuthTesting } from "@stu/server/src/auth/AuthTesting.ts";
 import { ImportTesting } from "@stu/server/src/import/ImportTesting.ts";
@@ -20,6 +21,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
@@ -397,6 +399,66 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
             after: [done, done],
           });
         }),
+    );
+
+    // A public computer keeps no key, so what its renewal leaves is all that opens the notebook.
+    it.effect("a card that waits doesn't take the place of the passkey on a public computer", () =>
+      Effect.gen(function* () {
+        const phone = yield* withPhone("tom", ["own"]);
+        yield* cardFrom(phone);
+        const library = yield* signedIn("tom", 1, { publicComputer: true });
+        yield* library.passkey("own");
+        yield* library.settled;
+        yield* WaysIn.removeDevices("tom", ["tom-5"]);
+        const waits = yield* library.settled;
+        // "Mit Passkey bestätigen".
+        yield* library.confirm(yield* KeyStoreTesting.signsIn("tom", "again", "passkey"));
+        yield* library.run(
+          NotebookKeys.afterConfirmation("tom-cred-own", Option.some(outputs.own)),
+        );
+        const confirmed = yield* library.settled;
+
+        expect({ waits, confirmed, next: yield* onANewDevice("tom", 2, "own") }).toEqual({
+          waits: "unconfirmed",
+          confirmed: "current",
+          next: opened,
+        });
+      }),
+    );
+
+    // Building a renewal waits for a sync round, and somebody else may have signed in by then.
+    it.effect("a renewal links no passkey of a sign-in that another one replaced meanwhile", () =>
+      Effect.gen(function* () {
+        yield* withPhone("uwe", ["own"]);
+        const library = yield* signedIn("uwe", 1, { publicComputer: true });
+        yield* library.passkey("own");
+        yield* library.settled;
+        yield* WaysIn.removeDevices("uwe", ["uwe-5"]);
+        // As "Mit Passkey bestätigen" leaves it for the round below.
+        yield* library.run(NotebookKeys.keepPasskey("uwe-cred-own", Option.some(outputs.own)));
+        const later = yield* KeyStoreTesting.signsIn("uwe", "later");
+        const keyring = yield* library.run(NotebookKeys.Keyring);
+        const stands = yield* Ref.make("nothing");
+
+        yield* library.run(
+          NotebookKeys.upkeep((found) => Ref.set(stands, found)).pipe(
+            Effect.provideService(NotebookKeys.Keyring, {
+              ...keyring,
+              rekey: (next, record) =>
+                Effect.tap(keyring.rekey(next, record), () => library.confirm(later)),
+            }),
+          ),
+        );
+
+        const { keys } = yield* library.run(
+          Effect.flatMap(WaysInServer.Service, (server) => server.list),
+        );
+
+        expect({ stands: yield* Ref.get(stands), due: keys.renewal }).toEqual({
+          stands: "unconfirmed",
+          due: true,
+        });
+      }),
     );
 
     // The renewal ends the passkey's link, so until the passkey is used the address is the way back.

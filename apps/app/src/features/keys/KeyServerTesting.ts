@@ -164,6 +164,11 @@ export const make = Effect.gen(function* () {
     ) {
       return yield* Keys.Invalid.make({ reason: "statement" });
     }
+
+    // A passkey or card waits for a due renewal, as `KeyStore.admit` has it.
+    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(due))) {
+      return yield* Keys.Stale.make();
+    }
   });
 
   // A new card retires every other card of the account, and its login signs in from then on.
@@ -210,7 +215,8 @@ export const make = Effect.gen(function* () {
     const gone = yield* Ref.get(unbound);
     const newest = records.at(-1);
     const renewed = rotation.wrappers.filter(({ statement }) => carries(statement));
-    const links = (yield* Ref.get(olderServer)) ? [] : (rotation.links ?? []);
+    const takesLinks = !(yield* Ref.get(olderServer)) && !(yield* Ref.get(notFresh));
+    const links = takesLinks ? (rotation.links ?? []) : [];
     const sealed = renewed.map(({ statement }) => statement.id);
 
     if (!(yield* Ref.get(due)) || newest === undefined) return yield* Keys.Stale.make();
@@ -230,7 +236,14 @@ export const make = Effect.gen(function* () {
       return yield* Keys.Stale.make();
     }
 
-    if (sealed.length + links.length === 0) {
+    const unsaid = yield* Ref.get(unconfirmed);
+    const losesLink = wrappers.some(({ statement }) => !carries(statement));
+
+    if (
+      links.length === 0 &&
+      sealed.every((id) => unsaid.has(id)) &&
+      (losesLink || sealed.length === 0)
+    ) {
       return yield* Keys.Invalid.make({ reason: "statement" });
     }
 
@@ -430,8 +443,6 @@ export const make = Effect.gen(function* () {
       yield* Ref.update(logins, (all) => [...all, Option.some(Redacted.value(login))]);
       yield* admit(wrapper);
 
-      if (yield* Ref.get(due)) return yield* Keys.Stale.make();
-
       const { records, wrappers } = yield* Ref.get(stored);
       const unsaid = yield* Ref.get(unconfirmed);
 
@@ -508,6 +519,8 @@ export const make = Effect.gen(function* () {
       if (yield* Ref.getAndSet(loseRotation, false)) return yield* KeyServer.Unreachable.make();
 
       if (yield* Ref.get(quarantined)) return yield* Keys.NotFresh.make();
+
+      if (Option.isSome(yield* Ref.get(waitsUntil))) return yield* Keys.Stale.make();
 
       return yield* answer(take(rotation));
     }),

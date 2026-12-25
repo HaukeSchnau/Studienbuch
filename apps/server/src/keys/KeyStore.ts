@@ -1415,9 +1415,11 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   account: string,
   newest: AccountKey.Record,
 ) {
-  const kept = new Map<string, Wrapper.Statement>();
+  const kept = new Map<string, { statement: Wrapper.Statement; confirmed: boolean }>();
 
-  for (const { statement } of (yield* listed(account)).filter((each) => carries(each.statement))) {
+  const carried = (yield* listed(account)).filter((each) => carries(each.statement));
+
+  for (const { statement, confirmed } of carried) {
     const valid = yield* Wrapper.verify(statement, newest).pipe(
       Effect.catchTags({
         "E2ee.Malformed": () => Effect.succeed(false),
@@ -1425,7 +1427,7 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
       }),
     );
 
-    if (valid) kept.set(statement.id, statement);
+    if (valid) kept.set(statement.id, { statement, confirmed });
   }
 
   return kept;
@@ -1610,11 +1612,18 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
 
   const links = yield* newLinks(account, session, sent.links ?? [], record);
 
-  // The new root key only the renewing device would hold.
-  if (kept.length + links.length === 0) return yield* Keys.Invalid.make({ reason: "statement" });
+  // The new root key only the renewing device would hold. Nobody may have the code of a card that
+  // waits, so it can't take the place of a passkey's link.
+  if (
+    links.length === 0 &&
+    ![...stored.values()].some(({ confirmed }) => confirmed) &&
+    (kept.length === 0 || (yield* openedBy(account)).untilRenewal)
+  ) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
 
   for (const wrapper of rotation.wrappers) {
-    yield* checkRenewed(account, stored.get(wrapper.statement.id), wrapper, record);
+    yield* checkRenewed(account, stored.get(wrapper.statement.id)?.statement, wrapper, record);
   }
 
   // A card that waits for its read-back gets the new key too, so it opens the account once it
@@ -1871,7 +1880,7 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   // endorsed by this record, and the server can't tell the student's from one planted under the
   // older key.
   const keep = rotation.wrappers.filter((wrapper) => {
-    const before = stored.get(wrapper.statement.id);
+    const before = stored.get(wrapper.statement.id)?.statement;
 
     return before !== undefined && isReendorsed(before, wrapper.statement, record);
   });

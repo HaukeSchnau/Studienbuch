@@ -1552,6 +1552,61 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
+    // Nobody may have the code of a card that waits, so it can't take the place of a passkey's link.
+    it.effect.each([
+      { keeps: "a card that waits, and no passkey's link", account: "keeps-ria", linked: true },
+      {
+        keeps: "a confirmed card, and no passkey's link",
+        account: "keeps-rob",
+        linked: true,
+        confirmed: true,
+        answer: "renewed",
+      },
+      {
+        keeps: "the first card, where no passkey opened it",
+        account: "keeps-ron",
+        linked: false,
+        answer: "renewed",
+      },
+    ])(
+      "a public computer's renewal has to leave a way in that surely opens: $keeps",
+      ({ account, linked, confirmed = false, answer = "statement" }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account(account);
+          const first = yield* firstDevice(account, 310);
+          const phone = yield* signedIn(account, 1);
+          const publish = Option.some({ wrapper: first.device, session: phone });
+          yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
+          yield* passkeyRow(account, `${account}-pk`, `${account}-cred`);
+
+          if (linked) {
+            const link = yield* passkey("link", `${account}-cred`, 311, first.keys);
+            yield* KeyStore.addWrapper(account, phone, link, Option.none());
+          }
+
+          const waiting = yield* cardFrom("card", 312, first.keys);
+          yield* KeyStore.newCard(account, phone, waiting, loginOf(312), { confirms: true });
+
+          if (confirmed) yield* KeyStore.confirmCard(account, phone, loginOf(312));
+
+          yield* sql`delete from auth_session where id = ${phone}`;
+          yield* KeyStore.removed(account);
+          const computer = yield* KeyStoreTesting.signsIn(account, "computer");
+          const { wrappers } = yield* KeyStore.state(account, Option.some(computer));
+          const { rotation } = yield* renewal(first.keys, first.record, wrappers, [], []);
+
+          expect({
+            sealed: rotation.wrappers.map(({ statement }) => statement.id),
+            answer: yield* KeyStore.rotateKept(account, computer, rotation).pipe(
+              Effect.as("renewed"),
+              Effect.catch((error) => Effect.succeed(reason(error))),
+            ),
+            due: yield* KeyStore.renewalDue(account),
+          }).toEqual({ sealed: ["card"], answer, due: answer !== "renewed" });
+        }),
+    );
+
     // A renewal leaves the passkey's link out. While that passkey is all the student has, a sign-in
     // by a reset's password mustn't bring one about before they had a day to notice.
     it.effect.each([
