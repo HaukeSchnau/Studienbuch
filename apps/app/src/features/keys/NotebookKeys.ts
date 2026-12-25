@@ -315,7 +315,7 @@ export const lossHere = (risk: StoragePersistence.Risk, device = "es") => {
 
 /** What a private window does with everything written in it. */
 export const privateWindow =
-  "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.";
+  "Privates Fenster: Was du hier einträgst, ist weg, sobald du die Seite neu lädst oder das Fenster schließt.";
 
 const problem = (reason: Reason) => Problem.make({ reason });
 
