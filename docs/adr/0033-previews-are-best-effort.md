@@ -6,4 +6,4 @@ At most six previews run on srv-2. ADR 0007 gave every PR one, so a seventh PR's
 
 A preview is now best effort. When six run, the stack exits with the preview step's `skipCode`, Calder ends `preview` and `preview-url` as skipped with the stack's note naming the six, and the run passes. A PR whose changed files (Gitea's list against its merge base) include none the bundle or the stack reads, such as docs, tests, `.calder/` or agent files, gets no preview either. When Gitea can't say, the preview deploys. Whoever needs the preview of a skipped PR reruns `preview` once a slot frees.
 
-`preview` never waits for a slot inside its step: it runs in one of srv-2's two controller task slots, which `plan-beta` and the deploys share.
+`preview` never waits for a slot inside its step: it runs in one of srv-2's two controller task slots, which the deploys share.

@@ -17,6 +17,7 @@ export * as Demo from "./Demo.ts";
 
 export const student = "Lena";
 export const clock = "10:31";
+export const term = "1. Halbjahr 2026/27";
 
 export const date = School.now(undefined, Date.UTC(2026, 9, 28, 9, 31)).date;
 
@@ -25,78 +26,44 @@ export type CourseId = "ma" | "de" | "en" | "bi";
 export interface Course {
   readonly name: string;
   readonly slot: Tokens.SubjectSlot;
-  readonly teacher: string;
-  readonly term: string;
-  readonly oral: { readonly points: number; readonly date: string; readonly confirmed: boolean };
+  readonly oral: { readonly points: number; readonly date: string };
   readonly exams: ReadonlyArray<Exam>;
 }
 
-const essay: Exam = {
-  id: "de-1",
-  points: 13,
-  title: "Erörterung",
-  date: "22.10.",
-  teacher: true,
-  parents: false,
-};
+const essay: Exam = { id: "de-1", points: 13, title: "Erörterung", date: "08.10." };
 
 export const courses: Readonly<Record<CourseId, Course>> = {
   de: {
     name: "Deutsch",
     slot: "rust",
-    teacher: "Fr. Albers",
-    term: "Winter 2026/27",
-    oral: { points: 12, date: "19.10.", confirmed: true },
-    exams: [
-      essay,
-      { id: "de-2", points: 11, title: "Lyrik", date: "24.09.", teacher: true, parents: true },
-    ],
+    oral: { points: 12, date: "09.10." },
+    exams: [essay, { id: "de-2", points: 10, title: "Lyrik", date: "24.09." }],
   },
   ma: {
     name: "Mathematik",
     slot: "blue",
-    teacher: "Hr. Brandt",
-    term: "Winter 2026/27",
-    oral: { points: 10, date: "21.10.", confirmed: true },
+    oral: { points: 10, date: "07.10." },
     exams: [
-      { id: "ma-1", points: 9, title: "Funktionen", date: "16.10.", teacher: true, parents: false },
-      { id: "ma-2", points: 12, title: "Stochastik", date: "18.09.", teacher: true, parents: true },
+      { id: "ma-1", points: 9, title: "Funktionen", date: "02.10." },
+      { id: "ma-2", points: 12, title: "Stochastik", date: "18.09." },
     ],
   },
   en: {
     name: "Englisch",
     slot: "violet",
-    teacher: "Fr. Oka",
-    term: "Winter 2026/27",
-    oral: { points: 13, date: "23.10.", confirmed: true },
+    oral: { points: 13, date: "09.10." },
     exams: [
-      {
-        id: "en-1",
-        points: 12,
-        title: "Short Story",
-        date: "20.10.",
-        teacher: true,
-        parents: false,
-      },
-      { id: "en-2", points: 14, title: "Mediation", date: "29.09.", teacher: true, parents: true },
+      { id: "en-1", points: 12, title: "Short Story", date: "06.10." },
+      { id: "en-2", points: 14, title: "Mediation", date: "29.09." },
     ],
   },
   bi: {
     name: "Biologie",
     slot: "green",
-    teacher: "Hr. Yilmaz",
-    term: "Winter 2026/27",
-    oral: { points: 11, date: "14.10.", confirmed: false },
+    oral: { points: 11, date: "01.10." },
     exams: [
-      { id: "bi-1", points: 10, title: "Genetik", date: "15.10.", teacher: true, parents: false },
-      {
-        id: "bi-2",
-        points: 8,
-        title: "Zellbiologie",
-        date: "17.09.",
-        teacher: true,
-        parents: true,
-      },
+      { id: "bi-1", points: 10, title: "Genetik", date: "05.10." },
+      { id: "bi-2", points: 8, title: "Zellbiologie", date: "17.09." },
     ],
   },
 };
@@ -109,13 +76,11 @@ export const art: Readonly<Record<CourseId, SubjectArt.Name>> = {
   bi: "biology",
 };
 
-/** Mean points of the exams both teacher and parents have signed. */
-export const confirmedAverage = (exams: ReadonlyArray<Exam>) => {
-  const confirmed = exams.filter((exam) => exam.teacher && exam.parents);
+/** The mean of the exams' points as the app writes it: "10,5". */
+export const average = (exams: ReadonlyArray<Exam>) => {
+  const mean = exams.reduce((sum, exam) => sum + exam.points, 0) / exams.length;
 
-  return confirmed.length === 0
-    ? undefined
-    : Math.round(confirmed.reduce((sum, exam) => sum + exam.points, 0) / confirmed.length);
+  return String(Math.round(mean * 10) / 10).replace(".", ",");
 };
 
 /** Today's agenda at 10:31, as the app words it. Lesson ids are course ids, so a lesson opens its course. */
@@ -204,7 +169,7 @@ const sick = {
 export const absences: ReadonlyArray<AbsenceEntry> = [
   { id: "ab-12", weekday: "Mo", date: "12.10.", hours: 1, reason: "Arzttermin", excused: true },
   sick,
-  { id: "ab-15", weekday: "Do", date: "15.10.", hours: 2, reason: undefined, excused: false },
+  { id: "ab-15", weekday: "Do", date: "15.10.", hours: 2, reason: "krank", excused: false },
 ];
 
 /** What the encryption card seals: records the other cards show. */
@@ -213,7 +178,8 @@ export const sealed = {
   exam: essay,
   absence: sick,
   homework: exercises,
-  signature: { by: "Mama", date: "23.10." },
+  // On the absence, as grades have none. The app stores no name with a signature.
+  signature: { by: "Eltern", date: "16.10." },
 };
 
 const at = (hour: number, minute: number) => (hour * 60 + minute) * 60_000;
@@ -406,14 +372,9 @@ export const currentWeek = 1;
 export const signalDelays = { back: 2400, settle: 3200 } as const;
 
 /** What the visitor changed on the page. Sections showing the same record read the same state. */
-/** The places on the page where an exam can be signed. Each keeps its own signatures. */
-export type Signing = "today" | "grades" | "features";
-
 export interface State {
   /** What the Übersicht phone shows: the day, or a course opened from it. */
   readonly todayScreen: "today" | CourseId;
-  /** Exams the visitor had signed, per place. Signing adds the parents' signature. */
-  readonly signed: Readonly<Record<Signing, ReadonlySet<string>>>;
   /** The offline card's homework. Its phone sits in a dead spot until a tick has waited a moment. */
   readonly homework: ReadonlyArray<HomeworkItem.Source>;
   /** One homework id per tick still waiting for the network, as a device's outbox holds commands. */
@@ -429,7 +390,6 @@ export interface State {
 export type Action =
   | { readonly kind: "open"; readonly course: CourseId }
   | { readonly kind: "back" }
-  | { readonly kind: "sign"; readonly place: Signing; readonly exam: string }
   | { readonly kind: "tick"; readonly homework: string }
   | { readonly kind: "synced"; readonly homework: string }
   | { readonly kind: "settled" }
@@ -438,7 +398,6 @@ export type Action =
 
 export const initial: State = {
   todayScreen: "today",
-  signed: { today: new Set(), grades: new Set(), features: new Set() },
   homework,
   outbox: [],
   unsettled: 0,
@@ -453,14 +412,6 @@ export const reduce = (state: State, action: Action): State => {
       return { ...state, todayScreen: action.course };
     case "back":
       return { ...state, todayScreen: "today" };
-    case "sign":
-      return {
-        ...state,
-        signed: {
-          ...state.signed,
-          [action.place]: new Set(state.signed[action.place]).add(action.exam),
-        },
-      };
     case "tick":
       return {
         ...state,
@@ -510,7 +461,3 @@ export const reduce = (state: State, action: Action): State => {
 export const useDemo = () => useReducer(reduce, initial);
 
 export type Dispatch = ReturnType<typeof useDemo>[1];
-
-/** The exams of `course`, with the visitor's signatures applied. */
-export const signedExams = (course: CourseId, signed: ReadonlySet<string>) =>
-  courses[course].exams.map((exam) => (signed.has(exam.id) ? { ...exam, parents: true } : exam));

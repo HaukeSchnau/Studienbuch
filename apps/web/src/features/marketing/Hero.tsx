@@ -10,8 +10,8 @@ import { CourseScreen, TodayScreen } from "./Screens.tsx";
 
 /**
  * The August composition: the notebook and headline on the left, and two phones of different sizes
- * tilted apart. Each phone works on its own: a lesson opens its course inside the Übersicht phone,
- * and the course phone signs inside itself. Neither overlaps the other's controls.
+ * tilted apart. A lesson opens its course inside the Übersicht phone, whose controls the other phone
+ * never covers.
  */
 export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
   const screen = demo.todayScreen;
@@ -62,24 +62,15 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
               {screen === "today" ? (
                 <TodayScreen onOpen={open} />
               ) : (
-                <CourseScreen
-                  course={screen}
-                  exams={Demo.signedExams(screen, demo.signed.today)}
-                  onBack={() => dispatch({ kind: "back" })}
-                  onSign={(exam) => dispatch({ kind: "sign", place: "today", exam })}
-                />
+                <CourseScreen course={screen} onBack={() => dispatch({ kind: "back" })} />
               )}
             </PhoneFrame>
             <PhoneFrame
               className="phone-course"
               label="Die Kursseite Deutsch mit den Noten."
-              tab="today"
+              tab="grades"
             >
-              <CourseScreen
-                course="de"
-                exams={Demo.signedExams("de", demo.signed.grades)}
-                onSign={(exam) => dispatch({ kind: "sign", place: "grades", exam })}
-              />
+              <CourseScreen course="de" />
             </PhoneFrame>
             <p aria-hidden className="hero-hint">
               Probier's aus: Tipp auf eine Stunde
@@ -93,7 +84,7 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
         <div className="hero-download enter enter-later">
           <p className="hero-download-prompt">Für iPhone, Android und im Browser:</p>
           <StoreBadges tone="canvas" />
-          <p className="hero-proof">Seit 2023 im täglichen Einsatz.</p>
+          <p className="hero-proof">Die erste Version ist seit 2023 im täglichen Einsatz.</p>
         </div>
       </div>
     </section>
