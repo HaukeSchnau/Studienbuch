@@ -97,7 +97,10 @@ export function LockScreen({ confirmed }: { readonly confirmed: boolean }) {
             </View>
           </Drop>
           <View aria-hidden onLayout={room.onLayout} style={styles.room}>
-            <ClosedNotebook room={room.layout?.height ?? 0} opens={opens} failures={failures} />
+            {/* Out of the flow, or its own height would keep the room open when a longer text needs it. */}
+            <View style={StyleSheet.absoluteFill}>
+              <ClosedNotebook room={room.layout?.height ?? 0} opens={opens} failures={failures} />
+            </View>
           </View>
           <Drop way="away" falls={opens} delay={after.cover} style={styles.foot}>
             <Button
