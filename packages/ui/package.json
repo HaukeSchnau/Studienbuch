@@ -89,6 +89,10 @@
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",
+    "./useFocusGoesOn": {
+      "react-native": "./src/useFocusGoesOn.ts",
+      "default": "./src/useFocusGoesOn.web.ts"
+    },
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
