@@ -1,6 +1,7 @@
 import { Press } from "@stu/ui/Press";
 import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -13,6 +14,7 @@ import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
+import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { ProblemBox } from "../account/AccountForm.tsx";
@@ -142,8 +144,19 @@ export function KeyProblem({ reason }: { readonly reason: Option.Option<Notebook
 export function KeyProblemBox({ reason }: { readonly reason: Option.Option<NotebookKeys.Reason> }) {
   return Option.match(reason, {
     onNone: () => null,
-    onSome: (found) => <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>,
+    onSome: (found) => (
+      <>
+        <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>
+        {found === "unreviewed" ? <ToReview /> : null}
+      </>
+    ),
   });
+}
+
+function ToReview() {
+  const router = useRouter();
+
+  return <Link label="Kurz bestätigen" onPress={() => router.push("/notizbuch-schluessel")} />;
 }
 
 /**

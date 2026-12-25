@@ -14,11 +14,10 @@ import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { Kept } from "../device-status/Kept.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
+import { help } from "./KeyStop.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
-
-const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
 const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
 
@@ -160,12 +159,12 @@ function Notice({
               : entryWaits
                 ? {
                     text: Kept.onTheOtherDevice(restoredTo, kept),
-                    action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                    action: <Link label="Hilfe holen" {...Links.press(help)} />,
                   }
                 : stands === "mismatch" || held === "old-epoch"
                   ? {
                       text: Kept.notTheAccounts(kept),
-                      action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                      action: <Link label="Hilfe holen" {...Links.press(help)} />,
                     }
                   : held === "keys-behind"
                     ? {

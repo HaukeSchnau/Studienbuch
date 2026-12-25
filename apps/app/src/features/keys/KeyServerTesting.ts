@@ -392,12 +392,23 @@ export const make = Effect.gen(function* () {
       yield* Ref.update(logins, (all) => [...all, Option.some(Redacted.value(login))]);
       yield* admit(wrapper);
 
+      if (yield* Ref.get(due)) return yield* Keys.Stale.make();
+
       const { records, wrappers } = yield* Ref.get(stored);
       const unsaid = yield* Ref.get(unconfirmed);
 
       const counting = wrappers.some(
         ({ statement }) => statement.kind === Wrapper.kindByte.code && !unsaid.has(statement.id),
       );
+
+      const waits = Option.exists(
+        yield* Ref.get(staged),
+        (card) => card.login === Redacted.value(login),
+      );
+
+      if (!signsIn && !(yield* Ref.get(cardOnly)) && waits) {
+        return yield* Keys.Invalid.make({ reason: "statement" });
+      }
 
       // As `KeyStore.newCard` for an app that confirms: beside the others, unless one signs in.
       if (!signsIn && (!(yield* Ref.get(cardOnly)) || !counting)) {

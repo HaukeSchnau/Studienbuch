@@ -18,6 +18,7 @@ import { AccountState } from "../account/AccountState.ts";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCodeField } from "./CardCodeField.tsx";
 import { CardCode, KeyProblemBox, keyReasonOf, newCardLead, signInCardLead } from "./KeysUi.tsx";
+import { KeyStop } from "./KeyStop.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
@@ -274,7 +275,7 @@ function ReadBack({
       </Lead>
       {/* Once the code checks out the device forgets the card, and the gate moves on. */}
       <Form>
-        <ReadBackForm action={KeysState.readBack(accountId)} />
+        <ReadBackForm accountId={accountId} action={KeysState.readBack(accountId)} />
       </Form>
       <View style={styles.again}>
         <Link label="Code noch einmal zeigen" variant="subhead" onPress={onShowAgain} />
@@ -288,9 +289,11 @@ function ReadBack({
  * `confirmCard` for a new card on "Geräte und Schlüssel". `onChecked` follows a code that checked out.
  */
 export function ReadBackForm({
+  accountId,
   action,
   onChecked,
 }: {
+  readonly accountId: string;
   readonly action: ReturnType<typeof KeysState.readBack>;
   readonly onChecked?: () => void;
 }) {
@@ -315,7 +318,7 @@ export function ReadBackForm({
         readOnly={checked.waiting}
         invalid={Option.isSome(reason) || checked.pipe(reasonOf, Option.isSome)}
       />
-      <KeyProblemBox reason={reason} />
+      <KeyStop accountId={accountId} reason={reason} />
       <ProblemText reason={reasonOf(checked)} />
       <Button
         kind="action"

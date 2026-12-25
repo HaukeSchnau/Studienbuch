@@ -19,6 +19,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { AddressRemoval } from "./AddressRemoval.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -101,12 +102,13 @@ export const listed = Atom.family((accountId: string) =>
   }),
 );
 
-/** `WaysIn.withoutAddress` as the server says at the press, for "E-Mail-Adresse entfernen". */
+/** `AddressRemoval.left` at the press, for "E-Mail-Adresse entfernen". */
 export const withoutAddress = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()(() =>
-    Effect.flatMap(WaysInServer.Service, (server) => server.list).pipe(
-      Effect.map(WaysIn.withoutAddress),
+  runtime(accountId).fn<void>()((_, get) =>
+    AddressRemoval.left.pipe(
+      KeysState.mayRenew(accountId, get),
       Effect.provide(waysInServer),
+      Effect.ensuring(Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
     ),
   ),
 );
@@ -198,28 +200,23 @@ export const takesNew = Atom.family((accountId: string) =>
 );
 
 /**
- * What a new card or passkey waits for while a renewal is due: this device lacks a notebook key or is
- * a public computer, which renews nothing, so only another one can (`elsewhere`), or its own renewal
- * isn't through yet (`renewal-due`).
- */
-export const whileRenewing = Atom.make((get) => {
-  const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
-
-  return get(KeysState.stands) === "keys-missing" || publicComputer
-    ? ("elsewhere" as const)
-    : ("renewal-due" as const);
-});
-
-/**
- * Why no screen offers a new card or passkey (`whileRenewing`), outside a review, whose page says it
- * itself.
+ * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
+ * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
 export const whyNotNew = Atom.family((accountId: string) =>
-  Atom.make((get) =>
-    get(takesNew(accountId)) || get(KeysState.stands) === "unreviewed"
-      ? Option.none()
-      : Option.some(get(whileRenewing)),
-  ),
+  Atom.make((get) => {
+    const stands = get(KeysState.stands);
+
+    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
+    const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
+
+    return Option.some(
+      stands === "keys-missing" || publicComputer
+        ? ("elsewhere" as const)
+        : ("renewal-due" as const),
+    );
+  }),
 );
 
 /**

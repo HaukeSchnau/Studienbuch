@@ -761,10 +761,10 @@ const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
 }, Effect.provide(CryptoSuite.layer));
 
 /**
- * Moves the passkey links and card the device added under its session `from` to `to`, which
- * replaced it there. So they stay tied to a device "Geräte" lists, and go when it is removed (ADR
- * 0043). `Auth` checked that one request held both tokens. A removal that came first ended `from`,
- * and nothing moves. The device sends its own wrapper under `to` itself.
+ * Moves the passkey links and cards the device added under its session `from` to `to`, which replaced
+ * it there, a staged card too. So they stay tied to a device "Geräte" lists, and go when it is removed
+ * (ADR 0043). `Auth` checked that one request held both tokens. A removal that came first ended
+ * `from`, and nothing moves. The device sends its own wrapper under `to` itself.
  */
 const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
   account: string,
@@ -782,6 +782,11 @@ const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
         update key_wrapper set created_by_session = ${to}
         where account_id = ${account} and created_by_session = ${from}
           and kind <> ${Wrapper.kindByte.device}
+      `;
+      yield* sql`
+        update pending_card set session_id = ${to}
+        where session_id = ${from}
+          and not exists (select 1 from pending_card where session_id = ${to})
       `;
     }),
   );
@@ -1012,6 +1017,18 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
   );
 });
 
+/** Whether a card with this login waits for its read-back on any of the account's devices. */
+const isStaged = Effect.fn("KeyStore.isStaged")(function* (account: string, digest: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from pending_card p join auth_session s on s.id = p.session_id
+    where s."userId" = ${account} and p.login = ${digest}
+  `;
+
+  return row !== undefined;
+});
+
 /** What the app says about a new card. */
 export interface NewCard {
   /** It says later that the student has the card (`confirmCard`). The app one release back doesn't. */
@@ -1049,6 +1066,11 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 
       const digest = yield* CardLogins.digest(login);
       const takesOver = yield* CardLogins.signsIn(account);
+
+      // Its screen and its PDF said that it signs in, and it wouldn't: the app makes a new one.
+      if (!signsIn && !takesOver && (yield* isStaged(account, digest))) {
+        return yield* Keys.Invalid.make({ reason: "statement" });
+      }
 
       if (!signsIn && !takesOver && !confirms) {
         yield* store(account, session, wrapper, Option.none(), false);

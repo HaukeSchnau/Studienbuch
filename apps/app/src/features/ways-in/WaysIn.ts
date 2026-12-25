@@ -570,7 +570,7 @@ export const review = (
 /**
  * How an account's email address goes: by what stays, a card that signs in (`card`) or a passkey that
  * opens the notebook. Else a card comes first, in place of one that only opens (`new-card`) or as the
- * only one, or `later`, while a due renewal keeps the server from taking one. `none`: nothing stays.
+ * only one, or `later`, after a due renewal, before which the server takes none. `none`: nothing stays.
  */
 export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "later" | "none";
 
