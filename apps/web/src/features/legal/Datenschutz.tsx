@@ -479,16 +479,16 @@ export function Datenschutz() {
         Wird Ihr Konto gelöscht, löschen auch Ihre Geräte ihre Kopie, wenn sie sich innerhalb von
         13&nbsp;Monaten wieder verbinden. Das gilt für Geräte, die dann noch angemeldet sind oder
         deren Sitzungen wir in den 90&nbsp;Tagen davor gezielt für Ihr Konto beendet haben, etwa bei
-        einer Sperre. Auch ein Gerät, das Sie in der App entfernen, löscht seine Kopie, wenn es sich
-        innerhalb von 13&nbsp;Monaten danach wieder verbindet. Auf allen anderen Geräten bleiben
-        Ihre Einträge, auch wenn ein neues Passwort oder eine neue Notfallkarte sie abgemeldet hat,
-        bis Sie dort die App oder die Websitedaten löschen.
+        einer Sperre. Auch ein Gerät, das Sie in der App entfernen oder das wir für Sie entfernen,
+        löscht seine Kopie, wenn es sich innerhalb von 13&nbsp;Monaten danach wieder verbindet. Auf
+        allen anderen Geräten bleiben Ihre Einträge, auch wenn ein neues Passwort oder eine neue
+        Notfallkarte sie abgemeldet hat, bis Sie dort die App oder die Websitedaten löschen.
       </p>
       <p>
         Endet der Einsatz an Ihrer Schule, zeigt die App vor dem Löschen einen letzten Hinweis, mit
         dem Sie Ihre Einträge sichern können; sobald Sie ihn bestätigen, löscht sie die Kopie. Auf
-        einem öffentlichen Computer und auf Geräten, auf denen Ihr Studienbuch nie geöffnet war,
-        entfällt dieser Hinweis.
+        einem öffentlichen Computer, auf entfernten Geräten und auf Geräten, auf denen Ihr
+        Studienbuch nie geöffnet war, entfällt dieser Hinweis.
       </p>
 
       <h3>Beendete Sitzungen</h3>
