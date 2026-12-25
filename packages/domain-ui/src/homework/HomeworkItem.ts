@@ -35,8 +35,10 @@ export interface Item {
  */
 export const linger = 1200;
 
-/** From 18:00 on, in milliseconds since midnight, what is left of the day is its evening. */
-export const isEvening = (time: number): boolean => time >= 18 * 60 * 60_000;
+/** From 18:00 until 04:00, in milliseconds since midnight, the rest of the day is its evening. */
+export const isEvening = (time: number): boolean => time >= 18 * hour || time < 4 * hour;
+
+const hour = 60 * 60_000;
 
 /** What the panel and the list say while the device has no key to the notebook. */
 export const locked = {

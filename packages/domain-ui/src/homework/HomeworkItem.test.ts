@@ -113,11 +113,13 @@ describe("HomeworkItem", () => {
   });
 
   it.each([
-    ["00:05", 5, false],
+    ["00:05", 5, true],
+    ["03:59", 3 * 60 + 59, true],
+    ["04:00", 4 * 60, false],
     ["17:59", 17 * 60 + 59, false],
     ["18:00", 18 * 60, true],
     ["23:59", 23 * 60 + 59, true],
-  ])("calls the rest of the day at %s an evening from 18:00 on", (_, minutes, evening) => {
+  ])("calls the rest of the day at %s an evening from 18:00 until 04:00", (_, minutes, evening) => {
     expect(HomeworkItem.isEvening(minutes * 60_000)).toBe(evening);
   });
 });
