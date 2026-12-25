@@ -92,6 +92,7 @@ export interface Names {
 
 const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Substitution: "Vertretung",
+  Unfilled: "Vertretung offen",
   Supervised: "Betreuung",
   RoomChange: "Raumänderung",
   Moved: "Verlegt",
@@ -103,6 +104,7 @@ const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
 
 const shorts = new Map([
   [notes.Substitution, "Vertr."],
+  [notes.Unfilled, "Vertr.?"],
   [notes.Supervised, "Aufsicht"],
   [offs.Released, "Frei"],
 ]);
@@ -334,24 +336,31 @@ export const agenda = (
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
   });
 
-/** The Stand in the card's foot, once it is old (`Timetable.staleSince`). */
+/** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {
   /** "Stand: heute, 07:40" */
   readonly title: string;
   readonly hint: string;
 }
 
-/**
- * The Stand for a card's foot at `now`, once the import's last read at `observedAt` is old
- * (`Timetable.staleSince`).
- */
+const clockBehind: Stand = {
+  title: "Die Uhr deines Geräts geht nach",
+  hint: "Vielleicht siehst du den falschen Tag. Stell die Uhr in den Einstellungen richtig.",
+};
+
+/** The Stand for a card's foot at `now`, of a plan the import last read at `observedAt`. */
 export const staleStand = (
   observedAt: Option.Option<number>,
   now: School.Now,
   offline: boolean,
 ): Stand | undefined =>
-  Option.flatMap(observedAt, (read) => Timetable.staleSince(read, now)).pipe(
-    Option.map((read) => stand(read, now.date, offline)),
+  Option.flatMap(observedAt, (read) => Timetable.age(read, now)).pipe(
+    Option.map(
+      Timetable.Age.$match({
+        Old: ({ read }) => stand(read, now.date, offline),
+        ClockBehind: () => clockBehind,
+      }),
+    ),
     Option.getOrUndefined,
   );
 
@@ -367,7 +376,7 @@ export const stand = (
   return {
     title: `Stand: ${day}, ${DateText.time(read.time)}`,
     hint: offline
-      ? "Neuere Vertretungen siehst du, sobald du wieder online bist."
+      ? "Neuere Vertretungen siehst du erst, wenn du wieder online bist."
       : "Neuere Vertretungen fehlen vielleicht.",
   };
 };

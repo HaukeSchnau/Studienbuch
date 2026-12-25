@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 import { Limits } from "../limits/Limits.ts";
+import { Busy } from "../routes/Busy.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Redemption } from "./Redemption.ts";
@@ -102,7 +103,7 @@ describe.skipIf(Postgres18.socket === null)("Redemption on PostgreSQL 18", () =>
               lastTry: "Access.RateLimited",
               later: "Schule am See",
             });
-          }).pipe(Effect.scoped, Effect.provide(Redemption.handlers));
+          }).pipe(Effect.scoped, Effect.provide([Redemption.handlers, Busy.layer]));
         }),
     );
   });

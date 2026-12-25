@@ -1,6 +1,7 @@
-import { Absence, CivilTime, Term, type Timetable } from "@stu/core";
-import type { Offered, Values } from "@stu/domain-ui/absence/AbsenceForm";
+import { Absence, CivilTime, DateText, Term, type Timetable } from "@stu/core";
+import type { Offered, OfferedExam, Values } from "@stu/domain-ui/absence/AbsenceForm";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
+import { ExamLine } from "@stu/domain-ui/exam/ExamLine";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -25,6 +26,8 @@ export const Draft = Schema.Struct({
   reason: Schema.optionalKey(Schema.String),
   /** The courses the student unpicked. Every course with lessons on the days starts picked. */
   skipped: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The exams (`examKey`) the student didn't have to write. Every one starts as missed. */
+  notWritten: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 export type Draft = typeof Draft.Type;
@@ -157,7 +160,12 @@ export const values = (touched: Draft, today: CivilTime.PlainDate, days: Pickabl
 /** A course the sheet offers, with what an absence would keep of it. */
 export interface Course extends Offered {
   readonly missed: Absence.Missed;
+  readonly exams: ReadonlyArray<OfferedExam & { readonly missed: Absence.MissedExam }>;
 }
+
+/** An exam of a course on a day, as the draft names it. */
+export const examKey = ({ courseId, date }: Pick<Absence.MissedExam, "courseId" | "date">) =>
+  `${courseId} ${CivilTime.format(date)}`;
 
 /**
  * The term's chosen courses with a lesson that takes place on the days, by name, with the lessons
@@ -173,6 +181,24 @@ export const offered = (
 ): ReadonlyArray<Course> => {
   const days = { start: values.start, end: values.end };
   const skipped = touched.skipped ?? [];
+  const notWritten = touched.notWritten ?? [];
+  const exams = Absence.missedExams(plan, days);
+
+  /** The course's exams on `lessons`, with their day where the absence has several. */
+  const examsOn = (courseId: string, lessons: ReadonlyArray<CivilTime.PlainDate>) =>
+    exams
+      .filter(
+        (exam) =>
+          exam.courseId === courseId &&
+          lessons.some((day) => CivilTime.order(day, exam.date) === 0),
+      )
+      .map((exam) => ({
+        id: examKey(exam),
+        name: ExamLine.short(ExamLine.name(exam)),
+        day: CivilTime.order(days.start, days.end) === 0 ? undefined : DateText.medium(exam.date),
+        picked: !notWritten.includes(examKey(exam)),
+        missed: exam,
+      }));
 
   return Absence.missed(plan, days)
     .filter((missed) => term.courseIds.includes(missed.courseId))
@@ -190,6 +216,7 @@ export const offered = (
           recorded: true,
           picked: false,
           missed,
+          exams: [],
         }),
         onNonEmpty: (lessons) => ({
           id: missed.courseId,
@@ -198,6 +225,7 @@ export const offered = (
           recorded: false,
           picked: !skipped.includes(missed.courseId),
           missed: { courseId: missed.courseId, lessons },
+          exams: examsOn(missed.courseId, lessons),
         }),
       });
     })
@@ -210,7 +238,26 @@ export interface Valid {
   readonly days: CivilTime.DateRange;
   readonly reason: Absence.Reason;
   readonly courses: Arr.NonEmptyReadonlyArray<Absence.Missed>;
+  readonly exams: ReadonlyArray<Absence.MissedExam>;
+  readonly partDays: ReadonlyArray<CivilTime.PlainDate>;
 }
+
+/** The days of the picked lessons on which the student was there for another one. */
+const partDays = (courses: ReadonlyArray<Course>): ReadonlyArray<CivilTime.PlainDate> => {
+  const there = courses.flatMap(({ picked, recorded, missed }) =>
+    picked || recorded ? [] : [...missed.lessons],
+  );
+
+  return Arr.sort(
+    Arr.dedupeWith(
+      courses
+        .flatMap(({ picked, missed }) => (picked ? [...missed.lessons] : []))
+        .filter((day) => there.some((other) => CivilTime.order(day, other) === 0)),
+      (a, b) => CivilTime.order(a, b) === 0,
+    ),
+    CivilTime.order,
+  );
+};
 
 const decodeReason = Schema.decodeUnknownOption(Absence.Reason);
 
@@ -238,6 +285,10 @@ export const decode = (
       days: { start: values.start, end: values.end },
       reason,
       courses: missed,
+      exams: courses.flatMap((course) =>
+        course.picked ? course.exams.flatMap((exam) => (exam.picked ? [exam.missed] : [])) : [],
+      ),
+      partDays: partDays(courses),
     })),
   );
 };

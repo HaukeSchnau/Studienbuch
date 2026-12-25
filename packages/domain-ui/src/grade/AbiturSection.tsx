@@ -1,6 +1,5 @@
 import { Press } from "@stu/ui/Press";
 import { Abitur } from "@stu/core";
-import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -9,9 +8,10 @@ import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
+import type { Figure } from "./Figures.tsx";
 import { GradeText } from "./GradeText.ts";
 
-export interface AbiturCardProps {
+export interface AbiturSectionProps {
   readonly projection: Abitur.Projection;
   /** A subject's name by its id, for the Prüfungsfächer. */
   readonly subject: (id: string) => string;
@@ -75,21 +75,41 @@ const schwerpunkte: Record<Abitur.Schwerpunkt, string> = {
 const grade = (tenths: number) => `${String(Math.floor(tenths / 10))},${String(tenths % 10)}`;
 
 /**
+ * The Abitur's number for the top of Noten (`Figures`): the projected Durchschnittsnote, or a dash
+ * where the exams would fail. None before the projection has what it needs.
+ */
+export const abiturFigure = (projection: Abitur.Projection): Option.Option<Figure> =>
+  projection._tag === "Projected"
+    ? Option.some({
+        label: Option.isSome(projection.grade)
+          ? "Abitur, hochgerechnet"
+          : "Reicht so noch nicht fürs Abitur.",
+        value: Option.map(projection.grade, (tenths) => ({ text: grade(tenths), approx: true })),
+        tone: Option.isSome(projection.grade) ? "ink" : "warning",
+      })
+    : Option.none();
+
+/**
  * Where the student's grades lead in the Abitur (`Abitur.project`): the Durchschnittsnote with its
  * two blocks, the rules a weak result breaks, and what the projection leaves out. Before that, what
  * it still needs.
  */
-export function AbiturCard({ projection, subject, onExam, missing: lacking }: AbiturCardProps) {
+export function AbiturSection({
+  projection,
+  subject,
+  onExam,
+  missing: lacking,
+}: AbiturSectionProps) {
   const { color } = Theme.useTheme();
 
   return (
-    <Card style={styles.card}>
+    <View style={styles.section}>
+      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+        Abitur
+      </Text>
       {Abitur.Projection.$match(projection, {
         Unmarked: ({ missing, exams }) => (
           <>
-            <Text variant="headline" weight="bold" accessibilityRole="header" aria-level={2}>
-              Abitur
-            </Text>
             <Text variant="callout" style={{ color: color.inkSoft }}>
               {`Markiere deine fünf Prüfungsfächer, dann rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen. Das geht auf der Seite jedes Kurses. Noch offen: ${listed(missing.map(GradeText.examSubject))}.`}
             </Text>
@@ -108,9 +128,6 @@ export function AbiturCard({ projection, subject, onExam, missing: lacking }: Ab
 
           return (
             <>
-              <Text variant="headline" weight="bold" accessibilityRole="header" aria-level={2}>
-                Abitur
-              </Text>
               <Text variant="callout" style={{ color: color.inkSoft }}>
                 {`Sobald ${listed(items)} einen Stand ${items.length === 1 ? "hat" : "haben"}, rechnet Studienbuch hoch, zu welchem Abitur deine Noten führen.`}
               </Text>
@@ -124,7 +141,7 @@ export function AbiturCard({ projection, subject, onExam, missing: lacking }: Ab
           <Projected {...each} subject={subject} onExam={onExam} missing={lacking} />
         ),
       })}
-    </Card>
+    </View>
   );
 }
 
@@ -163,7 +180,7 @@ const counting = ({
   unchecked,
   subject,
 }: Pick<Projection, "schwerpunkt" | "assumptions" | "unchecked"> &
-  Pick<AbiturCardProps, "subject">) =>
+  Pick<AbiturSectionProps, "subject">) =>
   [
     `Gezählt sind alle Halbjahre deiner Prüfungsfächer, P1 und P2 doppelt, was Anlage 3${Option.match(
       schwerpunkt,
@@ -188,7 +205,6 @@ function Projected({
   blockII,
   exams,
   total,
-  grade: tenths,
   shortfalls: broken,
   unmet,
   gaps,
@@ -200,9 +216,8 @@ function Projected({
   subject,
   onExam,
   missing: lacking,
-}: Projection & Pick<AbiturCardProps, "subject" | "onExam" | "missing">) {
+}: Projection & Pick<AbiturSectionProps, "subject" | "onExam" | "missing">) {
   const { color } = Theme.useTheme();
-  const shown = Option.map(tenths, grade);
 
   const failing = [
     ...gaps.map((each) => gapLine(each, subject)),
@@ -224,33 +239,10 @@ function Projected({
 
   return (
     <>
-      <View style={styles.top}>
-        <View style={styles.shrink}>
-          <Text
-            variant="subhead"
-            style={{ color: color.inkSoft }}
-            accessibilityRole="header"
-            aria-level={2}
-          >
-            Abitur, hochgerechnet
-          </Text>
-          <Text
-            variant="title1"
-            weight="bold"
-            accessibilityLabel={Option.match(shown, {
-              onNone: () => "Abitur so nicht bestanden",
-              onSome: (text) => `Abiturschnitt ungefähr ${text}`,
-            })}
-            style={[styles.big, { color: Option.isSome(shown) ? color.accent : color.warning }]}
-          >
-            {Option.match(shown, { onNone: () => "–", onSome: (text) => `≈ ${text}` })}
-          </Text>
-        </View>
-        <Text variant="footnote" style={[styles.of, { color: color.inkSoft }]}>
-          {`≈ ${String(total)} von 900 Punkten`}
-        </Text>
-      </View>
-      <View style={[styles.blocks, { borderColor: color.hairline }]}>
+      <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+        {`≈ ${String(total)} von 900 Punkten`}
+      </Text>
+      <View style={[styles.blocks, { borderColor: color.rule }]}>
         <Block
           name="Block I"
           text={`${blockI.estimated ? "≈ " : ""}${String(blockI.points)} von 600`}
@@ -273,7 +265,7 @@ function Projected({
 }
 
 /** "Chemie (P2) fehlt im 1. Halbjahr 2025/26." */
-const gapLine = (gap: Abitur.Gap, subject: AbiturCardProps["subject"]) =>
+const gapLine = (gap: Abitur.Gap, subject: AbiturSectionProps["subject"]) =>
   `${subject(gap.subject)} (${GradeText.examSubject(gap.examSubject)}) fehlt ${listed(gap.halbjahre.map((name) => `im ${name}`))}.`;
 
 /** Why the Abitur would fail, one line each, or nothing. */
@@ -283,7 +275,7 @@ function Failing({ failing }: { readonly failing: ReadonlyArray<string> }) {
   return failing.length === 0 ? null : (
     <View style={styles.broken}>
       <Text variant="callout" weight="semibold" style={{ color: color.warning }}>
-        So wäre das Abitur nicht bestanden:
+        Daran liegt es:
       </Text>
       {failing.map((each) => (
         <Text key={each} variant="callout" style={{ color: color.warning }}>
@@ -295,7 +287,7 @@ function Failing({ failing }: { readonly failing: ReadonlyArray<string> }) {
 }
 
 /** "1. Halbjahr 2025/26 fehlt.", with the way to enter its courses. */
-function Missing({ missing }: Pick<AbiturCardProps, "missing">) {
+function Missing({ missing }: Pick<AbiturSectionProps, "missing">) {
   const { color } = Theme.useTheme();
 
   return missing === undefined || missing.names.length === 0 ? null : (
@@ -313,7 +305,10 @@ function Exams({
   exams,
   subject,
   onExam,
-}: { readonly exams: ReadonlyArray<Abitur.Exam> } & Pick<AbiturCardProps, "subject" | "onExam">) {
+}: { readonly exams: ReadonlyArray<Abitur.Exam> } & Pick<
+  AbiturSectionProps,
+  "subject" | "onExam"
+>) {
   const { color } = Theme.useTheme();
 
   return onExam === undefined || exams.length === 0 ? null : (
@@ -358,12 +353,12 @@ function ExamRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.exam,
-        { borderColor: color.hairline },
+        { borderColor: color.rule },
         pressed ? styles.pressed : null,
       ]}
     >
       <View style={styles.shrink}>
-        <Text variant="callout" weight="semibold" numberOfLines={1}>
+        <Text variant="headline" weight="heavy">
           {name}
         </Text>
         <Text variant="footnote" style={{ color: color.inkSoft }}>
@@ -371,8 +366,8 @@ function ExamRow({
         </Text>
       </View>
       <Text
-        variant="callout"
-        weight="semibold"
+        variant="headline"
+        weight="heavy"
         style={[styles.points, exam.estimated ? { color: color.inkSoft } : null]}
       >
         {examPoints(exam)}
@@ -396,14 +391,14 @@ function Block({
   return (
     <View style={styles.block}>
       <View style={styles.shrink}>
-        <Text variant="callout" weight="semibold">
+        <Text variant="headline" weight="heavy">
           {name}
         </Text>
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           {detail}
         </Text>
       </View>
-      <Text variant="callout" weight="semibold" style={styles.points}>
+      <Text variant="headline" weight="heavy" style={styles.points}>
         {text}
       </Text>
     </View>
@@ -411,11 +406,8 @@ function Block({
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Tokens.layout.cardPadding, gap: Tokens.space.md },
-  top: { flexDirection: "row", alignItems: "flex-start", gap: Tokens.space.md },
+  section: { gap: Tokens.space.md },
   shrink: { flex: 1, gap: Tokens.space.xxs },
-  big: { fontVariant: ["tabular-nums"] },
-  of: { textAlign: "right", maxWidth: 150 },
   blocks: { borderTopWidth: 1, paddingTop: Tokens.space.sm, gap: Tokens.space.sm },
   block: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   points: { fontVariant: ["tabular-nums"] },

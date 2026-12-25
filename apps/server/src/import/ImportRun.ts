@@ -60,7 +60,7 @@ export const statusStep = Duration.minutes(30);
 
 export interface Options {
   readonly profile: SchoolProfile.SchoolProfile;
-  /** The nightly run, which alone creates courses and offerings. */
+  /** The nightly run, which alone creates and offers the courses students choose. */
   readonly nightly: boolean;
   /** The most requests the run may send, reserved before its first. */
   readonly maximum: number;
@@ -607,7 +607,7 @@ const without = (
  * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
  * published says they are there. A course without a subject, an event or an outing, goes too
  * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
- * snapshot names the courses it knows but offers none, so the kept ones keep their offerings.
+ * snapshot offers none of the courses students choose, so the kept ones keep their offerings.
  */
 const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.ImportResult) => {
   const named = new Set<string>(result.courses.map(({ id }) => id));

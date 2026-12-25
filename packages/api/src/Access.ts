@@ -1,6 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Busy } from "./Busy.ts";
 
 // Zugangscodes: a school hands out codes, and a sign-up starts with one. `Access.redeem` checks a
 // code and answers a reservation, which holds none of its uses, for `reservationHeader`. An email
@@ -106,4 +107,4 @@ export const Rpcs = RpcGroup.make(
     success: Reservation,
     error: Schema.Union([CodeUnavailable, RateLimited]),
   }),
-);
+).middleware(Busy.Answer);

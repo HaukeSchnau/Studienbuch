@@ -21,6 +21,7 @@ import { Device } from "../device/Device.ts";
 import { Names } from "../device/Names.ts";
 import { Keychain } from "../keychain/Keychain.ts";
 import { AccountEngine } from "./AccountEngine.ts";
+import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
 import { Layers } from "./Layers.ts";
 
@@ -137,15 +138,12 @@ const unsentOf = (accountId: string) =>
     ),
   );
 
-/** What a question before sign-out would show of Lena's unsent commands now. */
+/** What a question before sign-out would show of Lena's changes now. */
 const shown = Effect.flatMap(AccountEngine.Engines, (engines) =>
   Effect.flatMap(engines.context("lena"), (context) =>
-    SyncClient.outbox
+    AccountEngine.onlyHere
       .run()
-      .pipe(
-        Effect.map(AccountEngine.unsentOf),
-        Effect.provideService(SqlClient.SqlClient, Context.get(context, SqlClient.SqlClient)),
-      ),
+      .pipe(Effect.provideService(SqlClient.SqlClient, Context.get(context, SqlClient.SqlClient))),
   ),
 );
 
@@ -241,6 +239,34 @@ it.effect("refuses to sign out when a change was saved after the question, and k
   }).pipe(Effect.provide(engines("engines-unsent"))),
 );
 
+// A change saved after the question can reach the server and come back refused before the answer. It
+// left the outbox by then, and its card is the only copy.
+it.effect("refuses to sign out when a change was refused after the question, and keeps it", () =>
+  Effect.gen(function* () {
+    const engines = yield* AccountEngine.Engines;
+    yield* lenasEngine;
+    const sql = Context.get(yield* engines.context("lena"), SqlClient.SqlClient);
+    const before = yield* shown;
+
+    yield* sql`
+      insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+      values (${before.clientId}, 1, 'homework.create', 1, '{"title":"Aufsatz"}', 0,
+        '{"_tag":"Sync.BadEnvelope"}')
+    `;
+
+    const refused = yield* Effect.flip(engines.forget("lena", Option.some(before), erase("lena")));
+    const after = yield* shown;
+
+    // The question comes again with it, and the student's answer counts.
+    yield* engines.forget("lena", Option.some(after), erase("lena"));
+
+    assert.deepStrictEqual(
+      { refused: refused._tag, count: after.count, refusals: after.refusals.length },
+      { refused: "AccountEngine.MoreUnsent", count: 0, refusals: 1 },
+    );
+  }).pipe(Effect.provide(engines("engines-refused"))),
+);
+
 // "Konto löschen": the account and its unsent changes are gone on the server, so the device leaves
 // without the question, and what waits goes with the database. A new session starts empty.
 it.effect("a deletion leaves without the question and discards the changes that wait", () =>
@@ -264,6 +290,54 @@ it.effect("a deletion leaves without the question and discards the changes that 
       { before: 1, left: Option.none(), after: 0, spaces: 0 },
     );
   }).pipe(Effect.provide(engines("engines-deleted"))),
+);
+
+// Someone who can't unlock the app confirmed "Abmelden" on its lock screen while the answer that the
+// account went with its school was being kept. The sign-out gets its turn after it, and would delete
+// the last copy.
+it.effect("a sign-out that waited behind the school's end leaves the last copy", () =>
+  Effect.gen(function* () {
+    const sessions = yield* SessionStore.Service;
+    const engines = yield* AccountEngine.Engines;
+    const answer = yield* Deferred.make<void>();
+    yield* lenasEngine;
+
+    const holding = yield* Effect.forkChild(
+      engines.keep(Effect.andThen(Deferred.await(answer), sessions.holdAtSchoolEnd("lena"))),
+      { startImmediately: true },
+    );
+
+    const leaving = yield* Effect.forkChild(
+      Effect.flip(engines.forget("lena", Option.none(), erase("lena"))),
+      { startImmediately: true },
+    );
+
+    yield* Deferred.succeed(answer, undefined);
+    yield* Fiber.join(holding);
+    const refused = yield* Fiber.join(leaving);
+    const held = yield* sessions.current;
+
+    const spaces = yield* Context.get(yield* engines.context("lena"), SqlClient.SqlClient)`
+      select id from sync_space
+    `;
+
+    yield* AccountEngine.forgetIfHeld("lena", Effect.void);
+
+    assert.deepStrictEqual(
+      {
+        refused: refused._tag,
+        held: Option.map(held, (signed) => signed.schoolEnded),
+        spaces: spaces.length > 0,
+        left: Option.isNone(yield* sessions.current),
+      },
+      {
+        refused: "AccountEngine.LastCopy",
+        held: Option.some(true),
+        spaces: true,
+        left: true,
+      },
+    );
+  }).pipe(Effect.provide(engines("engines-last-copy"))),
 );
 
 // Lena signed out and Tom signed in before the answer about Lena's deletion arrived. The answer
@@ -301,9 +375,7 @@ it.effect("work in the engine's scope outlives the screen that waits for it, not
     const engine = yield* Scope.make();
 
     const inEngine = <A, E>(effect: Effect.Effect<A, E>) =>
-      AccountEngine.inEngineScope(effect).pipe(
-        Effect.provideService(AccountEngine.EngineScope, engine),
-      );
+      AccountEngine.inEngineScope(effect).pipe(Effect.provideService(EngineScope.Service, engine));
 
     const started = yield* Deferred.make<void>();
     const gate = yield* Deferred.make<void>();
@@ -365,9 +437,9 @@ it.effect("refuses to sign out when a change was saved after the outbox was renu
     assert.deepStrictEqual(
       { before, refused: refused._tag, now },
       {
-        before: { clientId: before.clientId, count: 3, newest: 3 },
+        before: { clientId: before.clientId, count: 3, newest: 3, refusals: [] },
         refused: "AccountEngine.MoreUnsent",
-        now: { clientId: "renumbered", count: 2, newest: 2 },
+        now: { clientId: "renumbered", count: 2, newest: 2, refusals: [] },
       },
     );
   }).pipe(Effect.provide(engines("engines-renumbered"))),
@@ -422,9 +494,7 @@ it.effect("reads the outbox and its client id together while a renumber lands", 
 
     // Takes the connection first, so the renumber below queues behind its first statement.
     const reading = yield* Effect.forkChild(
-      SyncClient.outbox
-        .run()
-        .pipe(Effect.map(AccountEngine.unsentOf), Effect.provideService(SqlClient.SqlClient, sql)),
+      AccountEngine.onlyHere.run().pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       { startImmediately: true },
     );
 
@@ -444,7 +514,7 @@ it.effect("reads the outbox and its client id together while a renumber lands", 
 
     assert.deepStrictEqual(
       { read, refuses: AccountEngine.moreThan(read, question) },
-      { read: { clientId: question.clientId, count: 2, newest: 4 }, refuses: true },
+      { read: { clientId: question.clientId, count: 2, newest: 4, refusals: [] }, refuses: true },
     );
   }).pipe(Effect.provide(engines("engines-renumbering"))),
 );

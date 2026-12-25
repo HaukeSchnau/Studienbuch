@@ -1229,6 +1229,34 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         }),
       );
 
+      it.effect("a session deleted while Better Auth renews it is signed out, not a failure", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const resolver = yield* Ports.SessionResolver;
+          const token = yield* signUp("lena.renewed@example.org");
+          const raw = token.slice(0, token.indexOf("."));
+
+          // Old enough to renew, and the update finds no row.
+          yield* sql`
+            update auth_session set "expiresAt" = "expiresAt" - interval '2 days' where token = ${raw}
+          `;
+          yield* sql.unsafe(`
+            create function session_gone() returns trigger language plpgsql
+            as $$ begin return null; end $$
+          `);
+          yield* sql.unsafe(`
+            create trigger session_gone before update on auth_session for each row
+            when (old.token = '${raw}') execute function session_gone()
+          `);
+
+          const found = yield* resolver.resolve(bearer(token));
+          yield* sql`drop function session_gone() cascade`;
+
+          assert.isTrue(Option.isNone(found));
+          assert.isTrue(Option.isSome(yield* resolver.resolve(bearer(token))));
+        }),
+      );
+
       it.effect("tells the resolver when a session ends at sign-out", () =>
         Effect.gen(function* () {
           const resolver = yield* Ports.SessionResolver;

@@ -165,6 +165,183 @@ describe("WaysIn", () => {
     });
   });
 
+  it("says before a removal when nothing but this device opens the notebook after it", () => {
+    const only = (kept: "passkey" | "card" | "both" | "nothing"): WaysIn.Rows => ({
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: rows.passkeys
+        .filter((row) => row.passkey === "pk-1pw")
+        .map((row) => ({
+          ...row,
+          wrappers: kept === "card" || kept === "nothing" ? [] : ["thief"],
+        })),
+      card: kept === "card" || kept === "both" ? rows.card : Option.none(),
+      unknown: [],
+    });
+
+    const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+
+    assert.deepStrictEqual(
+      {
+        // The passkey that stays only signs in, so it's no way back.
+        onlyCard: warns(only("card"), "card"),
+        // "Nur noch dieses Gerät" would be wrong.
+        cardWithOtherDevice: warns({ ...only("card"), devices: rows.devices }, "card"),
+        onlyPasskey: warns(only("passkey"), "thief"),
+        cardOfTwo: warns(only("both"), "card"),
+        bothAtOnce: warns(only("both"), "card", "thief"),
+        // A passkey that only signs in: nothing else opened the notebook before either.
+        nothingBefore: warns(only("nothing")),
+        // Signed in, but its notebook is locked, so it's no way back.
+        lockedOtherDevice: warns(
+          {
+            ...only("card"),
+            devices: rows.devices.map((row) => (row.current ? row : { ...row, wrappers: [] })),
+          },
+          "card",
+        ),
+        lastOtherDevice: warns(
+          { ...only("nothing"), devices: rows.devices },
+          "iphone-device",
+          "laptop-device",
+        ),
+      },
+      {
+        onlyCard: true,
+        cardWithOtherDevice: false,
+        onlyPasskey: true,
+        cardOfTwo: false,
+        bothAtOnce: true,
+        nothingBefore: false,
+        lockedOtherDevice: true,
+        lastOtherDevice: true,
+      },
+    );
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+      paragraphs: [WaysIn.unchecked("dieses Gerät")],
+      offerCard: false,
+    });
+  });
+
+  it("says on a locked device when it removes the last other device that opens the notebook", () => {
+    const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
+
+    const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+
+    assert.deepStrictEqual(
+      {
+        laptopStays: warns(here),
+        laptopGoesToo: warns(here, "device:laptop"),
+        cardStays: warns({ ...here, card: rows.card }, "device:laptop"),
+        passkeyOnlySignsIn: warns(
+          { ...here, passkeys: rows.passkeys.map((row) => ({ ...row, wrappers: [] })) },
+          "device:laptop",
+        ),
+      },
+      { laptopStays: false, laptopGoesToo: true, cardStays: false, passkeyOnlySignsIn: true },
+    );
+  });
+
+  it("asks to secure the notebook until something really opens it, not once a passkey signed in", () => {
+    const passkey = (wrappers: ReadonlyArray<string>, lastUsed: string | null = null) =>
+      rows.passkeys.slice(0, 1).map((row) => ({
+        ...row,
+        wrappers,
+        facts: lastUsed === null ? row.facts : `zuletzt benutzt am ${lastUsed}`,
+      }));
+
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      unknown: [],
+    };
+
+    const unlinked = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<WaysIn.Listed> = {},
+    ) => WaysIn.passkeyUnlinked({ rows: { ...here, ...all }, devicesOnly, takesNew });
+
+    assert.deepStrictEqual(
+      {
+        signsInOnly: unlinked({ passkeys: passkey([]) }),
+        // Locked, or behind a renewal: nothing can be linked before it opens.
+        notOpenHere: unlinked({ passkeys: passkey([]) }, { devicesOnly: true }),
+        // The list leaves out a link that still opens the notebook, as after an operator's lock.
+        renewalDue: unlinked({ passkeys: passkey([]) }, { takesNew: false }),
+        usedHereAndSignsInOnly: unlinked({
+          passkeys: passkey([], "25.12.2026"),
+        }),
+        linked: unlinked({ passkeys: passkey(["new"]) }),
+        card: unlinked({ passkeys: passkey([]), card: rows.card }),
+        otherDevice: unlinked({
+          passkeys: passkey([]),
+          devices: rows.devices,
+        }),
+        otherDeviceAndLinked: unlinked({
+          passkeys: passkey(["new"]),
+          devices: rows.devices,
+        }),
+        noPasskey: unlinked({}),
+      },
+      {
+        signsInOnly: Option.some("this-device"),
+        notOpenHere: Option.none(),
+        renewalDue: Option.none(),
+        usedHereAndSignsInOnly: Option.some("this-device"),
+        linked: Option.none(),
+        card: Option.none(),
+        // A second phone, or an installation that is gone and still listed.
+        otherDevice: Option.some("other-device"),
+        otherDeviceAndLinked: Option.none(),
+        noPasskey: Option.none(),
+      },
+    );
+  });
+
+  it("says that a passkey opens the notebook only as long as the one used here does", () => {
+    const step = (links: Readonly<Record<string, ReadonlyArray<string>>>, used?: string) =>
+      WaysIn.linkStep(
+        {
+          rows: {
+            ...rows,
+            card: Option.none(),
+            passkeys: rows.passkeys.slice(0, 1).flatMap((row) =>
+              Object.entries(links).map(([credentialId, wrappers]) => ({
+                ...row,
+                credentialId,
+                wrappers,
+              })),
+            ),
+          },
+          devicesOnly: false,
+          takesNew: true,
+        },
+        Option.fromUndefinedOr(used),
+      );
+
+    assert.deepStrictEqual(
+      {
+        before: step({ mine: [] }),
+        used: step({ mine: ["new"] }, "mine"),
+        // The student then removes it on the same page, or a removal elsewhere cuts its link.
+        removed: step({}, "mine"),
+        removedBesideAnother: step({ another: ["other"] }, "mine"),
+        linkCut: step({ mine: [] }, "mine"),
+        linkedElsewhere: step({ mine: ["new"] }),
+      },
+      {
+        before: "ask",
+        used: "linked",
+        removed: "nothing",
+        removedBesideAnother: "nothing",
+        linkCut: "ask",
+        linkedElsewhere: "nothing",
+      },
+    );
+  });
+
   it("tells a passkey that lost its link from one that never opened the notebook", () => {
     const having = (wrappers: ReadonlyArray<string>): WaysIn.Rows => ({
       ...rows,

@@ -228,6 +228,18 @@ export const cardFrom = (
     (created) => Keys.Sealed.make(created),
   );
 
+/** A passkey as Better Auth's registration stores it. */
+export const passkeyRow = (account: string, id: string, credentialId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType",
+        "backedUp", transports, "createdAt", aaguid)
+      values (${id}, 'key', ${account}, ${credentialId}, 0, 'multiDevice', true, 'internal,hybrid',
+        now(), 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4')
+    `,
+  );
+
 /** An account without an address, as a sign-up without one leaves it. */
 export const withoutAddress = (id: string) =>
   Effect.flatMap(

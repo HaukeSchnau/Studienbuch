@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Navigate } from "./navigation/Navigate.ts";
+import { PageBar, type PageBarProps } from "./PageBar.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {
@@ -71,6 +72,11 @@ export interface HeroScreenProps {
    * leads here.
    */
   readonly back?: Href;
+  /**
+   * The new look's top of a page: `back` as a plain chevron on every platform, and the page's one thing
+   * to do at its right. Its route hides iOS's header.
+   */
+  readonly bar?: Pick<PageBarProps, "action">;
   readonly children?: ReactNode;
 }
 
@@ -94,6 +100,7 @@ export function HeroScreen({
   refresh,
   footer,
   back,
+  bar,
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
@@ -117,7 +124,7 @@ export function HeroScreen({
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
       {/* iOS's header has a back button only above another screen of the same stack, so the
           first screen of a group, as Geräte und Schlüssel above the tabs, brings its own. */}
-      {back !== undefined && Platform.OS === "ios" && firstInStack ? (
+      {back !== undefined && bar === undefined && Platform.OS === "ios" && firstInStack ? (
         <Stack.Screen
           options={{
             headerLeft: () => (
@@ -196,7 +203,9 @@ export function HeroScreen({
             aside={aside}
             leading={leading}
             back={
-              back === undefined || Platform.OS === "ios" ? undefined : (
+              back === undefined ? undefined : bar !== undefined ? (
+                <PageBar {...bar} color={color.accent} onBack={() => Navigate.back(router, back)} />
+              ) : Platform.OS === "ios" ? undefined : (
                 <Pill icon="back" label="Zurück" onPress={() => Navigate.back(router, back)} />
               )
             }

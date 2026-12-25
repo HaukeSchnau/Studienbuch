@@ -11,6 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import type { WaysIn as Ways } from "./WaysIn.ts";
@@ -98,6 +99,7 @@ export function ReconnectPasskeys({
             busy={linking.waiting}
             onPress={() => void link()}
           />
+          <ProblemText reason={reasonOf(linking)} />
           <KeyProblem reason={keyReasonOf(linking)} />
         </View>
       )}

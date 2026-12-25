@@ -136,7 +136,7 @@ export const evaluate = Effect.fn("Evaluator.evaluate")(function* (options: Opti
 
   // The runs span the whole capture, so the store holds every term's opening weeks whichever
   // weeks are measured. A timeline adds a daytime run at noon, which sees the morning's changes to
-  // the rest of the day and creates no course.
+  // the rest of the day and creates no course to choose.
   const starts = options.timeline
     ? truth.days.flatMap((day) => [nightlyRun(day), { day, hour: 12, nightly: false }])
     : captured.flatMap((week) => {

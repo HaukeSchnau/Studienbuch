@@ -93,12 +93,36 @@ const idsFor = (
     return id === undefined ? [] : [toId(id)];
   });
 
-const changeKind = (entry: TimetableEntry, status: Lesson.Status) => {
-  if (status === "Cancelled") return "Cancelled";
+/**
+ * What changed about a lesson, with the school's text. A teacher who is gone makes a substitution
+ * only when somebody takes over, which only the entry can tell: a lesson drops a substitute whom the
+ * directory lacks.
+ */
+const changeOf = (
+  profile: SchoolProfile.SchoolProfile,
+  entry: TimetableEntry,
+  status: Lesson.Status,
+): Pick<NonNullable<SchoolImport.ImportedLesson["change"]>, "kind" | "text"> => {
+  const text = entry.substitutionText ?? undefined;
 
-  if (WebUntisEntry.names(entry, "TEACHER").removed.length > 0) return "Substitution";
+  if (status === "Cancelled") return { kind: "Cancelled", text };
 
-  return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
+  const phrase = Option.getOrUndefined(SchoolProfile.stockPhrase(profile, text ?? ""));
+
+  if (phrase === "Freisetzung") return { kind: "Released", text };
+
+  const teachers = WebUntisEntry.names(entry, "TEACHER");
+
+  if (teachers.removed.length > 0) {
+    if (teachers.current.length > 0) return { kind: "Substitution", text };
+
+    // The word would promise somebody whom the plan doesn't name.
+    return { kind: "Other", text: phrase === "Vertretung" ? undefined : text };
+  }
+
+  const isMoved = WebUntisEntry.names(entry, "ROOM").removed.length > 0;
+
+  return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
 /** A course's name by its entries' subject. */
@@ -246,6 +270,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const teacherId = (id: number) => ImportIds.teacher(school, id);
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
+      const offeredTerms = new Set<string>(previous.offerings.map(({ termId }) => termId));
 
       const before = CourseFiling.before(
         previous,
@@ -281,10 +306,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const idOf = (key: string) => ImportIds.course(school, yearId, key);
 
       /**
-       * Names the course `id` and offers it for an entry of a class's view. False when only the
-       * nightly run may create it, or when the entry names a subject the directory lacks, whose
-       * name could be anything. A course its classes join is required for them; any other is a
-       * choice of its own.
+       * Names the course `id` and offers it, required where its classes join it, else as a choice
+       * of its own. False for a subject the directory lacks, whose name could be anything, and for a
+       * new course by day, unless it is an event or an outing, which may be today.
        */
       const nameCourse = (
         id: Course.Id,
@@ -294,7 +318,13 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
         if (Option.isSome(subject) && subjectId === undefined) return false;
 
-        if (!nightly && !knownCourses.has(id)) return false;
+        const term = termOf(date);
+
+        // A Kurswahl keeps only what its term offers, so an event never comes before the courses.
+        const offers =
+          nightly || (kind !== "Own" && term !== undefined && offeredTerms.has(term.id));
+
+        if (!offers && !knownCourses.has(id)) return false;
 
         courses.set(id, {
           id,
@@ -309,9 +339,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           new Set([...(courseClasses.get(id) ?? []), ...read.map((each) => each.classId)]),
         );
 
-        const term = termOf(date);
-
-        if (nightly && term !== undefined) {
+        if (offers && term !== undefined) {
           const offeringId = CourseOffering.idFor(id, term.id);
 
           // An offering can't name classes for one grade only, so a course of a class and a whole
@@ -404,7 +432,6 @@ export const layer = Layer.effect(SchoolImport.Service)(
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
         const roomNames = WebUntisEntry.names(entry, "ROOM");
         const status = WebUntisEntry.status(entry);
-        const text = entry.substitutionText ?? undefined;
 
         const lesson: Omit<SchoolImport.ImportedLesson, "id" | "courseId"> = {
           date,
@@ -417,10 +444,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
             status === "Regular"
               ? undefined
               : {
-                  kind: changeKind(entry, status),
+                  ...changeOf(profile, entry, status),
                   previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                   previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
-                  text,
                 },
         };
 

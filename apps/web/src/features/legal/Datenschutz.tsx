@@ -116,17 +116,16 @@ export function Datenschutz() {
         entsperrten Gerät sind die Inhalte so lesbar wie in jeder anderen App.
       </p>
       <p>
-        Die dritte Grenze betrifft nur die App im Browser, und wir beheben sie vor dem öffentlichen
-        Start. Auch dort speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
-        verschlüsselt. Den Schlüssel dazu verwahrt aber der Browser selbst in Ihrem Browserprofil.
-        Wer eine vollständige Kopie dieses Profils hat, kann Ihre Einträge deshalb lesen. Nutzen
-        auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher Computer“. Dann
-        speichert die App Ihre Einträge und Schlüssel nicht auf diesem Computer. Während einer
-        Registrierung oder einer Passwort-Zurücksetzung behält der Browser Ihre E-Mail-Adresse, bis
-        alle Browserfenster geschlossen sind, und länger, wenn er die letzte Sitzung
-        wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am Ende alle
-        Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für iPhone und
-        Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
+        Die dritte Grenze betrifft nur die App im Browser. Auch dort speichert die App Ihre Einträge
+        und die Schlüssel Ihres Studienbuchs verschlüsselt. Den Schlüssel dazu verwahrt aber der
+        Browser selbst in Ihrem Browserprofil. Wer eine vollständige Kopie dieses Profils hat, kann
+        Ihre Einträge deshalb lesen. Nutzen auch andere den Computer, wählen Sie bei der Anmeldung
+        „Öffentlicher Computer“. Dann speichert die App Ihre Einträge und Schlüssel nicht auf diesem
+        Computer. Während einer Registrierung oder einer Passwort-Zurücksetzung behält der Browser
+        Ihre E-Mail-Adresse, bis alle Browserfenster geschlossen sind, und länger, wenn er die
+        letzte Sitzung wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am
+        Ende alle Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für
+        iPhone und Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
@@ -220,9 +219,11 @@ export function Datenschutz() {
       <h3>Wiederherstellung</h3>
       <p>
         Ein neues Gerät erhält Ihre Schlüssel über ein Gerät, das Sie schon nutzen, über einen
-        Passkey oder über die Notfallkarte, die die App beim Einrichten ausgibt. Gehen alle drei
-        verloren, können wir Ihre verschlüsselten Inhalte nicht wiederherstellen, weil wir keine
-        Kopie Ihrer Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
+        Passkey oder über die Notfallkarte, die die App beim Einrichten ausgibt. Manche Passkeys
+        können nur anmelden und das Studienbuch nicht öffnen. Die App sagt Ihnen das, und Sie
+        brauchen dann eine Notfallkarte oder ein weiteres Gerät. Gehen alle drei verloren, können
+        wir Ihre verschlüsselten Inhalte nicht wiederherstellen, weil wir keine Kopie Ihrer
+        Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
       </p>
       <p>
         Ohne E-Mail-Adresse meldet die Notfallkarte Sie auch an. Wer die Karte hat, kommt in Ihr
@@ -344,15 +345,40 @@ export function Datenschutz() {
         13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
         Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
         sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
-        Beenden wir die Sitzungen eines Kontos oder löschen wir ein Konto oder ein Gerät, behalten
-        wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert, damit ein Gerät, das
-        sich später meldet, erfährt, warum es abgemeldet ist, und seine Kopie löscht: bei beendeten
-        Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
-        bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
-        die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
-        Server-Protokolle und Absturzberichte bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch
-        die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese
-        aufbewahren (bis zu 35&nbsp;Tage).
+        Endet der Einsatz an Ihrer Schule, zeigt die App vorher einen letzten Hinweis, mit dem Sie
+        Ihre Einträge sichern können; sobald Sie ihn bestätigen, löscht sie die Kopie. Auf anderen
+        Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
+      </p>
+      <p>
+        In diesen Fällen behalten wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert
+        und den Zeitpunkt:
+      </p>
+      <ul>
+        <li>
+          <strong>Nach dem Löschen eines Kontos oder dem Entfernen eines Geräts</strong> bis zu
+          13&nbsp;Monate, ohne Kennung des Kontos und mit dem Grund, etwa ob der Einsatz an Ihrer
+          Schule geendet hat. So erfährt ein Gerät, das sich später meldet, warum es abgemeldet ist,
+          und löscht seine Kopie.
+        </li>
+        <li>
+          <strong>Wenn wir nur Sitzungen beenden,</strong> etwa bei einer Sperre, bis zu
+          90&nbsp;Tage mit Bezug zum Konto. Das Gerät behält dann seine Kopie und löscht sie nur,
+          wenn in dieser Zeit auch das Konto gelöscht wird.
+        </li>
+        <li>
+          <strong>
+            Nach dem Entfernen eines Geräts, nach einer Sperre und wenn ein anderer Vorgang Ihre
+            Geräte abmeldet, etwa eine neue Notfallkarte:
+          </strong>{" "}
+          bei Ihrem Konto, bis ein Gerät den Schlüssel Ihres Notizbuchs erneuert hat, und danach
+          35&nbsp;Tage, längstens bis zur Löschung des Kontos. So gilt die Erneuerung auch, wenn wir
+          eine Datensicherung einspielen müssen.
+        </li>
+      </ul>
+      <p>
+        Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle und Absturzberichte
+        bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In
+        den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

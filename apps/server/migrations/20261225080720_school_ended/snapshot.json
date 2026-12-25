@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ff8d9e60-1031-42ae-88a8-aacc4d50cab8",
+  "prevIds": ["8e154ff9-307d-4d45-8881-44cd9015c26e"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "deleted_session", "school_ended"],
+      "writes": [
+        "s|col|public.deleted_session.school_ended",
+        "n|col|public.deleted_session.school_ended",
+        "e|col|public.deleted_session.school_ended"
+      ],
+      "reads": ["n|tbl|public.deleted_session", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "deleted_session",
+        "name": "school_ended",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

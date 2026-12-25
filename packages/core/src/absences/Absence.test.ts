@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Sync, Tx } from "@stu/sync";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -217,6 +218,145 @@ const twoCourses = {
   ...recorded,
   courses: [missedIn(mathE, "2026-11-16"), missedIn(german, "2026-11-16")],
 } as const;
+
+/** A Klausur in each of the two courses, both missed on Monday. */
+const withExams = {
+  ...twoCourses,
+  exams: [
+    { courseId: mathE, date: date("2026-11-16"), kind: "Klausur Sek2" },
+    { courseId: german, date: date("2026-11-16") },
+  ],
+  partDays: [date("2026-11-16")],
+};
+
+const settle = (courseId: Course.Id, settled = true) => ({
+  notebook,
+  id,
+  courseId,
+  date: date("2026-11-16"),
+  settled,
+});
+
+/** Each noted exam as `"demo-ma-e open"`. */
+const exams = (row: Pick<Absence.Row, "exams">) =>
+  (row.exams ?? []).map((exam) => `${exam.courseId} ${exam.settled ? "settled" : "open"}`);
+
+describe("absence.enter and absence.settleExam", () => {
+  const entered = Effect.gen(function* () {
+    const db = yield* enrolled;
+
+    yield* Fixture.run(db, Absence.enter, withExams);
+
+    return db;
+  });
+
+  it.effect("notes what absence.record does, with the missed exams open and the part days", () =>
+    Effect.gen(function* () {
+      const db = yield* entered;
+
+      yield* Fixture.run(db, Absence.record, { ...twoCourses, id: other, termId: term }).pipe(
+        Effect.flip,
+        Effect.map((refused) => expect(refused).toBeInstanceOf(Absence.AlreadyRecorded)),
+      );
+
+      expect(stored(db)).toEqual({
+        termId: "demo-2026-27-winter",
+        days: { start: "2026-11-16", end: "2026-11-16" },
+        reason: "krank",
+        courses: [
+          { courseId: "demo-de-11.2", lessons: ["2026-11-16"] },
+          { courseId: "demo-ma-e", lessons: ["2026-11-16"] },
+        ],
+        exams: [
+          { courseId: "demo-ma-e", date: "2026-11-16", kind: "Klausur Sek2", settled: false },
+          { courseId: "demo-de-11.2", date: "2026-11-16", settled: false },
+        ],
+        partDays: ["2026-11-16"],
+      });
+    }),
+  );
+
+  it.effect("leaves both out where there is nothing to note, as in a row saved before them", () =>
+    Effect.gen(function* () {
+      const db = yield* enrolled;
+
+      yield* Fixture.run(db, Absence.enter, { ...twoCourses, exams: [], partDays: [] });
+      const now = stored(db);
+
+      yield* Fixture.run(db, Absence.delete, { notebook, id });
+      yield* Fixture.run(db, Absence.record, twoCourses);
+
+      expect(now).toEqual(stored(db));
+      expect(now).not.toHaveProperty("exams");
+    }),
+  );
+
+  // Two devices, offline: each settles an exam, or both the same one.
+  it.effect.each([
+    { rule: "two exams", first: mathE, second: german, is: ["settled", "settled"] },
+    { rule: "two exams, the other way", first: german, second: mathE, is: ["settled", "settled"] },
+    { rule: "the same exam", first: mathE, second: mathE, is: ["settled", "open"] },
+  ])("two devices that settle $rule end alike", ({ first, second, is }) =>
+    Effect.gen(function* () {
+      const db = yield* entered;
+
+      yield* Fixture.run(db, Absence.settleExam, settle(first));
+      yield* Fixture.run(db, Absence.settleExam, settle(second));
+
+      expect(exams(yield* decodeRow(stored(db)))).toEqual([
+        `${mathE} ${is[0]}`,
+        `${german} ${is[1]}`,
+      ]);
+    }),
+  );
+
+  it.effect("opens an exam again, and writes nothing for one that isn't there", () =>
+    Effect.gen(function* () {
+      const db = yield* entered;
+      const before = stored(db);
+
+      yield* Fixture.run(db, Absence.settleExam, settle(mathE));
+      yield* Fixture.run(db, Absence.settleExam, settle(mathE, false));
+      yield* Fixture.run(db, Absence.settleExam, settle(Fixture.art));
+
+      expect(stored(db)).toEqual(before);
+
+      yield* Fixture.run(db, Absence.delete, { notebook, id });
+      yield* Fixture.run(db, Absence.settleExam, settle(mathE));
+
+      expect(stored(db)).toBeUndefined();
+    }),
+  );
+
+  it.effect("keeps both through a signature given in the app one release back", () =>
+    Effect.gen(function* () {
+      const db = yield* entered;
+      const { exams: _, partDays: __, ...fields } = Absence.Row.fields;
+
+      const before = Sync.table("Absence", {
+        class: "encrypted",
+        ids: "random",
+        fields,
+        indexes: ["termId"],
+        writableBy: { notebook: ["owner"] },
+      });
+
+      yield* Fixture.run(db, Absence.settleExam, settle(mathE));
+      yield* db.transaction(
+        { actor: "lena", writes: [before], location: "client" },
+        Effect.flatMap(Tx.Service, (tx) =>
+          tx.patch(before, notebook, id, { parentSignature: signature(1) }),
+        ),
+      );
+
+      const row = yield* decodeRow(stored(db));
+
+      expect(row.parentSignature?.id).toBe(signature(1).id);
+      expect(exams(row)).toEqual([`${mathE} settled`, `${german} open`]);
+      expect(row.partDays).toEqual([date("2026-11-16")]);
+    }),
+  );
+});
 
 /** Who `absence.sign` takes; the class teacher's commands name no signer. */
 type Signer = (typeof Absence.sign.args.Type)["signer"];
@@ -525,9 +665,10 @@ describe("Absence.signers", () => {
 
 // A sealed row pads to a power of two, table name and length included, and may hold 32 KiB.
 it.effect.each([
-  { missed: "one lesson in one course", courses: 1, lessons: 1 },
-  { missed: "a week in 11 courses", courses: 11, lessons: 4 },
-  { missed: "a whole term in 14 courses", courses: 14, lessons: 80 },
+  { missed: "one lesson in one course", courses: 1, lessons: 1, partDays: 1 },
+  { missed: "a week in 11 courses", courses: 11, lessons: 4, partDays: 5 },
+  // 20 weeks of 40 lessons: a day missed in part has one of them that no absence holds.
+  { missed: "a whole term in 14 courses", courses: 14, lessons: 50, partDays: 100 },
 ])("leaves room in the sealed row for every signature of $missed", (row) =>
   Effect.gen(function* () {
     const ids = Array.from({ length: row.courses }, (_, index) =>
@@ -538,7 +679,19 @@ it.effect.each([
     const [first = mathE, ...others] = ids;
     const missed = (courseId: Course.Id) => missedIn(courseId, "2026-11-16", ...lessons);
     const courses = [missed(first), ...others.map(missed)] as const;
-    const room = Absence.strokesRoom({ courses });
+
+    // Every course has an exam that day.
+    const notes = {
+      exams: Arr.map(courses, ({ courseId }) => ({
+        courseId,
+        date: date("2026-11-16"),
+        kind: "Lernkontrolle",
+        settled: false,
+      })),
+      partDays: Arr.makeBy(row.partDays, () => date("2026-11-16")),
+    };
+
+    const room = Absence.strokesRoom({ courses, ...notes });
 
     const full = {
       ...signature(2, 1),
@@ -552,6 +705,7 @@ it.effect.each([
       days: recorded.days,
       reason: Absence.Reason.make("ü".repeat(Absence.reasonMaxLength)),
       courses,
+      ...notes,
       parentSignature: full,
       teacherSignatures: Object.fromEntries(ids.map((courseId) => [courseId, full])),
       classTeacherSignature: full,
@@ -639,11 +793,101 @@ describe("Absence.missed", () => {
     expect(Absence.days(rows)).toBe(is);
   });
 
+  // A row as `"2026-11-16 2026-11-17 | 2026-11-17"`: its lessons' days, then its part days.
+  it.each([
+    { rule: "a day of an absence saved before part days whole", rows: ["2026-11-16"], is: ["1"] },
+    {
+      rule: "a day in part, beside a whole one",
+      rows: ["2026-11-16 2026-11-17 | 2026-11-17"],
+      is: ["1", "1 in part"],
+    },
+    {
+      rule: "a day two absences each missed in part",
+      rows: ["2026-11-16 | 2026-11-16", "2026-11-16 | 2026-11-16"],
+      is: ["2 in part"],
+    },
+    {
+      rule: "a day whole once a second absence holds the rest",
+      rows: ["2026-11-16 | 2026-11-16", "2026-11-16"],
+      is: ["2"],
+    },
+  ])("shows $rule", ({ rows, is }) => {
+    // Each absence of another course: one device never holds a course twice on a day.
+    const absences = rows.map((text, index) => {
+      const [first = "", second = ""] = text.split(" | ");
+      const [day = "", ...more] = first.split(" ");
+      const courses = [missedIn(index === 0 ? mathE : german, day, ...more)] as const;
+
+      return second === "" ? { courses } : { courses, partDays: [date(second)] as const };
+    });
+
+    expect(
+      Absence.missedDays(absences).map(
+        ({ lessons, inPart }) => `${String(lessons)}${inPart ? " in part" : ""}`,
+      ),
+    ).toEqual(is);
+  });
+
+  it("finds one exam per course and day, and none in a lesson that is off", () => {
+    const exam = (course: string, day: string): Timetable.Written => ({
+      courseId: Course.Id.make(course),
+      date: date(day),
+      start: 0,
+      end: 1,
+      kind: "Klausur",
+    });
+
+    const cancelled = { kind: "Cancelled", ...off } as const;
+
+    const written = {
+      ...plan,
+      lessons: [
+        lesson("2026-11-17 de", { exam: exam("de", "2026-11-17") }),
+        lesson("2026-11-16 ma", { exam: exam("ma", "2026-11-16") }),
+        lesson("2026-11-16 ma", { exam: exam("ma", "2026-11-16") }),
+        lesson("2026-11-16 bi", { exam: exam("bi", "2026-11-16"), change: cancelled }),
+        lesson("2026-11-16 ku"),
+      ],
+    };
+
+    expect(Absence.missedExams(written, days("2026-11-16 2026-11-17"))).toEqual([
+      { courseId: "ma", date: date("2026-11-16"), kind: "Klausur" },
+      { courseId: "de", date: date("2026-11-17"), kind: "Klausur" },
+    ]);
+  });
+
   it("adds an absence's lessons over its courses", () => {
     expect(
       Absence.lessons({
         courses: [missedIn(mathE, "2026-11-16", "2026-11-16"), missedIn(german, "2026-11-17")],
       }),
     ).toBe(3);
+  });
+});
+
+// Two devices that note one day while one of them is offline both send a new row, and neither sees the
+// other's before (`Replication.round`), so `absence.record` can't refuse the second.
+describe("a lesson two absences hold", () => {
+  const monday = { courses: [missedIn(mathE, "2026-11-16", "2026-11-16")] } as const;
+
+  const again = {
+    courses: [
+      missedIn(mathE, "2026-11-16", "2026-11-16"),
+      missedIn(german, "2026-11-16", "2026-11-17"),
+    ],
+  } as const;
+
+  it("counts once, in the total and on its day", () => {
+    expect(Absence.lessonsOf([monday, again])).toBe(4);
+    expect(Absence.days([monday, again])).toBe(2);
+    expect(Absence.missedDays([monday, again]).map((day) => day.lessons)).toEqual([3, 1]);
+  });
+
+  it("changes nothing for absences that share none", () => {
+    const tuesday = { courses: [missedIn(mathE, "2026-11-17")] } as const;
+
+    expect(Absence.lessonsOf([monday, tuesday])).toBe(
+      Absence.lessons(monday) + Absence.lessons(tuesday),
+    );
   });
 });
