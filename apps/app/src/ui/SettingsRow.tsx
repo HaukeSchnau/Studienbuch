@@ -87,7 +87,7 @@ export function SettingsRow({
         lead={<Glyph icon={icon} tint={tint} seed={seed} attention={attention} />}
         trail={
           pending ? (
-            <ActivityIndicator color={color.inkSoft} />
+            <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />
           ) : "disabled" in target ? null : (
             <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
           )

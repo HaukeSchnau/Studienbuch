@@ -59,12 +59,12 @@ export function Barrierefreiheit() {
           Auf dem iPhone lesen Screenreader „Kopiert“ möglicherweise nicht von selbst vor (WCAG
           4.1.3).
         </li>
-        <li>
-          Eine Unterschrift zu einer Fehlzeit lässt sich nur mit Finger, Stift oder Maus zeichnen
-          (WCAG 2.1.1). Wer das nicht kann, kann die Entschuldigung wie bisher auf Papier abgeben.
-        </li>
       </ul>
       <p>Wir beheben diese Punkte bis zum 28. Februar 2027.</p>
+      <p>
+        Eine Unterschrift zu einer Fehlzeit lässt sich nur mit Finger, Stift oder Maus zeichnen
+        (WCAG 2.1.1). Wer das nicht kann, kann die Entschuldigung wie bisher auf Papier abgeben.
+      </p>
 
       <h2>Erstellung dieser Erklärung</h2>
       <p>

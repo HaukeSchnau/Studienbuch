@@ -75,7 +75,7 @@ export function RemoveLink({
     <Press
       accessibilityRole="button"
       accessibilityLabel={`${row.title} entfernen`}
-      accessibilityState={{ busy }}
+      aria-busy={busy}
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.target, { opacity: pressed || busy ? 0.6 : 1 }]}
