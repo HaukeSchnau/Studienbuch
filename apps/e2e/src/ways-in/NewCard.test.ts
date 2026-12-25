@@ -196,6 +196,29 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
+    // The second time the server knows no waiting card by this code any more, which reads like a card
+    // another one replaced. The same goes for a device that typed the code a moment earlier.
+    it.effect("stays the student's when their word reaches the server twice", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("ada");
+
+        const phone = yield* started(
+          "ada",
+          yield* signedIn("ada", 5, {
+            network: (body) => (body.includes("Keys.confirmCard") ? "delivers twice" : "delivers"),
+          }),
+        );
+
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({ says: yield* cardStep(phone), counts: yield* countsCard(phone) }).toEqual({
+          says: "nothing",
+          counts: true,
+        });
+      }),
+    );
+
     // S3: each device counted the other as a way back, so both signed out without a word. The other
     // one may also be an installation that is long gone.
     it.effect("is offered at sign-out where only other devices open the notebook", () =>

@@ -664,8 +664,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           const phone = yield* signedIn("jule", 1);
 
           yield* sql`
-          update auth_account set "passwordResetAt" = now() - interval '23 hours'
-          where "userId" = 'jule' and "providerId" = 'credential'
+          update auth_user set "passwordResetAt" = now() - interval '23 hours' where id = 'jule'
         `;
 
           const both = Effect.gen(function* () {
@@ -1590,6 +1589,38 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               droppedCard: false,
             });
           }),
+      );
+
+      // The card's login came back with the restore. Without its wrapper it would sign in, count as
+      // the account's card and let the last passkey go.
+      it.effect("a waiting card removed before a restore goes again with its login", () =>
+        Effect.gen(function* () {
+          yield* KeyStoreTesting.neverRestored;
+          const kai = yield* keyed("kaya", 120, false);
+          yield* passkeyRow("kaya", "kaya-pk", "kaya-cred");
+          const card = yield* cardFrom("next", 122, kai.keys);
+          yield* KeyStore.newCard("kaya", kai.browser, card, loginOf(122), { confirms: true });
+          yield* KeyStoreTesting.backup;
+          const { wrappers } = yield* KeyStore.state("kaya", Option.none());
+          const { rotation } = yield* keeping(kai, wrappers, ["next"]);
+
+          const { kept } = yield* removing("kaya", kai.browser, {
+            unconfirmed: true,
+            rotation: Option.some(rotation),
+          });
+
+          if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+          yield* KeyStoreTesting.restore;
+          const { resent } = yield* resending("kaya", kai.browser, [kept.value]);
+          const list = yield* WaysIn.list("kaya", Option.some(kai.browser));
+
+          expect({
+            resent: resent.outcomes,
+            signsIn: Option.isSome(yield* CardLogins.owner(loginOf(122))),
+            card: list.card,
+            droppedCard: list.keys.droppedCard,
+          }).toEqual({ resent: ["applied"], signsIn: false, card: null, droppedCard: false });
+        }),
       );
 
       // The student made a new card, removed a lost phone, and only then confirmed the card. The

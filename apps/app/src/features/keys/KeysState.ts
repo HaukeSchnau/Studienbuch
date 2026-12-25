@@ -476,6 +476,26 @@ export const withPassword = Atom.family((accountId: string) =>
   ),
 );
 
+/**
+ * "Passwort vergessen?" on this signed-in device: mails a code to the account's own address, and
+ * answers it. The student types none, as a reset of another account would change its password.
+ */
+export const requestPasswordReset = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() =>
+    Effect.gen(function* () {
+      const store = yield* SessionStore.Service;
+      const token = Option.flatMap(yield* store.current, (signed) => signed.token);
+
+      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
+      const address = yield* Account.ownAddress(token.value);
+
+      yield* Account.requestPasswordReset(address);
+
+      return address;
+    }),
+  ),
+);
+
 /** `AccountState.resetPassword` on this signed-in device, whose sign-in after it keeps its choice. */
 export const resetPassword = Atom.family((accountId: string) =>
   runtime(accountId).fn<{

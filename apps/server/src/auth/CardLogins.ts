@@ -87,6 +87,24 @@ export const signsIn = Effect.fn("CardLogins.signsIn")(function* (account: strin
   return row !== undefined && (row.login || Accounts.isPlaceholder(row.email));
 });
 
+/**
+ * Whether a card the student confirmed signs in to the account. Nobody may have the code of one that
+ * waits (`key_wrapper.unconfirmed_login`), so it is no way in that anything may rely on.
+ */
+export const confirmed = Effect.fn("CardLogins.confirmed")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from auth_account a
+    where a."userId" = ${account} and a."providerId" = ${provider} and not exists (
+      select 1 from key_wrapper w
+      where w.account_id = ${account} and w.unconfirmed_login = a."accountId"
+    )
+  `;
+
+  return row !== undefined;
+});
+
 /** A session that ended, and the SHA-256 of its token, which a renewal keeps (`Keys.Ended`). */
 export interface Ended {
   readonly id: string;

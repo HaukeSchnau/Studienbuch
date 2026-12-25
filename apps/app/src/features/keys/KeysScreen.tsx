@@ -22,7 +22,7 @@ import { CardCode, KeyProblem, keyReasonOf, keyReasonOfExit, newCardLead } from 
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
-import { ReadBackForm } from "./SaveCardScreen.tsx";
+import { ReadBackForm, SaveCardScreen } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
 import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
@@ -41,6 +41,8 @@ export function KeysScreen() {
   });
 }
 
+const passkeyOpens = "Passkey gespeichert. Er meldet dich an und öffnet dein Notizbuch.";
+
 /** What waits for a fresh sign-in. */
 type Waiting = "code" | "passkey";
 
@@ -52,12 +54,34 @@ export function useKeysScreenState() {
   const [card, setCard] = useState(Option.none<NotebookKeys.NewCard>());
   const [waiting, setWaiting] = useState(Option.none<Waiting>());
   const [passkeyResult, setPasskeyResult] = useState(Option.none<KeysState.NewPasskey>());
+  // Whether the card the student just confirmed replaces one, which a restart forgets.
+  const [replaces, setReplaces] = useState(false);
 
-  return { card, setCard, waiting, setWaiting, passkeyResult, setPasskeyResult };
+  return {
+    card,
+    setCard,
+    waiting,
+    setWaiting,
+    passkeyResult,
+    setPasskeyResult,
+    replaces,
+    setReplaces,
+  };
 }
 
 function Keys({ accountId }: { readonly accountId: string }) {
   const screen = useKeysScreenState();
+
+  // The gate that shows the card step covers the tabs only, and the student confirms here too.
+  const replaced = useAtomValue(KeysState.pendingCard(accountId)).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.filter((card) => card.replaced),
+  );
+
+  if (Option.isSome(replaced) && Option.isNone(screen.card)) {
+    return <SaveCardScreen accountId={accountId} card={replaced.value} />;
+  }
 
   return Option.match(screen.card, {
     onSome: (card) =>
@@ -68,7 +92,14 @@ function Keys({ accountId }: { readonly accountId: string }) {
           onDone={() => screen.setCard(Option.none())}
         />
       ) : (
-        <NewCard accountId={accountId} card={card} onDone={() => screen.setCard(Option.none())} />
+        <NewCard
+          accountId={accountId}
+          card={card}
+          onDone={() => {
+            screen.setCard(Option.none());
+            screen.setReplaces(card.replaces);
+          }}
+        />
       ),
     onNone: () => <Overview accountId={accountId} screen={screen} />,
   });
@@ -142,7 +173,8 @@ function Overview({
         <Card padded>
           <Text variant="subhead">
             Deine neue Notfallkarte ist noch nicht bestätigt. Das passiert von selbst, sobald dieses
-            Gerät wieder Internet hat. Bis dahin gilt auch deine alte noch.
+            Gerät wieder Internet hat.
+            {screen.replaces ? " Bis dahin gilt auch deine alte noch." : ""}
           </Text>
         </Card>
       ) : null}
@@ -246,7 +278,7 @@ function Overview({
             onSome: (result) => (
               <Text variant="subhead" style={{ color: color.inkSoft }}>
                 {result === "opens"
-                  ? "Passkey gespeichert. Er meldet dich an und öffnet dein Notizbuch."
+                  ? passkeyOpens
                   : "Passkey gespeichert. Damit meldest du dich an. Dein Notizbuch kann er nicht öffnen, deshalb ist eine Notfallkarte wichtig."}
               </Text>
             ),
@@ -268,6 +300,10 @@ function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
     AsyncResult.value(useAtomValue(WaysInState.shown(accountId))),
     ({ rows }) => rows.passkeys.some((row) => row.wrappers.length === 0),
   );
+
+  if (Option.exists(AsyncResult.value(linking), (used) => used.can === "opens")) {
+    return <Text variant="subhead">{passkeyOpens}</Text>;
+  }
 
   if (Option.exists(AsyncResult.value(linking), (used) => used.can === "signs-in-only")) {
     return (

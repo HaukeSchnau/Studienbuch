@@ -154,6 +154,13 @@ export interface WaysIn {
   readonly passkey: boolean;
 }
 
+/** The address of a session's user, unless it is an account without one. */
+const addressOf = (found: { readonly user: { readonly email: string } } | null) =>
+  Option.filter(
+    Option.map(Option.fromNullOr(found), ({ user }) => user.email),
+    (email) => !Accounts.isPlaceholder(email),
+  );
+
 const refusal = HttpIncomingMessage.schemaBodyJson(Schema.Struct({ code: Schema.String }));
 const creationOptions = HttpIncomingMessage.schemaBodyJson(CreationOptions);
 const requestOptions = HttpIncomingMessage.schemaBodyJson(RequestOptions);
@@ -200,6 +207,8 @@ export class Service extends Context.Service<
      * How the session's account can sign in again. An account without an address has no password,
      * and one that signed up with its Notfallkarte may have no passkey either.
      */
+    /** The address the session's account signs in with. None for an account without one. */
+    readonly address: (token: Redacted.Redacted) => Effect.Effect<Option.Option<string>, Failure>;
     readonly waysIn: (token: Redacted.Redacted) => Effect.Effect<WaysIn, Failure>;
     readonly passkeySignInOptions: Effect.Effect<Ceremony<RequestOptions>, Failure>;
     readonly passkeySignIn: (
@@ -372,6 +381,14 @@ export const layer = Layer.effect(Service)(
           "/sign-out",
           replacedBy === undefined ? {} : { replacedBy: Redacted.value(replacedBy) },
         ).pipe(HttpClientRequest.bearerToken(token), send, Effect.asVoid),
+      address: (token) =>
+        Effect.map(
+          read(
+            HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
+            sessionUser,
+          ),
+          addressOf,
+        ),
       waysIn: (token) =>
         Effect.all(
           {
@@ -380,7 +397,7 @@ export const layer = Layer.effect(Service)(
                 HttpClientRequest.bearerToken(HttpClientRequest.get("/get-session"), token),
                 sessionUser,
               ),
-              (found) => found !== null && !Accounts.isPlaceholder(found.user.email),
+              (found) => Option.isSome(addressOf(found)),
             ),
             passkey: Effect.map(
               read(

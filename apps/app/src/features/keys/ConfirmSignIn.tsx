@@ -152,14 +152,18 @@ function WithPassword({
 
   const running = useRunning(KeysState.withPassword(accountId));
   const router = useRouter();
-  const keepTyped = useAtomSet(Steps.forgotten);
   const keepSentTo = useAtomSet(Steps.resetSentTo);
   const reset = useAtomValue(KeysState.resetPassword(accountId));
   const checked = useAtomValue(KeysState.signInAfterReset(accountId));
 
-  const forgot = () => {
-    keepTyped(Option.some(email.trim()));
-    keepSentTo(Option.none());
+  const [asked, ask] = useAtom(KeysState.requestPasswordReset(accountId), { mode: "promiseExit" });
+
+  const forgot = async () => {
+    if (asked.waiting) return;
+    const exit = await ask();
+
+    if (Exit.isFailure(exit)) return;
+    keepSentTo(Option.some(exit.value));
     router.push("/passwort-zuruecksetzen");
   };
 
@@ -219,7 +223,8 @@ function WithPassword({
         busy={withPasswordResult.waiting}
         onPress={submit}
       />
-      <Link label="Passwort vergessen?" variant="subhead" onPress={forgot} />
+      <Link label="Passwort vergessen?" variant="subhead" onPress={() => void forgot()} />
+      <ProblemText reason={reasonOf(asked)} />
     </>
   );
 }

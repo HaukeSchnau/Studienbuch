@@ -790,7 +790,14 @@ const admit = Effect.fn("KeyStore.admit")(function* (
 ) {
   yield* holdCaller(account, session, mode);
 
-  if (wrapper.statement.kind === Wrapper.kindByte.device) return;
+  const { statement } = wrapper;
+
+  if (statement.kind === Wrapper.kindByte.device) return;
+
+  // Before the sign-in's age, or a device that was offline longer would never hear of it.
+  if (statement.kind === Wrapper.kindByte.code && (yield* isRetired(account, statement))) {
+    return yield* Keys.Invalid.make({ reason: "statement" });
+  }
 
   if (!(yield* FreshSignIn.mayChangeWays(account, session))) return yield* Keys.NotFresh.make();
 
@@ -1698,10 +1705,21 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
 
   const keptIds = keep.map((wrapper) => wrapper.statement.id);
 
-  const dropped = yield* sql<{ readonly id: string; readonly kind: number }>`
+  const dropped = yield* sql<{
+    readonly id: string;
+    readonly kind: number;
+    readonly login: string | null;
+  }>`
     delete from key_wrapper
     where account_id = ${account} and not (id = any(${keptIds}::text[]))
-    returning id, kind
+    returning id, kind, unconfirmed_login as login
+  `;
+
+  // A card nobody confirmed goes with its login, or that alone would count as the account's card.
+  yield* sql`
+    delete from auth_account
+    where "userId" = ${account} and "providerId" = ${CardLogins.provider}
+      and "accountId" = any(${dropped.flatMap(({ login }) => (login === null ? [] : [login]))}::text[])
   `;
 
   yield* sql`
@@ -1789,7 +1807,9 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
     yield* removed(account, kept.ended.sessions);
   }
 
-  const droppedCode = dropped.some((wrapper) => wrapper.kind === Wrapper.kindByte.code);
+  const droppedCode = dropped.some(
+    ({ kind, login }) => kind === Wrapper.kindByte.code && login === null,
+  );
 
   const awaited = yield* epochsText(
     Object.fromEntries(rotation.boxes.map((box) => [box.space, box.keyEpoch])),

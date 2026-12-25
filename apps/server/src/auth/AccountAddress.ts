@@ -106,19 +106,15 @@ export const signsIn = Effect.fn("AccountAddress.signsIn")(function* (account: s
 });
 
 /**
- * Who may take their address off: every account that keeps a passkey or a card that signs in, also
- * one that signed up with the address. The one place that decides it.
+ * Who may take their address off: every account that keeps a passkey or a confirmed card that signs
+ * in, also one that signed up with the address. The one place that decides it.
  */
 const mayRemove = Effect.fn("AccountAddress.mayRemove")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const left = yield* sql`
-    select 1 from auth_passkey where "userId" = ${account}
-    union all
-    select 1 from auth_account where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-  `;
+  const passkeys = yield* sql`select 1 from auth_passkey where "userId" = ${account}`;
 
-  return left.length > 0;
+  return passkeys.length > 0 || (yield* CardLogins.confirmed(account));
 });
 
 /**

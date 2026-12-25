@@ -39,6 +39,7 @@ const options = Auth.options(
     sessionCreated: () => Promise.resolve(),
     signingOut: () => Promise.resolve(),
     passwordChanged: () => Promise.resolve(),
+    passwordResetting: () => Promise.resolve(),
     isDemo: () => Promise.resolve(false),
     isDemoAddress: () => Promise.resolve(false),
     log: () => {},

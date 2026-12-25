@@ -47,6 +47,7 @@ import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { AccountAddress } from "./AccountAddress.ts";
 import { EmailCodes } from "./EmailCodes.ts";
+import { FreshSignIn } from "./FreshSignIn.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
 import { Requests } from "./Requests.ts";
@@ -151,6 +152,8 @@ export interface Callbacks {
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
+  /** "Passwort vergessen?" is about to set the password of the account with this address. */
+  readonly passwordResetting: (email: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
   readonly isDemoAddress: (email: string) => Promise<boolean>;
@@ -244,15 +247,21 @@ const serverOnly = <const Type extends "string" | "date">(type: Type) => ({
   returned: false,
 });
 
-/** What the hooks add to a password that "Passwort vergessen?" sets. */
-const resetNow = (context: { readonly path?: string | undefined } | null) =>
-  context?.path === "/email-otp/reset-password"
-    ? { data: { passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()) } }
-    : undefined;
-
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
-export const options = (settings: Settings, callbacks: Callbacks) =>
-  ({
+export const options = (settings: Settings, callbacks: Callbacks) => {
+  const noteReset = (
+    context: { readonly path?: string | undefined; readonly body?: unknown } | null,
+  ) =>
+    context?.path === "/email-otp/reset-password"
+      ? callbacks.passwordResetting(
+          Option.match(decodeAddress(context.body), {
+            onNone: () => "",
+            onSome: ({ email }) => email,
+          }),
+        )
+      : Promise.resolve();
+
+  return {
     appName: "Studienbuch",
     baseURL: settings.publicUrl,
     basePath: Accounts.path,
@@ -276,7 +285,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // account's sessions must all reach the resolver when it signs out everywhere.
       database: { defaultFindManyLimit: 100_000 },
     },
-    user: { modelName: "auth_user" },
+    user: {
+      modelName: "auth_user",
+      additionalFields: { passwordResetAt: serverOnly("date") },
+    },
     // A session lasts 90 days and renews with use, at most once a day (D27). Adding a passkey
     // needs a sign-in as recent as adding a key wrapper does (ADR 0025).
     session: {
@@ -286,10 +298,7 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       freshAge: Keys.freshSignInMinutes * 60,
       additionalFields: { way: serverOnly("string") },
     },
-    account: {
-      modelName: "auth_account",
-      additionalFields: { passwordResetAt: serverOnly("date") },
-    },
+    account: { modelName: "auth_account" },
     verification: { modelName: "auth_verification" },
     emailAndPassword: {
       enabled: true,
@@ -470,10 +479,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           before: (_, context) => Promise.resolve(context?.path !== Accounts.confirmAddressPath),
         },
       },
-      // The time goes in with the password itself, so no sign-in with it comes before.
+      // Before the new password itself, so no sign-in with it comes first.
       account: {
-        create: { before: (_, context) => Promise.resolve(resetNow(context)) },
-        update: { before: (_, context) => Promise.resolve(resetNow(context)) },
+        create: { before: (_, context) => noteReset(context) },
+        update: { before: (_, context) => noteReset(context) },
       },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
@@ -547,7 +556,8 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       WithoutAddress.plugin(callbacks.withoutAddress),
       callbacks.accountAddress.plugin,
     ],
-  }) satisfies BetterAuthOptions;
+  } satisfies BetterAuthOptions;
+};
 
 const alreadyConfirmed = { code: "EMAIL_ALREADY_VERIFIED", message: "Email already verified" };
 
@@ -1324,6 +1334,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
               ),
         ),
       passwordChanged: (account) => run(keys.removed(account)),
+      passwordResetting: (email) => run(FreshSignIn.passwordResetting(email)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },

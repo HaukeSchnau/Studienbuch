@@ -55,6 +55,18 @@ export const mayChangeWays = Effect.fn("FreshSignIn.mayChangeWays")(function* (
   return proven.length > 0;
 });
 
+/**
+ * Notes that "Passwort vergessen?" sets the password of the account with `email`, on a connection of
+ * its own. A reset that fails after it only makes the old password wait a day.
+ */
+export const passwordResetting = Effect.fn("FreshSignIn.passwordResetting")(function* (
+  email: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update auth_user set "passwordResetAt" = now() where email = ${email.toLowerCase()}`;
+});
+
 /** Until when the account's password adds and removes no way in, after a reset. */
 export const newPasswordUntil = Effect.fn("FreshSignIn.newPasswordUntil")(function* (
   account: string,
@@ -63,8 +75,8 @@ export const newPasswordUntil = Effect.fn("FreshSignIn.newPasswordUntil")(functi
 
   const [row] = yield* sql<{ readonly until: Date }>`
     select "passwordResetAt" + make_interval(hours => ${newPasswordHours}) as until
-    from auth_account
-    where "userId" = ${account} and "providerId" = 'credential'
+    from auth_user
+    where id = ${account}
       and "passwordResetAt" > now() - make_interval(hours => ${newPasswordHours})
   `;
 

@@ -125,8 +125,11 @@ export interface Options {
   readonly network?: (body: string) => Network;
 }
 
-/** Whether a call arrives, is lost on its way, or the server took it and its answer is lost. */
-export type Network = "delivers" | "loses the call" | "loses the answer";
+/**
+ * Whether a call arrives, is lost on its way, was taken and its answer is lost, or arrives twice, as
+ * when something on the way sends it again.
+ */
+export type Network = "delivers" | "loses the call" | "loses the answer" | "delivers twice";
 
 const bodyOf = ({ body }: HttpClientRequest.HttpClientRequest) =>
   body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : "";
@@ -137,6 +140,8 @@ const over = (client: HttpClient.HttpClient, network: (body: string) => Network)
     const does = network(bodyOf(request));
 
     if (does === "delivers") return answer;
+
+    if (does === "delivers twice") return Effect.andThen(answer, answer);
 
     const lost = Effect.fail(
       new HttpClientError.HttpClientError({

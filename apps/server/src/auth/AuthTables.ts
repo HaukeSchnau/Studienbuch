@@ -28,6 +28,11 @@ export const user = pgTable("auth_user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("emailVerified").notNull().default(false),
   image: text("image"),
+  /**
+   * When "Passwort vergessen?" last set the account's password (`FreshSignIn.newPasswordUntil`). Here
+   * and not beside the password, which goes with the address.
+   */
+  passwordResetAt: timestamp("passwordResetAt", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -73,8 +78,6 @@ export const account = pgTable(
     refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", { withTimezone: true }),
     scope: text("scope"),
     password: text("password"),
-    /** When "Passwort vergessen?" last set the password. A change by the old one isn't a reset. */
-    passwordResetAt: timestamp("passwordResetAt", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

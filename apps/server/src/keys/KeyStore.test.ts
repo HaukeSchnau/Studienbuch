@@ -960,6 +960,30 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
+    // The phone was offline for longer than a sign-in stays fresh. "Not fresh" would leave its card
+    // waiting for good, and the student without a word.
+    it.effect("a card another one retired is refused as that, however old the sign-in", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const xenja = yield* started("xenja", 75, true);
+        const laptop = yield* signedIn("xenja", 1);
+        yield* xenja.make(xenja.session, 77);
+        yield* xenja.make(laptop, 78);
+        yield* xenja.confirm(laptop, 78);
+        yield* sql`delete from key_renewal where account_id = 'xenja'`;
+        yield* sql`update auth_session set "createdAt" = now() - interval '1 hour' where id = ${xenja.session}`;
+        const late = yield* cardFrom("xenja-card-77", 77, xenja.keys);
+
+        expect(
+          reason(
+            yield* Effect.flip(
+              KeyStore.addWrapper("xenja", xenja.session, late, Option.some(loginOf(77))),
+            ),
+          ),
+        ).toBe("statement");
+      }),
+    );
+
     // Confirming retires the old card, as only a fresh sign-in may (ADR 0025, ADR 0043).
     it.effect(
       "a session older than ten minutes confirms only the card it made, and a fresh one any whose code it knows",

@@ -217,18 +217,9 @@ const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
   const left = yield* sql`
     select 1 from auth_passkey
     where "userId" = ${account} and not (id = any(${passkeys}::text[]))
-    union all
-    select 1 from auth_account a
-    where a."userId" = ${account} and a."providerId" = ${CardLogins.provider}
-      and ${cards !== "all"}::boolean
-      and not exists (
-        select 1 from key_wrapper w
-        where w.account_id = ${account} and w.unconfirmed_login = a."accountId"
-      )
-    limit 1
   `;
 
-  return left.length === 0;
+  return left.length === 0 && (cards === "all" || !(yield* CardLogins.confirmed(account)));
 });
 
 /**

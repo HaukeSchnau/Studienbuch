@@ -1653,7 +1653,21 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
   const login = yield* cardLogin(code);
 
   if (held !== "none") {
-    return yield* (yield* KeyServer.Service).confirmCard(login).pipe(Effect.catchTags(refusedCard));
+    const server = yield* KeyServer.Service;
+
+    return yield* server.confirmCard(login).pipe(
+      Effect.catchTags(refusedCard),
+      Effect.catchTags({
+        // Once it counts, no card waits by this login any more, as when the word arrived twice or
+        // another device sent it first. Only a card the server no longer lists is a replaced one.
+        "NotebookKeys.Problem": Effect.fnUntraced(function* (refused) {
+          if (refused.reason !== "no-match") return yield* refused;
+          const now = yield* server.state.pipe(Effect.catchTags({ ...fromServer }));
+
+          if ((yield* onServer(code, keys, now)) !== "confirmed") return yield* refused;
+        }),
+      }),
+    );
   }
 
   const id = yield* cardId(code, keys.accountId);

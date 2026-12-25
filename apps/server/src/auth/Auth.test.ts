@@ -1665,8 +1665,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
 
             const resetWas = (hours: number) => sql`
-              update auth_account set "passwordResetAt" = now() - make_interval(hours => ${hours})
-              where "userId" = ${account} and "providerId" = 'credential'
+              update auth_user set "passwordResetAt" = now() - make_interval(hours => ${hours})
+              where id = ${account}
             `;
 
             const atOnce = yield* withPassword;
@@ -1718,6 +1718,71 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+
+      // The address takes its password's row with it, and a new address brings a new password.
+      it.effect("a reset's day outlasts the address it came from", () =>
+        Effect.gen(function* () {
+          const email = "lena.weicht@example.org";
+          const next = "lena.neu@example.org";
+          const token = yield* signUp(email);
+          yield* addPasskey(token);
+          const account = yield* holdsKey(email);
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+
+          yield* call("POST", "/email-otp/reset-password", {
+            body: { email, otp: yield* resetCodeFor(email), password: "ganz-neu-4567" },
+          });
+
+          const resolver = yield* Ports.SessionResolver;
+
+          const mayChange = Effect.fnUntraced(function* (bearing: string) {
+            const session = yield* resolver.resolve(bearer(bearing));
+
+            return Option.isSome(session)
+              ? yield* FreshSignIn.mayChangeWays(account, session.value.sessionId)
+              : "signed out";
+          });
+
+          const signedIn = yield* call("POST", "/sign-in/email", {
+            body: { email, password: "ganz-neu-4567" },
+          });
+
+          const thief = signedIn.token ?? "";
+          const removed = yield* removeAddress(thief, email);
+          const without = yield* mayChange(thief);
+          yield* addAddress(thief, next);
+
+          const again = yield* call("POST", "/sign-in/email", { body: { email: next, password } });
+
+          assert.deepStrictEqual(
+            { removed: removed.status, without, again: yield* mayChange(again.token ?? "") },
+            { removed: 200, without: false, again: false },
+          );
+        }),
+      );
+
+      // Nobody may have the code of a card the student hasn't confirmed.
+      it.effect("an address stays while only a card nobody confirmed would sign in", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const email = "nur.karte@example.org";
+          const { token, account } = yield* cardSignUp(120);
+          yield* addAddress(token, email);
+
+          yield* sql`
+            insert into key_wrapper (account_id, id, kind, credential_id, statement, unconfirmed_login)
+            select ${account}, 'karte', ${Wrapper.kindByte.code}, '', '{}', "accountId"
+            from auth_account where "userId" = ${account} and "providerId" = 'recovery-code'
+          `;
+          const waiting = yield* removeAddress(token, email);
+          yield* sql`update key_wrapper set unconfirmed_login = null where account_id = ${account}`;
+
+          assert.deepStrictEqual(
+            [refusal(waiting), refusal(yield* removeAddress(token, email))],
+            ["400 LAST_WAY_IN", "200"],
+          );
+        }),
       );
 
       it.effect("a changed password adds a way in at once, as before", () =>

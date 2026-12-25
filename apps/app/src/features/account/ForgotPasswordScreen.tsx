@@ -68,28 +68,36 @@ export function ForgotPasswordScreen() {
  */
 export function ForgotPasswordHere() {
   const router = useRouter();
+  const account = KeysState.useAccountId();
+  const sentTo = useAtomValue(Steps.resetSentTo);
 
   // "Kurz bestätigen" waits below, unless the page was loaded anew.
   const leave = () =>
     router.canGoBack() ? router.back() : router.replace("/notizbuch-schluessel");
 
-  return Option.match(KeysState.useAccountId(), {
-    onNone: () => null,
-    onSome: (accountId) => (
-      <AuthShell>
-        <Reset
-          where={{
-            reset: KeysState.resetPassword(accountId),
-            signIn: KeysState.signInAfterReset(accountId),
-            notebook:
-              "Dein Notizbuch bleibt auf diesem Gerät offen. Auf deinen anderen Geräten meldest du dich danach neu an.",
-            back: <Button kind="quiet" label="Abbrechen" block onPress={leave} />,
-            onSignedIn: leave,
-          }}
-        />
-      </AuthShell>
-    ),
-  });
+  const back = <Button kind="quiet" label="Abbrechen" block onPress={leave} />;
+
+  return (
+    <AuthShell>
+      {/* "Kurz bestätigen" had the code mailed. Without its address there is nothing to enter. */}
+      {Option.match(Option.all([account, sentTo]), {
+        onNone: () => back,
+        onSome: ([accountId, email]) => (
+          <NewPassword
+            email={email}
+            where={{
+              reset: KeysState.resetPassword(accountId),
+              signIn: KeysState.signInAfterReset(accountId),
+              notebook:
+                "Dein Notizbuch bleibt auf diesem Gerät offen. Auf deinen anderen Geräten meldest du dich danach neu an.",
+              back,
+              onSignedIn: leave,
+            }}
+          />
+        ),
+      })}
+    </AuthShell>
+  );
 }
 
 function Reset({ where }: { readonly where: Where }) {
