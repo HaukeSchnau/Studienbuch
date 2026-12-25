@@ -48,7 +48,7 @@ const source = (held: Absence.Row | undefined, more: Partial<AbsenceBook.Source>
 
 const card = (part: ReadonlyArray<string>, lost: Absence.Row, held: AbsenceBook.Source) =>
   AbsenceReplaced.card(
-    { key: { space: "nb-lena", table: Absence.Row.name, id, part }, row: lost },
+    { key: { space: "nb-lena", table: Absence.Row.name, id, part, at: 0 }, row: lost },
     held,
     day,
   );

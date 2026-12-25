@@ -28,6 +28,7 @@ import { Scripted } from "./fixture/Scripted.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
+import { Replaced } from "./Replaced.ts";
 import { Replication } from "./Replication.ts";
 import { Ports } from "./Ports.ts";
 import { SyncClient } from "./SyncClient.ts";
@@ -3268,10 +3269,20 @@ describe("a value a rerun takes away unseen", () => {
         });
 
         yield* replicate(server.remote);
+        const refused = yield* once(yield* Outbox.rejected);
 
-        expect(yield* sync.redo(yield* once(yield* Outbox.rejected)), driver).toEqual(
-          Option.none(),
-        );
+        // The entry was deleted unseen once more and is back again: its newer card stays, and the
+        // refusal with it until the student has decided about that one.
+        yield* Replaced.file([{ ...kept, row: { title: "Neuer" } }], 5);
+        expect(yield* sync.redo(refused), driver).toEqual(Option.none());
+        const newer = yield* once(yield* keptNow);
+        expect([newer.row, yield* Outbox.rejected], driver).toEqual([
+          { title: "Neuer" },
+          [refused],
+        ]);
+        yield* sync.forget(newer);
+
+        expect(yield* sync.redo(refused), driver).toEqual(Option.none());
         expect(yield* rowNow, driver).toEqual([{ data: '{"title":"Wieder da"}' }]);
         expect(yield* once(yield* keptNow), driver).toMatchObject({ part: [], row: kept.row });
         expect([yield* Outbox.rejected, yield* Outbox.pending], driver).toEqual([[], []]);
@@ -3309,6 +3320,62 @@ describe("a value a rerun takes away unseen", () => {
         yield* (yield* SyncClient.Service).forget(yield* once(yield* keptNow));
         yield* pulls(3);
         expect([kept, Option.isSome(yield* BlobCache.read(blob))], driver).toEqual([true, false]);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // The pull brings the deletion on one page and ends before the page that settles the command.
+  it.effect("a photo stays on the device for a card that isn't filed yet", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const { blob } = held;
+        yield* established;
+        yield* remove("n1");
+        const sealed = yield* sealedNote("n1", yield* encodeJson(photographed));
+
+        const page = (to: number, op: Protocol.Op, more: boolean) =>
+          Scripted.page({
+            spaces: notebook(to, 0),
+            patches: [{ space: "nb-lena", reset: false, to, ops: [op] }],
+            lastMutationId: more ? null : 1,
+            more,
+          });
+
+        const server = Scripted.scripted({
+          push: [staleFirst, Scripted.applyAll, Scripted.applyAll],
+          pull: [
+            page(2, yield* rowOp("n1", sealed, 2), false),
+            page(3, Scripted.deleted("", "n1", 3), true),
+            () => Effect.fail(Replication.Disconnected.make()),
+            Scripted.page({ spaces: notebook(3, 0), lastMutationId: 2 }),
+          ],
+        });
+
+        yield* BlobCache.keep({ hash: blob, ct: new Uint8Array([1]) }, "downloaded");
+        yield* Effect.flip(replicate(server.remote));
+        // As the next start does.
+        yield* BlobCache.sweep;
+        yield* replicate(server.remote);
+
+        expect((yield* once(yield* keptNow)).row, driver).toEqual(photographed);
+        expect(Option.isSome(yield* BlobCache.read(blob)), driver).toBe(true);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // Another conflict replaced the card before the screen showed it.
+  it.effect("a tap on a card leaves the newer one that took its place", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* meets(rename("n1", "Hier"), '{"title":"Dort"}');
+        const shown = yield* once(yield* keptNow);
+        yield* Replaced.file([{ ...shown, row: { title: "Neuer" } }], shown.at + 1);
+
+        yield* sync.forget(shown);
+        expect(yield* sync.restore(shown), driver).toEqual(Option.none());
+        expect((yield* once(yield* keptNow)).row, driver).toEqual({ title: "Neuer" });
+        expect(yield* rowNow, driver).toEqual([{ data: '{"title":"Hier"}' }]);
       }).pipe(Effect.provide(device(driver, "a"))),
     ),
   );
@@ -3553,7 +3620,7 @@ describe("a value a rerun takes away unseen", () => {
         });
 
         yield* replicate(server.remote);
-        const later = { space: "nb-lena", table: "Later", id: "l1", part: [] };
+        const later = { space: "nb-lena", table: "Later", id: "l1", part: [], at: 0 };
         const refused = yield* Effect.flip(sync.restore(later));
 
         expect(server.pushes.map(Scripted.ids), driver).toEqual([[2], [2]]);

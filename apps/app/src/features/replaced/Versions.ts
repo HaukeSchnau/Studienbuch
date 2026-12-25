@@ -10,17 +10,15 @@ import * as Schema from "effect/Schema";
 
 export * as Versions from "./Versions.ts";
 
-/** A replaced version, with the entry as it was with it. */
+/** A replaced version, with the entry as it was with it. A newer one of the same text has another key. */
 export interface Version<Row> {
   readonly key: Replaced.Key;
-  /** When it was replaced, so a newer one of the same text has a card of its own. */
-  readonly at: number;
   readonly row: Row;
 }
 
 /** What a card shows, and the versions its choices act on. */
 export interface Shown {
-  readonly versions: Arr.NonEmptyReadonlyArray<Pick<Version<unknown>, "key" | "at">>;
+  readonly versions: Arr.NonEmptyReadonlyArray<Pick<Version<unknown>, "key">>;
   readonly card: ReplacedVersion;
 }
 
@@ -59,7 +57,7 @@ export const of = <T extends Sync.Any>(table: T) => {
   return Effect.flatMap(SyncClient.replaced.run(), (kept) =>
     Effect.forEach(
       kept.filter((each) => each.table === table.name),
-      ({ at, row, ...key }) => Effect.map(decode(row), (decoded) => ({ key, at, row: decoded })),
+      ({ row, ...key }) => Effect.map(decode(row), (decoded) => ({ key, row: decoded })),
       { concurrency: 1 },
     ),
   );

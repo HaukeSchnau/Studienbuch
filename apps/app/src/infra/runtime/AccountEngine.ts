@@ -165,7 +165,7 @@ export interface Unsent {
 }
 
 /** A replaced version's name: a newer one of the same text is another. */
-export const versionOf = ({ table, id, part, at }: Replaced.Key & Pick<Replaced.Kept, "at">) =>
+export const versionOf = ({ table, id, part, at }: Replaced.Key) =>
   [table, id, ...part, String(at)].join(" ");
 
 /** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and of the other two. */

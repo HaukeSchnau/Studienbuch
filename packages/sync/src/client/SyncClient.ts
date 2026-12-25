@@ -242,8 +242,8 @@ export interface Interface {
   /**
    * Runs a refused command again from its stored arguments and drops the refusal, in one
    * transaction. `None` when the refusal is gone already, as after a second tap, or when it was to
-   * bring back an entry that is back: that is among the replaced ones again. When the run fails,
-   * the refusal stays.
+   * bring back an entry that is back: that is among the replaced ones again. The refusal stays
+   * when the run fails, and while a newer version of that entry is among the replaced ones.
    */
   readonly redo: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
@@ -256,8 +256,9 @@ export interface Interface {
   ) => Effect.Effect<void, SqlError.SqlError>;
   /**
    * Writes a value of `replaced` back into its entry, or the whole entry where it is gone, and drops
-   * it from `replaced`, in one transaction. `None` when it is gone from there already, or is a whole
-   * entry that is back, which it would write over. When the write fails, it stays.
+   * it from `replaced`, in one transaction. `None` when it is gone or a newer one took its place,
+   * or when it is a whole entry that is back, which it would write over. When the write fails, it
+   * stays.
    */
   readonly restore: (
     replaced: Replaced.Key,
@@ -1292,12 +1293,25 @@ export const make = Effect.fnUntraced(function* (
     again(
       keys.refusals,
       Effect.gen(function* () {
-        const taken = yield* Outbox.take(clientId, mutationId);
-        const whole = Option.flatMap(taken, Restore.wholeOf);
+        const whole = Arr.findFirst(
+          yield* Outbox.rejected,
+          (each) => each.clientId === clientId && each.mutationId === mutationId,
+        ).pipe(Option.flatMap(Restore.wholeOf));
 
-        if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) return taken;
+        if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) {
+          return yield* Outbox.take(clientId, mutationId);
+        }
+
         // The entry is back. Run as new, the restore would count the texts it leaves out as seen.
-        yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
+        // Its card takes no newer one's place, which the student hasn't decided about.
+        const newer = (yield* Replaced.list).some(
+          (each) => each.part.length === 0 && Replaced.sameRow(each, whole.value),
+        );
+
+        if (!newer) {
+          yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
+          yield* Outbox.take(clientId, mutationId);
+        }
 
         return Option.none();
       }),

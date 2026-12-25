@@ -40,8 +40,11 @@ export interface Kept extends Lost {
   readonly at: number;
 }
 
-/** What names a kept value: an entry and part has one, the newest. */
-export type Key = Pick<Lost, "space" | "table" | "id" | "part">;
+/**
+ * What names a kept value. An entry and part has one, the newest, and `at` tells it from the one a
+ * screen may still show.
+ */
+export type Key = Pick<Kept, "space" | "table" | "id" | "part" | "at">;
 
 const decodeStored = Schema.decodeEffect(Schema.fromJsonString(Restore.Stored));
 
@@ -214,13 +217,14 @@ export const list = Effect.gen(function* () {
   return (yield* Effect.orDie(decodeKept(rows))).map(kept);
 });
 
-/** Deletes a kept value and returns it, or `None` when it is gone already. */
-export const take = Effect.fnUntraced(function* ({ space, table, id, part }: Key) {
+/** Deletes a kept value and returns it, or `None` when it is gone or a newer one took its place. */
+export const take = Effect.fnUntraced(function* ({ space, table, id, part, at }: Key) {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`
     delete from sync_replaced
     where space = ${space} and tbl = ${table} and id = ${id} and part = ${Restore.pathOf(part)}
+      and at = ${at}
     returning space, tbl as "table", id, part as path, data as row, at
   `;
 
@@ -228,7 +232,7 @@ export const take = Effect.fnUntraced(function* ({ space, table, id, part }: Key
 });
 
 /** The entry of a kept value as the device shows it now, `null` once it is gone. */
-export const entry = Effect.fnUntraced(function* ({ space, table, id }: Key) {
+export const entry = Effect.fnUntraced(function* ({ space, table, id }: Tx.Written) {
   const sql = yield* SqlClient.SqlClient;
 
   const [row] = yield* sql<{ readonly data: string }>`

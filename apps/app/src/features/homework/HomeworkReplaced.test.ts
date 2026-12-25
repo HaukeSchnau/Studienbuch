@@ -19,7 +19,7 @@ it.each([
   [["description"], undefined, "Gelöscht: Aufsatz", [row.title, row.description]],
   [[], "Aufsatz", "Geändert: Aufsatz", [row.title, row.description]],
 ])("the version at %j of a homework now called %s", (part, title, about, texts) => {
-  const key = { space: "nb-lena", table: Homework.Row.name, id: "hw-1", part };
+  const key = { space: "nb-lena", table: Homework.Row.name, id: "hw-1", part, at: 0 };
   const card = HomeworkReplaced.card({ key, row }, title);
 
   expect([card.about, card.texts]).toEqual([about, texts]);
@@ -28,8 +28,7 @@ it.each([
 // Both were replaced by one edit, so either brings back the homework with both.
 it("a deleted homework has one card for its title and its description, which acts on both", () => {
   const versions = [["title"], ["description"]].map((part, at) => ({
-    key: { space: "nb-lena", table: Homework.Row.name, id: "hw-1", part },
-    at,
+    key: { space: "nb-lena", table: Homework.Row.name, id: "hw-1", part, at },
     row,
   }));
 

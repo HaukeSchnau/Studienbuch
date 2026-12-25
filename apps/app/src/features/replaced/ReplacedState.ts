@@ -15,7 +15,7 @@ const runtime = Atom.family((accountId: string) => Atom.runtime(AccountEngine.ap
 type Of = Versions.Shown["versions"];
 
 /** A card's own name, so it shows its own failure and not that of one it replaced. */
-export const cardOf = ([{ key, at }]: Of) => AccountEngine.versionOf({ ...key, at });
+export const cardOf = ([{ key }]: Of) => AccountEngine.versionOf(key);
 
 /** The device refused to take the version. `reason` is the refusal's tag. */
 export class NotTaken extends Schema.TaggedError<NotTaken, { readonly brand: unique symbol }>()(

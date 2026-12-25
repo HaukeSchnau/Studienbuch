@@ -72,8 +72,8 @@ const held: HomeworkState.Reading = {
         table: Homework.Row.name,
         id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
         part: ["description"],
+        at: 0,
       },
-      at: 0,
       row: {
         courseId: Course.Id.make("c-1"),
         title: Schema.decodeSync(Homework.Title)("Vokabeln lernen"),
