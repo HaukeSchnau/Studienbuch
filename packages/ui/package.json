@@ -28,6 +28,10 @@
       "react-native": "./src/Drawing.tsx",
       "default": "./src/Drawing.web.tsx"
     },
+    "./Drop": {
+      "react-native": "./src/Drop.tsx",
+      "default": "./src/Drop.web.tsx"
+    },
     "./Fall": {
       "react-native": "./src/Fall.tsx",
       "default": "./src/Fall.web.tsx"
@@ -65,6 +69,10 @@
     "./Press": {
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"
+    },
+    "./Push": {
+      "react-native": "./src/Push.tsx",
+      "default": "./src/Push.web.tsx"
     },
     "./ProfileButton": "./src/ProfileButton.tsx",
     "./RevisionCard": "./src/RevisionCard.tsx",
@@ -106,6 +114,10 @@
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",
+    "./useFocusComesBack": {
+      "react-native": "./src/useFocusComesBack.ts",
+      "default": "./src/useFocusComesBack.web.ts"
+    },
     "./useFocusGoesOn": {
       "react-native": "./src/useFocusGoesOn.ts",
       "default": "./src/useFocusGoesOn.web.ts"

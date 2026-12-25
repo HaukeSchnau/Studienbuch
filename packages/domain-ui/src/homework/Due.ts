@@ -59,6 +59,17 @@ export const isPressing = (dueOn: CivilTime.PlainDate, today: CivilTime.PlainDat
 const near = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
   ({ "-1": "gestern", "0": "heute", "1": "morgen" })[String(PlainDateFns.diffDays(today, date))];
 
+/** The day on a homework's page: "Heute, Mittwoch", "Morgen, Donnerstag", "Freitag, 20. November". */
+export const day = (date: CivilTime.PlainDate, today: CivilTime.PlainDate): string => {
+  const days = PlainDateFns.diffDays(today, date);
+
+  return days === 0
+    ? `Heute, ${DateText.weekday(date)}`
+    : days === 1
+      ? `Morgen, ${DateText.weekday(date)}`
+      : DateText.full(date, today);
+};
+
 /** "Freitag" within a week, else "11. Januar", with the year only where it could be another one. */
 const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const days = Math.abs(PlainDateFns.diffDays(today, date));

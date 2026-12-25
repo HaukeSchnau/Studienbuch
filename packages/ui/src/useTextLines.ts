@@ -1,4 +1,4 @@
-import { useState, type ComponentRef, type Ref } from "react";
+import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import type { TextLayoutEvent, TextProps, View, ViewProps } from "react-native";
 
 /** Where one line of a text sits inside the view around it. */
@@ -21,9 +21,10 @@ export interface TextLines {
 
 /**
  * The lines of a text, for a drawing that follows them, such as the line through a homework that is
- * done. The phones report their lines; the web measures them (useTextLines.web.ts).
+ * done. The phones report their lines; the web measures them (useTextLines.web.ts), again for other
+ * `words`.
  */
-export function useTextLines(): TextLines {
+export function useTextLines(_words?: ReactNode): TextLines {
   const [lines, setLines] = useState<ReadonlyArray<Line> | undefined>(undefined);
 
   return {

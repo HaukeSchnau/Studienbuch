@@ -22,16 +22,18 @@ export interface WipeProps {
 
 /** Draws its child from left to right once, when it mounts. With reduced motion it is just there. */
 export function Wipe({ width, height, delay, duration, style, children }: WipeProps) {
-  const still = useReducedMotion();
+  const drawn = useReducedMotion() || delay + duration === 0;
 
   return (
     <View aria-hidden pointerEvents="none" style={[{ width, height }, style]}>
       <Animated.View
         style={[
           styles.clip,
-          still
+          drawn
             ? null
             : {
+                // The animation takes hold a frame or two after the view is there.
+                width: "0%",
                 animationName: uncover,
                 animationDuration: duration,
                 animationDelay: delay,

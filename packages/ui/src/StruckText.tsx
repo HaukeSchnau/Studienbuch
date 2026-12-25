@@ -9,15 +9,18 @@ export interface StruckTextProps extends Omit<TextProps, "onTextLayout"> {
   readonly struck: boolean;
   /** The pen's colour. */
   readonly pen: string;
+  /** The line's thickness, for a title larger than a row's. */
+  readonly thickness?: number;
 }
 
 /**
  * Text that a pen strikes through line by line when it is done. Struck before it came into view, it
  * simply is. The line is a drawing: whoever shows it says the state in a control's words too.
  */
-export function StruckText({ struck, pen, ...props }: StruckTextProps) {
-  const { lines = [], container, text } = useTextLines();
+export function StruckText({ struck, pen, thickness = 2.5, ...props }: StruckTextProps) {
+  const { lines = [], container, text } = useTextLines(props.children);
   const drawn = useChanged(struck);
+  const perLine = Math.min(line, longest / lines.length);
 
   return (
     <View {...container}>
@@ -32,7 +35,9 @@ export function StruckText({ struck, pen, ...props }: StruckTextProps) {
               duration={drawn ? perLine : 0}
               style={[styles.line, { left: x, top: y + height * 0.52 }]}
             >
-              <View style={[styles.stroke, { backgroundColor: pen }]} />
+              <View
+                style={{ height: thickness, borderRadius: thickness / 2, backgroundColor: pen }}
+              />
             </Wipe>
           ))
         : null}
@@ -40,12 +45,10 @@ export function StruckText({ struck, pen, ...props }: StruckTextProps) {
   );
 }
 
-const thickness = 2.5;
-
-/** Milliseconds the pen takes for one line. */
-const perLine = 280;
+/** Milliseconds the pen takes for one line, and for a long text at most. */
+const line = 280;
+const longest = 560;
 
 const styles = StyleSheet.create({
   line: { position: "absolute", transform: [{ rotate: "-0.6deg" }] },
-  stroke: { height: thickness, borderRadius: thickness / 2 },
 });

@@ -29,6 +29,11 @@ const entrances = {
     "60%": { opacity: 1, transform: [{ scale: 0.93 }, { rotate: "0deg" }] },
     to: { opacity: 1, transform: [{ scale: 1 }, { rotate: "0deg" }] },
   },
+  laid: {
+    from: { transform: [{ translateY: 60 }, { rotate: "4.8deg" }] },
+    "70%": { transform: [{ translateY: -6 }, { rotate: "-0.8deg" }] },
+    to: { transform: [{ translateY: 0 }, { rotate: "0deg" }] },
+  },
   sheet: {
     from: { opacity: 0, transform: [{ translateY: 260 }, { scale: 2.4 }, { rotate: "-24deg" }] },
     "20%": { opacity: 1 },
@@ -46,10 +51,10 @@ export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error over the button that failed, "here" for what
    * fades in while its frame arrives, "line" for words that take another's place, "small" for what
-   * pops up for joy, such as a finished afternoon's sun, "stamp" for a stamp that lands, "sheet" for
-   * what a closing sheet throws up to its place, such as a new grade.
+   * pops up for joy, such as a finished afternoon's sun, "stamp" for a stamp that lands, "laid" for
+   * paper put down on the page, "sheet" for what a closing sheet throws up, such as a new grade.
    */
-  readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp" | "sheet";
+  readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp" | "laid" | "sheet";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
