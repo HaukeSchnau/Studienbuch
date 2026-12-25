@@ -14,6 +14,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { PanelScreen } from "../../ui/PanelScreen.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
@@ -69,29 +70,30 @@ function AccountDetail({ accountId, id }: { readonly accountId: string; readonly
             remove({ notebook: value.notebook, id });
           };
 
+          const allHomework = (
+            <Button
+              small
+              kind="action"
+              label="Alle Hausaufgaben"
+              onPress={() => router.replace(HomeworkRoutes.list)}
+            />
+          );
+
           return (
             <View style={styles.content}>
-              <HomeworkRefusals
-                accountId={accountId}
-                reading={value}
-                readable={readable}
-                today={today}
-              />
+              <HomeworkRefusals accountId={accountId} reading={value} />
               {locked ? (
                 <Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
               ) : !readable ? null : homework === undefined ? (
-                <Notice
-                  title="Diese Hausaufgabe gibt es nicht mehr"
-                  text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-                  action={
-                    <Button
-                      small
-                      kind="action"
-                      label="Alle Hausaufgaben"
-                      onPress={() => router.replace(HomeworkRoutes.list)}
-                    />
-                  }
-                />
+                value.refusals.some((each) => RefusedEntries.isAbout(each, id)) ? (
+                  <View style={styles.wayBack}>{allHomework}</View>
+                ) : (
+                  <Notice
+                    title="Diese Hausaufgabe gibt es nicht mehr"
+                    text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
+                    action={allHomework}
+                  />
+                )
               ) : (
                 <HomeworkDetail
                   detail={HomeworkItem.detail(homework, today)}
@@ -146,6 +148,7 @@ function Notice({
 const styles = StyleSheet.create({
   blank: { flex: 1 },
   content: { gap: Tokens.space.lg },
+  wayBack: { alignItems: "flex-start" },
   notice: { alignItems: "center", gap: Tokens.space.sm, paddingVertical: Tokens.space.xl },
   center: { textAlign: "center" },
 });

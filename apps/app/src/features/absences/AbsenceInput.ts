@@ -34,14 +34,6 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-const sameDraft = Schema.toEquivalence(Draft);
-
-/**
- * Whether the draft `now` still holds just what a save submitted. Only then may the save drop it:
- * a change after the press would otherwise go without being saved.
- */
-export const unchangedSince = (submitted: Draft, now: Draft): boolean => sameDraft(submitted, now);
-
 /** Each term's add sheet keeps its own draft, as the list opens it on one term. */
 export const draftKey = (termId: string) => `absence-new-${termId}`;
 

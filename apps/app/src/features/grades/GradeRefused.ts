@@ -23,6 +23,7 @@ const decodeArgs = Schema.decodeUnknownOption(
       termId: Schema.optional(Schema.String),
       value: Schema.optional(Schema.Finite),
       points: Schema.optional(Schema.Finite),
+      note: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -33,6 +34,51 @@ const verbs: ReadonlyMap<string, string> = new Map([
   [Grade.update.name, "Geändert"],
   [Grade.delete.name, "Gelöscht"],
 ]);
+
+const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
+  Option.getOrElse(decodeArgs(rejected.args), () => ({
+    id: undefined,
+    courseId: undefined,
+    subjectId: undefined,
+    termId: undefined,
+    value: undefined,
+    points: undefined,
+    note: undefined,
+  }));
+
+/** The grades a line reads: those the device holds, and one whose creation was refused. */
+type Named = ReadonlyArray<Pick<Gradebook.Stored, "id" | "courseId" | "value">>;
+
+/** `grades` with a refused new grade, for the changes that hang on it. */
+export const withCreated = (
+  grades: Named,
+  created: Pick<Outbox.Rejected, "args"> | undefined,
+): Named => {
+  if (created === undefined) return grades;
+  const { id, courseId, value } = argsOf(created);
+
+  return id === undefined || courseId === undefined || value === undefined
+    ? grades
+    : [...grades, { id, courseId, value }];
+};
+
+/** The note the change's line leaves out: "Verwerfen" drops the only copy. */
+export const kept = (rejected: Pick<Outbox.Rejected, "args">): string | undefined =>
+  argsOf(rejected).note;
+
+/** Whether a refused grade is of the course, so its note says why the course isn't here. */
+export const isOfCourse = (rejected: Pick<Outbox.Rejected, "args">, courseId: string): boolean =>
+  argsOf(rejected).courseId === courseId;
+
+/** Whether a retry can work: an edit needs its grade, and one deleted elsewhere never comes back. */
+export const canRetry = (
+  rejected: Pick<Outbox.Rejected, "name" | "args">,
+  held: Pick<Gradebook.Source, "grades">,
+): boolean => {
+  const { id } = argsOf(rejected);
+
+  return rejected.name !== Grade.update.name || held.grades.some((each) => each.id === id);
+};
 
 /** "Prüfungsfach: Mathematik", "Prüfungsfach: ein Fach". */
 const examSubject = (subjectId: string | undefined, held: Pick<Gradebook.Source, "courses">) =>
@@ -50,18 +96,10 @@ const terms: ReadonlyMap<string, string> = new Map([
  */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
-  held: Pick<Gradebook.Source, "courses" | "grades" | "terms">,
+  held: Pick<Gradebook.Source, "courses" | "terms"> & { readonly grades: Named },
 ): string => {
   const verb = verbs.get(rejected.name);
-
-  const args = Option.getOrElse(decodeArgs(rejected.args), () => ({
-    id: undefined,
-    courseId: undefined,
-    subjectId: undefined,
-    termId: undefined,
-    value: undefined,
-    points: undefined,
-  }));
+  const args = argsOf(rejected);
 
   const ofTerm = terms.get(rejected.name);
 

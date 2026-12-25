@@ -28,34 +28,6 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-/**
- * What the student typed after a save's press: the fields of the draft `now` that differ from what
- * the save submitted. The draft keeps only these, since a saved field that stayed touched would
- * overwrite another device's newer value at the next save. Empty once the draft may go.
- */
-export const typedSince = (submitted: Draft, now: Draft): Draft => {
-  const typed: { -readonly [Field in keyof Draft]: Draft[Field] } = {};
-
-  if (now.courseId !== undefined && now.courseId !== submitted.courseId) {
-    typed.courseId = now.courseId;
-  }
-
-  if (now.title !== undefined && now.title !== submitted.title) typed.title = now.title;
-
-  if (now.description !== undefined && now.description !== submitted.description) {
-    typed.description = now.description;
-  }
-
-  if (
-    now.dueOn !== undefined &&
-    (submitted.dueOn === undefined || CivilTime.order(now.dueOn, submitted.dueOn) !== 0)
-  ) {
-    typed.dueOn = now.dueOn;
-  }
-
-  return { ...typed, ...DraftBase.since(submitted, now, typed) };
-};
-
 /** The homework's texts, which another device may have changed since the draft began. */
 export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
   current === undefined

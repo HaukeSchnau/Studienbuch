@@ -1,16 +1,10 @@
-import { useAtomSet } from "@effect/atom-react";
 import type { CivilTime } from "@stu/core";
-import { RefusalCard } from "@stu/domain-ui/refusal/RefusalCard";
-import { useIsFocused } from "expo-router";
 
+import { Refusals } from "../refusals/Refusals.tsx";
 import { AbsenceRefused } from "./AbsenceRefused.ts";
-import { AbsencesState } from "./AbsencesState.ts";
+import type { AbsencesState } from "./AbsencesState.ts";
 
-/**
- * The absence changes the server or this device refused, as cards on the Übersicht and the
- * Fehlzeiten page. Each stays until the student tries again or lets it go (sync.md, "Refusals stay
- * visible"). A refusal at the press shows in the sheet that made it.
- */
+/** The refused absence changes as cards, on the Übersicht and the Fehlzeiten page. */
 export function AbsenceRefusals({
   accountId,
   reading,
@@ -20,19 +14,23 @@ export function AbsenceRefusals({
   readonly reading: AbsencesState.Reading;
   readonly today: CivilTime.PlainDate;
 }) {
-  const redo = useAtomSet(AbsencesState.redo(accountId));
-  const dismiss = useAtomSet(AbsencesState.dismiss(accountId));
-  // Übersicht stays mounted under the pushed Fehlzeiten page, and both show these cards.
-  const focused = useIsFocused();
+  const { courses, codes, absences } = reading;
 
-  return reading.refusals.map((rejected) => (
-    <RefusalCard
-      key={`${rejected.clientId} ${String(rejected.mutationId)}`}
-      change={AbsenceRefused.change(rejected, reading, today)}
-      reason={rejected.reason}
-      onRetry={() => redo(rejected)}
-      onDismiss={() => dismiss(rejected)}
-      announce={focused}
+  return (
+    <Refusals
+      accountId={accountId}
+      refusals={reading.refusals}
+      area={{
+        change: (rejected, created) =>
+          AbsenceRefused.change(
+            rejected,
+            { courses, codes, absences: AbsenceRefused.withCreated(absences, created) },
+            today,
+          ),
+        kept: AbsenceRefused.kept,
+        canRetry: (rejected) => AbsenceRefused.canRetry(rejected, reading),
+        holds: (id) => absences.some((each) => each.id === id),
+      }}
     />
-  ));
+  );
 }

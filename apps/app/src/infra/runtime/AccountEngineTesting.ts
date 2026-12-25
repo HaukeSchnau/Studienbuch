@@ -1,11 +1,14 @@
-import { SyncClient } from "@stu/sync/client";
+import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../auth/SessionStore.ts";
 import { AccountEngine } from "./AccountEngine.ts";
@@ -78,6 +81,20 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  /**
+   * The refused changes the cards show, once there are `count`: each one's name and its reason's
+   * tag. None after a second without them.
+   */
+  const refusedAfter = (count: number) =>
+    AtomRegistry.toStreamResult(registry, SyncQuery.family(runtime, SyncClient.refusals)()).pipe(
+      Stream.filter((all) => all.length >= count),
+      Stream.runHead,
+      Effect.raceFirst(TestClock.withLive(Effect.as(Effect.sleep("1 second"), Option.none()))),
+      Effect.map((all) =>
+        Option.getOrElse(all, () => []).map(({ name, reason }) => [name, reason._tag] as const),
+      ),
+    );
+
   /** A press whose screen closes in the same moment and resets the action, as the sheets do. */
   const pressAndClose = <R, W>(action: Atom.Writable<R, W | Atom.Reset>, press: W) => {
     const close = registry.mount(action);
@@ -87,7 +104,14 @@ export const offline = Effect.fnUntraced(function* (
     close();
   };
 
-  return { registry, result, waiting, pressAndClose };
+  return {
+    registry,
+    result,
+    waiting,
+    refused: Effect.suspend(() => refusedAfter(1)),
+    refusedAfter,
+    pressAndClose,
+  };
 });
 
 /** What {@link offline} gives a test. */

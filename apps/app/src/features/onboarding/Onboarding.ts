@@ -34,7 +34,7 @@ export interface Student {
     readonly displayName?: string | undefined;
     readonly adult?: boolean | undefined;
   };
-  /** The server's latest refusal of a course choice, which the course step shows. */
+  /** The latest refused course choice, which the course step shows. */
   readonly refused: Option.Option<Refused>;
   /** The Prüfungsfach of each marked subject (`ExamSubjects.bySubject`). */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
@@ -259,8 +259,8 @@ export type Step = "waiting" | "who" | "courses" | "done";
 
 /**
  * The step the student is on. The name comes first. Then a course choice for today's term is
- * required whenever the term offers courses to some grade, and one the server refused brings the
- * course step back.
+ * required whenever the term offers courses to some grade, and one the server refused, or this
+ * device after its steps had gone, brings the course step back.
  */
 export const next = (reading: Reading): Step => {
   if (reading._tag === "Waiting") return "waiting";

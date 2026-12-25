@@ -1,13 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
+import { CivilTime } from "@stu/core";
+import * as Schema from "effect/Schema";
 
 import { DraftBase } from "./DraftBase.ts";
 
 interface Draft {
   readonly title?: string;
   readonly description?: string;
+  readonly dueOn?: CivilTime.PlainDate;
   readonly base?: Readonly<Record<string, string>>;
 }
 
+const date = Schema.decodeSync(CivilTime.PlainDate);
 const began = { title: "Aufsatz", description: "Einleitung" };
 const empty: Draft = {};
 
@@ -76,5 +80,53 @@ describe("a draft over an entry that changes", () => {
   it("has nothing to compare for a new entry, or a draft an older app kept", () => {
     assert.deepStrictEqual(DraftBase.touch(empty, { title: "Neu" }, undefined), { title: "Neu" });
     assert.deepStrictEqual(DraftBase.newer({ ...empty, title: "Alt" }, began), {});
+  });
+});
+
+describe("DraftBase.typedSince", () => {
+  const submitted: Draft = { title: "Versuchsprotokoll", dueOn: date("2026-11-20") };
+
+  it("keeps nothing when the draft still holds what was saved, the same date read again included", () => {
+    assert.deepStrictEqual(
+      DraftBase.typedSince(
+        submitted,
+        {
+          title: "Versuchsprotokoll",
+          dueOn: date("2026-11-20"),
+        },
+        true,
+      ),
+      {},
+    );
+  });
+
+  // Refused, the entry still holds the text from before, which is no other device's.
+  it("measures what was typed on after a refused save against the text it began from", () => {
+    const began = { title: "Neu", base: { title: "Alt" } };
+    const typed = DraftBase.typedSince(began, { ...began, title: "Neu und mehr" }, false);
+
+    assert.deepStrictEqual(typed, { title: "Neu und mehr", base: { title: "Alt" } });
+    assert.deepStrictEqual(DraftBase.newer(typed, { title: "Alt" }), {});
+  });
+
+  // A saved field that stayed touched would overwrite another device's newer value at the next save.
+  it.each([
+    [
+      "typed on after the press",
+      { ...submitted, title: "Versuchsprotokoll, mit Skizze" },
+      { title: "Versuchsprotokoll, mit Skizze", base: { title: "Versuchsprotokoll" } },
+    ],
+    [
+      "touched another field after the press",
+      { ...submitted, description: "Skizze" },
+      { description: "Skizze", base: { description: "" } },
+    ],
+    [
+      "picked another date",
+      { ...submitted, dueOn: date("2026-11-21") },
+      { dueOn: date("2026-11-21") },
+    ],
+  ])("keeps only what the student %s", (_, now, typed) => {
+    assert.deepStrictEqual(DraftBase.typedSince(submitted, now, true), typed);
   });
 });

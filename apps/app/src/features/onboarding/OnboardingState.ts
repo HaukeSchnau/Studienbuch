@@ -278,30 +278,39 @@ export const past = Atom.family(
 
 /**
  * Enters a past term's courses on this device (`courseHistory.record`), unless they didn't change,
- * then drops the draft. A refusal stays in the step.
+ * then drops the draft. A refusal stays in the step, or has a card in Noten once the step has gone.
  */
 export const record = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Option.Option<typeof CourseHistory.record.args.Type>>()(
-    (choice, { registry }) =>
-      Effect.gen(function* () {
-        const sync = yield* SyncClient.Service;
+  runtime(accountId).fn<{
+    readonly choice: Option.Option<typeof CourseHistory.record.args.Type>;
+    /** `useIsOpen` of the steps. */
+    readonly open: () => boolean;
+  }>()(({ choice, open }, { registry }) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
 
-        if (Option.isSome(choice)) yield* sync.mutate(CourseHistory.record, choice.value);
+      if (Option.isSome(choice)) {
+        yield* sync.mutateOrFile(CourseHistory.record, choice.value, {
+          open,
+          entry: choice.value.termId,
+        });
+      }
 
-        registry.set(pastDraft(accountId), emptyDraft);
-      }).pipe(AccountEngine.inEngineScope),
+      registry.set(pastDraft(accountId), emptyDraft);
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** "Halbjahr entfernen": takes a recorded term's courses back on this device, and the draft. */
 export const removePast = Atom.family((accountId: string) =>
-  runtime(accountId).fn<typeof CourseHistory.remove.args.Type>()((args, { registry }) =>
-    Effect.gen(function* () {
-      const sync = yield* SyncClient.Service;
+  runtime(accountId).fn<typeof CourseHistory.remove.args.Type & { readonly open: () => boolean }>()(
+    ({ open, ...args }, { registry }) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
 
-      yield* sync.mutate(CourseHistory.remove, args);
-      registry.set(pastDraft(accountId), emptyDraft);
-    }).pipe(AccountEngine.inEngineScope),
+        yield* sync.mutateOrFile(CourseHistory.remove, args, { open, entry: args.termId });
+        registry.set(pastDraft(accountId), emptyDraft);
+      }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
@@ -314,24 +323,34 @@ export interface Answers {
   readonly choice: Option.Option<typeof Enrollment.set.args.Type>;
   /** The refusal the course step showed, which this choice answers. */
   readonly refused: Option.Option<Onboarding.Refused>;
+  /** Whether the steps are still open. The first start's always are, as the gate shows them. */
+  readonly open: () => boolean;
 }
 
 /**
  * Writes the course choice, then the profile, on this device first; the engine sends both when it
- * can. The profile goes last, so a refused choice leaves the student in the first start.
+ * can. The profile goes last, so a refused choice leaves the student in the first start. Refused
+ * once the steps have gone, it brings the course step back (`Onboarding.next`), and the profile is
+ * still written.
  */
 const write = Effect.fn("OnboardingState.write")(function* (answers: Answers) {
   const sync = yield* SyncClient.Service;
 
   if (Option.isSome(answers.refused)) yield* sync.dismiss(answers.refused.value);
 
-  if (Option.isSome(answers.choice)) yield* sync.mutate(Enrollment.set, answers.choice.value);
+  if (Option.isSome(answers.choice)) {
+    yield* sync.mutateOrFile(Enrollment.set, answers.choice.value, {
+      open: answers.open,
+      entry: answers.choice.value.termId,
+    });
+  }
 
   if (Option.isSome(answers.profile)) {
-    yield* sync.mutate(NotebookProfile.update, {
-      notebook: answers.notebook,
-      ...answers.profile.value,
-    });
+    yield* sync.mutateOrFile(
+      NotebookProfile.update,
+      { notebook: answers.notebook, ...answers.profile.value },
+      { open: answers.open },
+    );
   }
 });
 

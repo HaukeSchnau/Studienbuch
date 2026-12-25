@@ -1,9 +1,7 @@
 import { CourseHistory, Homework, NotebookProfile } from "@stu/core";
-import type { Outbox } from "@stu/sync/client";
+import { SyncClient, type Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-
-import type { HomeworkState } from "./HomeworkState.ts";
 
 // What a refused change was, in one line for its card, built from the command's stored arguments
 // and the titles the device still holds (sync.md, "Refusals stay visible").
@@ -20,6 +18,7 @@ const decodeArgs = Schema.decodeUnknownOption(
       title: Schema.optional(Schema.String),
       doneOn: Schema.optional(Schema.String),
       description: Schema.optional(Schema.String),
+      displayName: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -28,11 +27,11 @@ const about = (verb: string, title: string | undefined) =>
   `${verb}: ${title ?? "eine Hausaufgabe"}`;
 
 /** "Abgehakt: Vocabulary Unit 4 lernen", or "Wieder geöffnet: …" for a tick the other way. */
-export const tick = (done: boolean, title: string | undefined) =>
+const tick = (done: boolean, title: string | undefined) =>
   about(done ? "Abgehakt" : "Wieder geöffnet", title);
 
 /** "Gelöscht: Vocabulary Unit 4 lernen" */
-export const removal = (title: string | undefined) => about("Gelöscht", title);
+const removal = (title: string | undefined) => about("Gelöscht", title);
 
 const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
   Option.getOrElse(decodeArgs(rejected.args), () => ({
@@ -40,7 +39,19 @@ const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
     title: undefined,
     doneOn: undefined,
     description: undefined,
+    displayName: undefined,
   }));
+
+/** `titles` with the title of a refused new homework, for the changes that hang on it. */
+export const withCreated = (
+  titles: ReadonlyMap<string, string>,
+  created: Pick<Outbox.Rejected, "args"> | undefined,
+): ReadonlyMap<string, string> => {
+  if (created === undefined) return titles;
+  const { id, title } = argsOf(created);
+
+  return id === undefined || title === undefined ? titles : new Map([...titles, [id, title]]);
+};
 
 /** "Neue Hausaufgabe: …", "Abgehakt: …", "Eine Änderung". */
 export const change = (
@@ -77,7 +88,7 @@ const changesHomework: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether "Nochmal versuchen" can work for a change the server refused. A change to a homework
+ * Whether "Nochmal versuchen" can work for a refused change. A change to a homework
  * needs it still on the device (`titles`): one another device deleted never comes back.
  */
 export const canRetry = (
@@ -90,35 +101,30 @@ export const canRetry = (
 };
 
 /**
- * The description an edit carried when its homework is gone, so the student can still read and
- * copy it: the card can't bring the edit back, and "Verwerfen" drops the only copy.
+ * What the change's line leaves out of the text the student typed, a homework's description or the
+ * name in the profile, so they can read and copy it before "Verwerfen" drops the only copy.
  */
-export const kept = (
-  rejected: Pick<Outbox.Rejected, "name" | "args">,
-  titles: ReadonlyMap<string, string>,
-): string | undefined =>
-  rejected.name === Homework.update.name && !canRetry(rejected, titles)
-    ? argsOf(rejected).description
-    : undefined;
+export const kept = (rejected: Pick<Outbox.Rejected, "name" | "args">): string | undefined => {
+  const { description, displayName } = argsOf(rejected);
 
-/**
- * The lines for the ticks and deletes this device refused itself, each with its refusal and whether
- * a retry can work. None without the notebook's key, where the screens show nothing of the
- * notebook. One about homework another device deleted since keeps its card, about "eine
- * Hausaufgabe", with nothing to retry.
- */
-export const local = (
-  held: ReadonlyArray<HomeworkState.LocalRefusal>,
-  titles: ReadonlyMap<string, string>,
-  readable: boolean,
-) =>
-  readable
-    ? held.map((refused) => ({
-        refused,
-        retryable: titles.has(refused.id),
-        change:
-          refused._tag === "HomeworkState.NotToggled"
-            ? tick(refused.done, titles.get(refused.id))
-            : removal(titles.get(refused.id)),
-      }))
-    : [];
+  switch (rejected.name) {
+    case Homework.create.name:
+    case Homework.update.name:
+      return description;
+    case NotebookProfile.set.name:
+    case NotebookProfile.update.name:
+      return displayName;
+    default:
+      return undefined;
+  }
+};
+
+/** Where the engine files a refused tick of the homework `id`. */
+export const tickOf = (id: string) => SyncClient.filed(Homework.setDone, id);
+
+/** The refused tick a delete that works leaves nothing to retry for. */
+export const settles = (rejected: Pick<Outbox.Rejected, "name" | "args">) => {
+  const { id } = argsOf(rejected);
+
+  return rejected.name === Homework.delete.name && id !== undefined ? tickOf(id) : undefined;
+};

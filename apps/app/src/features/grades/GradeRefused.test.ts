@@ -53,7 +53,10 @@ const held = {
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.
 const encodeUpdate = Schema.encodeSync(Grade.update.args);
 
-const grade = {
+const encodeRecord = Schema.encodeSync(Grade.record.args);
+const noteOf = Schema.decodeSync(Grade.Note);
+
+const oral = {
   notebook,
   id: Grade.Id.make("0b7f5c1e-2d3a-4e5f-8a9b-1c2d3e4f5a6b"),
   courseId: Course.Id.make("ma-1"),
@@ -63,10 +66,10 @@ const grade = {
   date,
 } as const;
 
-const recorded = Schema.encodeSync(Grade.record.args)(grade);
+const recorded = encodeRecord(oral);
 
 const added = Schema.encodeSync(Grade.add.args)({
-  ...grade,
+  ...oral,
   enteredAt: DateTime.makeUnsafe("2026-10-21T16:00:00.000Z"),
   replaces: [],
 });
@@ -123,5 +126,42 @@ describe("GradeRefused.change", () => {
     ["another mutator", Homework.delete.name, { notebook, id }, "Eine Änderung"],
   ])("names %s", (_, name, args, line) => {
     expect(GradeRefused.change({ name, args }, held)).toBe(line);
+  });
+});
+
+it("an edit that hangs on a refused new grade names it, and each card shows its note", () => {
+  const refused = Grade.Id.make("c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+
+  const created = {
+    name: Grade.record.name,
+    args: encodeRecord({ ...oral, id: refused, note: noteOf("Mündliche Prüfung") }),
+  };
+
+  const edited = {
+    name: Grade.update.name,
+    args: encodeUpdate({ notebook, id: refused, note: noteOf("Referat über Euler") }),
+  };
+
+  expect([
+    GradeRefused.change(edited, { ...held, grades: GradeRefused.withCreated([], created) }),
+    GradeRefused.kept(edited),
+    GradeRefused.kept(created),
+  ]).toEqual(["Geändert: Mathematik, 11,5", "Referat über Euler", "Mündliche Prüfung"]);
+});
+
+describe("GradeRefused.canRetry", () => {
+  const gone = Grade.Id.make("c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f");
+
+  it.each([
+    ["an update of a grade still here", Grade.update.name, encodeUpdate({ notebook, id }), true],
+    [
+      "an update of a grade deleted since",
+      Grade.update.name,
+      encodeUpdate({ notebook, id: gone }),
+      false,
+    ],
+    ["a new grade", Grade.record.name, recorded, true],
+  ])("offers a retry for %s: %s", (_, name, args, retryable) => {
+    expect(GradeRefused.canRetry({ name, args }, held)).toBe(retryable);
   });
 });

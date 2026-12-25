@@ -110,6 +110,7 @@ it.effect("signing out leaves the student's name nowhere, so signing in again st
       profile: Option.some({ displayName: lena, adult: false }),
       choice: Option.none(),
       refused: Option.none(),
+      open: () => true,
     });
 
     yield* AtomRegistry.getResult(registry, finish, { suspendOnWaiting: true });

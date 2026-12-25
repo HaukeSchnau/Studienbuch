@@ -22,6 +22,7 @@ import m0018 from "./20261212064310_earlier_commands/migration.sql";
 import m0019 from "./20261212090905_rejoin_hold/migration.sql";
 import m0020 from "./20261212143950_first_synced/migration.sql";
 import m0021 from "./20261225082714_blobs/migration.sql";
+import m0022 from "./20261225125139_refusals_beside_the_engines/migration.sql";
 
 export default {
   migrations: {
@@ -47,5 +48,6 @@ export default {
     "20261212090905_rejoin_hold": m0019,
     "20261212143950_first_synced": m0020,
     "20261225082714_blobs": m0021,
+    "20261225125139_refusals_beside_the_engines": m0022,
   },
 };

@@ -121,14 +121,7 @@ function Page({
               <OfflineChip offline={offline} />
               {Option.match(reading, {
                 onNone: () => null,
-                onSome: (value) => (
-                  <HomeworkRefusals
-                    accountId={accountId}
-                    reading={value}
-                    readable={readable}
-                    today={today}
-                  />
-                ),
+                onSome: (value) => <HomeworkRefusals accountId={accountId} reading={value} />,
               })}
             </View>
             {/* A locked device may hold no reading yet, as before the notebook row arrived. */}
