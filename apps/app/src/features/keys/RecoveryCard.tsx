@@ -138,9 +138,13 @@ export function TypedCard({
             styles.typed,
             styles.input,
             { color: color.ink },
-            focus.focused || invalid
-              ? [styles.focused, { outlineColor: invalid ? color.danger : color.fieldRing }]
-              : null,
+            // The outline is there from the start: on Android a text field falls back to the system's
+            // padding when it gets its first one.
+            {
+              outlineStyle: "solid",
+              outlineWidth: focus.focused || invalid ? 3 : 0,
+              outlineColor: invalid ? color.danger : color.fieldRing,
+            },
           ]}
         />
       </View>
@@ -204,5 +208,4 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
     includeFontPadding: false,
   },
-  focused: { outlineStyle: "solid", outlineWidth: 3 },
 });
