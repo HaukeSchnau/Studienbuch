@@ -267,28 +267,32 @@ Each lever writes to production and needs the Geschäftsführer's go.
   change only once that pull request is merged. A leaked WebUntis password is the school's to
   change.
 - **Before `accounts remove`, `accounts lock` and `sessions end --account`, count the students without
-  a Notfallkarte.** Each of the three can close such a student's notebook for good: the key renewal
-  that follows cuts off every passkey that an ended session linked to it, the student's own included
-  (ADR 0047).
+  a Notfallkarte.** Each of the three can leave such a student with one device as the only way into
+  their notebook: the key renewal that follows cuts off every passkey that an ended session linked to
+  it, the student's own included (ADR 0047). A passkey the student signs in with afterwards links
+  itself again.
   - **Count first.** Run `accounts show --account <id>` for each account you mean to contain, count
-    those that print "card none", and give the Geschäftsführer that number with the request for their
-    go. No command counts them across accounts yet.
-  - **What such a student has left.** After a lock or `sessions end --account`, the first device that
-    signs in again and holds the key renews it and still opens the notebook. Another device that
-    kept its copy shows its own entries, and what the student writes there waits on it. With no
-    device left, the passkey opens one new device, and none after it. After `accounts remove`, the
-    device that stays signed in opens the notebook, and a new one doesn't. Once the last device that
-    opens it is lost, nobody can open the notebook, Studienbuch included.
-  - **What saves the notebook.** Ask each of them, via the school, to make a Notfallkarte on the device
-    that opens it, or to use their passkey there once more, which links it again. Until then they
-    must not sign out there. After that, the card or the passkey opens the others too.
+    those whose "card" line says "none", and give the Geschäftsführer that number with the request
+    for their go. Count an account too when "unconfirmed" on that line equals the number of cards
+    under "listed": the student may not have that card's code. No command counts them across accounts
+    yet.
+  - **What such a student has left.** After a lock or `sessions end --account`, whoever signs in with
+    the passkey keeps it as a way in, also with no device left. Whoever signs in with the password
+    has only that device, if it kept its copy; without one, the notebook stays locked until the
+    passkey is used. Another device that kept its copy shows its own entries, and what the student
+    writes there waits on it. After `accounts remove`, the device that stays signed in opens the
+    notebook, and a new one only once the passkey was used on the first. Once the last way in is
+    lost, nobody can open the notebook, Studienbuch included.
+  - **What saves the notebook.** Tell each of them, via the school, to sign in with the passkey and not
+    with the password. Whoever used the password makes a Notfallkarte on the device that opens the
+    notebook, or uses the passkey there once, and must not sign out there before.
   - `sessions end --school` and `--all` renew no key and cut off no passkey.
 - **Contain one account** whose phone was stolen, or whose password, passkey or Notfallkarte someone
   else may hold. The student reports it through the school. Only the student can tell their ways
   in from the thief's, and only a device with the key can renew it, so the console holds the
   account shut to everyone but the student until the student's device has renewed. In this order:
   1. `accounts show --account <id>`: go through its sessions, passkeys and card with the student,
-     via the school. "card none" needs the count above first.
+     via the school. No card, or only unconfirmed ones, needs the count above first.
   2. If the student names the lost device, remove it (below). After step 3 nothing is left to name.
   3. Lock the account (below). Every session ends, and the key renewal is due.
   4. For a leaked password, the student resets it by email code now. For a synced passkey, they
@@ -325,12 +329,14 @@ Each lever writes to production and needs the Geschäftsführer's go.
   - `--account` also makes the account's key renewal due, since an ended device may hold the key
     (ADR 0047). The first of its devices that signs in again and holds the key renews it. That
     renewal leaves out the ended devices and every passkey link made by a session that has ended,
-    the student's own included: each passkey links itself again at its next use on a device with
-    the key. Until the renewal the account's encrypted changes wait. Afterwards each other device
-    unlocks once with the Notfallkarte, or with a passkey once it linked again. `accounts show`
-    prints "renewal due (drops ended links)" until it ran.
-  - An account without a Notfallkarte then has only the renewing device as its way back. The warning
-    above says how to count these accounts first, and what saves the notebook.
+    the student's own included: a passkey that signed in on the renewing device links itself again
+    right after, each other one at its next use on a device with the key. Until the renewal the
+    account's encrypted changes wait. Afterwards each other device unlocks once with the
+    Notfallkarte, or with a passkey once it linked again. `accounts show` prints "renewal due (drops
+    ended links)" until it ran.
+  - An account without a Notfallkarte then has only the renewing device as its way back, unless the
+    student signed in there with their passkey. The warning above says how to count these accounts
+    first, and what saves the notebook.
   - `--school` and `--all` leave keys alone: a leaked token carries no key.
   - It ends nothing else: accounts, passkeys and passwords stay, so a leaked password signs in
     again, and whoever signs in first with the key renews it. When credentials leaked, lock the

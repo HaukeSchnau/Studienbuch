@@ -18,6 +18,7 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
@@ -56,6 +57,15 @@ export const runtime = Atom.family((accountId: string) =>
     ),
   ),
 );
+
+/** What takes the notebook from this device besides losing it (`NotebookKeys.lossHere`). */
+export const useRisk = () =>
+  useAtomValue(
+    StoragePersistence.risk(
+      // Until that is known, nothing asks the browser to keep a public computer's data.
+      AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true),
+    ),
+  );
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>
@@ -609,6 +619,21 @@ export const waysIn = Atom.family((accountId: string) =>
       }),
     )
     .pipe(Atom.setIdleTTL(0)),
+);
+
+/**
+ * Whether the server takes no new card from this account for now: a reset set its password within
+ * the last day, and nothing else confirms a sign-in (ADR 0056).
+ */
+export const cardWaits = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      AsyncResult.value(get(newPasswordUntil(accountId))).pipe(Option.flatten, Option.isSome) &&
+      Option.exists(
+        AsyncResult.value(get(waysIn(accountId))),
+        ({ passkey, card }) => !passkey && !card,
+      ),
+  ),
 );
 
 /**

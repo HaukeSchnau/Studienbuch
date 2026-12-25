@@ -221,7 +221,11 @@ export function Datenschutz() {
         den von Ihnen angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2
         Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung
         „Öffentlicher Computer“ wählen. Dann liegen Ihre Einträge und Schlüssel nur im
-        Arbeitsspeicher und sind weg, sobald Sie sich abmelden oder den Tab schließen.
+        Arbeitsspeicher und sind weg, sobald Sie sich abmelden oder den Tab schließen. Manche
+        Browser löschen gespeicherte Websitedaten von selbst, wenn Sie Studienbuch längere Zeit
+        nicht öffnen, Safari zum Teil schon nach sieben Tagen. An Ihre Einträge kommen Sie dann nur
+        mit einem anderen Gerät, der Notfallkarte oder einem Passkey, der das Studienbuch öffnen
+        kann.
       </p>
 
       <h3>Wiederherstellung</h3>
@@ -330,8 +334,19 @@ export function Datenschutz() {
         Abrufe, die nicht nach Tagen gegliedert sind, etwa die Angaben zur Schule mit ihren Ferien
         und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren. In den
         Datensicherungen bleibt beides bis zu 35&nbsp;Tage länger. Daten auf dem Gerät werden mit
-        der Deinstallation der App oder dem Löschen der Websitedaten im Browser entfernt.
-        Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und Steuerrecht, bleiben unberührt.
+        der Deinstallation der App oder dem Löschen der Websitedaten im Browser entfernt. Auf
+        iPhones und iPads behält das Betriebssystem dabei die Schlüssel und die Anmeldung im
+        geschützten Speicher des Geräts, bis Sie Studienbuch neu installieren oder das Gerät
+        zurücksetzen. Ihre Einträge sind trotzdem gelöscht, und andere Apps können diesen Speicher
+        nicht lesen. Melden Sie sich vor dem Löschen der App ab, entfernt Studienbuch auch die
+        Schlüssel und die Anmeldung. Von Ihrem Konto bleibt nach dem Abmelden nur ein Prüfwert auf
+        dem Gerät. Er enthält die zufällige Kennung Ihres Kontos und öffentliche Schlüssel, aber
+        weder Ihren Namen noch Ihre E-Mail-Adresse oder Ihre Einträge. Er öffnet nichts und
+        verhindert, dass dem Gerät später ein alter Schlüssel untergeschoben wird. Er verschwindet
+        mit der App, auf iPhones und iPads erst mit der nächsten Installation oder dem Zurücksetzen
+        des Geräts, im Browser mit den Websitedaten. Im Modus „Öffentlicher Computer“ entsteht er
+        nicht. Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und Steuerrecht, bleiben
+        unberührt.
       </p>
       <p>
         Konten und die zugehörigen Zugangsdaten speichern wir, solange das Konto besteht. Entfernen

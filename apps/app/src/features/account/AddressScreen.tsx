@@ -585,7 +585,7 @@ const question = (email: string, left: Left): ReadonlyArray<string> => {
         `${by(email)} mit deiner neuen Notfallkarte. ${notice}`,
       ];
     case "passkey":
-      return [`${by(email)} nur noch mit deinem Passkey. ${notice}`, WithoutCard.risk.passkey];
+      return [`${by(email)} nur noch mit deinem Passkey. ${notice}`, WithoutCard.onlyPasskey];
     case "first-card":
       return [
         "Ohne E-Mail-Adresse brauchst du einen anderen Weg in dein Konto und dein Notizbuch. Deshalb erstellst du zuerst eine Notfallkarte.",

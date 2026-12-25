@@ -30,6 +30,7 @@ import * as Semaphore from "effect/Semaphore";
 import { ServerCall } from "../../infra/api/ServerCall.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
+import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { KeptRenewals } from "../../infra/runtime/KeptRenewals.ts";
 import { KeyServer } from "./KeyServer.ts";
 
@@ -293,6 +294,28 @@ export const sentence: Record<Reason, string> = {
     "Danach käme kein Weg mehr in dein Notizbuch. Behalte deine Notfallkarte, oder erstell zuerst eine, wenn du keine hast.",
   elsewhere: "Hier geht das gerade nicht. Mach es auf einem Gerät, das dein Notizbuch öffnet.",
 };
+
+/**
+ * How a student loses the notebook that only this device opens, for every screen that says so.
+ * `device` names it where the sentence before doesn't. Words approved by the legal thread on
+ * 25.12.2026.
+ */
+export const lossHere = (risk: StoragePersistence.Risk, device = "es") => {
+  switch (risk) {
+    case "browser":
+      return "Dein Browser kann Studienbuch von selbst löschen, manchmal schon wenn du es eine Woche nicht öffnest. Dann sind deine Einträge weg.";
+    case "window":
+      return privateWindow;
+    case "app":
+      return `Geht ${device} verloren oder kaputt oder löschst du die App, sind deine Einträge weg.`;
+    case "none":
+      return `Geht ${device} verloren oder kaputt, sind deine Einträge weg.`;
+  }
+};
+
+/** What a private window does with everything written in it. */
+export const privateWindow =
+  "Privates Fenster: Was du hier einträgst, ist weg, sobald du die Seite neu lädst oder das Fenster schließt.";
 
 const problem = (reason: Reason) => Problem.make({ reason });
 
