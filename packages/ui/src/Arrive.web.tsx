@@ -53,6 +53,41 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
     animationFillMode: "both",
   },
+  popped: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "scale(0) rotate(-10deg)" },
+        "20%": { opacity: 1 },
+        "75%": { transform: "scale(1.2) rotate(8deg)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 1.1, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  hop: {
+    animationKeyframes: [
+      {
+        from: { transform: "none" },
+        "45%": { transform: "translateY(-18px) rotate(-10deg) scale(1.15)" },
+        to: { transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 1.3, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  opened: {
+    transformOrigin: "0% 50%",
+    animationKeyframes: [
+      {
+        from: { opacity: 1, transform: "perspective(900px) rotateY(0deg)" },
+        "80%": { opacity: 1 },
+        to: { opacity: 0, transform: "perspective(900px) rotateY(-100deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.5, 0, 0.8, 0.6)",
+    animationFillMode: "both",
+  },
   packed: {
     animationKeyframes: [
       {

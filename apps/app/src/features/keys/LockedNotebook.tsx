@@ -1,10 +1,9 @@
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
-import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
-import { Tokens } from "@stu/ui/Tokens";
 import { StyleSheet, View } from "react-native";
 
+import { NotebookCover } from "../../ui/NotebookCover.tsx";
 import { useShort, useVeryShort } from "../../ui/Scene.tsx";
 import { WayArt } from "../../ui/WayArt.ts";
 
@@ -21,17 +20,27 @@ export function LockedNotebook({
   /** Once the open notebook could be read. */
   readonly name?: string | undefined;
 }) {
-  // On a short screen the drawing gives way to what opens the notebook.
-  const short = useShort();
+  const low = useShort();
   const gone = useVeryShort();
 
   if (gone && !open) return null;
 
   return (
-    <View aria-hidden={!open} style={[styles.cover, short ? styles.low : null]}>
-      <View style={styles.spine} />
-      <Paper style={[styles.label, short ? styles.labelLow : null]}>
-        <Text variant="subhead" weight="bold">
+    <View aria-hidden={!open}>
+      <NotebookCover
+        low={low}
+        over={
+          open ? null : (
+            <>
+              <View style={styles.band} />
+              <View style={styles.lock}>
+                <Drawing xml={WayArt.lock} size={96} />
+              </View>
+            </>
+          )
+        }
+      >
+        <Text variant="subhead" weight="bold" maxFontSizeMultiplier={2}>
           Dieses Studienbuch gehört
         </Text>
         <View style={styles.line}>
@@ -43,43 +52,12 @@ export function LockedNotebook({
             </Arrive>
           ) : null}
         </View>
-      </Paper>
-      {open ? null : (
-        <>
-          <View style={styles.band} />
-          <View style={styles.lock}>
-            <Drawing xml={WayArt.lock} size={96} />
-          </View>
-        </>
-      )}
+      </NotebookCover>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  cover: {
-    height: 220,
-    borderRadius: 12,
-    borderTopRightRadius: 26,
-    borderBottomRightRadius: 26,
-    backgroundColor: "#3674C7",
-    overflow: "hidden",
-  },
-  low: { height: 172 },
-  spine: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 26,
-    backgroundColor: "#2A5EA5",
-  },
-  label: {
-    marginLeft: Tokens.space.xxxl,
-    marginRight: Tokens.space.xl,
-    marginTop: Tokens.space.xl,
-  },
-  labelLow: { marginTop: Tokens.space.md },
   line: { height: 42, justifyContent: "flex-end", borderBottomWidth: 3, borderColor: "#203755" },
   band: {
     position: "absolute",

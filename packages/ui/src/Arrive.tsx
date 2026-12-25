@@ -56,6 +56,22 @@ const entrances = {
     "70%": { transform: [{ translateY: -10 }, { scale: 1.2 }, { rotate: "6deg" }] },
     to: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }, { rotate: "0deg" }] },
   },
+  popped: {
+    from: { opacity: 0, transform: [{ scale: 0 }, { rotate: "-10deg" }] },
+    "20%": { opacity: 1 },
+    "75%": { transform: [{ scale: 1.2 }, { rotate: "8deg" }] },
+    to: { opacity: 1, transform: [{ scale: 1 }, { rotate: "0deg" }] },
+  },
+  hop: {
+    from: { transform: [{ translateY: 0 }, { rotate: "0deg" }, { scale: 1 }] },
+    "45%": { transform: [{ translateY: -18 }, { rotate: "-10deg" }, { scale: 1.15 }] },
+    to: { transform: [{ translateY: 0 }, { rotate: "0deg" }, { scale: 1 }] },
+  },
+  opened: {
+    from: { opacity: 1, transform: [{ perspective: 900 }, { rotateY: "0deg" }] },
+    "80%": { opacity: 1 },
+    to: { opacity: 0, transform: [{ perspective: 900 }, { rotateY: "-100deg" }] },
+  },
 };
 
 const settling = cubicBezier(0.2, 0.8, 0.3, 1);
@@ -68,14 +84,20 @@ const curves: Partial<Record<keyof typeof entrances, typeof settling>> = {
   packed: cubicBezier(0.45, 0, 0.6, 1),
   stamp: cubicBezier(0.5, 0, 0.8, 0.6),
   pack: cubicBezier(0.3, 0.9, 0.4, 1),
+  opened: cubicBezier(0.5, 0, 0.8, 0.6),
+  popped: cubicBezier(0.3, 1.1, 0.5, 1),
+  hop: cubicBezier(0.3, 1.3, 0.5, 1),
 };
+
+/** A cover turns on its left edge. */
+const spine = { transformOrigin: "0% 50%" };
 
 export interface ArriveProps {
   /**
-   * "below" for a screen's parts, "above" for an error over its button, "here" for what fades in,
-   * "line" for words that take another's place, "small" for what pops up for joy, "stamp", "laid" for
-   * paper put down, "sheet" for what a closing sheet throws up, "side" for a step of the way in,
-   * "packed" and "pack" for what goes into the backpack and out.
+   * "below" for a screen's parts, "above" for an error over its button, "here" fades in, "line" for
+   * words that take another's place, "small" pops up for joy, "laid" for paper put down, "sheet" from a
+   * closing sheet, "side" for a step of the way in, "packed" into the backpack and "pack" out of it,
+   * "opened" for a cover, "popped" for a sticker that jumps out, "hop" for one just chosen.
    */
   readonly from?:
     | "below"
@@ -88,7 +110,10 @@ export interface ArriveProps {
     | "sheet"
     | "side"
     | "packed"
-    | "pack";
+    | "pack"
+    | "opened"
+    | "popped"
+    | "hop";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
@@ -114,6 +139,7 @@ export function Arrive({
     <Animated.View
       style={[
         style,
+        from === "opened" ? spine : null,
         still
           ? null
           : {

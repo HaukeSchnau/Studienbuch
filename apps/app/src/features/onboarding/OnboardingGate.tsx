@@ -10,6 +10,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OpeningNotebook, useOpening } from "../keys/OpeningNotebook.tsx";
 import { CardTrouble, SaveCardScreen, useStepCard } from "../keys/SaveCardScreen.tsx";
+import { EndScene, useEnding } from "./EndScene.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingScreen } from "./OnboardingScreen.tsx";
 import { OnboardingState } from "./OnboardingState.ts";
@@ -54,6 +55,7 @@ function Gate({
 }) {
   const status = useAtomValue(KeysState.status(accountId));
   const reading = useAtomValue(OnboardingState.reading(accountId));
+  const [ending, setEnding] = useEnding(accountId);
   const pending = useAtomValue(KeysState.pendingCard(accountId));
   const opens = useOpening(accountId);
 
@@ -90,7 +92,10 @@ function Gate({
 
   if (Option.isNone(unlocked) || opens) return <OpeningNotebook accountId={accountId} />;
 
-  const opened = <Opened>{children}</Opened>;
+  const opened = Option.match(ending, {
+    onNone: () => <Opened>{children}</Opened>,
+    onSome: (each) => <EndScene {...each} onOpen={() => setEnding(Option.none())} />,
+  });
 
   if (!unlocked.value) return opened;
 

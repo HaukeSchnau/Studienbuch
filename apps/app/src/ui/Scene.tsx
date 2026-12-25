@@ -43,7 +43,9 @@ import { Walk } from "./Walk.ts";
 export interface SceneProps {
   /** Where the backpack stands. Without one it stays where the last scene left it. */
   readonly step?: Walk.Step | undefined;
-  /** Whether the backpack stands on the way, which it doesn't where nobody is on their way in. */
+  /**
+   * False where nobody is on their way in, and where the backpack is the content, so the wave has none.
+   */
   readonly walks?: boolean;
   readonly title?: string;
   /** A sentence under the title, in white. */

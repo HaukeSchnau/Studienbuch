@@ -84,8 +84,8 @@ export function Field({
     <View style={[styles.field, pill ? styles.pillField : null]}>
       <Text
         variant="subhead"
-        weight={pill ? "medium" : "semibold"}
-        style={pill ? [styles.pillLabel, { color: color.ink }] : { color: color.inkSoft }}
+        weight={pill || line ? "medium" : "semibold"}
+        style={pill || line ? [styles.pillLabel, { color: color.ink }] : { color: color.inkSoft }}
       >
         {label}
       </Text>

@@ -23,7 +23,7 @@ And the answers wait as the first start's draft until "Fertig"
 | --------------------------------- | ------------------------------------------------------------------ |
 | An incomplete step can't move on  | "Weiter" is disabled with a blank name, or with no Jahrgang chosen |
 | The adult answer is never missing | "Bist du volljährig?" shows "Nein" selected before any tap         |
-| A complete step moves on          | "Weiter" leads to "Klassen und Kurse", or "Kurse" without classes  |
+| A complete step moves on          | "Weiter" leads to "Was hast du gewählt?"                           |
 
 ## State
 

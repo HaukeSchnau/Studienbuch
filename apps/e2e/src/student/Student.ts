@@ -96,11 +96,23 @@ export const readBack = async (page: Page, typed: string) => {
   await page.getByRole("button", { name: "Prüfen" }).click();
 };
 
+/** Turns the first start's dial "Jahrgang" to `level` with the arrow keys. */
+export const turnToLevel = async (page: Page, level: number) => {
+  const dial = page.getByRole("slider", { name: "Jahrgang" });
+  await dial.press("Home");
+  const first = Number(await dial.getAttribute("aria-valuenow"));
+
+  for (let each = first; each < level; each++) await dial.press("ArrowRight");
+
+  await expect(dial).toHaveAttribute("aria-valuenow", String(level));
+};
+
 /** The first start: the name, then every course the run's school offers, which it all requires. */
 export const firstStart = async (page: Page, name: string) => {
   await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill(name);
   await page.getByRole("button", { name: "Weiter" }).click();
   await page.getByRole("button", { name: "Fertig" }).click();
+  await page.getByRole("button", { name: "Studienbuch öffnen" }).click();
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
 };
 
