@@ -30,7 +30,11 @@ export function NotebookCover({
   return (
     <Arrive from={opened ? "opened" : "here"} duration={opens} delay={opened ? delay : 0}>
       <View
-        style={[styles.cover, low ? styles.low : null, height === undefined ? null : { height }]}
+        style={[
+          styles.cover,
+          low ? styles.low : null,
+          height === undefined ? null : { height, minHeight: 0 },
+        ]}
       >
         <View style={styles.spine} />
         <Paper style={styles.label}>{children}</Paper>

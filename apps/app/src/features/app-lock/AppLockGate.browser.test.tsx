@@ -56,13 +56,13 @@ it("a route tree unmounted while locked comes back on its first screen", async (
 
 const title = "Studienbuch ist gesperrt";
 
-/** A phone whose app lock is on, with `AppLockGate` around a route that notes each time it draws. */
-const locked = Effect.fn("Test.locked")(function* (accountId: string) {
+/** The phone's own check of its owner and its lifecycle, both in the test's hands. */
+const phone = Effect.gen(function* () {
   // One per prompt of the system, answered by the test.
   const prompts = yield* Queue.unbounded<Deferred.Deferred<void, DeviceOwner.Refused>>();
   const moves = yield* Queue.unbounded<Ports.LifecycleState>();
 
-  const phone = Layer.merge(
+  const layer = Layer.merge(
     Layer.succeed(DeviceOwner.Service)({
       method: Effect.succeed("biometrics"),
       confirm: () =>
@@ -76,10 +76,30 @@ const locked = Effect.fn("Test.locked")(function* (accountId: string) {
     Layer.succeed(Ports.Lifecycle)({ changes: Stream.fromQueue(moves) }),
   );
 
+  return {
+    layer,
+    prompts,
+    move: (foreground: boolean) => Queue.offer(moves, { foreground, online: true }),
+  };
+});
+
+/** Moves the app on or off the screen, and waits until its lock knows. */
+const inFront =
+  (registry: AtomRegistry.AtomRegistry, move: Effect.Success<typeof phone>["move"]) =>
+  (is: boolean) =>
+    Effect.andThen(
+      move(is),
+      Effect.promise(() => expect.poll(() => registry.get(AppLockState.foreground)).toBe(is)),
+    );
+
+/** A phone whose app lock is on, with `AppLockGate` around a route that notes each time it draws. */
+const locked = Effect.fn("Test.locked")(function* (accountId: string) {
+  const { layer, prompts, move } = yield* phone;
+
   const { registry, result } = yield* AccountEngineTesting.offline(
     accountId,
     [],
-    [[AppLockState.device.layer, phone]],
+    [[AppLockState.device.layer, layer]],
   );
 
   registry.mount(AppLockState.on(accountId));
@@ -87,7 +107,6 @@ const locked = Effect.fn("Test.locked")(function* (accountId: string) {
   yield* result(AppLockState.on(accountId));
   registry.set(AppLockState.on(accountId), true);
 
-  const move = (foreground: boolean) => Queue.offer(moves, { foreground, online: true });
   yield* move(true);
 
   // Whether the lock screen stood over the route, each time the route reached the page.
@@ -165,11 +184,7 @@ it.effect("the lock waits for the app to come back, and a long way there locks a
     const clock = vi.spyOn(Date, "now").mockReturnValue(0);
     yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()));
 
-    const foreground = (is: boolean) =>
-      Effect.andThen(
-        move(is),
-        Effect.promise(() => expect.poll(() => registry.get(AppLockState.foreground)).toBe(is)),
-      );
+    const foreground = inFront(registry, move);
 
     // A try that fails there shakes the lock only once someone sees it.
     const first = yield* prompt;
@@ -203,6 +218,39 @@ it.effect("the lock waits for the app to come back, and a long way there locks a
     yield* Deferred.succeed(again, undefined);
     yield* Effect.promise(() => expect.element(lock).not.toBeInTheDocument());
     yield* Effect.promise(() => expect.element(app).toBeVisible());
+  }).pipe(Effect.scoped),
+);
+
+// Two tries in a row lost the second shake: nobody held the count while the sheet hid the app.
+it.effect("each failed try behind the system's sheet counts once the app is back", () =>
+  Effect.gen(function* () {
+    const { layer, prompts, move } = yield* phone;
+    // Without an idle time, so what nobody holds is gone at once rather than after a while.
+    const registry = AtomRegistry.make({ initialValues: [[AppLockState.device.layer, layer]] });
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    registry.mount(AppLockState.failures);
+    registry.mount(AppLockState.unlock);
+
+    const foreground = inFront(registry, move);
+
+    const counts: Array<number> = [];
+
+    for (const _ of [1, 2]) {
+      registry.set(AppLockState.unlock, undefined);
+      const answer = yield* Queue.take(prompts);
+      yield* foreground(false);
+      yield* Deferred.fail(answer, failed);
+
+      yield* Effect.promise(() =>
+        expect.poll(() => registry.get(AppLockState.unlock).waiting).toBe(false),
+      );
+
+      counts.push(registry.get(AppLockState.failures));
+      yield* foreground(true);
+      counts.push(registry.get(AppLockState.failures));
+    }
+
+    expect(counts).toEqual([0, 1, 1, 2]);
   }).pipe(Effect.scoped),
 );
 

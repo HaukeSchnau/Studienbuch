@@ -196,9 +196,12 @@ const failed = Atom.make(0);
  * The same for the lock's shake. On iOS the answer can come while the system's sheet still hides the
  * app, so what failed there counts once the app is back.
  */
-export const failures = Atom.make((get): number =>
-  get(foreground) ? get(failed) : Option.getOrElse(get.self<number>(), () => 0),
-);
+export const failures = Atom.make((get): number => {
+  // Read in both cases, or nothing would hold the count while the app is away.
+  const count = get(failed);
+
+  return get(foreground) ? count : Option.getOrElse(get.self<number>(), () => 0);
+});
 
 /** "Entsperren": asks for the owner, then opens until the app is away longer than the grace. */
 export const unlock = device.fn<void>()((_, get) =>
