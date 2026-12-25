@@ -13,6 +13,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { StyleSheet, View } from "react-native";
 
+import { ShownSecret } from "../../infra/device/ShownSecret.ts";
 import { ProblemBox } from "../account/AccountForm.tsx";
 import { NotebookKeys } from "./NotebookKeys.ts";
 
@@ -104,6 +105,8 @@ export function KeyProblemBox({ reason }: { readonly reason: Option.Option<Noteb
  * one, however wide the phone's monospaced font is. Screen readers read the groups one by one.
  */
 export function CardCode({ text }: { readonly text: Redacted.Redacted }) {
+  ShownSecret.useShownSecret();
+
   const { color } = Theme.useTheme();
   const groups = Redacted.value(text).split("-");
 

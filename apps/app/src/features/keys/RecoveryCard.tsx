@@ -6,6 +6,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { type ReactNode, useRef, useState } from "react";
 import { StyleSheet, TextInput, type TextInputSelectionChangeEvent, View } from "react-native";
 
+import { ShownSecret } from "../../infra/device/ShownSecret.ts";
 import { TypedCode } from "../account/TypedCode.ts";
 
 // The back of the Notfallkarte (D147), with its code and the warnings, and the field that types a code
@@ -17,6 +18,8 @@ const warning =
 
 /** The card's back around its code. */
 export function CardBack({ children }: { readonly children: ReactNode }) {
+  ShownSecret.useShownSecret();
+
   return (
     <Paper style={[cardStyles.side, styles.back]}>
       <BackText>{children}</BackText>
