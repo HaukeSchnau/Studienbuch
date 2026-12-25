@@ -255,8 +255,19 @@ const reasonOf = <A, R>(
     error._tag === "NotebookKeys.Problem" ? error.reason : error._tag,
   );
 
-/** What `KeysState.reconciled` runs: the key steps, then the unlocking passkey's link. */
-const upkeep = Effect.tap(NotebookKeys.reconcile, NotebookKeys.relink);
+/**
+ * The key upkeep as `KeysState.reconciled` runs it, again only while a round says there is more, and
+ * `rounds` at most. Answers how the last one stood.
+ */
+const upkeep = (rounds = 5) =>
+  Effect.gen(function* () {
+    const stood = yield* Ref.make(Option.none<NotebookKeys.Reconciled>());
+    const round = NotebookKeys.upkeep((stands) => Ref.set(stood, Option.some(stands)));
+
+    yield* Effect.repeat(round, { while: (more) => more, times: rounds - 1 });
+
+    return Option.getOrThrow(yield* Ref.get(stood));
+  });
 
 describe("NotebookKeys", () => {
   it("only the server's answer locks the notebook, and any other end of a try says why", () => {
@@ -2369,8 +2380,8 @@ it.effect.each(["offline", "busy", "server-error"] as const)(
       yield* Ref.set(server.unbound, old);
       yield* Ref.set(server.due, true);
       yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
-      const first = yield* reasonOf(tablet.run(upkeep));
-      const stands = yield* tablet.run(upkeep);
+      const first = yield* reasonOf(tablet.run(upkeep()));
+      const stands = yield* tablet.run(upkeep());
       const now = yield* links;
 
       assert.deepStrictEqual(
@@ -2420,7 +2431,7 @@ it.effect.each([
             Effect.flatMap(Ref.getAndSet(first, false), (now) =>
               now
                 ? phone
-                    .run(upkeep)
+                    .run(upkeep())
                     .pipe(
                       Effect.provideService(CryptoSuite.Service, suite),
                       Effect.orDie,
@@ -2435,15 +2446,14 @@ it.effect.each([
       yield* Ref.set(server.due, true);
       yield* Ref.set(server.quarantined, stands === "unreviewed");
       yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
-      const answered = yield* tablet.run(upkeep);
+      const answered = yield* tablet.run(upkeep());
 
       // "Ja, das gehört alles mir", within ten minutes of the sign-in, so without another prompt.
       if (stands === "unreviewed") {
         const state = yield* tablet.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
         yield* tablet.run(NotebookKeys.removeRenewing(state, new Set(old), server.take));
+        yield* tablet.run(upkeep());
       }
-
-      yield* tablet.run(upkeep);
 
       assert.deepStrictEqual(
         { left, answered, due: yield* Ref.get(server.due), links: (yield* links).length },
@@ -2459,7 +2469,7 @@ it.effect("a passkey that unlocked is forgotten once its sign-in can't add a lin
     const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
     yield* phone.run(NotebookKeys.status);
     yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
-    yield* phone.run(upkeep);
+    yield* phone.run(upkeep());
     const { wrappers } = yield* Ref.get(server.stored);
     const old = wrappers.map(({ statement }) => statement.id);
     const tablet = yield* device(server);
@@ -2467,12 +2477,12 @@ it.effect("a passkey that unlocked is forgotten once its sign-in can't add a lin
     yield* Ref.set(server.due, true);
     yield* Ref.set(server.quarantined, true);
     yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
-    const waits = yield* tablet.run(upkeep);
+    const waits = yield* tablet.run(upkeep());
     yield* TestClock.adjust(Duration.minutes(Keys.freshSignInMinutes));
     // The review comes now. The fake server takes a link from any sign-in, however old.
     const state = yield* tablet.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
     yield* tablet.run(NotebookKeys.removeRenewing(state, new Set(old), server.take));
-    const stands = yield* tablet.run(upkeep);
+    const stands = yield* tablet.run(upkeep());
     const { methods, secured } = yield* tablet.run(NotebookKeys.summary);
 
     // What the line above the tabs goes by: only this device opens the notebook.

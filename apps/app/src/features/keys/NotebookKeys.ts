@@ -1301,17 +1301,18 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
 const beforeRenewal = new Set<Reason>(["renewal-due", "stale"]);
 
 /**
- * Links the passkey that unlocked this device again after a renewal dropped its link (ADR 0047), and
- * answers whether it did. Runs after each `reconcile`. The output waits while the renewal is still to
- * come or the server is silent; a public computer, which may never renew, forgets it.
+ * Links the passkey that unlocked this device again after a renewal dropped its link (ADR 0047). It
+ * `waits` while that renewal is still to come; a public computer, which may never renew, doesn't.
  */
-export const relink = (stands: Reconciled) =>
+const relink = (stands: Reconciled) =>
   guarded(
     Effect.gen(function* () {
       const unlockedWith = yield* UnlockedWith;
       const held = yield* unlockedWith.get;
 
-      if (Option.isNone(held) || (stands !== "current" && stands !== "card-dropped")) return false;
+      if (Option.isNone(held)) return "done" as const;
+
+      if (stands !== "current" && stands !== "card-dropped") return "waits" as const;
 
       const refused = yield* passkeyWrapper(held.value.credentialId, held.value.prf).pipe(
         Effect.as(Option.none<Reason>()),
@@ -1325,7 +1326,7 @@ export const relink = (stands: Reconciled) =>
 
       const waits = Option.exists(refused, (reason) => beforeRenewal.has(reason));
 
-      if (waits && !(yield* Device.PublicComputer)) return false;
+      if (waits && !(yield* Device.PublicComputer)) return "waits" as const;
 
       if (Option.isSome(refused)) {
         yield* Effect.logWarning("The passkey that unlocked wasn't linked again", {
@@ -1335,9 +1336,31 @@ export const relink = (stands: Reconciled) =>
 
       yield* unlockedWith.forget;
 
-      return Option.isNone(refused);
+      return Option.isNone(refused) ? ("linked" as const) : ("done" as const);
     }),
   );
+
+/** Where a device waits for what only another step, or the student, brings. */
+const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
+
+/**
+ * One round of a device's key upkeep: `reconcile`, whose answer `report` hears, then what follows
+ * from it. Answers whether another round has work left that nothing else tells the device about.
+ */
+export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
+  report: (stands: Reconciled) => Effect.Effect<void>,
+) {
+  const stands = yield* reconcile;
+  yield* report(stands);
+  yield* keepServed(stands);
+
+  // Last, so a server that gives no answer here holds up nothing before it.
+  const link = yield* relink(stands);
+
+  if (link === "linked") yield* report(stands);
+
+  return link === "waits" || waiting.has(stands);
+});
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
 export const addPasskeyWrapper = (credentialId: string, prf: Redacted.Redacted<Uint8Array>) =>

@@ -222,7 +222,7 @@ const holdsKey = Atom.family((accountId: string) =>
 );
 
 /**
- * `NotebookKeys.reconcile` while the device holds the key, again whenever the engine reaches the
+ * `NotebookKeys.upkeep` while the device holds the key, again whenever the engine reaches the
  * server or the server holds its entries for later, as while a removal's renewal is due, and after
  * a try the server didn't answer. It runs in the engine's scope, so sign-out stops it. `KeyUpkeep`
  * mounts it on every screen.
@@ -245,18 +245,7 @@ export const reconciled = Atom.family((accountId: string) =>
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(
-          NotebookKeys.reconcile.pipe(
-            Effect.tap(flag),
-            Effect.tap(NotebookKeys.keepServed),
-            // Last, so a server that gives no answer here holds up nothing before it.
-            Effect.tap((found) =>
-              Effect.flatMap(NotebookKeys.relink(found), (linked) =>
-                linked ? flag(found) : Effect.void,
-              ),
-            ),
-          ),
-        ),
+        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag)),
       ).pipe(Effect.option);
 
       const holds = get(retrying(accountId));
@@ -265,8 +254,7 @@ export const reconciled = Atom.family((accountId: string) =>
       // stops the repeat. The student's review may happen on another device, which nothing tells.
       yield* Effect.repeat(once, {
         schedule: NotebookKeys.again,
-        while: (found) =>
-          holds || Option.exists(found, (each) => each === "unreviewed" || each === "keys-missing"),
+        while: (more) => holds || Option.contains(more, true),
       });
     }),
   ),
