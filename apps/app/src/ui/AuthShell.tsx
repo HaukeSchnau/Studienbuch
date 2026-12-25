@@ -6,8 +6,9 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useCanGoBack, useRouter } from "expo-router";
+import { HeaderShownContext } from "expo-router/react-navigation";
 import { StatusBar } from "expo-status-bar";
-import type { ReactNode } from "react";
+import { type ReactNode, use } from "react";
 import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -29,6 +30,8 @@ export function AuthShell({ children }: AuthShellProps) {
   const router = useRouter();
   // The layout stays mounted while its steps change, so it must follow the stack.
   const canGoBack = useCanGoBack();
+  // The stack of the key screens has a header, whose back button would sit on top of this one.
+  const headed = use(HeaderShownContext);
 
   return (
     <AuthBackdrop>
@@ -66,7 +69,7 @@ export function AuthShell({ children }: AuthShellProps) {
           </AuthCard>
         </View>
       </ScrollView>
-      {Platform.OS === "ios" && canGoBack ? (
+      {Platform.OS === "ios" && canGoBack && !headed ? (
         <BackButton top={insets.top + Tokens.space.lg} onPress={() => router.back()} />
       ) : null}
     </AuthBackdrop>
