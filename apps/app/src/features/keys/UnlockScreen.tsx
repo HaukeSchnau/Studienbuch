@@ -53,6 +53,8 @@ function Unlock({ accountId }: { readonly accountId: string }) {
 
   if (phase === "open") return <ToTabs />;
 
+  const opened = phase === "opening" || phase === "leaving";
+
   // What opens the notebook, once the server said. Without its answer both ways stay.
   const opens = now?._tag === "Locked" ? now.opens : Option.none();
   const byPasskey = Option.match(opens, { onNone: () => true, onSome: ({ passkey: any }) => any });
@@ -91,7 +93,9 @@ function Unlock({ accountId }: { readonly accountId: string }) {
       {/* The scene brings its own way back. */}
       <Stack.Screen options={{ headerShown: false }} />
       <SceneBody>
-        <LockedNotebook open={phase === "opening"} name={name} />
+        <LockedNotebook open={opened} name={name} />
+        {/* Beside the scene, as the page may slide away with it. */}
+        {phase === "leaving" ? <ToTabs /> : null}
         {byPasskey || byCard ? null : (
           // The rest of `NotebookKeys.lockedSentence`, which has no room above the tabs. Words approved
           // by the legal thread on 25.12.2026.
@@ -109,7 +113,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
             <Way
               label="Mit Passkey"
               art={WayArt.key}
-              busy={passkey.waiting || phase === "opening"}
+              busy={passkey.waiting || opened}
               onPress={() => withPasskey()}
             />
           ) : null}
@@ -118,7 +122,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
             label="Mit Notfallkarte"
             art={WayArt.card}
             // Not with the passkey: a try on a slow connection leaves the card as the other way.
-            busy={phase === "opening"}
+            busy={opened}
             onPress={() => router.push("/notfallkarte")}
           />
         </View>
@@ -167,8 +171,11 @@ export function useHelp() {
 /** How long the open notebook shows its name, in ms. */
 const shows = 1100;
 
-/** How the locked notebook opens: "opening" shows its name for a moment, then the app takes over. */
-type Opening = "unknown" | "locked" | "opening" | "open";
+/**
+ * How the locked notebook opens: "opening" shows its name for a moment, then the page is "leaving" for
+ * the tabs. One that was "open" when the student came leaves at once.
+ */
+type Opening = "unknown" | "locked" | "opening" | "leaving" | "open";
 
 /**
  * Where the notebook stands as it opens, and its name once that could be read. `unlocked` is unknown
@@ -185,7 +192,7 @@ export function useOpening(accountId: string, unlocked: boolean | undefined) {
   useEffect(() => {
     if (phase !== "opening") return;
 
-    const timer = setTimeout(() => setPhase("open"), shows);
+    const timer = setTimeout(() => setPhase("leaving"), shows);
 
     return () => clearTimeout(timer);
   }, [phase]);

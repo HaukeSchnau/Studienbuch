@@ -103,10 +103,13 @@ const open = Atom.make(0).pipe(Atom.keepAlive);
  * as "Noch verschlossen" after "Entsperren", belongs to the app: the gate below keeps the tabs.
  */
 export const useUnderway = () => {
-  const shown = Option.isSome(useAtomValue(reached));
+  const shown = useShown();
 
   return useAtomValue(open) === 0 && shown;
 };
+
+/** Whether a scene has shown since the student was last in the app, also one above the open tabs. */
+export const useShown = () => Option.isSome(useAtomValue(reached));
 
 /**
  * The way ends as the app opens, and again each time the student comes back to it, so a later way in

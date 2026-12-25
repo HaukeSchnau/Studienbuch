@@ -254,6 +254,14 @@ export function SceneWait() {
   return Walk.useUnderway() ? <Waits /> : null;
 }
 
+/**
+ * What stays where a scene was while its page leaves for the tabs. The phones slide the page away, and
+ * without this it would be an empty one.
+ */
+export function SceneLeaves() {
+  return Walk.useShown() ? <Waits /> : null;
+}
+
 function Waits() {
   const said = useSaidWait();
 
