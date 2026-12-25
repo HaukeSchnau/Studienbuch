@@ -128,7 +128,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         days={days}
         arrangement={arrangement}
         onChoose={(day) => {
-          days.choose(day);
+          days.choose(day, both);
           // TalkBack's double tap comes without a touch, which `TwoPages` would hear.
           show(AbsencesRoutes.termView);
         }}
@@ -192,7 +192,10 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
                   value={Option.some(view)}
                   onChange={(next) => {
                     haptic("tick");
-                    days.forget();
+
+                    // The pills tell the chosen one again as well.
+                    if (next !== view) days.forget();
+
                     show(next);
                   }}
                 />
@@ -210,7 +213,10 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
                           marked: days.marked,
                           // The page opens at its top, whatever day the calendar starts with.
                           asked: days.asked,
-                          onMarked: (slip) => scroller.current?.reveal(slip),
+                          onMarked: (slip) => {
+                            scroller.current?.reveal(slip);
+                            days.answered();
+                          },
                           onOpen: mark,
                         }
                       : undefined

@@ -93,8 +93,11 @@ export function usePlaces(
 
     if (before.arrangement === arrangement || before.view === view) return;
 
-    places.current.set(before.view, scroller.current?.place() ?? 0);
-    scroller.current?.go(places.current.get(view) ?? 0);
+    const left = scroller.current?.place();
+
+    if (left !== undefined) places.current.set(before.view, left);
+
+    scroller.current?.go(places.current.get(view));
   }, [scroller, view, arrangement]);
 }
 

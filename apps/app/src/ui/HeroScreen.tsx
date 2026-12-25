@@ -41,9 +41,9 @@ import { useClearTop } from "./useClearTop.ts";
 export interface Scroller {
   /** Scrolls until `view` is in view, and not at all if it is. */
   readonly reveal: (view: ComponentRef<typeof View>) => void;
-  /** How far it is scrolled, and the way there at once. */
+  /** How far it is scrolled, and the way there at once. Without a place, to its top. */
   readonly place: () => number;
-  readonly go: (place: number) => void;
+  readonly go: (place: number | undefined) => void;
 }
 
 export interface HeroScreenProps {
@@ -148,7 +148,7 @@ export function HeroScreen({
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
   const scroll = useTabScroll();
-  const { page, onScroll } = useScroller(scroller, scroll);
+  const { page, onScroll } = useScroller(scroller, scroll, Platform.OS === "ios" ? -insets.top : 0);
   const overCanvas = !wave || cover.overCanvas;
   const { fontScale } = useWindowDimensions();
   const room = Frame.useFrame();
@@ -181,6 +181,8 @@ export function HeroScreen({
           { backgroundColor: color.canvas },
         ]}
         contentInsetAdjustmentBehavior="automatic"
+        // Else iOS takes the page's own top for a place outside it (`Scroller.go`).
+        scrollToOverflowEnabled={scroller !== undefined}
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
         // keyboard of a sheet would move the page behind it too, and React Native then leaves that
         // page's title under the dots of an iPad's window.
@@ -268,16 +270,18 @@ const above = Tokens.space.xxxl + Tokens.space.xxl;
 export function useScroller(
   scroller: Ref<Scroller> | undefined,
   scroll: RefObject<ScrollViewInstance | null>,
+  /** Where its top is: iOS starts a scroll view below the status bar, at less than nothing. */
+  top: number,
 ) {
   const still = useReducedMotion();
   const page = useRef<ComponentRef<typeof View>>(null);
-  const offset = useRef(0);
+  const offset = useRef(top);
 
   useImperativeHandle(
     scroller,
     () => ({
       place: () => offset.current,
-      go: (y) => {
+      go: (y = top) => {
         offset.current = y;
         scroll.current?.scrollTo({ y, animated: false });
       },
@@ -296,7 +300,7 @@ export function useScroller(
         });
       },
     }),
-    [scroll, still],
+    [scroll, still, top],
   );
 
   return {

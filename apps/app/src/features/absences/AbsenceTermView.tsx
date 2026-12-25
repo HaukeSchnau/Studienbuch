@@ -36,7 +36,8 @@ export function useTermDays({
     | {
         readonly term: string;
         readonly day: CivilTime.PlainDate;
-        readonly by: "calendar" | "slip";
+        /** Its slip is to come into view, and hasn't yet. */
+        readonly asks: boolean;
       }
     | undefined
   >(undefined);
@@ -70,17 +71,19 @@ export function useTermDays({
     tapped: tapped !== undefined,
     /** The absences on the chosen day, whose slips are marked beside the calendar. */
     marked: new Set(on?.missed?.absences.map(({ absence }) => absence)),
-    /** Each choice in the calendar is a new one, also of the same day: it brings the day's slip into view. */
-    asked: tapped !== undefined && picked?.by === "calendar" ? picked : undefined,
-    choose: (day: CivilTime.PlainDate) => {
+    /** Each choice in the calendar is a new one, also of the same day, and is answered once. */
+    asked: tapped !== undefined && picked?.asks === true ? picked : undefined,
+    answered: () => setPicked((last) => (last === undefined ? last : { ...last, asks: false })),
+    /** `asks`: the slips stand beside the calendar. */
+    choose: (day: CivilTime.PlainDate, asks: boolean) => {
       haptic("tick");
 
-      if (shown !== undefined) setPicked({ term: shown.id, day, by: "calendar" });
+      if (shown !== undefined) setPicked({ term: shown.id, day, asks });
     },
     /** By its slip, which may lie in another term than the shown one. */
     mark: (day: CivilTime.PlainDate, term: string) => {
       haptic("tick");
-      setPicked({ term, day, by: "slip" });
+      setPicked({ term, day, asks: false });
     },
     /** Back to the day the calendar starts with. */
     forget: () => setPicked(undefined),
