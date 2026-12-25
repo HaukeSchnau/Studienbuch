@@ -239,9 +239,11 @@ export const reconciled = Atom.family((accountId: string) =>
       if (!online || !Option.contains(get(holdsKey(accountId)), true)) return;
 
       // What a try sent, such as this device's own wrapper, shows on "Geräte und Schlüssel".
-      const flag = (found: NotebookKeys.Reconciled) =>
+      const flag = (found: NotebookKeys.Reconciled, card?: Option.Option<NotebookKeys.Reason>) =>
         Effect.sync(() => {
           get.set(stands, found);
+
+          if (card !== undefined) get.set(cardProblem, card);
           get.registry.refresh(summary(accountId));
           get.registry.refresh(pendingCard(accountId));
         });

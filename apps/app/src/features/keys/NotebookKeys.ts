@@ -1395,7 +1395,8 @@ const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
  * from it. Answers whether another round has work left that nothing else tells the device about.
  */
 export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
-  report: (stands: Reconciled) => Effect.Effect<void>,
+  /** Hears how the key stands, and why a card the student has doesn't count yet, once that was asked. */
+  report: (stands: Reconciled, card?: Option.Option<Reason>) => Effect.Effect<void>,
 ) {
   const stands = yield* reconcile;
   yield* report(stands);
@@ -1407,20 +1408,23 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   if (link === "linked") yield* report(stands);
   const word = yield* sendWord;
 
-  if (word === "heard") yield* report(stands);
+  if (Option.isSome(word)) yield* report(stands, word.value);
 
-  return link === "waits" || word === "waits" || waiting.has(stands);
+  return (
+    link === "waits" ||
+    Option.exists(word, (why) => Option.exists(why, isUnanswered)) ||
+    waiting.has(stands)
+  );
 });
 
 /**
- * Sends the student's word on a new card (`cardSaved`) that the server hasn't heard: it `waits` while
- * the server gives no answer, as when it was busy and the device stayed online.
+ * Sends the student's word on a new card (`cardSaved`) that the server hasn't heard, as when it was
+ * busy and the device stayed online. Answers why it still doesn't count, if anything was sent.
  */
 const sendWord = Effect.gen(function* () {
-  if (!Option.exists(yield* pendingCard, isUnheard)) return "none" as const;
-  const { card } = yield* settle;
+  if (!Option.exists(yield* pendingCard, isUnheard)) return Option.none();
 
-  return Option.exists(card, isUnanswered) ? ("waits" as const) : ("heard" as const);
+  return Option.some((yield* settle).card);
 });
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
@@ -1487,32 +1491,20 @@ export interface NewCard {
  */
 const makeCard = Effect.fn("NotebookKeys.makeCard")(function* (first: boolean) {
   const { keys, state } = yield* current;
+  const last = yield* unfinished(keys, state);
 
-  // The one the student hasn't saved comes again, or nothing would show it any more.
-  const waiting = Option.filter(
-    yield* pendingCard,
-    (held) => held.replacing || (held.unsaved && !held.replaced),
-  );
+  const code = Option.isSome(last) ? last.value.code : (yield* RecoveryCode.generate).bytes;
 
-  const code = Option.isSome(waiting) ? waiting.value.code : (yield* RecoveryCode.generate).bytes;
-
-  const endsAtSaved = Option.match(waiting, {
+  const endsAtSaved = Option.match(last, {
     onNone: () => true,
     onSome: (held) => held.endsAtSaved,
   });
 
   const card = { code, endsAtSaved, unsaved: true };
-
   yield* writeCard(card, "replacing");
 
-  const made = isListed(yield* onServer(code, keys, state))
-    ? "added"
-    : yield* sendNewCard(code, keys).pipe(
-        Effect.tapError((refused) =>
-          // A newer card from another device retired this one since its answer was lost.
-          refused.reason === "no-match" ? dropCard(code) : Effect.void,
-        ),
-      );
+  const made =
+    (yield* onServer(code, keys, state)) === "waiting" ? "added" : yield* sendNewCard(code, keys);
 
   // An account without a card has none to keep until a read-back, whatever login a restore left it.
   const readBack = made === "staged" && !first;
@@ -1527,6 +1519,33 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* (first: boolean) {
 });
 
 /**
+ * The new card the device already holds and the student doesn't have yet, which comes again, or
+ * nothing would show it any more. Not one that counts by now, as when its code was typed elsewhere:
+ * the student wants that one replaced.
+ */
+const unfinished = Effect.fn("NotebookKeys.unfinished")(function* (
+  keys: AccountKey.Keys,
+  state: Keys.State,
+) {
+  const held = Option.filter(
+    yield* pendingCard,
+    (card) => card.replacing || (card.unsaved && !card.replaced),
+  );
+
+  if (Option.isNone(held)) return held;
+
+  return (yield* onServer(held.value.code, keys, state)) === "confirmed" ? Option.none() : held;
+});
+
+const dropHeld = guarded(
+  Effect.gen(function* () {
+    const held = yield* pendingCard;
+
+    if (Option.isSome(held)) yield* dropCard(held.value.code);
+  }),
+);
+
+/**
  * `makeCard`, once more after a renewal that is due, which the server wants first. After a password
  * reset the student comes here before the device renewed by itself.
  */
@@ -1537,6 +1556,11 @@ const newCardAfterRenewal = (first: boolean) => {
     Effect.catchTags({
       "NotebookKeys.Problem": (refused) =>
         refused.reason === "stale" ? Effect.andThen(reconcile, make) : Effect.fail(refused),
+    }),
+    // The card the device held was removed or replaced since, so the next one is really new.
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        refused.reason === "no-match" ? Effect.andThen(dropHeld, make) : Effect.fail(refused),
     }),
   );
 };

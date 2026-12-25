@@ -257,6 +257,33 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
+    // The student left the new code without a press. A card that counts by now, as they typed it
+    // elsewhere, is the one they want replaced; one they removed is gone.
+    it.effect.each([
+      { account: "enya", since: "typed elsewhere" },
+      { account: "erna", since: "removed" },
+    ])("is a new one after the last was $since", ({ account, since }) =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student(account);
+        const phone = yield* started(account, yield* signedIn(account, 5));
+        const last = yield* phone.run(NotebookKeys.replaceCard);
+
+        if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
+        else yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+
+        yield* phone.run(NotebookKeys.settle);
+        const next = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({
+          another: Redacted.value(next.text) !== Redacted.value(last.text),
+          next: yield* opensElsewhere(account, 4, next),
+          last: yield* opensElsewhere(account, 2, last),
+        }).toEqual({ another: true, next: opened, last: closed });
+      }),
+    );
+
     // The device stays online, so nothing would start its key status again.
     it.effect("whose press met a busy server counts with the next round of the key upkeep", () =>
       Effect.gen(function* () {
@@ -301,7 +328,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 60));
         yield* phone.settled;
         yield* phone.run(NotebookKeys.cardSaved);
-        const { card: why } = yield* phone.run(NotebookKeys.settle);
+        const heard = MutableRef.make(Option.none<NotebookKeys.Reason>());
+
+        yield* phone.run(
+          NotebookKeys.upkeep((_, card) =>
+            Effect.sync(() => {
+              if (card !== undefined) MutableRef.set(heard, card);
+            }),
+          ),
+        );
+
+        const why = MutableRef.get(heard);
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 0));
         yield* phone.run(NotebookKeys.settle);
 

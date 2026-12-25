@@ -7,6 +7,7 @@ import { Text } from "@stu/ui/Text";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 
@@ -108,10 +109,8 @@ function WithPasskey({
  * The password, or from when it counts: whoever holds an unlocked phone could reset it with the
  * phone's mail app, so a new one adds and removes no way in for a day.
  */
-function PasswordOrWait({
-  purpose,
-  ...props
-}: { readonly purpose: NewPasswordWait.Purpose } & Parameters<typeof WithPassword>[0]) {
+function PasswordOrWait(props: Parameters<typeof WithPassword>[0]) {
+  const { purpose } = props;
   const waits = useAtomValue(KeysState.newPasswordUntil(props.accountId));
 
   if (purpose === "other") return <WithPassword {...props} />;
@@ -137,10 +136,12 @@ const support = Links.mail("Ich kann gerade keinen Weg in mein Notizbuch entfern
 
 function WithPassword({
   accountId,
+  purpose,
   quiet,
   onConfirmed,
 }: {
   readonly accountId: string;
+  readonly purpose: NewPasswordWait.Purpose;
   /** A passkey comes first, so this button steps back. */
   readonly quiet: boolean;
   readonly onConfirmed: () => void;
@@ -154,8 +155,15 @@ function WithPassword({
   const running = useRunning(KeysState.withPassword(accountId));
   const router = useRouter();
   const keepSentTo = useAtomSet(Steps.resetSentTo);
-  const reset = useAtomValue(KeysState.resetPassword(accountId));
-  const checked = useAtomValue(KeysState.signInAfterReset(accountId));
+  const [reset, forgetReset] = useAtom(KeysState.resetPassword(accountId));
+  const [checked, forgetChecked] = useAtom(KeysState.signInAfterReset(accountId));
+
+  const confirmed = () => {
+    // Used once: the same step may ask again later, for a sign-in that got old.
+    forgetReset(Atom.Reset);
+    forgetChecked(Atom.Reset);
+    onConfirmed();
+  };
 
   const [asked, ask] = useAtom(KeysState.requestPasswordReset(accountId), { mode: "promiseExit" });
 
@@ -169,11 +177,11 @@ function WithPassword({
   };
 
   // The new password signed this device in a moment ago, which is all the step asks for.
-  if (AsyncResult.isSuccess(reset) || AsyncResult.isSuccess(checked)) {
+  if (purpose === "other" && (AsyncResult.isSuccess(reset) || AsyncResult.isSuccess(checked))) {
     return (
       <>
         <Text variant="subhead">Dein neues Passwort ist gespeichert.</Text>
-        <Button label="Weiter" block onPress={onConfirmed} />
+        <Button label="Weiter" block onPress={confirmed} />
       </>
     );
   }

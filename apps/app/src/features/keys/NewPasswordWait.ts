@@ -15,7 +15,9 @@ const minute = 60_000;
 /** "morgen, 14:30 Uhr", rounded up, so the password counts at the minute it names, or past midnight. */
 const from = (until: DateTime.Utc, now: DateTime.Utc) => {
   const at = DateTime.makeUnsafe(Math.ceil(DateTime.toEpochMillis(until) / minute) * minute);
-  const day = ["heute", "morgen"][CivilTime.daysUntil(Dates.date(now), Dates.date(at))];
+  const days = CivilTime.daysUntil(Dates.date(now), Dates.date(at));
+  // A device whose clock runs ahead may be past the minute already.
+  const day = ["heute", "morgen"][Math.max(0, days)];
 
   return `${day ?? "übermorgen"}, ${DateText.time(Dates.timeOfDay(at))} Uhr`;
 };
