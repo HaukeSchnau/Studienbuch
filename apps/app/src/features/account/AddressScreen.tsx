@@ -427,7 +427,8 @@ function WaitingForCode({
       <Step title="Schau in dein Postfach">
         <ConfirmSignIn
           accountId={accountId}
-          purpose="address"
+          // The code itself needs no fresh sign-in, only a session.
+          purpose={after.value === "confirm" ? "signs-in" : "address"}
           why={asksPassword ? why.add : why.change}
           onConfirmed={() => {
             setAfter(Option.none());

@@ -53,7 +53,7 @@ export class NotItsWay extends Schema.TaggedError<NotItsWay, { readonly brand: u
   { account: Schema.String, only: Lockouts.Only },
 ) {
   override get [CliError.userMessage]() {
-    return `${this.account} can't sign in with ${wayText(this.only)}, so nothing changed. \`accounts show\` lists its ways in.`;
+    return `${this.account} can't sign in with ${wayText(this.only)}${this.only === "card" ? ", or the student hasn't confirmed it" : ""}, so nothing changed. \`accounts show\` lists its ways in.`;
   }
 }
 

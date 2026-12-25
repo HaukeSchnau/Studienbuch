@@ -22,18 +22,27 @@ const from = (until: DateTime.Utc, now: DateTime.Utc) => {
   return `${day ?? "übermorgen"}, ${DateText.time(Dates.timeOfDay(at))} Uhr`;
 };
 
-/** Words approved by the legal thread on 25.12.2026. `passkey` says whether the account has one. */
+/** The account's ways in that confirm at once, whatever became of the password. */
+export interface Sooner {
+  readonly passkey: boolean;
+  /** A Notfallkarte that signs in and that the student confirmed. */
+  readonly card: boolean;
+}
+
+/** Words approved by the legal thread on 25.12.2026. */
 export const sentence = (
   purpose: Exclude<Purpose, "signs-in">,
   { until, now }: { readonly until: DateTime.Utc; readonly now: DateTime.Utc },
-  passkey: boolean,
+  { passkey, card }: Sooner,
 ) => {
   const at = from(until, now);
-  const sooner = passkey ? " Mit einem Passkey geht es sofort." : "";
+
+  const by = [...(passkey ? ["einem Passkey"] : []), ...(card ? ["deiner Notfallkarte"] : [])];
+  const sooner = by.length === 0 ? "" : ` Mit ${by.join(" oder ")} geht es sofort.`;
 
   return {
-    adds: `Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab ${at}, eine Notfallkarte oder einen Passkey anlegen. Dein Notizbuch bleibt hier offen.`,
-    removes: `Dein Passwort ist neu, und deine anderen Geräte sind abgemeldet. Zur Sicherheit kannst du damit erst ab ${at}, Geräte, Passkeys oder die Notfallkarte entfernen.`,
+    adds: `Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab ${at}, eine Notfallkarte oder einen Passkey anlegen.${sooner} Dein Notizbuch bleibt hier offen.`,
+    removes: `Dein Passwort ist neu, und deine anderen Geräte sind abgemeldet. Zur Sicherheit kannst du damit erst ab ${at}, Geräte, Passkeys oder die Notfallkarte entfernen.${sooner}`,
     deletes: `Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab ${at}, dein Konto löschen.${sooner}`,
     address: `Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab ${at}, deine E-Mail-Adresse ändern oder entfernen.${sooner}`,
   }[purpose];

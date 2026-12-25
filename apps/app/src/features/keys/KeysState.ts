@@ -589,7 +589,8 @@ export const signInAfterReset = Atom.family((accountId: string) =>
 );
 
 /**
- * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time
+ * it said so. It reads again after a reset here, a new sign-in.
  */
 export const newPasswordUntil = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
@@ -605,8 +606,8 @@ export const newPasswordUntil = Atom.family((accountId: string) =>
 );
 
 /**
- * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
- * between two of them may have given the account's card its login.
+ * How "Kurz bestätigen" can confirm the account (`NotebookKeys.waysToConfirm`), asked each time it
+ * shows: a step between two of them may have given the account's card its login.
  */
 export const waysIn = Atom.family((accountId: string) =>
   runtime(accountId)
@@ -618,7 +619,7 @@ export const waysIn = Atom.family((accountId: string) =>
 
         if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-        return yield* api.waysIn(token.value);
+        return yield* NotebookKeys.waysToConfirm(yield* api.waysIn(token.value));
       }),
     )
     .pipe(Atom.setIdleTTL(0)),

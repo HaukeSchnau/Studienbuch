@@ -373,21 +373,21 @@ export function Datenschutz() {
         Löschen Sie etwas ohne Internetverbindung, erreicht uns die Löschung erst, wenn sich Ihr
         Gerät wieder verbindet. Erst dann beginnen die in diesem Abschnitt genannten Fristen. Ihr
         Konto können Sie jederzeit in der App löschen. Haben Sie Ihr Passwort in den letzten
-        24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst danach oder sofort mit einem
-        Passkey. Ein Konto, mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen
-        hat, löschen wir mit seinen Daten auf unseren Servern; vorher weist die App auf den Geräten
-        des Kontos darauf hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail,
-        sofern es die Adresse noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen
-        wir es nicht wegen Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben
-        mindestens 30&nbsp;Tage, bevor wir es deswegen löschen. Dafür speichern wir, wann wir die
-        Sperre zuletzt aufgehoben haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder
-        abgleicht. Für die Frist von 13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem
-        sich zuletzt eines seiner Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei
-        der Löschung noch angemeldet sind, löschen ihre Kopie, wenn sie sich innerhalb von
-        13&nbsp;Monaten wieder verbinden. Endet der Einsatz an Ihrer Schule, zeigt die App vorher
-        einen letzten Hinweis, mit dem Sie Ihre Einträge sichern können; sobald Sie ihn bestätigen,
-        löscht sie die Kopie. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
-        die Websitedaten löschen.
+        24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst danach oder sofort, wenn Sie
+        sich mit einem Passkey oder einer Notfallkarte anmelden. Ein Konto, mit dem sich
+        13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit seinen Daten
+        auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf hin, und Konten
+        mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse noch gibt.
+        Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen Inaktivität.
+        Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage, bevor wir es
+        deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben haben, bis
+        sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
+        13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
+        Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
+        sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
+        Endet der Einsatz an Ihrer Schule, zeigt die App vorher einen letzten Hinweis, mit dem Sie
+        Ihre Einträge sichern können; sobald Sie ihn bestätigen, löscht sie die Kopie. Auf anderen
+        Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
       </p>
       <p>
         In diesen Fällen behalten wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert

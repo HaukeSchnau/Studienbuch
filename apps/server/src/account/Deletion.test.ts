@@ -266,13 +266,35 @@ const lenaEverywhere = Effect.gen(function* () {
 /** A Notfallkarte's login, 32 bytes of `byte`, as a device sends it. */
 const loginOf = (byte: number) => Base64Url.encode(new Uint8Array(32).fill(byte));
 
-/** Signs up or in at the auth route's `path` with the Notfallkarte of `byte`s, as a device does. */
-const withCard = (path: string, byte: number, headers: Readonly<Record<string, string>> = {}) =>
+/** Posts `body` to the auth route's `path`, as a device does. */
+const post = (
+  path: string,
+  body: Readonly<Record<string, string>>,
+  headers: Readonly<Record<string, string>> = {},
+) =>
   Effect.flatMap(HttpClient.HttpClient, (http) =>
     http.execute(
       HttpClientRequest.post(`${Accounts.path}${path}`, {
         headers: { origin: publicUrl, ...headers },
-      }).pipe(HttpClientRequest.bodyJsonUnsafe({ login: loginOf(byte) })),
+      }).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
+    ),
+  );
+
+/** Signs up or in at the auth route's `path` with the Notfallkarte of `byte`s. */
+const withCard = (path: string, byte: number, headers: Readonly<Record<string, string>> = {}) =>
+  post(path, { login: loginOf(byte) }, headers);
+
+/** The six digits of the next mail to `email` that carries a code. */
+const codeFor = (email: string) =>
+  Effect.flatMap(Outbox, (outbox) =>
+    Queue.take(outbox).pipe(
+      Effect.map(({ to, text }) =>
+        Option.fromUndefinedOr(
+          to === email ? /\b(?<code>\d{6})\b/u.exec(text)?.groups?.code : undefined,
+        ),
+      ),
+      Effect.repeat({ until: Option.isSome }),
+      Effect.map(Option.getOrElse(() => "no code")),
     ),
   );
 
@@ -467,6 +489,132 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             byPasskey: "deleted",
           });
         }),
+    );
+
+    // A passkey or card counts at once after a reset, so the new password must not make one (ADR 0056).
+    it.effect(
+      "for a day a new password makes and confirms no card, changes no address and deletes nothing",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* rpc;
+          const sql = yield* SqlClient.SqlClient;
+          const email = "nele.neu@example.org";
+          const first = { email, password: "ein-langes-passwort-1" };
+          const second = { email, password: "ein-neues-passwort-2" };
+
+          const { token: reservation } = yield* client["Access.redeem"]({
+            code: Dev.demoSchoolCode,
+          });
+
+          const reserved = { [Access.reservationHeader]: reservation };
+
+          yield* post("/sign-up/email", { ...first, name: "" }, reserved);
+
+          const own = tokenOf(
+            yield* post(
+              "/email-otp/verify-email",
+              { ...first, otp: yield* codeFor(email) },
+              reserved,
+            ),
+          );
+
+          const [account] = yield* sql<{ readonly id: string }>`
+            select id from auth_user where email = ${email}
+          `;
+
+          const id = account?.id ?? "missing";
+          const device = yield* KeyStoreTesting.firstDevice(id, 140);
+
+          yield* client["Keys.init"](
+            { record: device.record, wrapper: device.device },
+            bearer(own),
+          );
+
+          const card = (fill: number) =>
+            KeyStoreTesting.cardFrom(`nele-${fill}`, fill, device.keys);
+
+          // It waits for the student to confirm it.
+          const waiting = yield* client["Keys.newCard"](
+            { wrapper: yield* card(142), login: loginOf(142), confirms: true },
+            bearer(own),
+          );
+
+          yield* post("/email-otp/request-password-reset", { email });
+
+          const reset = yield* post("/email-otp/reset-password", {
+            ...second,
+            otp: yield* codeFor(email),
+          });
+
+          // The notice about it goes out in the background, and no later test may find it.
+          const { subject } = yield* Queue.take(yield* Outbox);
+          const later = bearer(tokenOf(yield* post("/sign-in/email", second)));
+
+          const answer = <A, E extends { readonly _tag: string }, R>(
+            call: Effect.Effect<A, E, R>,
+          ) => Effect.match(call, { onFailure: ({ _tag }) => _tag, onSuccess: () => "done" });
+
+          const status = Effect.map(
+            (response: HttpClientResponse.HttpClientResponse) => response.status,
+          );
+
+          const deleting = answer(client["AccountDeletion.delete"](undefined, later));
+          const wrapper = yield* card(143);
+          const login = loginOf(143);
+
+          const day = {
+            makes: yield* answer(client["Keys.newCard"]({ wrapper, login, confirms: true }, later)),
+            makesOneThatSignsIn: yield* answer(
+              client["Keys.newCard"]({ wrapper, login, confirms: true, signsIn: true }, later),
+            ),
+            asTheReleaseBefore: yield* answer(client["Keys.addWrapper"]({ wrapper, login }, later)),
+            confirms: yield* answer(client["Keys.confirmCard"]({ login }, later)),
+            confirmsTheWaitingOne: yield* answer(
+              client["Keys.confirmCard"]({ login: loginOf(142) }, later),
+            ),
+            signsInWithEither: [
+              yield* status(withCard(Accounts.cardSignInPath, 142)),
+              yield* status(withCard(Accounts.cardSignInPath, 143)),
+            ],
+            changesTheAddress: yield* status(
+              post(
+                Accounts.requestAddressPath,
+                { newEmail: "nele.anders@example.org" },
+                later.headers,
+              ),
+            ),
+            removesTheAddress: yield* status(
+              post(Accounts.removeAddressPath, { email }, later.headers),
+            ),
+            deletes: yield* deleting,
+          };
+
+          yield* sql`
+            update auth_user set "passwordResetAt" = now() - interval '25 hours' where id = ${id}
+          `;
+
+          expect({
+            waiting,
+            reset: [reset.status, subject],
+            day,
+            after: yield* deleting,
+          }).toEqual({
+            waiting: "added",
+            reset: [200, "Dein Passwort wurde geändert"],
+            day: {
+              makes: "Keys.NotFresh",
+              makesOneThatSignsIn: "Keys.NotFresh",
+              asTheReleaseBefore: "Keys.NotFresh",
+              confirms: "Keys.Invalid",
+              confirmsTheWaitingOne: "Keys.NotFresh",
+              signsInWithEither: [401, 401],
+              changesTheAddress: 403,
+              removesTheAddress: 403,
+              deletes: "AccountDeletion.NotFresh",
+            },
+            after: "done",
+          });
+        }).pipe(Effect.provide(TestCrypto.layer("Deletion.test"))),
     );
 
     // D98: every tester shares the personas, so none deletes one or removes another's device. The

@@ -1409,6 +1409,28 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  it.effect("offers a card nobody confirmed only where it is the account's one way", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(NotebookKeys.firstCard);
+      const beside = { passkey: true, password: false, card: true };
+      const alone = { passkey: false, password: false, card: true };
+
+      const card = (ways: typeof beside) =>
+        Effect.map(phone.run(NotebookKeys.waysToConfirm(ways)), (offered) => offered.card);
+
+      const waiting = { beside: yield* card(beside), alone: yield* card(alone) };
+      yield* phone.run(NotebookKeys.cardSaved);
+
+      assert.deepStrictEqual(
+        { waiting, confirmed: yield* card(beside) },
+        { waiting: { beside: false, alone: true }, confirmed: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   // ADR 0043: "Gerät entfernen" renews with the list the student confirmed, minus what they
   // ticked and the passkey links no kept device made.
   it.effect(
@@ -1427,6 +1449,17 @@ describe("NotebookKeys", () => {
         // The laptop's own wrapper and the card, as ticked rows.
         const dropped = new Set(listed.slice(1));
         const sent = yield* Ref.make<ReadonlyArray<string>>([]);
+
+        const [cards, devices] = [true, false].map((isCard) =>
+          state.wrappers
+            .filter(({ statement }) => (statement.kind === Wrapper.kindByte.code) === isCard)
+            .map(({ statement }) => statement.id),
+        );
+
+        // The list as it was before the student confirmed the card.
+        yield* Ref.set(server.unconfirmed, new Map(cards?.map((id) => [id, "its login"])));
+        const unconfirmed = yield* server.server.state;
+        yield* Ref.set(server.unconfirmed, new Map());
         yield* Ref.set(server.due, true);
 
         // As `WaysIn.remove`, which deletes the removed ways in before it renews.
@@ -1454,6 +1487,13 @@ describe("NotebookKeys", () => {
           { concurrency: 1 },
         );
 
+        // As on a public computer: nobody may have the code of a card the student hasn't confirmed.
+        const onlyUnconfirmed = yield* reasonOf(
+          phone.run(
+            NotebookKeys.removeRenewing(unconfirmed, new Set(devices), () => Effect.die("sent")),
+          ),
+        );
+
         yield* phone.run(NotebookKeys.removeRenewing(state, dropped, send));
 
         const newest = (yield* Ref.get(server.stored)).records.at(-1);
@@ -1464,6 +1504,7 @@ describe("NotebookKeys", () => {
             listed: listed.length,
             refused,
             refusedWhileDue,
+            onlyUnconfirmed,
             sent: yield* Ref.get(sent),
             holdsNew:
               held !== undefined && newest !== undefined && AccountKey.matches(held, newest),
@@ -1472,6 +1513,7 @@ describe("NotebookKeys", () => {
             listed: 3,
             refused: "no-way-in",
             refusedWhileDue: "elsewhere",
+            onlyUnconfirmed: "no-way-in",
             sent: listed.slice(0, 1),
             holdsNew: true,
           },
