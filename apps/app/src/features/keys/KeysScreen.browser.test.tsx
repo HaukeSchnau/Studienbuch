@@ -25,3 +25,21 @@ it("a card confirmed without a connection says that it isn't confirmed yet", asy
     .toBeInTheDocument();
   registry.dispose();
 });
+
+// The card opens nothing on a device whose notebook is locked, and no connection changes that.
+it("a card that waits on a locked device says to unlock first", async () => {
+  const registry = AtomRegistry.make({
+    initialValues: [[KeysState.cardProblem, Option.some("no-match" as const)]],
+  });
+
+  await using view = await render(
+    <RegistryContext value={registry}>
+      <UnheardCard accountId="lena" replaces={false} onConfirmed={Option.none()} />
+    </RegistryContext>,
+  );
+
+  await expect
+    .element(view.getByText(/ist noch nicht bestätigt\. Entsperre zuerst dein Notizbuch\.$/u))
+    .toBeInTheDocument();
+  registry.dispose();
+});

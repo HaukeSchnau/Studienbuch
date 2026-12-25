@@ -1,8 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
-import { AccountKey, RecoveryCode } from "@stu/e2ee";
+import { AccountKey, RecoveryCode, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports, SyncClient } from "@stu/sync/client";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -362,8 +363,12 @@ it.effect(
 );
 
 // A public computer has no seal of its own, so a renewal elsewhere leaves it behind until the student
-// unlocks. Each look asked for the card's seal again, and the account has 20 such requests a day.
-it.effect("a device the renewed key hasn't reached asks about its card once, then at a press", () =>
+// unlocks. Each look asked for the card's seal again, and the account has 20 such requests a day. A
+// device without the key asks for none before the server lists its card.
+it.effect.each([
+  { holds: "an older key", listed: true, stands: "behind", atFirst: 1, atAPress: true },
+  { holds: "no key", listed: false, stands: "current", atFirst: 0, atAPress: false },
+])("a device with $holds asks for its card's seal by no look of its own", (row) =>
   Effect.gen(function* () {
     const code = (yield* RecoveryCode.generate).bytes;
     const old = yield* AccountKey.generate(accountId, 0);
@@ -371,13 +376,23 @@ it.effect("a device the renewed key hasn't reached asks about its card once, the
     const next = yield* AccountKey.generate(accountId, 1);
     const renewed = yield* AccountKey.record(next, { keys: old, record: first });
     const records = [first, renewed];
+
+    const { statement } = yield* Wrapper.create(
+      { id: "card", kind: "code", place: "card", credentialId: "" },
+      code,
+      old,
+    );
+
+    const createdAt = DateTime.makeUnsafe("2026-12-25T08:00:00Z");
     let asked = 0;
 
     const server = Layer.mock(KeyServer.Service)({
       state: Effect.succeed(
         Keys.State.make({
           records,
-          wrappers: [],
+          wrappers: row.listed
+            ? [Keys.Listed.make({ statement, createdAt, own: false, confirmed: true })]
+            : [],
           untilRenewal: [],
           droppedLink: false,
           renewal: false,
@@ -400,7 +415,9 @@ it.effect("a device the renewed key hasn't reached asks about its card once, the
     const kept = Layer.effectDiscard(
       Effect.gen(function* () {
         const secrets = yield* Ports.DeviceSecrets;
-        yield* secrets.set("root-key", Redacted.value(old.rootKey));
+
+        if (row.listed) yield* secrets.set("root-key", Redacted.value(old.rootKey));
+
         yield* NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: false });
       }),
     );
@@ -475,7 +492,13 @@ it.effect("a device the renewed key hasn't reached asks about its card once, the
         inTheHour,
         atAPress: asked > atFirst + inTheHour,
       },
-      { stands: "behind", looks: true, atFirst: 1, inTheHour: 0, atAPress: true },
+      {
+        stands: row.stands,
+        looks: true,
+        atFirst: row.atFirst,
+        inTheHour: 0,
+        atAPress: row.atAPress,
+      },
     );
   }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("KeysState.test"))),
 );

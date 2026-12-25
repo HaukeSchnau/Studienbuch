@@ -435,7 +435,13 @@ export function UnheardCard({
     );
   }
 
-  const until = Option.filter(reason, (each) => each === "busy" || each === "server-error").pipe(
+  // On a locked device the card opens nothing yet, and goes out once the notebook is open.
+  const why = Option.map(reason, (each) => (each === "no-match" ? "locked" : each));
+
+  const until = Option.filter(
+    why,
+    (each) => each === "busy" || each === "server-error" || each === "locked",
+  ).pipe(
     Option.match({
       onNone: () => "Das passiert von selbst, sobald dieses Gerät den Server erreicht.",
       onSome: (each) => NotebookKeys.sentence[each],

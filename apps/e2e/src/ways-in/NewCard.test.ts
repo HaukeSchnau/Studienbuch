@@ -2,6 +2,7 @@ import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
+import { Keychain } from "@stu/app/src/infra/keychain/Keychain.ts";
 import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
@@ -372,6 +373,99 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
             card: opened,
           });
         }),
+    );
+
+    // The student said offline that they have the card, and another device made the first key meanwhile.
+    // The locked phone took "opens nothing here" for the server's word, and forgot a card nobody else
+    // had: the slip never opened the notebook.
+    it.effect.each([
+      { account: "wanda", meanwhile: "nothing else happened" },
+      { account: "wido", meanwhile: "the app restarted" },
+    ])("a locked device can't open the notebook with stays there while $meanwhile", (row) =>
+      Effect.gen(function* () {
+        const { account } = row;
+        yield* AppServerTesting.student(account);
+        const offline = MutableRef.make(true);
+        const fetched = MutableRef.make(0);
+
+        const network = (body: string) => {
+          if (MutableRef.get(offline)) return "loses the call" as const;
+
+          if (body.includes("Keys.fetchSeals")) MutableRef.update(fetched, (count) => count + 1);
+
+          return "delivers" as const;
+        };
+
+        const first = yield* signedIn(account, 1, { network });
+        const code = (yield* RecoveryCode.generate).bytes;
+        yield* first.run(NotebookKeys.takeCard({ code, endsAtSaved: true, unsaved: true }));
+        yield* first.run(NotebookKeysTesting.cardSaved);
+        const tablet = yield* signedIn(account, 0);
+        yield* tablet.run(NotebookKeys.settle);
+        yield* tablet.settled;
+        const own = yield* tablet.run(NotebookKeys.replaceCard);
+        yield* tablet.run(NotebookKeysTesting.cardSaved);
+        MutableRef.set(offline, false);
+        const restarts = account === "wido";
+
+        const phone = restarts
+          ? yield* signedIn(account, 2, { keychain: yield* first.run(Keychain.Store), network })
+          : first;
+
+        // Several looks, as the app starts more than once a day.
+        for (let look = 0; look < 3; look += 1) yield* phone.run(NotebookKeys.settle);
+        const locked = (yield* phone.run(NotebookKeys.settle)).status._tag;
+        const asked = MutableRef.get(fetched);
+        yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
+        yield* phone.run(NotebookKeys.settle);
+
+        expect({
+          locked,
+          asked,
+          step: yield* cardStep(phone),
+          // The tablet's slip is the newer one, and stays until the student confirms this one again.
+          late: Option.exists(yield* phone.run(NotebookKeys.pendingCard), (card) => card.late),
+          newer: (yield* opensElsewhere(account, 4, own)).said,
+          slip: (yield* opensElsewhere(account, 3, { text: RecoveryCode.text(code) })).said,
+        }).toEqual({
+          locked: "Locked",
+          asked: 0,
+          step: "nothing",
+          late: true,
+          newer: "done",
+          slip: "done",
+        });
+      }),
+    );
+
+    it.effect("a locked device kept is a dead one once the server says so", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("wera");
+        const phone = yield* onAndOff("wera", 1);
+        yield* phone.offline(true);
+        const card = yield* signsUpByCard("wera", phone);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
+        const tablet = yield* signedIn("wera", 0);
+        const code = yield* tablet.run(NotebookKeys.typedCard(Redacted.value(card.text)));
+        yield* tablet.run(NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false }));
+        yield* tablet.settled;
+        const next = yield* tablet.run(NotebookKeys.replaceCard);
+        yield* tablet.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+        yield* tablet.settled;
+        // The new card signs in from now on, which signed the phone out.
+        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("wera", 2));
+        yield* phone.offline(false);
+        yield* phone.run(NotebookKeys.settle);
+        const before = yield* cardStep(phone);
+        yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(next.text)));
+        yield* phone.run(NotebookKeys.settle);
+
+        expect({
+          before,
+          after: yield* cardStep(phone),
+          slip: yield* opensElsewhere("wera", 3, card),
+        }).toEqual({ before: "nothing", after: "replaced", slip: closed });
+      }),
     );
 
     // The other side of it: here the server says that it retired the card.

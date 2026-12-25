@@ -847,7 +847,7 @@ const keepWithCard = Effect.fn("Account.keepWithCard")(function* (
   const drop = (publicComputer: boolean) =>
     publicComputer
       ? Effect.void
-      : NotebookKeys.dropCard(card.code).pipe(
+      : NotebookKeys.withdrawCard(card.code).pipe(
           Effect.provide(secrets),
           Effect.catchTags({
             "DeviceSecrets.SecretsUnavailable": (error) =>
