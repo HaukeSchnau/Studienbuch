@@ -3,6 +3,9 @@ import { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import type { Values } from "@stu/domain-ui/homework/HomeworkForm";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+
+import { DraftBase } from "../../ui/DraftBase.ts";
 
 // The add and edit sheet's rules: which courses it offers, when "Speichern" may run, and what an
 // edit sends. The sheet decodes its values with these before it calls a mutator, so an invalid
@@ -19,6 +22,7 @@ export const Draft = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   dueOn: Schema.optionalKey(CivilTime.PlainDate),
+  base: DraftBase.Base,
 });
 
 export type Draft = typeof Draft.Type;
@@ -48,8 +52,14 @@ export const typedSince = (submitted: Draft, now: Draft): Draft => {
     typed.dueOn = now.dueOn;
   }
 
-  return typed;
+  return { ...typed, ...DraftBase.since(submitted, now, typed) };
 };
+
+/** The homework's texts, which another device may have changed since the draft began. */
+export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
+  current === undefined
+    ? undefined
+    : { title: current.title, description: current.description ?? "" };
 
 const empty: Values = { courseId: null, title: "", description: "", dueOn: null };
 
@@ -81,7 +91,7 @@ export const values = (
   prefilled?: Prefilled,
 ): Values => ({
   ...(current === undefined ? { ...empty, ...prefilled } : fromCurrent(current)),
-  ...touched,
+  ...Struct.omit(touched, ["base"]),
 });
 
 /** The add sheet's route params, as the router passes them on. */

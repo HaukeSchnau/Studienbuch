@@ -86,11 +86,12 @@ export function MethodRow({ glyph, title, detail, onPress, busy = false }: Metho
   return onPress === undefined ? (
     <View style={styles.row}>{content}</View>
   ) : (
-    // Named by its text, title and detail: react-native-web drops a hint, and a label alone would
-    // leave the web with only the title, such as seven rows "Chrome auf Linux" in Geräte.
+    // Title and detail: with the title alone, seven rows "Chrome auf Linux" in Geräte sound the same.
+    // Without a label, TalkBack reads nothing but "busy" while the action runs (Button.tsx).
     <Press
       accessibilityRole="button"
-      accessibilityState={{ busy }}
+      accessibilityLabel={`${title}, ${detail}`}
+      aria-busy={busy}
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: pressed || busy ? 0.6 : 1 }]}

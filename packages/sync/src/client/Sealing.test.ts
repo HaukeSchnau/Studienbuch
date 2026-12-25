@@ -234,6 +234,8 @@ const staleFirst: Scripted.PushAnswer = (request) =>
       .map((command) => Protocol.Stale.make({ mutationId: command.mutationId })),
   });
 
+const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
+
 /**
  * Device A's suite, whose first `aead.seal` after `arm` waits for `release` and completes `reached`
  * when it starts waiting: a push held between reading the outbox and keeping what it sealed.
@@ -290,7 +292,7 @@ const renewedAccount = Effect.gen(function* () {
   const kept = yield* Wrapper.reendorse(statement, record1, keys2);
   const renewal = yield* Wrapper.seal(kept, keys2);
 
-  return { keys2, record2, own: { seal: renewal, records: [record1, record2] } };
+  return { keys2, record2, own: { seal: renewal, records: [record1, record2], kept: [] } };
 });
 
 /** Device A at generation 1, with its wrapper's seed, and its own seal as `served` returns it. */
@@ -433,14 +435,19 @@ describe("Seal", () => {
             b,
           );
 
+        const seen = Effect.all(
+          {
+            titles: Effect.map(notes, (rows) => rows.map((note) => note.title)),
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
+
         yield* pull([row], 1, true);
-        expect(yield* Effect.provide(notes, b), driver).toEqual([]);
+        expect(yield* seen, driver).toEqual({ titles: [], unopened: true });
 
         yield* pull([{ ...box, version: 2 }], 2, false);
-        expect(
-          (yield* Effect.provide(notes, b)).map((note) => note.title),
-          driver,
-        ).toEqual(["Geheimnis 4711"]);
+        expect(yield* seen, driver).toEqual({ titles: ["Geheimnis 4711"], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -479,15 +486,20 @@ describe("Seal", () => {
 
         expect(yield* Effect.provide(notes, b), driver).toEqual([]);
 
-        const parked = yield* Effect.provide(
-          Effect.flatMap(
-            SqlClient.SqlClient,
-            (sql) => sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
-          ),
-          b,
-        );
+        const parked = yield* Effect.all(
+          {
+            rows: Effect.flatMap(
+              SqlClient.SqlClient,
+              (sql) =>
+                sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
+            ),
+            // It waits for an update of the app, not for a key.
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
 
-        expect(parked, driver).toEqual([{ id: "n1" }]);
+        expect(parked, driver).toEqual({ rows: [{ id: "n1" }], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -679,7 +691,10 @@ describe("Seal", () => {
                 yield* replicate(server.remote);
 
                 // The rename waits, unsent: its rows are gone until a run gives them, and the
-                // other device's tick shows.
+                // other device's tick shows. The status says so, as every later command waits too.
+                expect((yield* (yield* SyncClient.Service).status.get).held, at).toEqual(
+                  Option.some("no-verdict"),
+                );
                 expect(
                   server.pushes.map((request) =>
                     Option.map(sealOf(request), (seal) => seal.writes.length),
@@ -735,6 +750,103 @@ describe("Seal", () => {
         }).pipe(Effect.provide(database)),
       { concurrency: 1, discard: true },
     ),
+  );
+
+  // The other device takes its tick back. With the space's key the rename goes out in that round. Under
+  // an epoch whose key hasn't arrived it waits for the key, which is no longer this build's doing.
+  it.effect.each([
+    {
+      what: "it goes out",
+      keyEpoch: 0,
+      pushes: 2,
+      answer: Scripted.applyAll,
+      waitsFor: Option.none(),
+    },
+    { what: "the connection drops", keyEpoch: 0, pushes: 2, answer: lost, waitsFor: Option.none() },
+    {
+      what: "it waits for a key",
+      keyEpoch: 1,
+      pushes: 1,
+      answer: lost,
+      waitsFor: Option.some("key-missing"),
+    },
+  ])(
+    "a stopped command that runs again on newer rows stops nothing: $what",
+    ({ keyEpoch, pushes, answer, waitsFor }) =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.provide(
+              established.pipe(Effect.andThen(rename("n1", "Mathe neu"))),
+              engine("a"),
+            ),
+          );
+
+          yield* Effect.scoped(
+            Effect.provide(
+              Effect.gen(function* () {
+                const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+                if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+                const page = Effect.fnUntraced(function* (
+                  json: string,
+                  version: number,
+                  epoch: number,
+                ) {
+                  const row = yield* SealedRow.seal(
+                    { space: "nb-lena", id: "n1", table: "Note", json },
+                    Devices.actor,
+                    0,
+                    key.value,
+                  );
+
+                  return Scripted.page({
+                    spaces: notebook(version, epoch),
+                    patches: [
+                      {
+                        space: "nb-lena",
+                        reset: false,
+                        to: version,
+                        ops: [yield* rowOp("n1", row, version)],
+                      },
+                    ],
+                    lastMutationId: 1,
+                  });
+                });
+
+                const held = Effect.map(
+                  Effect.flatMap(SyncClient.Service, (sync) => sync.status.get),
+                  (status) => status.held,
+                );
+
+                const ticked = yield* page('{"done":true,"title":"Mathe"}', 2, 0);
+                const open = yield* page('{"title":"Mathe"}', 3, keyEpoch);
+                const idle = Scripted.page({ spaces: notebook(4, keyEpoch), lastMutationId: 2 });
+
+                const server = Scripted.scripted({
+                  push: [staleFirst, answer],
+                  pull: [
+                    ticked,
+                    Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+                    open,
+                    idle,
+                    idle,
+                  ],
+                });
+
+                yield* replicate(server.remote);
+                expect(yield* held, driver).toEqual(Option.some("no-verdict"));
+
+                yield* Effect.ignore(replicate(server.remote));
+                expect(server.pushes, driver).toHaveLength(pushes);
+                expect(yield* held, driver).toEqual(waitsFor);
+              }),
+              buggyEngine(buggyRenames.run),
+            ),
+          );
+        }).pipe(Effect.provide(Devices.database(driver))),
+      ),
   );
 
   it.effect("pins whose ids another device's rows took go out without rows, refused", () =>
@@ -1193,7 +1305,11 @@ describe("Seal", () => {
                 driver,
               ).toHaveLength(1);
 
-              served = Option.some({ seal: renewal, records: [record1, record2] });
+              served = Option.some({
+                seal: renewal,
+                records: [record1, record2],
+                kept: [{ generation: 2, operation: { renewal: "to generation 2" } }],
+              });
 
               yield* replicate(
                 Scripted.scripted({ pull: [Scripted.page({ spaces: notebook(1, 1) })] }).remote,
@@ -1203,6 +1319,33 @@ describe("Seal", () => {
                 { space: "nb-lena", id: "n1", title: "Erneuert", done: null },
               ]);
               expect(yield* behind, driver).toBe(false);
+
+              // The renewal came with the seal. The next one the server hands out is asked for once,
+              // and again after a start the server didn't answer.
+              const sync = yield* SyncClient.Service;
+              const picked = yield* sync.toResend(1);
+
+              const serve = (generation: number) =>
+                Effect.sync(() => {
+                  served = Option.map(served, (own) => ({
+                    ...own,
+                    kept: [{ generation, operation: { renewal: `to generation ${generation}` } }],
+                  }));
+                });
+
+              const answer = served;
+              served = Option.none();
+              yield* sync.keepServed;
+              served = answer;
+              yield* serve(3);
+              yield* sync.keepServed;
+              yield* serve(4);
+              yield* sync.keepServed;
+
+              expect(
+                [picked, yield* sync.toResend(1)].map((all) => all.map((each) => each.generation)),
+                driver,
+              ).toEqual([[2], [2, 3]]);
             }),
             a,
           );
@@ -1340,8 +1483,6 @@ describe("Seal", () => {
             yield* Devices.space("nb-lena", "notebook", "owner");
             yield* create("n1", "Mathe");
 
-            const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
-
             const server = Scripted.scripted({
               push: [lost, Scripted.applyAll],
               pull: [Scripted.page({ spaces: notebook(1, 0), lastMutationId: 1 })],
@@ -1365,7 +1506,6 @@ describe("Seal", () => {
     onEachDriver((driver) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
         const server = Scripted.scripted({
           push: [lost, Scripted.applyAll],
@@ -1578,8 +1718,7 @@ describe("Seal", () => {
             expect(server.pushes, driver).toEqual([]);
             expect(yield* held, driver).toEqual(Option.some("old-epoch"));
 
-            // The round that brings epoch 1 back pushes before it pulls; the next one sends.
-            yield* replicate(server.remote);
+            // The round that brings epoch 1 back sends too.
             expect(yield* replicate(server.remote), driver).toBe("idle");
             expect(server.pushes, driver).toHaveLength(1);
 
@@ -1642,12 +1781,13 @@ describe("Seal", () => {
             yield* replicate(server.remote);
 
             // As `NotebookKeys.renew` does once the server took the renewal.
-            const boxes = yield* sync.rekey(keys1, record1);
+            const renewal = yield* sync.renewal(keys1, record1);
 
-            if (Option.isNone(boxes)) return yield* Effect.die("No boxes");
-            yield* sync.opened(boxes.value, keys1, record1);
+            if (Option.isNone(renewal)) return yield* Effect.die("No boxes");
+            const { boxes } = renewal.value;
+            yield* sync.opened(boxes, keys1, record1);
             yield* sync.unlock(keys1, [record0, record1]);
-            const [box1] = boxes.value;
+            const [box1] = boxes;
 
             if (box1 === undefined) return yield* Effect.die("No box");
             renewed = Option.some(box1);
@@ -1715,6 +1855,8 @@ describe("Seal", () => {
 
         yield* Effect.provide(
           Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
             yield* Devices.space("nb-lena", "notebook", "owner");
 
             const listing = (to: number, box: SpaceKey.KeyBox, reset: boolean) =>
@@ -1758,6 +1900,7 @@ describe("Seal", () => {
             yield* create("n2", "Danach");
             const afterCut = yield* replicate(server.remote);
             const pushedBefore = server.pushes.length;
+            const waitsFor = yield* held;
 
             // The server lists the device's box again, and n2 goes in the same round.
             const relisted = yield* replicate(server.remote);
@@ -1766,7 +1909,9 @@ describe("Seal", () => {
               {
                 afterCut,
                 pushedBefore,
+                waitsFor,
                 relisted,
+                waitsStill: yield* held,
                 pushes: server.pushes.length,
                 sealedUnder: Option.isSome(
                   yield* openPushed(server.pushes[1]?.commands ?? [], "n2", epoch1),
@@ -1776,7 +1921,9 @@ describe("Seal", () => {
             ).toEqual({
               afterCut: "retry",
               pushedBefore: 1,
+              waitsFor: Option.some("key-missing"),
               relisted: "idle",
+              waitsStill: Option.none(),
               pushes: 2,
               sealedUnder: true,
             });
@@ -1931,6 +2078,10 @@ describe("Seal", () => {
 
             // One round: the pull brings the snapshot the note waits for, and the push follows.
             yield* replicate(server.remote);
+            // Waiting for a snapshot is an ordinary round, so the student reads nothing.
+            expect((yield* (yield* SyncClient.Service).status.get).held, driver).toEqual(
+              Option.none(),
+            );
 
             expect(
               server.pushes.map((request) =>
@@ -2337,8 +2488,6 @@ describe("Seal", () => {
               yield* Devices.space("nb-lena", "notebook", "owner");
               yield* create("n1", "Mathe");
               yield* create("n2", "Deutsch");
-
-              const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
               const restored: Scripted.PushAnswer = () =>
                 Effect.fail(

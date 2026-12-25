@@ -268,8 +268,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
           const controlLeft = yield* SchoolWipe.count(control);
           const reset = yield* checkpoint(school);
 
-          // A daytime run creates no course, so it publishes no timetable and leaves every choice.
-          const daytime = yield* runOn(school, withoutMondayDe, 5, false);
+          // Until a night offers the courses again, a daytime run offers no outing either: a
+          // Kurswahl keeps only what is offered, so the outing alone would take every other course.
+          const daytime = yield* runOn(school, withOuting, 5, false);
 
           // The second snapshot lacks Monday's DE lesson and the outing. Without the wipe both stay
           // published, and the outing's course stays in the checkpoint, which publishes it again.
@@ -299,8 +300,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolWipe on PostgreSQL 18", () =>
             left: {},
             // The import's store forgot every read of the school, and none of the other's.
             reads: { school: 0, control: controlReads },
-            // The checkpoint keeps only its courses, which publish with a fresh offering alone.
-            reset: { revision: 1, kept: ["courses"], pending: "[]", kurswahl: "[]" },
+            // The checkpoint keeps only its courses and which group's lessons each holds. A course
+            // publishes with a fresh offering alone.
+            reset: { revision: 1, kept: ["courses", "filings"], pending: "[]", kurswahl: "[]" },
             daytime: ["Published", { written: 0, removed: 0 }, { written: 0, removed: 0 }],
             fresh: "Published",
             after: { lesson: false, outing: false },

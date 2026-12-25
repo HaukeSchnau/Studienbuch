@@ -41,6 +41,9 @@ export function SiteFooter() {
           <li>
             <a href="/datenformate">Datenformate</a>
           </li>
+          <li>
+            <a href="/barrierefreiheit">Barrierefreiheit</a>
+          </li>
         </ul>
       </nav>
     </footer>

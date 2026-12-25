@@ -75,7 +75,7 @@ export function RemoveLink({
     <Press
       accessibilityRole="button"
       accessibilityLabel={`${row.title} entfernen`}
-      accessibilityState={{ busy }}
+      aria-busy={busy}
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.target, { opacity: pressed || busy ? 0.6 : 1 }]}
@@ -133,33 +133,53 @@ export type Refusal = Data.TaggedEnum<{
 
 export const Refusal = Data.taggedEnum<Refusal>();
 
-/** How a failed removal reads; a fresh sign-in shows its own step instead. */
-export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
+/** The list the student decided on is out of date. */
+export const changed = Refusal.Changed({
+  text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
+});
+
+/**
+ * How a failed removal reads; a fresh sign-in shows its own step instead. `takesNew`: whether the
+ * server takes a new passkey or card now (`WaysInState.takesNew`).
+ */
+export const refusalOf = (cause: Cause.Cause<unknown>, takesNew: boolean): Refusal => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
 
   if (isNotFresh(error)) return Refusal.NotFresh();
 
   if (isChanged(error) || (isProblem(error) && error.reason === "stale")) {
-    return Refusal.Changed({
-      text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
-    });
+    return changed;
   }
 
-  if (isUnreachable(error)) {
+  if (isUnreachable(error) && error.why === "offline") {
     return Refusal.Lost({ text: "Ob es geklappt hat, siehst du, wenn du wieder online bist." });
   }
 
   return Refusal.Said({
     text: isLastWayIn(error)
-      ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+      ? takesNew
+        ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+        : "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du. Einen neuen kannst du erstellen, sobald du hier fertig bist."
       : isSignedOut(error)
         ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
         : isDemoAccount(error)
           ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
           : isProblem(error)
             ? NotebookKeys.sentence[error.reason]
-            : "Das hat nicht geklappt. Versuch es noch einmal.",
+            : isUnreachable(error)
+              ? NotebookKeys.sentence[error.why]
+              : "Das hat nicht geklappt. Versuch es noch einmal.",
   });
+};
+
+/** Why the list of ways in doesn't show. */
+export const unlistedText = (cause: Cause.Cause<unknown>) => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  const why = isUnreachable(error) ? error.why : isProblem(error) ? error.reason : "offline";
+
+  return why === "busy" || why === "server-error"
+    ? NotebookKeys.sentence[why]
+    : "Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.";
 };
 
 const styles = StyleSheet.create({

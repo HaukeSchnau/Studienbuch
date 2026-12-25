@@ -23,7 +23,7 @@ import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
-import type { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
@@ -96,7 +96,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
       <View style={styles.actions}>
-        <SignOutButton />
+        <SignOutButton offerRefusals />
         <DeleteAccountButton />
       </View>
     </HeroScreen>
@@ -259,11 +259,14 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
         ? { title, detail: "Gesperrt", attention: true }
         : { title, detail: "Nicht geprüft" },
     onSuccess: ({ value }) =>
-      value.secured
+      value.securedBy === "card-or-passkey"
         ? { title, detail: "Abgesichert, auch ohne dieses Gerät" }
         : {
             title: "Notizbuch nicht abgesichert",
-            detail: "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
+            detail:
+              value.securedBy === "devices"
+                ? NotebookKeys.onlyDevicesOpen
+                : "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
             attention: true,
           },
   });

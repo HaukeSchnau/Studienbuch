@@ -13,14 +13,12 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
-import { RemoveLink, WayRow, refusalOf } from "./WaysInUi.tsx";
+import { RemoveLink, WayRow, refusalOf, unlistedText } from "./WaysInUi.tsx";
 
-/**
- * The removal waiting for a fresh sign-in, and what the last one said, in this screen's memory
- * only.
- */
+/** The removal waiting for a fresh sign-in, and what the last one said. */
 export function useSectionsState() {
   const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState(Option.none<string>());
@@ -43,20 +41,36 @@ const question = (row: WaysIn.Passkey | WaysIn.Card) =>
  * "Entfernen" opens the review step; a passkey's or the card's asks once and removes it with a
  * renewal of the key, which only a device whose notebook is open can make.
  */
-export function WaysInSections({ accountId }: { readonly accountId: string }) {
+export function WaysInSections({
+  accountId,
+  opened,
+  asksAbove,
+  onCard,
+}: {
+  readonly accountId: string;
+  readonly opened: ReturnType<typeof useOpenedBefore>;
+  /** The page speaks about the passkey above (`LinkPasskey`), so the list doesn't ask as well. */
+  readonly asksAbove: boolean;
+  /**
+   * "Notfallkarte erstellen", which the question offers when nothing else would open the notebook.
+   * None while the server takes no card.
+   */
+  readonly onCard: (() => void) | undefined;
+}) {
   const router = useRouter();
   const { color } = Theme.useTheme();
   const confirm = useConfirm();
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
+  const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
 
   if (AsyncResult.isFailure(shown)) {
     return (
       <Card padded>
         <Text variant="subhead" style={{ color: color.danger }}>
-          Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.
+          {unlistedText(shown.cause)}
         </Text>
         <Link label="Noch einmal" onPress={readAgain} />
       </Card>
@@ -67,20 +81,26 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
   const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
+    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key);
+
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,
-      paragraphs: question(row),
+      paragraphs: [...question(row), ...warning.paragraphs],
       proceed: "Entfernen",
+      instead: warning.offerCard && onCard !== undefined ? "Notfallkarte erstellen" : undefined,
     });
+
+    if (answer === "instead") return onCard?.();
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
+    opened.remember(rows);
     const choice = WaysIn.chosen(rows, new Set([row.key]));
     const dropped = WaysIn.dropped(list, rows, choice);
     const exit = await remove({ list, choice, dropped, renew: true });
 
     if (Exit.isSuccess(exit)) return;
-    const refusal = refusalOf(exit.cause);
+    const refusal = refusalOf(exit.cause, onCard !== undefined);
 
     if (refusal._tag === "NotFresh") return state.setWaiting(true);
 
@@ -91,7 +111,14 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
 
   const removable = (row: WaysIn.Passkey | WaysIn.Card) =>
     devicesOnly ? null : (
-      <RemoveLink row={row} busy={removal.waiting} onPress={() => void ask(row)} />
+      <RemoveLink
+        row={row}
+        busy={removal.waiting}
+        // Not `busy` while it checks: a disabled link loses the focus the dialog returns.
+        onPress={() => {
+          if (!checking.waiting) void ask(row);
+        }}
+      />
     );
 
   return (
@@ -165,6 +192,9 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
           </Alert>
         ),
       })}
+      {asksAbove ? null : (
+        <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
+      )}
       {confirm.dialog}
     </>
   );

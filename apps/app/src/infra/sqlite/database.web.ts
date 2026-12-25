@@ -123,6 +123,9 @@ export const layer: Databases.Open = (location) =>
     }),
   );
 
+export const holds: Databases.Holds = (location) =>
+  Effect.map(Keychain.storedDatabaseKey(keyName(location)), Option.isSome);
+
 const notFound = (cause: unknown) =>
   cause instanceof DOMException && cause.name === "NotFoundError";
 

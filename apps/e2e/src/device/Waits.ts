@@ -19,6 +19,9 @@ export const ci = Effect.runSync(
 /** One step, `expect`'s default. */
 export const step = ci ? 60_000 : 15_000;
 
+/** The app asks a busy server again for about 30 seconds before it says so (`ServerCall`). */
+export const patience = 30_000 + step;
+
 /** Keeping the release for an offline start fetches all of it, so it gets two steps. */
 export const keepRelease = 2 * step;
 

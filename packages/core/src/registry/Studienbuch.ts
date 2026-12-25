@@ -33,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 18;
+export const version = 20;
 
 export const tables = [
   School.Row,
@@ -80,8 +80,12 @@ export const mutators = [
   CourseHistory.record,
   CourseHistory.remove,
   Absence.record,
+  Absence.enter,
+  Absence.settleExam,
   Absence.sign,
   Absence.unsign,
+  Absence.classTeacherSign,
+  Absence.classTeacherUnsign,
   Absence.delete,
   ExamSubjects.enterResult,
 ] as const;
@@ -113,8 +117,12 @@ const refusalAreas = {
   [CourseHistory.record.name]: "grades",
   [CourseHistory.remove.name]: "grades",
   [Absence.record.name]: "absences",
+  [Absence.enter.name]: "absences",
+  [Absence.settleExam.name]: "absences",
   [Absence.sign.name]: "absences",
   [Absence.unsign.name]: "absences",
+  [Absence.classTeacherSign.name]: "absences",
+  [Absence.classTeacherUnsign.name]: "absences",
   [Absence.delete.name]: "absences",
 } satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;
 

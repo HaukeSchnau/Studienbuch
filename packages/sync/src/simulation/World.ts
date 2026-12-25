@@ -255,7 +255,6 @@ const resetServer = Effect.gen(function* () {
     yield* ServerDatabase.create;
   } else {
     yield* sql.unsafe(`truncate ${existing.join(", ")} cascade`);
-    yield* SyncEpoch.initialize;
   }
 
   yield* Model.install;
@@ -269,8 +268,12 @@ const resetServer = Effect.gen(function* () {
 
   yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
 
-  // `gen_random_uuid` wrote the id. A seeded run needs its own, because pulls carry it.
-  yield* sql`update sync_epoch set id = ${yield* uuid}`;
+  // `gen_random_uuid` would write the id. A seeded run needs its own, because pulls carry it. The
+  // start is recorded without a mark, as by a release before the mark, so it isn't a restore.
+  yield* sql`truncate sync_epoch, restore_start`;
+  yield* sql`insert into sync_epoch (id) values (${yield* uuid})`;
+  yield* sql`insert into restore_start (epoch) values (${yield* SyncEpoch.current})`;
+  yield* SyncEpoch.start(Option.none());
 });
 
 /** Copies every table of the server into `backupSchema` in one snapshot, replacing the last copy. */
@@ -291,13 +294,13 @@ const backupServer = Effect.gen(function* () {
 }).pipe(Effect.orDie);
 
 /**
- * Puts the last backup back in place of every table and writes a new restore epoch id, as the
- * restore procedure does (ADR 0021). The copy came from one snapshot, so its foreign keys hold.
+ * Puts the last backup back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does. The copy came from one
+ * snapshot, so its foreign keys hold.
  */
 const restoreServer = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* serverTables;
-  const id = yield* uuid;
 
   yield* sql
     .withTransaction(
@@ -308,8 +311,6 @@ const restoreServer = Effect.gen(function* () {
         for (const table of tables) {
           yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
         }
-
-        yield* sql`update sync_epoch set id = ${id}`;
       }),
     )
     .pipe(
@@ -317,6 +318,7 @@ const restoreServer = Effect.gen(function* () {
       // needs and then wait for one it took. PostgreSQL ends the restore then, which starts over.
       Effect.retry({ times: 3, while: (error) => error.reason._tag === "DeadlockError" }),
     );
+  yield* SyncEpoch.start(Option.none());
 }).pipe(Effect.orDie);
 
 /** The school, its courses, the two notebooks and their owners, as admission would leave them. */
@@ -747,6 +749,29 @@ export const make = Effect.gen(function* () {
   // When the server first started on its last restored backup, as `prepare` records it.
   let restoredAt = Option.none<number>();
 
+  // The account's lock, as the server's `AccountLock.hold` takes it: shared for a push, exclusive
+  // for a renewal. So a renewal sees every key epoch a push under way opens.
+  const hold = Effect.fnUntraced(function* (account: string, mode: "share" | "update") {
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* mode === "update"
+      ? sql`select pg_advisory_xact_lock(hashtextextended(${account}, 0))`
+      : sql`select pg_advisory_xact_lock_shared(hashtextextended(${account}, 0))`;
+  });
+
+  const database = yield* SqlClient.SqlClient;
+
+  const accounts = Layer.succeed(
+    Ports.Accounts,
+    Ports.Accounts.of({
+      hold: (account) =>
+        hold(account, "share").pipe(
+          Effect.as(true),
+          Effect.provideService(SqlClient.SqlClient, database),
+        ),
+    }),
+  );
+
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
     Ports.AccountKeys.of({
@@ -764,7 +789,7 @@ export const make = Effect.gen(function* () {
           Layer.succeed(Ports.SessionResolver)(sessions.resolver),
           Fixture.crypto,
           accountKeys,
-          Fixture.accounts,
+          accounts,
           NobleCrypto.layer("server"),
           Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),
@@ -844,7 +869,7 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
-  /** Whether a space is below an epoch a renewal the server keeps opened (`KeyStore.belowKept`). */
+  /** Whether a space is below an epoch a renewal had opened (`KeyStore.belowResent`). */
   const belowKept = Effect.fnUntraced(
     function* (account: Account) {
       const sql = yield* SqlClient.SqlClient;
@@ -932,7 +957,6 @@ export const make = Effect.gen(function* () {
   );
 
   const scope = yield* Effect.scope;
-  const database = yield* SqlClient.SqlClient;
   // PGlite delivers a commit's pokes with the commit.
   const concurrent = database.driver !== "pglite";
 
@@ -1061,10 +1085,16 @@ export const make = Effect.gen(function* () {
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
+              yield* hold(account, "update");
               const { epochs } = yield* Rekey.lock(account);
 
               if (!(yield* listsBasis(account, renewal.basis))) return false;
               yield* Rekey.open(account, epochs, renewal.boxes, next.record);
+              // Before the lock goes, as the server's own transaction writes them.
+              chains.set(account, [...(chains.get(account) ?? []), next.record]);
+
+              if (yield* belowKept(account)) due.add(account);
+              else due.delete(account);
 
               return true;
             }),
@@ -1074,12 +1104,8 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }), Effect.orDie);
 
       if (!took) return "stale" satisfies Renewed;
-      chains.set(account, [...(chains.get(account) ?? []), next.record]);
       keys.set(account, next.keys);
       made.set(madeId(next.record), next.keys);
-
-      if (yield* belowKept(account)) due.add(account);
-      else due.delete(account);
 
       return yield* keep(account, { record: next.record, ...renewal });
     }),
@@ -1110,12 +1136,13 @@ export const make = Effect.gen(function* () {
 
         const { operation, recordKeys } = judged;
         const { record } = operation;
-        const chain = chains.get(account) ?? [];
 
-        const left = yield* Effect.provide(
+        yield* Effect.provide(
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
+                yield* hold(account, "update");
+
                 const { epochs, unopened } = yield* Rekey.lock(
                   account,
                   operation.boxes.map((box) => box.space),
@@ -1143,20 +1170,20 @@ export const make = Effect.gen(function* () {
                 }
 
                 if (boxes.length > 0) yield* Rekey.open(account, opening, boxes, record);
+                chains.set(account, [...(chains.get(account) ?? []), record]);
 
-                return [...epochs.keys()].filter((space) => !opening.has(space)).length;
+                const left = [...epochs.keys()].some((space) => !opening.has(space));
+
+                if (left || (yield* belowKept(account))) due.add(account);
+                else due.delete(account);
               }),
             ),
           ),
           server,
         ).pipe(Effect.orDie);
 
-        chains.set(account, [...chain, record]);
         keys.set(account, recordKeys);
         yield* keep(account, operation);
-
-        if (left > 0 || (yield* belowKept(account))) due.add(account);
-        else due.delete(account);
 
         answers.push(due.has(account) ? "taken, a renewal is due" : "taken");
       }

@@ -194,7 +194,7 @@
   }
 
   /* From here they stand side by side, the course page lower and tucked behind the Übersicht's
-     edge, where only its card margins and art are covered, never its sign button. */
+     edge. */
   .phone-course {
     --phone-zoom: 0.54;
     top: 110px;
@@ -848,20 +848,21 @@
   }
 }
 
-/* The sync status line inside the homework card, in the card's own colours. */
+/* The page's blue ring would vanish on homework's blue, and outside the box the next row covers it. */
+.feature-offline-preview :focus-visible {
+  outline-color: #ffffff;
+  outline-offset: -3px;
+}
+
+/* The sync status line on homework's blue, which only white reads on. */
 .signal {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--color-warning);
+  color: #ffffff;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 20px;
-  transition: color 300ms ease;
-}
-
-.signal[data-signal="synced"] {
-  color: var(--color-accent);
 }
 
 .signal-icon {
@@ -1117,7 +1118,7 @@
   position: relative;
   justify-self: center;
   width: min(100%, 320px);
-  height: 250px;
+  height: 284px;
 }
 
 /* Always paper, in dark mode too: it is an object, not a surface of the page. */
@@ -1220,10 +1221,6 @@
     grid-template-columns: minmax(0, 1fr) 340px;
     align-items: center;
     padding: 64px;
-  }
-
-  .slips {
-    height: 280px;
   }
 }
 

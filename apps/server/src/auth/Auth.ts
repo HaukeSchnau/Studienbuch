@@ -104,6 +104,11 @@ export interface KeySteps {
     readonly card: boolean;
     readonly passkey: boolean;
   }>;
+  /** A device replaced its session `from` with `to`, both live, and keeps the links it made. */
+  readonly sessionReplaced: (
+    account: string,
+    sessions: { readonly from: string; readonly to: string },
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 }
 
 export interface Callbacks {
@@ -150,6 +155,8 @@ export interface Callbacks {
     session: { readonly userId: string; readonly token: string },
     way: Lockouts.Way,
   ) => Promise<void>;
+  /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
+  readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -312,6 +319,17 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         if (closedRoutes.has(context.path)) {
           // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
           return Promise.reject(new APIError("NOT_FOUND"));
+        }
+
+        // Before Better Auth deletes the session, whose links the replacing one takes over.
+        if (context.path === "/sign-out") {
+          const { replacedBy } = Option.getOrElse(decodeSignOut(context.body), () => ({
+            replacedBy: undefined,
+          }));
+
+          return replacedBy === undefined
+            ? Promise.resolve()
+            : callbacks.signingOut(context.headers, replacedBy);
         }
 
         // Every tester and App Review share a demo account, so none of them may change its
@@ -541,13 +559,36 @@ export class ForeignRpId extends Schema.TaggedError<
 >()("Auth.ForeignRpId", { rpId: Schema.String, host: Schema.String }) {}
 
 /**
- * A session check got no answer from Better Auth within its deadline, such as behind a lock on the
- * session table. A defect, as Better Auth's rejected promise is.
+ * A session check got no answer from Better Auth: its deadline passed, or its database gave none,
+ * such as behind a lock on the session table or while both connections of its pool wait. A defect,
+ * as Better Auth's rejected promise is, which a call answers with `Busy.TryAgain`.
  */
 export class SessionCheckTimedOut extends Schema.TaggedError<
   SessionCheckTimedOut,
   { readonly brand: unique symbol }
 >()("Auth.SessionCheckTimedOut", {}) {}
+
+/** Better Auth's database gave up on a lock, a statement or a deadlock. */
+const gaveUp = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({ code: Schema.Literals(["55P03", "57014", "40P01"]) }),
+  }),
+);
+
+/** No connection of Better Auth's pool came free in time, in `pg-pool`'s own words. */
+const noConnection = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({
+      message: Schema.Literals([
+        "timeout exceeded when trying to connect",
+        "Connection terminated due to connection timeout",
+      ]),
+    }),
+  }),
+);
+
+/** Better Auth renewed the session just as something else deleted it. */
+const isGone = Schema.is(Schema.Struct({ statusCode: Schema.Literal(401) }));
 
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
@@ -583,6 +624,7 @@ const codeMail = (to: string, code: string): Mail.Message => ({
 const Address = Schema.Struct({ email: Accounts.Address });
 
 const decodeAddress = Schema.decodeUnknownOption(Address);
+const decodeSignOut = Schema.decodeUnknownOption(Accounts.SignOut);
 
 const text = new TextEncoder();
 
@@ -1153,6 +1195,17 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const sessionOf: Requests.Session = (headers) => auth.api.getSession({ headers });
 
   // Reads the session without renewing it, which only the device's own requests may.
+  // Typed by hand: `signingOut` below reads it, which would make the type of `auth` circular.
+  /** The session of the bearer token in `headers`, while it lives. */
+  const liveSession = (
+    headers: Headers | undefined,
+  ): Promise<{ readonly id: string; readonly userId: string } | null> =>
+    headers === undefined
+      ? Promise.resolve(null)
+      : auth.api
+          .getSession({ headers, query: { disableRefresh: true } })
+          .then((found) => found?.session ?? null);
+
   const demoSession: Callbacks["isDemo"] = (headers) =>
     headers === undefined
       ? Promise.resolve(false)
@@ -1227,6 +1280,24 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
               ),
         ),
+      signingOut: (headers, replacedBy) =>
+        Promise.all([
+          liveSession(headers),
+          liveSession(new globalThis.Headers({ authorization: `Bearer ${replacedBy}` })),
+        ]).then(([old, next]) =>
+          old === null || next === null || old.userId !== next.userId || old.id === next.id
+            ? undefined
+            : run(
+                keys
+                  .sessionReplaced(old.userId, { from: old.id, to: next.id })
+                  // The sign-out fails with it, so the old session lives on and keeps its links.
+                  .pipe(
+                    Effect.tapCause((cause) =>
+                      Effect.logWarning("A replaced session's links didn't move", cause),
+                    ),
+                  ),
+              ),
+        ),
       passwordChanged: (account) => run(keys.removed(account)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
@@ -1268,8 +1339,16 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const lookUp = Effect.fn("Auth.resolve")(
     function* (headers: Headers.Headers, query?: { readonly disableRefresh: true }) {
       const found = Option.fromNullishOr(
-        yield* Effect.promise(() =>
+        yield* Effect.tryPromise(() =>
           auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+        ).pipe(
+          Effect.catch(({ cause }) =>
+            isGone(cause)
+              ? Effect.succeed(null)
+              : Effect.die(
+                  gaveUp(cause) || noConnection(cause) ? SessionCheckTimedOut.make({}) : cause,
+                ),
+          ),
         ),
       );
 

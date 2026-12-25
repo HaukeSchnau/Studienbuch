@@ -6,13 +6,14 @@
  */
 import { WebUntisClient } from "@schnau/webuntis-api";
 import type { TimetableEntry, TimetableEntryDay } from "@schnau/webuntis-api/schemas";
-import { CivilTime, CourseOffering, type Lesson, SchoolYear } from "@stu/core";
+import { CivilTime, type Course, CourseOffering, type Lesson, SchoolYear } from "@stu/core";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
+import { CourseFiling } from "./CourseFiling.ts";
 import { CourseKey } from "./CourseKey.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { Plan } from "./Plan.ts";
@@ -92,13 +93,40 @@ const idsFor = (
     return id === undefined ? [] : [toId(id)];
   });
 
-const changeKind = (entry: TimetableEntry, status: Lesson.Status) => {
-  if (status === "Cancelled") return "Cancelled";
+/**
+ * What changed about a lesson, with the school's text. A teacher who is gone makes a substitution
+ * only when somebody takes over, which only the entry can tell: a lesson drops a substitute whom the
+ * directory lacks.
+ */
+const changeOf = (
+  profile: SchoolProfile.SchoolProfile,
+  entry: TimetableEntry,
+  status: Lesson.Status,
+): Pick<NonNullable<SchoolImport.ImportedLesson["change"]>, "kind" | "text"> => {
+  const text = entry.substitutionText ?? undefined;
 
-  if (WebUntisEntry.names(entry, "TEACHER").removed.length > 0) return "Substitution";
+  if (status === "Cancelled") return { kind: "Cancelled", text };
 
-  return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
+  const phrase = Option.getOrUndefined(SchoolProfile.stockPhrase(profile, text ?? ""));
+
+  if (phrase === "Freisetzung") return { kind: "Released", text };
+
+  const teachers = WebUntisEntry.names(entry, "TEACHER");
+
+  if (teachers.removed.length > 0) {
+    if (teachers.current.length > 0) return { kind: "Substitution", text };
+
+    // The word would promise somebody whom the plan doesn't name.
+    return { kind: "Other", text: phrase === "Vertretung" ? undefined : text };
+  }
+
+  const isMoved = WebUntisEntry.names(entry, "ROOM").removed.length > 0;
+
+  return { kind: isMoved ? "RoomChange" : "Other", text };
 };
+
+/** A course's name by its entries' subject. */
+const nameOf = (subject: Option.Option<string>) => Option.getOrElse(subject, () => "?");
 
 const union = (lists: ReadonlyArray<ReadonlyArray<string>>) => Arr.dedupe(lists.flat()).toSorted();
 
@@ -106,6 +134,8 @@ const union = (lists: ReadonlyArray<ReadonlyArray<string>>) => Arr.dedupe(lists.
 interface Seen {
   readonly entry: TimetableEntry;
   readonly date: string;
+  /** Its ISO week. */
+  readonly week: string;
   readonly ids: ReadonlyArray<number>;
   readonly start: number;
   readonly end: number;
@@ -240,26 +270,11 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const teacherId = (id: number) => ImportIds.teacher(school, id);
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
+      const offeredTerms = new Set<string>(previous.offerings.map(({ termId }) => termId));
 
-      // The course with a subject an earlier run filed each entry under, which an outing keeps.
-      const lessonCourses = new Map(previous.lessons.map(({ id, courseId }) => [id, courseId]));
-
-      const subjectCourses = new Set(
-        previous.courses.flatMap(({ id, subjectId }) => (subjectId === undefined ? [] : [id])),
-      );
-
-      const filedUnder = new Map(
-        previous.links.flatMap(({ id, refs }) => {
-          const courseId = lessonCourses.get(id);
-
-          return courseId === undefined || !subjectCourses.has(courseId)
-            ? []
-            : refs.flatMap((ref) =>
-                ref._tag === "Entry"
-                  ? [[`${ref.date} ${ref.ids.join("+")}`, courseId] as const]
-                  : [],
-              );
-        }),
+      const before = CourseFiling.before(
+        previous,
+        terms.map(({ id }) => id),
       );
 
       const courses = new Map<string, typeof SchoolImport.ImportedCourse.Type>();
@@ -276,36 +291,10 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       const termOf = (date: string) => terms.find((term) => term.start <= date && date <= term.end);
 
-      /**
-       * The course of `key` for an entry of a class's view, or none when only the nightly run may
-       * create it, or when the entry names a subject the directory lacks, whose name could be
-       * anything. A course its classes join is required for them; any other is a choice of its own.
-       */
-      const courseOf = (
-        date: string,
-        subject: Option.Option<string>,
-        key: string,
-        taughtTo: ReadonlyArray<string>,
-        kind: SchoolProfile.EntryKind,
-      ) => {
-        const subjectId = Option.isSome(subject) ? subjectIds.get(subject.value) : undefined;
-
-        if (Option.isSome(subject) && subjectId === undefined) return Option.none();
-
-        const name = Option.getOrElse(subject, () => "?");
-        const id = ImportIds.course(school, yearId, key);
-
-        if (!nightly && !knownCourses.has(id)) return Option.none();
-
-        courses.set(id, {
-          id,
-          name,
-          subjectId: subjectId === undefined ? undefined : ImportIds.subject(school, subjectId),
-        });
-
-        // The classes it is taught to whose views a run reads, so which of their views answered
-        // can't change where it is read from or who it is offered to.
-        const read = taughtTo.flatMap((group) => {
+      // The classes an entry is taught to whose views a run reads, so which of their views answered
+      // can't change where its course is read from or who it is offered to.
+      const readOf = (taughtTo: ReadonlyArray<string>) =>
+        taughtTo.flatMap((group) => {
           const classId = classIdsByName.get(group);
           const gradeLevel = gradeLevelOf(group);
 
@@ -314,14 +303,43 @@ export const layer = Layer.effect(SchoolImport.Service)(
             : [{ group, classId, gradeLevel: gradeLevel.value }];
         });
 
+      const idOf = (key: string) => ImportIds.course(school, yearId, key);
+
+      /**
+       * Names the course `id` and offers it, required where its classes join it, else as a choice
+       * of its own. False for a subject the directory lacks, whose name could be anything, and for a
+       * new course by day, unless it is an event or an outing, which may be today.
+       */
+      const nameCourse = (
+        id: Course.Id,
+        { date, subject, taughtTo, kind }: Pick<Seen, "date" | "subject" | "taughtTo" | "kind">,
+      ) => {
+        const subjectId = Option.isSome(subject) ? subjectIds.get(subject.value) : undefined;
+
+        if (Option.isSome(subject) && subjectId === undefined) return false;
+
+        const term = termOf(date);
+
+        // A Kurswahl keeps only what its term offers, so an event never comes before the courses.
+        const offers =
+          nightly || (kind !== "Own" && term !== undefined && offeredTerms.has(term.id));
+
+        if (!offers && !knownCourses.has(id)) return false;
+
+        courses.set(id, {
+          id,
+          name: nameOf(subject),
+          subjectId: subjectId === undefined ? undefined : ImportIds.subject(school, subjectId),
+        });
+
+        const read = readOf(taughtTo);
+
         courseClasses.set(
           id,
           new Set([...(courseClasses.get(id) ?? []), ...read.map((each) => each.classId)]),
         );
 
-        const term = termOf(date);
-
-        if (nightly && term !== undefined) {
+        if (offers && term !== undefined) {
           const offeringId = CourseOffering.idFor(id, term.id);
 
           // An offering can't name classes for one grade only, so a course of a class and a whole
@@ -347,7 +365,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           }
         }
 
-        return Option.some(id);
+        return true;
       };
 
       const unattributedEntry = (date: string, ids: ReadonlyArray<number>) => {
@@ -364,7 +382,12 @@ export const layer = Layer.effect(SchoolImport.Service)(
        * Keeps the entry of `group`'s view until every week is read, since which course it is of
        * depends on the others, or says the read can't count as complete.
        */
-      const observe = (day: TimetableEntryDay, group: string, entry: TimetableEntry): boolean => {
+      const observe = (
+        week: string,
+        day: TimetableEntryDay,
+        group: string,
+        entry: TimetableEntry,
+      ): boolean => {
         const date = day.date.slice(0, 10);
         const ids = WebUntisEntry.ids(entry);
         const start = WebUntisEntry.timeOfDay(entry.duration.start);
@@ -388,6 +411,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           seen.push({
             entry,
             date,
+            week,
             ids,
             start: start.value,
             end: end.value,
@@ -401,66 +425,41 @@ export const layer = Layer.effect(SchoolImport.Service)(
         return true;
       };
 
-      /** Adds the row of an entry `seen` holds to the lesson of its course in its slot. */
-      const addRow = (
-        seenEntry: Seen,
-        keyOf: (each: Seen, date?: string) => string,
-        ownCourse: (outing: Omit<CourseKey.Taught, "key">) => Option.Option<Seen & { key: string }>,
-      ) => {
-        const { entry, date, ids, start, end, subject, taughtTo, teachers, kind } = seenEntry;
-        const apart = () => courseOf(date, subject, keyOf(seenEntry, date), taughtTo, kind);
+      /** Adds the row of an entry `seen` holds to the lesson of each course of `into` in its slot. */
+      const addRow = ({ entry, date, ids, start, end }: Seen, into: ReadonlyArray<Course.Id>) => {
+        if (into.length === 0) return unattributedEntry(date, ids);
 
-        // An outing is a lesson of its teacher's course when the import can tell which one, and
-        // stays where a run filed it once that course's own lessons have left the window.
-        const course =
-          kind === "Outing"
-            ? Option.match(ownCourse({ date, teachers, taughtTo }), {
-                onSome: (of) => courseOf(date, of.subject, of.key, of.taughtTo, of.kind),
-                onNone: () =>
-                  Option.orElse(
-                    Option.fromUndefinedOr(filedUnder.get(`${date} ${ids.join("+")}`)),
-                    apart,
-                  ),
-              })
-            : apart();
-
-        if (Option.isNone(course)) return unattributedEntry(date, ids);
-
-        const id = ImportIds.lesson(school, course.value, date, start);
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
         const roomNames = WebUntisEntry.names(entry, "ROOM");
         const status = WebUntisEntry.status(entry);
-        const text = entry.substitutionText ?? undefined;
 
-        const row: Row = {
-          ids,
-          lesson: {
-            id,
-            courseId: course.value,
-            date,
-            start,
-            end,
-            teacherIds: idsFor(teacherNames.current, teacherIds, teacherId),
-            roomIds: idsFor(roomNames.current, roomIds, roomId),
-            status,
-            change:
-              status === "Regular"
-                ? undefined
-                : {
-                    kind: changeKind(entry, status),
-                    previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
-                    previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
-                    text,
-                  },
-          },
+        const lesson: Omit<SchoolImport.ImportedLesson, "id" | "courseId"> = {
+          date,
+          start,
+          end,
+          teacherIds: idsFor(teacherNames.current, teacherIds, teacherId),
+          roomIds: idsFor(roomNames.current, roomIds, roomId),
+          status,
+          change:
+            status === "Regular"
+              ? undefined
+              : {
+                  ...changeOf(profile, entry, status),
+                  previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
+                  previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
+                },
         };
 
-        const slot = slots.get(id);
+        for (const courseId of into) {
+          const id = ImportIds.lesson(school, courseId, date, start);
+          const row: Row = { ids, lesson: { id, courseId, ...lesson } };
+          const slot = slots.get(id);
 
-        if (slot === undefined) slots.set(id, [row]);
-        else slot.push(row);
+          if (slot === undefined) slots.set(id, [row]);
+          else slot.push(row);
 
-        link(id, SchoolImport.ProviderRef.cases.Entry.make({ date, ids }));
+          link(id, SchoolImport.ProviderRef.cases.Entry.make({ date, ids }));
+        }
       };
 
       for (const week of weeks) {
@@ -489,7 +488,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           );
 
           const added = named.flatMap((day) =>
-            day.gridEntries.map((entry) => observe(day, day.resource.shortName, entry)),
+            day.gridEntries.map((entry) => observe(week.week, day, day.resource.shortName, entry)),
           );
 
           answered.push(new Set(named.map((day) => day.date.slice(0, 10))));
@@ -525,53 +524,81 @@ export const layer = Layer.effect(SchoolImport.Service)(
         }
       }
 
-      // Which families meet in parallel groups shows only across the whole window. Only the nightly
-      // run, which alone creates courses, splits a family; a daytime run keeps the courses it knows.
-      const meetings = seen.flatMap(({ family, kind, date, start, teachers, entry }) =>
-        nightly && kind === "Own"
-          ? [{ family, date, start, teachers, status: WebUntisEntry.status(entry) }]
-          : [],
-      );
+      /** An entry of a course of its own, as `CourseFiling` reads it. */
+      const rowOf = (each: Seen): CourseFiling.Row => ({
+        term: termOf(each.date)?.id,
+        family: each.family,
+        subject: nameOf(each.subject),
+        classes: readOf(each.taughtTo).map(({ classId }) => classId),
+        teachers: each.teachers,
+        date: each.date,
+        start: each.start,
+        week: each.week,
+        status: WebUntisEntry.status(each.entry),
+        ids: each.ids,
+      });
 
-      const courseKey = CourseKey.resolver(CourseKey.grouping(meetings), (key) =>
-        knownCourses.has(ImportIds.course(school, yearId, key)),
-      );
+      // Which course a group's lessons go to shows only across the whole window.
+      const filed = CourseFiling.file({
+        rows: seen.flatMap((each) => (each.kind === "Own" ? [rowOf(each)] : [])),
+        before,
+        nightly,
+        idOf,
+      });
 
-      /**
-       * The key of an entry's course, on `date` if it has one: a group of an `Own` entry's family,
-       * the family its classes join, or for an outing whose course the import can't tell, its
-       * teachers' group.
-       */
-      const keyOf = ({ kind, family, teachers }: Seen, date?: string) => {
-        if (kind === "Own") return courseKey(family, teachers, date);
-
-        return kind === "Joined" ? family : CourseKey.group(family, teachers);
-      };
+      /** The courses of an entry that is no outing: of its group, or the one its classes join. */
+      const coursesOf = (each: Seen): Arr.NonEmptyReadonlyArray<Course.Id> =>
+        each.kind === "Own" ? filed.of(rowOf(each)) : [idOf(each.family)];
 
       // The lessons of courses with a subject, by term, among which an outing finds its course. A
       // course of one day takes no outing.
       const taught = Arr.groupBy(
         seen.flatMap((each) => {
-          const key = keyOf(each, each.date);
+          const [key] = coursesOf(each);
+          const ofDay = CourseKey.onceKey(CourseKey.group(each.family, each.teachers), each.date);
 
           return each.kind !== "Outing" &&
             Option.exists(each.subject, (name) => subjectIds.has(name)) &&
-            key === keyOf(each)
+            key !== idOf(ofDay)
             ? [{ ...each, key }]
             : [];
         }),
         ({ date }) => termOf(date)?.id ?? "",
       );
 
-      const ownCourse = (outing: Omit<CourseKey.Taught, "key">) => {
-        const ofTerm = taught[termOf(outing.date)?.id ?? ""] ?? [];
+      /**
+       * An outing is a lesson of its teacher's course when the import can tell which one, and stays
+       * where a run filed it once that course's own lessons have left the window. Either course has
+       * its name and offers from its own lessons.
+       */
+      const coursesOfOuting = (outing: Seen): ReadonlyArray<Course.Id> => {
+        const term = termOf(outing.date)?.id;
 
-        return Option.flatMap(CourseKey.outingCourse(outing, ofTerm), (key) =>
-          Option.fromUndefinedOr(ofTerm.find((each) => each.key === key)),
-        );
+        const own = Option.match(CourseKey.outingCourse(outing, taught[term ?? ""] ?? []), {
+          onNone: () => before.ofEntry(outing.date, outing.ids).map(({ courseId }) => courseId),
+          onSome: (course) => filed.along(course, term),
+        });
+
+        if (own.length > 0) return own.filter((id) => courses.has(id) || knownCourses.has(id));
+
+        const apart = idOf(CourseKey.group(outing.family, outing.teachers));
+
+        return nameCourse(apart, outing) ? [apart] : [];
       };
 
-      for (const each of seen) addRow(each, keyOf, ownCourse);
+      for (const each of seen) {
+        if (each.kind === "Outing") continue;
+
+        addRow(
+          each,
+          coursesOf(each).filter((id) => nameCourse(id, each)),
+        );
+      }
+
+      // After the lessons, which name the courses an outing goes to.
+      for (const each of seen) {
+        if (each.kind === "Outing") addRow(each, coursesOfOuting(each));
+      }
 
       const lessons = [...slots.values()].map(merge);
 
@@ -616,42 +643,78 @@ export const layer = Layer.effect(SchoolImport.Service)(
           return [];
         },
         onSome: (list) => {
+          // Each exam's courses, the one with its own row first. Another course's row is named after
+          // both (`${id}-${courseId}`), and sorts behind it.
+          const examCourses = Map.groupBy(
+            Arr.sort(previous.exams, SchoolImport.idOrder),
+            ({ id, courseId }) => id.replace(`-${courseId}`, ""),
+          );
+
+          let unread = false;
+
           const read = list.exams.flatMap((exam) => {
             const id = `exam-${exam.examId}`;
             const start = WebUntisEntry.timeOfDay(exam.examStart);
             const end = WebUntisEntry.timeOfDay(exam.examEnd);
 
-            if (Option.isNone(start) || Option.isNone(end)) return [];
+            if (Option.isNone(start) || Option.isNone(end)) {
+              unread = true;
 
-            link(id, SchoolImport.ProviderRef.cases.Exam.make({ id: exam.examId }));
+              return [];
+            }
 
             // An exam lists every class of its course, and the teachers of its group.
             const classNamesOfExam = exam.classes.map(({ shortName }) => shortName);
+            const date = exam.examStart.slice(0, 10);
 
-            const key = courseKey(
-              CourseKey.family(
+            // No lesson of the plan, so a cancelled one beside it makes it no other group's.
+            const found = filed.of({
+              term: termOf(date)?.id,
+              family: CourseKey.family(
                 exam.subject.shortName,
                 classNamesOfExam.length === 0 ? ["?"] : classNamesOfExam,
               ),
-              exam.teachers.map(({ shortName }) => shortName),
-            );
-
-            const row = {
-              id,
-              courseId: ImportIds.course(school, yearId, key),
-              date: exam.examStart.slice(0, 10),
+              subject: exam.subject.shortName,
+              classes: readOf(classNamesOfExam).map(({ classId }) => classId),
+              teachers: exam.teachers.map(({ shortName }) => shortName),
+              date,
               start: start.value,
-              end: end.value,
-            };
+              week: "",
+              status: "Added",
+              ids: [],
+            });
+
+            const there = found.filter((course) => courses.has(course) || knownCourses.has(course));
+            const had = (examCourses.get(id) ?? []).map(({ courseId }) => courseId);
+
+            // It stays in the courses it had while its teacher's own course isn't there.
+            const kept = there.includes(found[0]) ? there : Arr.dedupe([...had, ...there]);
+            const filedUnder = Arr.isReadonlyArrayNonEmpty(kept) ? kept : found;
 
             // WebUntis pads some names, such as "Lernkontrolle ".
             const kind = exam.examType.longName.trim();
 
-            return [kind === "" ? row : { ...row, kind }];
+            // The course that had the exam first keeps its row.
+            const [first, ...more] = Arr.sortWith(
+              filedUnder,
+              (course) => course !== had[0],
+              Order.Boolean,
+            );
+
+            return [
+              ...(first === undefined ? [] : [{ id, courseId: first }]),
+              ...more.map((courseId) => ({ id: `${id}-${courseId}`, courseId })),
+            ].map((of) => {
+              link(of.id, SchoolImport.ProviderRef.cases.Exam.make({ id: exam.examId }));
+
+              const row = { ...of, date, start: start.value, end: end.value };
+
+              return kind === "" ? row : { ...row, kind };
+            });
           });
 
           // An exam whose time didn't read would otherwise be deleted with nothing in its place.
-          if (read.length === list.exams.length) {
+          if (!unread) {
             covers.push({ rows: "exams", start: first, end: CivilTime.format(last) });
           }
 
@@ -730,6 +793,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           ...rooms.map(({ id }) => ({ id: roomId(id), refs: [resource("ROOM", id)] })),
         ],
         unlisted: plan.unlisted,
+        filings: filed.filings,
         covers,
         unattributed,
         diagnostics,

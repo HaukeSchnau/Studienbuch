@@ -27,11 +27,11 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { AuthServerTesting } from "../../infra/auth/AuthServerTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { PendingStep } from "../../infra/auth/PendingStep.ts";
+import { PendingStepTesting } from "../../infra/auth/PendingStepTesting.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
@@ -71,10 +71,13 @@ const oneTurnAtATime = Layer.effect(Forgetting.Service)(
 
 const store = storeOn(MemoryKeychain.layer());
 
-/** One run of the app on a device whose keychain is `keychain`, so a test can restart it. */
-const confirmations = (keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer()) =>
+/** One run of the app on a device with these stores, so a test can restart it. */
+const confirmations = (
+  keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer(),
+  steps = PendingStepTesting.layer,
+) =>
   Account.confirmations.pipe(
-    Layer.provideMerge(stepStore),
+    Layer.provideMerge(steps),
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
@@ -91,14 +94,19 @@ const soon = reservation("1970-01-01T02:00:00Z");
 const later = reservation("1970-01-01T04:00:00Z");
 
 /**
- * Runs of the app on one device: each starts with empty memory and the same keychain, which
- * refuses what `refuse` names.
+ * Runs of the app on one device: each starts with empty memory, the same waiting sign-up and the
+ * same keychain, which refuses what `refuse` names.
  */
-const device = Effect.map(KeychainTesting.make, ({ keychain, refuse }) => ({
-  refuse,
-  run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
-    effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain)])),
-}));
+const device = Effect.gen(function* () {
+  const { keychain, refuse } = yield* KeychainTesting.make;
+  const steps = Layer.succeedContext(yield* Layer.build(PendingStepTesting.layer));
+
+  return {
+    refuse,
+    run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
+      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, steps)])),
+  };
+});
 
 const restarts = Effect.map(device, ({ run }) => run);
 
@@ -253,6 +261,13 @@ describe("Account", () => {
         assert.isTrue(
           Option.isSome(Option.flatMap(yield* sessions.current, (signed) => signed.token)),
         );
+
+        // Her school's end came while this sign-in waited for its answer: it opens the app no more.
+        yield* sessions.holdAtSchoolEnd("lena");
+        const late = yield* Effect.flip(Account.signIn("lena@example.org", "geheim-genug", false));
+
+        assert.strictEqual(late.reason, "other-account");
+        assert.isTrue(Option.exists(yield* sessions.current, (signed) => signed.schoolEnded));
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -1801,6 +1816,7 @@ describe("Account", () => {
           token: Option.map(token, Redacted.make),
           demo: false,
           publicComputer: false,
+          schoolEnded: false,
         }),
       );
 
@@ -1822,7 +1838,13 @@ describe("Account", () => {
   it("keeps nothing as the held account chose, else as the tab chose", () => {
     const held = (publicComputer: boolean) =>
       AsyncResult.success(
-        Option.some({ accountId: "lena", token: Option.none(), demo: false, publicComputer }),
+        Option.some({
+          accountId: "lena",
+          token: Option.none(),
+          demo: false,
+          publicComputer,
+          schoolEnded: false,
+        }),
       );
 
     assert.deepStrictEqual(
@@ -1837,24 +1859,31 @@ describe("Account", () => {
     );
   });
 
-  // Signing out deletes the outbox and the device's key. Only a count the engine read and a notebook
-  // that opens without this device let it go without asking, and one dialog names both losses.
-  it("asks before signing out unless nothing waits and the notebook survives this device", () => {
+  // Signing out deletes the outbox, the refused changes and the device's key. Only counts the engine
+  // read and a notebook that opens without this device let it go without asking, and one dialog names
+  // every loss.
+  it("asks before signing out unless no change is only here and the notebook survives this device", () => {
     const kept = AsyncResult.success("kept" as const);
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
+    const changes = (count: number, refused = 0) =>
+      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+
     const asks = (
       [
-        [AsyncResult.success(0), kept],
-        [AsyncResult.success(1), kept],
+        [changes(0), kept],
+        [changes(1), kept],
+        [changes(0, 1), kept],
+        [changes(2, 1), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
-        [AsyncResult.success(0), lost],
-        [AsyncResult.success(2), lost],
-        [AsyncResult.success(0), AsyncResult.success("unknown" as const)],
-        [AsyncResult.success(0), AsyncResult.initial()],
-        [AsyncResult.success(0), failed],
+        [changes(0), lost],
+        [changes(2), lost],
+        [changes(2, 1), lost],
+        [changes(0), AsyncResult.success("unknown" as const)],
+        [changes(0), AsyncResult.initial()],
+        [changes(0), failed],
       ] as const
     ).map(([unsent, notebook]) =>
       Option.match(Account.signOutWarning(unsent, notebook), {
@@ -1868,9 +1897,12 @@ describe("Account", () => {
       "no",
       "1",
       "1",
+      "2",
+      "1",
       "1",
       "1 with card",
       "2 with card",
+      "3 with card",
       "1",
       "1",
       "1",

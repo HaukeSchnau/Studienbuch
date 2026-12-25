@@ -7,7 +7,8 @@ Confidence: established
 ## Rule
 
 Absence registration derives its course choices from the selected date, initially includes every
-scheduled course, and stores one absence with the courses the student leaves selected.
+scheduled course, and stores one absence with the courses the student leaves selected. An exam in one of
+those lessons counts as missed until the student takes its tick away.
 
 ## Example
 
@@ -22,6 +23,7 @@ And the excluded course has no absence entry
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
 | Scheduled courses are proposed  | `absence-course-list` initially shows all three seeded courses selected                     |
 | Only retained choices are saved | The created absence group names the two selected courses and excludes the deselected course |
+| A missed exam is noted          | A course with an exam that day shows `Klausur verpasst`, ticked, under it                   |
 | The absence is durable offline  | The same group is visible after an offline process restart                                  |
 
 ## State

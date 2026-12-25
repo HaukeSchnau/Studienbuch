@@ -11,7 +11,12 @@ export interface Notice {
   readonly text: string;
   /** The way out, such as a `Link`. */
   readonly action?: ReactNode;
+  /** Nothing is wrong and nothing to do: the app only says what it's busy with. */
+  readonly quiet?: boolean;
 }
+
+/** About two lines of a phone's width. A longer text gets the full width, its way out below. */
+const twoLines = 100;
 
 /**
  * A notice above the app's screens, `children`, with its way out. It takes the top inset, so the
@@ -37,11 +42,15 @@ export function Banner({
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,
-            { paddingTop: insets.top + Tokens.space.md, backgroundColor: color.warningTint },
+            notice.text.length > twoLines ? styles.stacked : styles.beside,
+            { paddingTop: insets.top + Tokens.space.md },
+            notice.quiet === true
+              ? { ...styles.quiet, backgroundColor: color.surface, borderColor: color.hairline }
+              : { backgroundColor: color.warningTint },
           ]}
         >
           <TopStatusBar style="auto" />
-          <Text variant="subhead" style={styles.grow}>
+          <Text variant="subhead" style={notice.text.length > twoLines ? undefined : styles.grow}>
             {notice.text}
           </Text>
           {notice.action}
@@ -57,11 +66,11 @@ export function Banner({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   notice: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
     paddingHorizontal: Tokens.space.lg,
     paddingBottom: Tokens.space.md,
   },
+  beside: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
+  stacked: { alignItems: "flex-start", gap: Tokens.space.sm },
+  quiet: { borderBottomWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1 },
 });

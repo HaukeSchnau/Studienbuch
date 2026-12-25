@@ -8,6 +8,7 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { Deletion } from "../account/Deletion.ts";
 import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { WaysIn } from "../account/WaysIn.ts";
+import { CrashReports } from "../crashes/CrashReports.ts";
 import { PersonaSignIn } from "../demo/PersonaSignIn.ts";
 import { Shortcuts } from "../dev/Shortcuts.ts";
 import { Worktree } from "../dev/Worktree.ts";
@@ -15,6 +16,7 @@ import { Deployment } from "../infra/config/Deployment.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { KeyCalls } from "../keys/KeyCalls.ts";
 import { Redemption } from "../school/Redemption.ts";
+import { Busy } from "./Busy.ts";
 
 const handlers = System.Rpcs.merge(ApiMail.Rpcs).toLayer(
   Effect.gen(function* () {
@@ -46,6 +48,8 @@ export const layer = RpcServer.layerHttp({
     SignedInDevices.handlers,
     WaysIn.handlers,
     Redemption.handlers,
+    CrashReports.handlers,
+    Busy.layer,
     Api.serialization,
   ]),
 );

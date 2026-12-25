@@ -40,6 +40,8 @@ export const label: string = Option.match(build, {
   onSome: (number) => `${version} (${number})`,
 });
 
+const major = (version: string | number) => String(version).split(".")[0] ?? "";
+
 /** The system the app runs on, such as "iOS 18.2" or "Android (API 35)", for a support mail. */
 export const system: string =
   Platform.OS === "ios"
@@ -47,6 +49,14 @@ export const system: string =
     : Platform.OS === "android"
       ? `Android (API ${String(Platform.Version)})`
       : "Browser";
+
+/** The system without its minor version, such as "ios 18" or "android 15", and "web" in a browser. */
+export const platform: string =
+  Platform.OS === "ios"
+    ? `ios ${major(Platform.Version)}`
+    : Platform.OS === "android"
+      ? `android ${major(Platform.constants.Release)}`
+      : "web";
 
 export interface Update {
   readonly id: string;

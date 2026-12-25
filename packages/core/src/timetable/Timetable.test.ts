@@ -130,6 +130,8 @@ describe("Timetable.phase", () => {
 });
 
 describe("Timetable.change", () => {
+  const bra = Teacher.Id.make("bra");
+
   const changed = (kind: Lesson.ChangeKind, text?: string) => {
     const change = { kind, previousTeacherIds: [], previousRoomIds: [] };
 
@@ -171,8 +173,27 @@ describe("Timetable.change", () => {
       shown: "Note Other Klausuraufsicht",
     },
     { name: "another change", status: "Changed", change: changed("Other"), shown: "Note Other" },
+    {
+      name: "a teacher who is gone, and nobody instead",
+      status: "Changed",
+      change: { ...changed("Other"), previousTeacherIds: [bra] },
+      shown: "Note Unfilled",
+    },
+    {
+      name: "the same with the school's phrase",
+      status: "Changed",
+      change: { ...changed("Other", "EVA"), previousTeacherIds: [bra] },
+      shown: "Note Unfilled EVA",
+    },
+    {
+      name: "a substitute whom the school's list lacks",
+      status: "Changed",
+      change: { ...changed("Substitution"), previousTeacherIds: [bra] },
+      shown: "Note Substitution",
+    },
   ] as const)("names $name: $shown", ({ status, change, shown: named }) => {
-    const shown = Timetable.change(change === undefined ? { status } : { status, change });
+    const lesson = { status, teacherIds: [] };
+    const shown = Timetable.change(change === undefined ? lesson : { ...lesson, change });
 
     expect(
       Option.match(shown, {
@@ -210,6 +231,31 @@ describe("Timetable.examOf", () => {
     { name: "no exam that ends as it starts", text: "2026-11-18 11:20-12:05 ma", kind: undefined },
   ])("gives a lesson $name", ({ text, kind }) => {
     expect(Option.getOrUndefined(Timetable.examOf(exams, lesson(text)))?.kind).toBe(kind);
+  });
+});
+
+describe("Timetable.teachers", () => {
+  it("names who gives most of a course's lessons as planned, not who stands in", () => {
+    const by = (...ids: ReadonlyArray<string>) => ids.map((id) => Teacher.Id.make(id));
+
+    const standsIn: Partial<Timetable.Timed> = {
+      teacherIds: by("vos"),
+      status: "Changed",
+      change: { kind: "Substitution", previousTeacherIds: by("bra"), previousRoomIds: [] },
+    };
+
+    const teachers = Timetable.teachers([
+      lesson("2026-11-16 08:00-08:45 ma", standsIn),
+      lesson("2026-11-17 08:00-08:45 ma", standsIn),
+      lesson("2026-11-18 08:00-08:45 ma", { teacherIds: by("vos") }),
+      lesson("2026-11-16 09:50-10:35 de", { teacherIds: by("kle", "hof") }),
+      lesson("2026-11-16 11:40-12:25 sf", { teacherIds: [] }),
+    ]);
+
+    expect([...teachers]).toEqual([
+      ["ma", "bra"],
+      ["de", "kle"],
+    ]);
   });
 });
 
@@ -359,6 +405,110 @@ describe("Timetable.shown", () => {
       }),
       now: moment("2026-12-28", "10:00"),
       shown: "Closed Weihnachtsferien until 2027-01-09, resumes 2027-01-11 with ma",
+    },
+    {
+      name: "holidays written in pieces as one, by the longest one's name: on a day of the first piece",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [
+              { start: date("2026-12-23"), end: date("2026-12-31") },
+              { start: date("2027-01-02"), end: date("2027-01-08") },
+            ],
+          },
+          { name: "Neujahr", dates: [{ start: date("2027-01-01"), end: date("2027-01-01") }] },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2026-12-28", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "holidays written in pieces as one, by the longest one's name: on the day between them",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [
+              { start: date("2026-12-23"), end: date("2026-12-31") },
+              { start: date("2027-01-02"), end: date("2027-01-08") },
+            ],
+          },
+          { name: "Neujahr", dates: [{ start: date("2027-01-01"), end: date("2027-01-01") }] },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-01", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "holidays written in pieces as one: on the weekend between them",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-09", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "a Saturday's lesson between two closures",
+      plan: plan({
+        lessons: [lesson("2027-01-09 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-09", "07:30"),
+      shown: "Day 2027-01-09: ma 08:00-09:30",
+    },
+    {
+      name: "the holidays' name, though the days inside them have their own and come first",
+      plan: plan({
+        lessons: [lesson("2027-01-11 08:00-09:30 ma")],
+        closures: [
+          { name: "Heiligabend", dates: [{ start: date("2026-12-23"), end: date("2026-12-31") }] },
+          {
+            name: "Neujahrswoche",
+            dates: [{ start: date("2027-01-01"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2026-12-28", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-08, resumes 2027-01-11 with ma",
     },
     {
       name: "the closure, and nothing of the day school resumes before it is published",
@@ -769,48 +919,89 @@ describe("Timetable.schoolWeek", () => {
   });
 });
 
-describe("Timetable.staleSince", () => {
+describe("Timetable.age", () => {
   const zone = School.defaultTimeZone;
+
   // 18 November 2026 in Berlin is UTC+1.
-  const berlin = (day: string, time: string) => Date.parse(`${day}T${time}:00+01:00`);
+  const berlin = (day: string, time: string, offset = "+01:00") =>
+    Date.parse(`${day}T${time}:00${offset}`);
 
   it.each([
     {
       name: "is quiet up to an hour",
       read: berlin("2026-11-18", "09:30"),
       now: berlin("2026-11-18", "10:30"),
-      stale: "fresh",
+      age: "fresh",
     },
     {
       name: "says when it read after an hour",
       read: berlin("2026-11-18", "09:29"),
       now: berlin("2026-11-18", "10:30"),
-      stale: "2026-11-18 09:29",
+      age: "2026-11-18 09:29",
     },
     {
       name: "is quiet at night, when the import sleeps",
+      read: berlin("2026-11-18", "21:20"),
+      now: berlin("2026-11-18", "23:30"),
+      age: "fresh",
+    },
+    {
+      name: "says at night what was old in the evening already",
       read: berlin("2026-11-18", "20:50"),
       now: berlin("2026-11-18", "22:00"),
-      stale: "fresh",
+      age: "2026-11-18 20:50",
+    },
+    {
+      name: "says before the first bus that the last read is two days old",
+      read: berlin("2026-11-16", "21:50"),
+      now: berlin("2026-11-18", "05:50"),
+      age: "2026-11-16 21:50",
     },
     {
       name: "is quiet until 06:00",
       read: berlin("2026-11-18", "21:50"),
       now: berlin("2026-11-19", "05:59"),
-      stale: "fresh",
+      age: "fresh",
+    },
+    {
+      name: "is quiet after the nightly run",
+      read: berlin("2026-11-19", "05:30"),
+      now: berlin("2026-11-19", "05:40"),
+      age: "fresh",
+    },
+    {
+      name: "is quiet in the night that has an hour more",
+      read: berlin("2026-10-24", "21:20", "+02:00"),
+      now: berlin("2026-10-25", "05:20"),
+      age: "fresh",
     },
     {
       name: "says yesterday's read from 06:00, when the nightly run failed",
       read: berlin("2026-11-18", "21:50"),
       now: berlin("2026-11-19", "06:00"),
-      stale: "2026-11-18 21:50",
+      age: "2026-11-18 21:50",
     },
-  ])("$name", ({ read, now, stale }) => {
+    {
+      name: "allows a clock a few minutes behind",
+      read: berlin("2026-11-18", "09:30"),
+      now: berlin("2026-11-18", "09:20"),
+      age: "fresh",
+    },
+    {
+      name: "says that a clock is behind the last read",
+      read: berlin("2026-11-18", "07:30"),
+      now: berlin("2026-11-17", "07:35"),
+      age: "clock behind",
+    },
+  ])("$name", ({ read, now, age }) => {
     expect(
-      Option.match(Timetable.staleSince(read, School.now({ timeZone: zone }, now)), {
+      Option.match(Timetable.age(read, School.now({ timeZone: zone }, now)), {
         onNone: () => "fresh",
-        onSome: ({ date, time }) => `${CivilTime.format(date)} ${DateText.time(time)}`,
+        onSome: Timetable.Age.$match({
+          Old: ({ read: { date, time } }) => `${CivilTime.format(date)} ${DateText.time(time)}`,
+          ClockBehind: () => "clock behind",
+        }),
       }),
-    ).toBe(stale);
+    ).toBe(age);
   });
 });

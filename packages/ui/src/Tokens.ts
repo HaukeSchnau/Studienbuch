@@ -12,6 +12,10 @@ const light = {
   inkSoft: "#5B6B80",
   // Decoration only, never the only cue.
   hairline: "#E4E8EE",
+  // Between the rows of a list that stands on the canvas.
+  rule: "#DCE7DA",
+  // The one chosen on a switch, over its `track`.
+  thumb: "#FFFFFF",
   // Light cards separate from the canvas by their shadow, dark cards by this border.
   cardEdge: "transparent",
   // Text green for text, icons and filled buttons. The brand green fails 4.5:1 with white (D50).
@@ -28,27 +32,44 @@ const light = {
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
   warningTint: "#FEEDDA",
+  // The straight amber pill and pencil of an exam, the same in both schemes.
+  exam: "#F7A928",
+  onExam: "#203755",
   // The yellow note stuck on a changed lesson (D76), its ink and its folded corner.
   note: "#FFE27A",
   noteInk: "#203755",
   noteFold: "#E9C649",
+  // A sheet of paper, such as an absence's slip: its lines, what is written on it, and the green of
+  // its stamp and button. It stays light in the dark scheme, as paper on a dark desk.
+  paper: "#FFFFFF",
+  paperRule: "#DCE6F4",
+  paperInk: "#203755",
+  paperSoft: "#56667C",
+  paperAccent: "#097D00",
+  // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
+  // A missed exam has the mark, with white on it.
+  examMark: "#C4303A",
+  schoolDay: "#D5E3D2",
+  dayMissed: "#3B7FD9",
+  dayOpen: "#FFC531",
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
+  // The wave's line where the day is still ahead; what is over is `heroEdge`.
+  waveAhead: "#A9CBFA",
+  // Snow under the wave in the winter holidays, with the light scheme's ink on it in both.
+  snowGround: "#F7FBFF",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
-  // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
+  // Under the choices of a switch, such as the week's day buttons.
+  track: "#DDE9DB",
+  // Homework's blue: the panel and its page. White text on it reads 4.7:1.
   panel: "#3674C7",
-  panelCard: "#203755",
-  panelTitle: "#3CC233",
-  // A due date that has passed, on a panel card.
-  panelDue: "#FF9C9C",
-  // The subject's name and quieter words on a panel card.
-  panelSoft: "#C9D6E8",
-  // The darker wave across the panel, legacy's AufgabenClipper (the panel under 10 % black). It
-  // reaches the panel's bottom, so it is also the colour below it.
-  panelFold: "#3168B3",
-  // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
+  // The band below a homework that is swiped, with "Erledigt" in white.
+  panelBand: "#2A5EA5",
+  // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
+  panelMark: "#FFE27A",
+  // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
   // The picture across days without school: the sky, two hills under snow or in summer, and the firs.
@@ -83,6 +104,8 @@ const dark = {
   ink: "#E7ECF2",
   inkSoft: "#A6AFBB",
   hairline: "#2C333D",
+  rule: "#22332A",
+  thumb: "#33473B",
   cardEdge: "#2C333D",
   accent: "#65C55B",
   onAccent: "#06210A",
@@ -94,18 +117,29 @@ const dark = {
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
   warningTint: "#33240C",
+  exam: "#F7A928",
+  onExam: "#203755",
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
+  paper: "#E3E9F0",
+  paperRule: "#C6D2E2",
+  paperInk: "#203755",
+  paperSoft: "#4F5E73",
+  paperAccent: "#076B00",
+  examMark: "#C4303A",
+  schoolDay: "#26392E",
+  dayMissed: "#5B9AED",
+  dayOpen: "#FFC531",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
+  waveAhead: "#3F6187",
+  snowGround: "#C9D8E8",
   heroUnderline: "#A9CBFA",
+  track: "#1C2C23",
   panel: "#1B3A63",
-  panelCard: "#0E1B2D",
-  panelTitle: "#65C55B",
-  panelDue: "#FF9C9C",
-  panelSoft: "#A9B9CF",
-  panelFold: "#163051",
+  panelBand: "#2C5690",
+  panelMark: "#FFE27A",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",
@@ -278,6 +312,8 @@ export const type = {
   // A screen's title on the canvas, and the shown week's dates in its place.
   screen: { size: 32, line: 40, weight: "900", ios: "largeTitle" },
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
+  // "Moin, Lena!" over the day.
+  greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
@@ -308,6 +344,8 @@ export const layout = {
   gutter: space.lg,
   // The new look's left and right margin, for a screen's title and everything under it.
   margin: space.lg + space.xs,
+  // The same on a tablet and a wide page, where the Übersicht has room (new look, round three).
+  wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.

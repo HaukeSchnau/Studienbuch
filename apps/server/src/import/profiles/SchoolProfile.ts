@@ -94,7 +94,7 @@ export interface Thresholds {
 export interface Run {
   /** When it starts, in the school's time zone. */
   readonly cron: Cron.Cron;
-  /** The nightly run, which alone creates courses and offerings. */
+  /** The nightly run, which alone creates and offers the courses students choose. */
   readonly nightly: boolean;
   /** The most requests it may send, logins and retries included, reserved before the first. */
   readonly maximum: number;

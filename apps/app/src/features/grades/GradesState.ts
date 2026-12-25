@@ -27,13 +27,14 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import type { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
@@ -224,7 +225,7 @@ export const reading = Atom.family((accountId: string) =>
 /** What every Noten screen shows: the device's status, today and the notebook's grades. */
 export interface Screen extends DeviceStatus.Status {
   readonly today: CivilTime.PlainDate;
-  /** `None` until the device has read the notebook, or when the account has none. */
+  /** `None` when the account has no notebook. */
   readonly reading: Option.Option<Reading>;
 }
 
@@ -247,22 +248,23 @@ const shown = (
     : { ...held, kept: [], grades: [], refusals: [] };
 
 /**
- * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * The device's status, today at the school and what the screens show of the notebook. `None` until all
+ * of it is read, or a screen would say for a moment that there are no courses. Compared by
  * value, so the server confirming a save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
-    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const held = AsyncResult.value(get(reading(accountId)));
     const today = get(DeviceStatus.today(accountId));
 
-    if (Option.isNone(today)) return Option.none();
+    if (Option.isNone(today) || Option.isNone(held)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );
@@ -290,12 +292,11 @@ const draftKey = (key: string) => `grade-touched-${key}`;
 /** What the student touched in the sheet under its `GradeInput.draftKey`, kept across a restart. */
 export const draft = Atom.family(
   ({ accountId, key }: { readonly accountId: string; readonly key: string }) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key: draftKey(key),
       schema: GradeInput.Draft,
-      defaultValue: () => ({}),
-      mode: "async",
+      empty: {},
     }),
 );
 
@@ -378,9 +379,19 @@ export const save = Atom.family((accountId: string) =>
           (each) => !GradeInput.unchangedSince(save.touched, each),
         );
 
-        if (changed && save._tag === "Update") return Saved.Kept();
+        if (changed && save._tag === "Update") {
+          // The saved note is the student's own now, not another device's.
+          Option.map(now, (each) =>
+            registry.set(draft({ accountId, key }), {
+              ...each,
+              ...DraftBase.since(save.touched, each, each),
+            }),
+          );
 
-        if (!changed) yield* dropDraft(accountId, key, registry);
+          return Saved.Kept();
+        }
+
+        if (!changed) yield* draft({ accountId, key }).drop(registry);
 
         return Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
@@ -424,17 +435,9 @@ export const enterExamResult = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
   ),
 );
-
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
-  );
 
 /** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */
 export const remove = Atom.family((accountId: string) =>
@@ -444,7 +447,7 @@ export const remove = Atom.family((accountId: string) =>
         sync.mutate(Grade.delete, { notebook, id: Grade.Id.make(id) }),
       ).pipe(
         Effect.mapError(unsaved),
-        Effect.andThen(dropDraft(accountId, id, registry)),
+        Effect.andThen(draft({ accountId, key: id }).drop(registry)),
         AccountEngine.inEngineScope,
       ),
   ),

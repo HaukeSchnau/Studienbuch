@@ -264,6 +264,13 @@ export const Misplace = Schema.TaggedStruct("Misplace", { device: Device });
 export const Renew = Schema.TaggedStruct("Renew", { device: Device });
 
 /**
+ * The device renews while another device's push is under way: the server took that push, wrote its
+ * rows and hasn't committed. Random workloads leave it out; fixed cases use it. PGlite has one
+ * connection, which the renewal would wait for, so there it is a plain `Renew`.
+ */
+export const RenewDuringPush = Schema.TaggedStruct("RenewDuringPush", { device: Device });
+
+/**
  * The app reconciles the device's keys with the server's: it sends again the renewals the device
  * kept that a restore of the server took back, and while a renewal is due, picks up the newest key
  * and renews it (M5.35).
@@ -354,7 +361,13 @@ const readableSteps = [
 const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
-export const Step = Schema.Union([...noteSteps, ...readableSteps, ...serverSteps, RestoreEarlier]);
+export const Step = Schema.Union([
+  ...noteSteps,
+  ...readableSteps,
+  ...serverSteps,
+  RestoreEarlier,
+  RenewDuringPush,
+]);
 
 export type Step = typeof Step.Type;
 
@@ -1302,6 +1315,67 @@ export const run = (workload: Workload) =>
           return yield* renewOn(on, false);
         }
 
+        case "RenewDuringPush": {
+          const on = yield* device(step.device);
+
+          if (!world.concurrent) {
+            return `${yield* renewOn(on, false)} with no push alongside, on one connection`;
+          }
+
+          const holding = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+
+          // A command goes into the log last, so a push that waits for it has written its rows.
+          const blocking = yield* Effect.forkChild(
+            world
+              .server(
+                Effect.flatMap(SqlClient.SqlClient, (sql) =>
+                  sql.withTransaction(
+                    Effect.gen(function* () {
+                      yield* sql`lock table command_log in share mode`;
+                      yield* Deferred.succeed(holding, undefined);
+                      yield* Deferred.await(release);
+                    }),
+                  ),
+                ),
+              )
+              .pipe(Effect.orDie),
+          );
+
+          yield* Deferred.await(holding);
+
+          for (const each of devices) yield* each.resume;
+
+          let pushing = false;
+
+          for (let ticks = 0; ticks < 600 && !pushing; ticks++) {
+            yield* TestClock.adjust(tick);
+            pushing = yield* world.server(Invariants.waitingFor("command_log"));
+          }
+
+          // A case that raced nothing would pass without having tested anything.
+          if (!pushing) return yield* Effect.die("No push was under way to renew during");
+
+          const renewing = yield* Effect.forkChild(renewOn(on, false));
+
+          // The renewal ends, or waits for a lock the push holds.
+          const waits = Effect.repeat(world.server(Invariants.waitingForTransaction), {
+            until: (waiting) => waiting,
+          });
+
+          const order = yield* Effect.raceFirst(
+            Effect.as(waits, "after"),
+            Effect.as(Fiber.await(renewing), "before"),
+          );
+
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(blocking);
+          const renewed = yield* Fiber.join(renewing);
+          yield* world.quiet;
+
+          return `${renewed}, ${order} the push`;
+        }
+
         case "Reconcile":
           return yield* reconcile(yield* device(step.device));
 
@@ -1545,7 +1619,7 @@ export const run = (workload: Workload) =>
 
           for (let ticks = 0; ticks < 600 && !waited; ticks++) {
             yield* TestClock.adjust(tick);
-            waited = yield* world.server(Invariants.waitingForRows);
+            waited = yield* world.server(Invariants.waitingFor("sync_row"));
           }
 
           yield* Deferred.succeed(release, undefined);

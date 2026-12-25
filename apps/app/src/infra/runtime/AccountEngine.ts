@@ -1,15 +1,12 @@
-import { Keys } from "@stu/api/Keys";
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
-import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
+import { type Outbox, Ports, SyncClient, SyncQuery, WebSocketTransport } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as RpcClient from "effect/rpc/RpcClient";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -18,11 +15,12 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { ApiProtocol } from "../api/ApiProtocol.ts";
-import { Deadline } from "../api/Deadline.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
+import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
+import { KeptRenewals } from "./KeptRenewals.ts";
 import { Layers } from "./Layers.ts";
 
 // The sync engine of the account signed in on a device, on that account's database, secrets and
@@ -56,17 +54,7 @@ export const layer = (
  * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round.
  */
 const engine = Layer.unwrap(
-  Effect.gen(function* () {
-    const keys = yield* RpcClient.make(Keys.Rpcs);
-
-    const ownSeal = keys["Keys.ownSeal"]().pipe(
-      Deadline.within(() => "late" as const),
-      Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-    );
-
-    return SyncClient.layer(Studienbuch.schema, { ownSeal });
-  }),
+  Effect.map(KeptRenewals.ownSeal, (ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
 ).pipe(
   Layer.provide(
     Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),
@@ -78,24 +66,11 @@ const forApp = (accountId: string, publicComputer: boolean) =>
     Layer.provideMerge(Layer.mergeAll(CryptoSuite.layer, Layer.fresh(Reactivity.layer))),
   );
 
-/**
- * The scope of the account's running engine. Work that belongs to the account, such as publishing
- * its keys, forks into it, so sign-out stops it with the engine.
- */
-export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
-  "@stu/app/infra/runtime/AccountEngine/EngineScope",
-) {}
+/** Where a screen's writes run (`EngineScope.run`). */
+export const inEngineScope = EngineScope.run;
 
-/**
- * Runs `effect` in the engine's scope and waits for it. A screen that unmounts meanwhile stops
- * waiting but not the effect, and sign-out, which closes the engine, still ends it. Every write a
- * screen starts goes through here, or a sheet closed with its press loses it. The atom's context is
- * gone by then too, so such a write sets other atoms through the registry.
- */
-export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));
-
-type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope;
+/** What an account's running engine offers: its rows, its secrets and its connection. */
+export type Running = Layer.Success<ReturnType<typeof forApp>> | EngineScope.Service;
 
 type Failure = Layer.Error<ReturnType<typeof forApp>>;
 
@@ -105,10 +80,19 @@ export class SignedOut extends Schema.TaggedError<SignedOut, { readonly brand: u
   { accountId: Schema.String },
 ) {}
 
-/** A command the sign-out's question didn't show waits for the server, the newest one here. */
+/** A change the sign-out's question didn't show waits or was refused; the newest command here. */
 export class MoreUnsent extends Schema.TaggedError<MoreUnsent, { readonly brand: unique symbol }>()(
   "AccountEngine.MoreUnsent",
   { newest: Schema.Int },
+) {}
+
+/**
+ * The device holds the last copy of an account whose school ended (`SessionStore.holdAtSchoolEnd`).
+ * `Engines.forget` deletes it only with `lastCopy`, so a sign-out never does.
+ */
+export class LastCopy extends Schema.TaggedError<LastCopy, { readonly brand: unique symbol }>()(
+  "AccountEngine.LastCopy",
+  {},
 ) {}
 
 /**
@@ -134,7 +118,12 @@ export class Engines extends Context.Service<
       accountId: string,
       unsent: Option.Option<Unsent>,
       erase: Effect.Effect<void, E, R>,
-    ) => Effect.Effect<void, E | MoreUnsent | SqlError.SqlError | Keychain.Unavailable, R>;
+      lastCopy?: boolean,
+    ) => Effect.Effect<
+      void,
+      E | MoreUnsent | LastCopy | SqlError.SqlError | Keychain.Unavailable,
+      R
+    >;
     /**
      * Keeps a new session (`Forgetting.Service`): `session` runs in a turn of its own, after the
      * sign-outs the device left unfinished, so no sign-out deletes what it stores. Then the engine
@@ -147,33 +136,49 @@ export class Engines extends Context.Service<
 >()("@stu/app/infra/runtime/AccountEngine/Engines") {}
 
 /**
- * The commands waiting for the server as the question before sign-out shows them: the client id
- * they go out under, how many, and the newest one's mutation id, 0 for none.
+ * The changes only this device holds, as the question before sign-out shows them: the client id the
+ * waiting commands go out under, how many, the newest one's mutation id, 0 for none, and the
+ * refused ones by key and mutator.
  */
 export interface Unsent {
   readonly clientId: string;
   readonly count: number;
   readonly newest: number;
+  readonly refusals: ReadonlyArray<{ readonly key: string; readonly name: string }>;
 }
 
-/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first. */
-export const unsentOf = ({
+/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and the refused ones. */
+export const unsentOf = (
+  {
+    clientId,
+    commands,
+  }: { readonly clientId: string; readonly commands: ReadonlyArray<Outbox.Command> },
+  refusals: ReadonlyArray<Outbox.Rejected>,
+): Unsent => ({
   clientId,
-  commands,
-}: {
-  readonly clientId: string;
-  readonly commands: ReadonlyArray<Outbox.Command>;
-}): Unsent => ({ clientId, count: commands.length, newest: commands.at(-1)?.mutationId ?? 0 });
+  count: commands.length,
+  newest: commands.at(-1)?.mutationId ?? 0,
+  refusals: refusals.map(({ clientId: sent, mutationId, name }) => ({
+    key: `${sent} ${String(mutationId)}`,
+    name,
+  })),
+});
 
 /**
- * Whether a command waits that the question showing `shown` didn't. Ids only grow under one client
- * id, so a newer id is a newer command also when older ones were sent meanwhile. A renumber starts
- * a new client id from 1, so under another client id every waiting command is one it didn't show.
+ * Whether a command waits or was refused that the question showing `shown` didn't. Ids only grow
+ * under one client id, so a newer id is a newer command also when older ones were sent meanwhile. A
+ * renumber starts a new client id from 1, so under another one every waiting command is new to it.
  */
 export const moreThan = (now: Unsent, shown: Unsent) =>
-  now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest);
+  now.refusals.some(({ key }) => !shown.refusals.some((each) => each.key === key)) ||
+  (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
-const unsentNow = Effect.map(SyncClient.outbox.run(), unsentOf);
+/** `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. */
+export const onlyHere = SyncQuery.read({
+  tables: [],
+  queries: [SyncClient.outbox, SyncClient.refusals],
+  run: () => Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), unsentOf),
+});
 
 /** `Engines` on the device's layers, one per device. */
 export const engines = Layer.effect(Engines)(
@@ -287,7 +292,7 @@ export const engines = Layer.effect(Engines)(
                   remove: (name) => gated(secrets.remove(name)),
                 }),
               ),
-              Context.add(EngineScope, scope),
+              Context.add(EngineScope.Service, scope),
             );
 
             running.set(accountId, { scope, context, writes, stopped });
@@ -295,24 +300,33 @@ export const engines = Layer.effect(Engines)(
             return context;
           }),
         ),
-      forget: (accountId, unsent, erase) =>
+      forget: (accountId, unsent, erase, lastCopy = false) =>
         turns.withPermit(
           Effect.gen(function* () {
             const known = running.get(accountId);
 
-            const kept = Option.exists(
+            const held = Option.filter(
               yield* sessions.current,
-              (signed) => signed.accountId === accountId && !signed.publicComputer,
+              (signed) => signed.accountId === accountId,
             );
+
+            // In the turn, as the end may have come while the sign-out waited for it.
+            if (!lastCopy && Option.exists(held, (signed) => signed.schoolEnded)) {
+              return yield* LastCopy.make();
+            }
+
+            const kept = Option.exists(held, (signed) => !signed.publicComputer);
 
             const leave = Effect.gen(function* () {
               if (known !== undefined && Option.isSome(unsent)) {
-                const now = yield* unsentNow.pipe(
-                  Effect.provideService(
-                    SqlClient.SqlClient,
-                    Context.get(known.context, SqlClient.SqlClient),
-                  ),
-                );
+                const now = yield* onlyHere
+                  .run()
+                  .pipe(
+                    Effect.provideService(
+                      SqlClient.SqlClient,
+                      Context.get(known.context, SqlClient.SqlClient),
+                    ),
+                  );
 
                 if (moreThan(now, unsent.value)) {
                   return yield* MoreUnsent.make({ newest: now.newest });
@@ -372,13 +386,14 @@ export const forget = <E, R>(
   accountId: string,
   unsent: Option.Option<Unsent>,
   erase: Effect.Effect<void, E, R>,
-) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase));
+  lastCopy?: boolean,
+) => Effect.flatMap(Engines, (each) => each.forget(accountId, unsent, erase, lastCopy));
 
 /**
  * Forgets `accountId` without asking about its unsent commands, but only if the device still holds
  * it when the turn comes (`Engines.forget`): a late answer about an account never touches the one
  * that holds the device by then, and one the device no longer holds left with everything it had.
- * `forgotten` runs before the session goes.
+ * It deletes a last copy too. `forgotten` runs before the session goes.
  */
 export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<void, E, R>) =>
   forget(
@@ -396,4 +411,5 @@ export const forgetIfHeld = <E, R>(accountId: string, forgotten: Effect.Effect<v
 
       yield* Layers.endSignOut(accountId, signedOut);
     }),
+    true,
   );

@@ -277,7 +277,7 @@ describe("IgsLilienthal", () => {
         const observedAt = published.findLast((stand) => stand + 60_000 <= at);
         const now = School.now(school, at);
 
-        if (observedAt !== undefined && Option.isSome(Timetable.staleSince(observedAt, now))) {
+        if (observedAt !== undefined && Option.isSome(Timetable.age(observedAt, now))) {
           shown.push(DateTime.formatIso(DateTime.makeUnsafe(at)));
         }
       }

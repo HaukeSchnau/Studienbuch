@@ -67,8 +67,8 @@ describe("CellWords.of", () => {
     },
     {
       name: "a change without a new value, whose one line is the room on the note",
-      more: { note: "Zusätzlich", shortChange: "Zusatz" },
-      in90: "40 sticker, Mathe, room A101, note Zusatz",
+      more: { note: "Extra", shortChange: "Extra" },
+      in90: "40 sticker, Mathe, room A101, note Extra",
       in45: "28 sticker, Mathe, note A101",
     },
     {
@@ -232,8 +232,8 @@ describe("CellWords.inFull", () => {
     { name: "a lesson as planned", more: {}, says: "53, Mathematik, room A101, teacher Brandt" },
     {
       name: "a change in full",
-      more: { note: "Zusätzlich", shortChange: "Zusatz" },
-      says: "53, Mathematik, room A101, teacher Brandt, note Zusätzlich",
+      more: { note: "Extra", shortChange: "Extra" },
+      says: "53, Mathematik, room A101, teacher Brandt, note Extra",
     },
     {
       name: "a cancelled lesson in full",

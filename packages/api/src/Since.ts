@@ -40,6 +40,12 @@ type LiteralField<E> = E extends { readonly _tag: infer Tag extends string }
     }[Exclude<keyof E, "_tag"> & string]
   : never;
 
+const busy = {
+  pr: 489,
+  oldClients:
+    "They read it as a defect, as they read the server's own before: the step fails, and the student presses again.",
+} as const;
+
 /**
  * Every error member each RPC can answer, by tag, its middleware's and its stream's included. A
  * member an RPC didn't answer before needs an entry here, or this doesn't compile.
@@ -100,64 +106,87 @@ export const errors = {
         "Tapping a locked persona shows nothing. Development and preview servers only, while an operator locks a persona.",
     },
   },
-  "Demo.rootKey": { "Demo.SignedOut": "audited", "Demo.NotDemo": "audited" },
-  "Keys.state": { "Keys.SignedOut": "audited" },
+  "Demo.rootKey": { "Demo.SignedOut": "audited", "Demo.NotDemo": "audited", "Busy.TryAgain": busy },
+  "Keys.state": { "Keys.SignedOut": "audited", "Busy.TryAgain": busy },
   "Keys.init": {
     "Keys.SignedOut": "audited",
     "Keys.ChainExists": "audited",
     "Keys.KeysLost": "audited",
     "Keys.Invalid": "audited",
+    "Busy.TryAgain": busy,
   },
   "Keys.addWrapper": {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
     "Keys.NotFresh": "audited",
+    "Busy.TryAgain": busy,
   },
   "Keys.newCard": {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
     "Keys.NotFresh": "audited",
+    "Busy.TryAgain": busy,
   },
   "Keys.confirmCard": {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
+    "Busy.TryAgain": busy,
   },
-  "Keys.fetchSeals": { "Keys.SignedOut": "audited", "Keys.TooManyAttempts": "audited" },
+  "Keys.fetchSeals": {
+    "Keys.SignedOut": "audited",
+    "Keys.TooManyAttempts": "audited",
+    "Busy.TryAgain": busy,
+  },
   "Keys.rotate": {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
+    "Busy.TryAgain": busy,
   },
   "Keys.rotateKept": {
     "Keys.SignedOut": { pr: 361, oldClients: "Never sent: they don't call `Keys.rotateKept`." },
     "Keys.Invalid": { pr: 361, oldClients: "Never sent: they don't call `Keys.rotateKept`." },
     "Keys.Stale": { pr: 361, oldClients: "Never sent: they don't call `Keys.rotateKept`." },
     "Keys.NotFresh": { pr: 361, oldClients: "Never sent: they don't call `Keys.rotateKept`." },
+    "Busy.TryAgain": busy,
   },
   "Keys.resend": {
     "Keys.SignedOut": { pr: 361, oldClients: "Never sent: they don't call `Keys.resend`." },
+    "Busy.TryAgain": busy,
   },
-  "Keys.ownSeal": { "Keys.SignedOut": "audited" },
-  "Access.redeem": { "Access.CodeUnavailable": "audited", "Access.RateLimited": "audited" },
+  "Keys.ownSeal": { "Keys.SignedOut": "audited", "Busy.TryAgain": busy },
+  "Access.redeem": {
+    "Access.CodeUnavailable": "audited",
+    "Access.RateLimited": "audited",
+    "Busy.TryAgain": busy,
+  },
+  "Crash.report": {
+    "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
+  },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",
     "AccountDeletion.NotFresh": "audited",
     "AccountDeletion.DemoAccount": "audited",
+    "Busy.TryAgain": busy,
   },
   "AccountDeletion.deleted": { "AccountDeletion.Unavailable": "audited" },
   "AccountDeletion.endedBy": { "AccountDeletion.Unavailable": "audited" },
-  "Devices.list": { "Devices.SignedOut": "audited" },
+  // No app before this question asks it.
+  "AccountDeletion.whyEnded": { "AccountDeletion.Unavailable": "audited" },
+  "Devices.list": { "Devices.SignedOut": "audited", "Busy.TryAgain": busy },
   "Devices.remove": {
     "Devices.SignedOut": "audited",
     "Devices.NotFresh": "audited",
     "Devices.NotFound": "audited",
     "Devices.DemoAccount": "audited",
+    "Busy.TryAgain": busy,
   },
   "WaysIn.list": {
     "Keys.SignedOut": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
+    "Busy.TryAgain": busy,
   },
   "WaysIn.remove": {
     "Keys.SignedOut": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
@@ -167,6 +196,7 @@ export const errors = {
     "Devices.DemoAccount": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
     "WaysIn.Gone": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
     "WaysIn.LastWayIn": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
+    "Busy.TryAgain": busy,
   },
   "WaysIn.removeKept": {
     "Keys.SignedOut": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
@@ -176,6 +206,7 @@ export const errors = {
     "Devices.DemoAccount": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
     "WaysIn.Gone": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
     "WaysIn.LastWayIn": { pr: 327, oldClients: "Never sent: they don't call the WaysIn group." },
+    "Busy.TryAgain": busy,
   },
 } as const satisfies {
   readonly [R in Requests as [Rpc.ErrorExit<R>] extends [never] ? never : R["_tag"]]: {
@@ -274,6 +305,7 @@ export const answers = {
   },
   "Access.redeem.kind": { student: "audited" },
   "AccountDeletion.endedBy": { accountDeleted: "audited", deviceRemoved: "audited" },
+  "AccountDeletion.whyEnded.ending": { accountDeleted: "audited", deviceRemoved: "audited" },
 } as const satisfies {
   readonly [Key in AnswerPositions["key"]]: {
     readonly [Name in Extract<AnswerPositions, { readonly key: Key }>["members"]]: Member;

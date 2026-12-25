@@ -106,7 +106,7 @@ function Trail({ status, navigates }: { readonly status: Status; readonly naviga
 
   switch (status) {
     case "pending":
-      return <ActivityIndicator color={color.inkSoft} />;
+      return <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />;
     case "failed":
       return (
         <View style={[styles.badge, { backgroundColor: color.dangerTint }]}>

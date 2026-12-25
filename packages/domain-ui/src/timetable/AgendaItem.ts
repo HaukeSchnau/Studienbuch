@@ -20,6 +20,12 @@ import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
 
+/** "8:00", as a time reads in a sentence. */
+export const clock = (time: number) => DateText.time(time).replace(/^0/u, "");
+
+/** "Raum A101", never broken between the two, but "Sporthalle", which says itself what it is. */
+export const roomName = (name: string) => (/\d/u.test(name) ? `Raum\u00A0${name}` : name);
+
 /** A teacher or a room, with what it was before a change. */
 export interface Named {
   /** "Vogt", or "" when the change left none. */
@@ -86,18 +92,19 @@ export interface Names {
 
 const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Substitution: "Vertretung",
+  Unfilled: "Vertretung offen",
   Supervised: "Betreuung",
   RoomChange: "Raumänderung",
   Moved: "Verlegt",
-  Added: "Zusätzlich",
+  Added: "Extra",
   Other: "Geändert",
 };
 
 const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
 
 const shorts = new Map([
-  [notes.Added, "Zusatz"],
   [notes.Substitution, "Vertr."],
+  [notes.Unfilled, "Vertr.?"],
   [notes.Supervised, "Aufsicht"],
   [offs.Released, "Frei"],
 ]);
@@ -266,7 +273,7 @@ export const items = (
   );
 
 /** "heute", "morgen", "Montag" within the week, else "Mo, 11.1.". */
-const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
+export const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const days = PlainDateFns.diffDays(today, date);
 
   if (days === 0) return "heute";
@@ -315,38 +322,45 @@ export const agenda = (
         const { subject } = SubjectMark.named(each.course, each.subject);
         const room = named(each.roomIds, [], names.rooms)?.now ?? "";
 
-        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : ` in ${room}`}.`;
+        return `Um ${clock(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
       });
 
       return {
         heading: undefined,
         card: {
           items: [],
-          notice: { title, lines: [`Weiter geht's ${back}.`, ...Option.toArray(firstLesson)] },
+          notice: { title, lines: [`Weiter geht’s ${back}.`, ...Option.toArray(firstLesson)] },
         },
       };
     },
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
   });
 
-/** The Stand in the card's foot, once it is old (`Timetable.staleSince`). */
+/** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {
   /** "Stand: heute, 07:40" */
   readonly title: string;
   readonly hint: string;
 }
 
-/**
- * The Stand for a card's foot at `now`, once the import's last read at `observedAt` is old
- * (`Timetable.staleSince`).
- */
+const clockBehind: Stand = {
+  title: "Die Uhr deines Geräts geht nach",
+  hint: "Vielleicht siehst du den falschen Tag. Stell die Uhr in den Einstellungen richtig.",
+};
+
+/** The Stand for a card's foot at `now`, of a plan the import last read at `observedAt`. */
 export const staleStand = (
   observedAt: Option.Option<number>,
   now: School.Now,
   offline: boolean,
 ): Stand | undefined =>
-  Option.flatMap(observedAt, (read) => Timetable.staleSince(read, now)).pipe(
-    Option.map((read) => stand(read, now.date, offline)),
+  Option.flatMap(observedAt, (read) => Timetable.age(read, now)).pipe(
+    Option.map(
+      Timetable.Age.$match({
+        Old: ({ read }) => stand(read, now.date, offline),
+        ClockBehind: () => clockBehind,
+      }),
+    ),
     Option.getOrUndefined,
   );
 
@@ -362,7 +376,7 @@ export const stand = (
   return {
     title: `Stand: ${day}, ${DateText.time(read.time)}`,
     hint: offline
-      ? "Neuere Vertretungen siehst du, sobald du wieder online bist."
+      ? "Neuere Vertretungen siehst du erst, wenn du wieder online bist."
       : "Neuere Vertretungen fehlen vielleicht.",
   };
 };

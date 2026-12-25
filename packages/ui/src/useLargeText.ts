@@ -13,3 +13,11 @@ export function useLargeText() {
 
   return fontScale >= Tokens.layout.largeTextAtFontScale || width <= Tokens.layout.reflowWidth;
 }
+
+/**
+ * Whether the text size alone is that large, in a window of any width: for a drawing that fits the
+ * narrowest phone but shrinks beside large words, such as Noten's scale.
+ */
+export function useLargeFont() {
+  return useWindowDimensions().fontScale >= Tokens.layout.largeTextAtFontScale;
+}

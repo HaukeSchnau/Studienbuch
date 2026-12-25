@@ -23,6 +23,7 @@ import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { WaysIn } from "../ways-in/WaysIn.ts";
 
 // Signing up, in and out on this device. Signing in needs the network once; after that the device
 // works on its own data, and an ended session only pauses sync until the same account signs in
@@ -186,13 +187,14 @@ const passkeyProblem = (error: Passkeys.Failed) =>
 
 /**
  * Refuses a new session while the device still holds another account whose session ended: its
- * database may hold changes that never reached the server, so that account signs out first.
+ * database may hold changes that never reached the server, so that account signs out first. One
+ * held at its school's end takes no session at all, not even a late one of its own.
  */
 const refuseOther = (
   held: Option.Option<SessionStore.Signed>,
   signedIn: AuthApi.SignedIn,
 ): Effect.Effect<void, Problem> =>
-  Option.exists(held, (signed) => signed.accountId !== signedIn.accountId)
+  Option.exists(held, (signed) => signed.schoolEnded || signed.accountId !== signedIn.accountId)
     ? Effect.fail(Problem.make({ reason: "other-account" }))
     : Effect.void;
 
@@ -287,7 +289,9 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
     .pipe(Effect.catchTags({ "Forgetting.Unfinished": failed, "Keychain.Unavailable": failed }));
 
   // The device forgot its token, so a failed sign-out leaves the session to expire.
-  if (Option.isSome(replaced)) yield* Effect.ignore(api.signOut(replaced.value));
+  if (Option.isSome(replaced)) {
+    yield* Effect.ignore(api.signOut(replaced.value, signedIn.token));
+  }
 });
 
 export const signIn = Effect.fn("Account.signIn")(function* (
@@ -1175,34 +1179,58 @@ const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änd
 export const unsentSummary = (count: number): Option.Option<string> =>
   count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
 
+/** The changes only this device holds: those the server hasn't settled, and the refused ones. */
+export interface OnlyHere {
+  readonly count: number;
+  readonly refusals: ReadonlyArray<unknown>;
+}
+
 /**
  * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
- * leaving would sign the account out there, with the `unsent` changes it holds.
+ * leaving would sign the account out there, with the changes only that tab holds.
  */
-export const heldInAnotherTab = (unsent: number) =>
+export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyHere) =>
   [
     "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
-    ...(unsent === 0
+    ...(count === 0
       ? []
-      : [`Dort ${unsent === 1 ? "ist" : "sind"} noch ${changes(unsent)} nicht übertragen.`]),
+      : [`Dort ${count === 1 ? "ist" : "sind"} noch ${changes(count)} nicht übertragen.`]),
+    ...(refused === 0
+      ? []
+      : [`Dort ${refused === 1 ? "wurde" : "wurden"} ${changes(refused)} nicht übernommen.`]),
     "Melde dich dort ab oder schließe den Tab, dann geht es hier weiter.",
   ].join(" ");
 
-const unsentLoss = (unsent: AsyncResult.AsyncResult<number, unknown>): Option.Option<string> => {
-  if (!AsyncResult.isSuccess(unsent)) {
-    return Option.some(
-      "Dieses Gerät kann gerade nicht prüfen, ob alle Änderungen übertragen sind. Wenn du dich jetzt abmeldest, sind nicht übertragene Änderungen weg.",
-    );
-  }
+const unsentLoss = (count: number): Option.Option<string> => {
+  if (count === 0) return Option.none();
 
-  if (unsent.value === 0) return Option.none();
-
-  const one = unsent.value === 1;
+  const verb = count === 1 ? "ist" : "sind";
 
   return Option.some(
-    `${changes(unsent.value)} ${one ? "ist" : "sind"} noch nicht übertragen. Wenn du dich jetzt abmeldest, ${one ? "ist" : "sind"} sie weg.`,
+    `${changes(count)} ${verb} noch nicht übertragen. Wenn du dich jetzt abmeldest, ${verb} sie weg.`,
   );
 };
+
+const refusedLoss = (refused: number): Option.Option<string> => {
+  if (refused === 0) return Option.none();
+
+  return Option.some(
+    refused === 1
+      ? "1 Änderung wurde nicht übernommen und steht nur auf diesem Gerät. Meldest du dich ab, ist sie weg."
+      : `${changes(refused)} wurden nicht übernommen und stehen nur auf diesem Gerät. Meldest du dich ab, sind sie weg.`,
+  );
+};
+
+const changesLoss = (
+  onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
+): ReadonlyArray<Option.Option<string>> =>
+  AsyncResult.isSuccess(onlyHere)
+    ? [unsentLoss(onlyHere.value.count), refusedLoss(onlyHere.value.refusals.length)]
+    : [
+        Option.some(
+          "Dieses Gerät kann gerade nicht prüfen, ob alle Änderungen übertragen sind. Wenn du dich jetzt abmeldest, sind nicht übertragene Änderungen weg.",
+        ),
+      ];
 
 const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
   kept: Option.none(),
@@ -1210,21 +1238,21 @@ const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
     "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
   unknown: Option.some(
-    "Dieses Gerät kann gerade nicht prüfen, ob du dein Notizbuch auch ohne dieses Gerät öffnen kannst. Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.",
+    `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
   ),
 };
 
 /**
- * What signing out would lose: the notebook (`NotebookKeys.atSignOut`) and the commands the engine
- * counted as unsent. Both are lost unless known otherwise, so a count or a key check still under way
+ * What signing out would lose: the notebook (`NotebookKeys.atSignOut`) and the changes only this
+ * device holds. Both are lost unless known otherwise, so a count or a key check still under way
  * asks too.
  */
 export const signOutWarning = (
-  unsent: AsyncResult.AsyncResult<number, unknown>,
+  onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
   notebook: AsyncResult.AsyncResult<NotebookKeys.AtSignOut, unknown>,
 ): Option.Option<SignOutWarning> => {
   const atSignOut = AsyncResult.isSuccess(notebook) ? notebook.value : "unknown";
-  const paragraphs = Arr.getSomes([notebookLoss[atSignOut], unsentLoss(unsent)]);
+  const paragraphs = Arr.getSomes([notebookLoss[atSignOut], ...changesLoss(onlyHere)]);
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
     ? Option.some({ paragraphs, offerCard: atSignOut === "lost" })

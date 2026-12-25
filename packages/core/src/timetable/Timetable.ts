@@ -68,8 +68,18 @@ export const phase = (lesson: Timed, now: CivilTime.Moment): Phase => {
 export const minutesLeft = (lesson: Pick<Timed, "end">, now: CivilTime.Moment): number =>
   Math.ceil((lesson.end - now.time) / minute);
 
-/** A change that gets a note on the lesson. `Other` shows the school's stock phrase, if any. */
-export type NoteKind = "Substitution" | "Supervised" | "RoomChange" | "Moved" | "Added" | "Other";
+/**
+ * A change that gets a note on the lesson. `Other` shows the school's stock phrase, if any, and so
+ * does `Unfilled`: the teacher is gone, and the plan names nobody instead.
+ */
+export type NoteKind =
+  | "Substitution"
+  | "Unfilled"
+  | "Supervised"
+  | "RoomChange"
+  | "Moved"
+  | "Added"
+  | "Other";
 
 export type Change = Data.TaggedEnum<{
   /** The name is struck through: Entfall or Freisetzung. */
@@ -80,7 +90,9 @@ export type Change = Data.TaggedEnum<{
 export const Change = Data.taggedEnum<Change>();
 
 /** What changed about a lesson, one per lesson. `None` while it takes place as planned. */
-export const change = (lesson: Pick<Timed, "status" | "change">): Option.Option<Change> => {
+export const change = (
+  lesson: Pick<Timed, "status" | "change" | "teacherIds">,
+): Option.Option<Change> => {
   const kind = lesson.change?.kind;
 
   if (lesson.status === "Cancelled" || kind === "Cancelled") {
@@ -94,6 +106,11 @@ export const change = (lesson: Pick<Timed, "status" | "change">): Option.Option<
   }
 
   const text = lesson.change?.text;
+
+  // The import calls it a substitution when somebody takes over, also somebody it can't name.
+  if (lesson.teacherIds.length === 0 && (lesson.change?.previousTeacherIds.length ?? 0) > 0) {
+    return Option.some(Change.Note({ kind: "Unfilled", text }));
+  }
 
   // The import writes an added lesson's change as `Other`, which says less than "Added".
   if (lesson.status === "Added" && text === undefined) {
@@ -209,9 +226,13 @@ export type Shown<A> = Data.TaggedEnum<{
   Day: { readonly date: CivilTime.PlainDate; readonly rows: ReadonlyArray<Row<A>> };
   /** The next school day is after the last day the school has published. */
   Unpublished: { readonly date: CivilTime.PlainDate };
-  /** Today is in a closure: its name, its last day, and the day school resumes with its lesson. */
+  /**
+   * Today is in the holidays, or off: their name, their first and last day over all their pieces, and
+   * the day school resumes with its lesson.
+   */
   Closed: {
     readonly name: string;
+    readonly since: CivilTime.PlainDate;
     readonly until: CivilTime.PlainDate;
     readonly resumes: CivilTime.PlainDate;
     readonly first: Option.Option<A>;
@@ -237,13 +258,74 @@ export interface Plan<A extends Timed> {
 // A closure can't last longer than this, so the search for a school day ends.
 const searchDays = 400;
 
-/** The closure that holds `date`, with the last day of its range. */
+/** The closure that holds `date`, with the first and the last day of its range. */
 const closureOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   Arr.findFirst(plan.closures, (closure) =>
     Arr.findFirst(closure.dates, (range) => CivilTime.contains(range, date)).pipe(
-      Option.map((range) => ({ name: closure.name, until: range.end })),
+      Option.map((range) => ({ name: closure.name, since: range.start, until: range.end })),
     ),
   );
+
+/** School takes place on `date`: outside closures, and at a weekend only with a lesson. */
+const isSchoolDay = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
+  Option.isNone(closureOn(plan, date)) &&
+  (CivilTime.dayOfWeek(date) <= 5 || plan.lessons.some((lesson) => sameDate(lesson.date, date)));
+
+/**
+ * The days without school around `date`, as a student sees them: its closure and those that adjoin
+ * it, over a weekend too, because schools often write one holiday in pieces around New Year. They go
+ * by the name of the longest.
+ */
+const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
+  /** The closure after `from`, or before it for -1, with nothing but a weekend between. */
+  const beside = (from: CivilTime.PlainDate, step: 1 | -1) => {
+    let day = CivilTime.addDays(from, step);
+
+    while (Option.isNone(closureOn(plan, day)) && !isSchoolDay(plan, day)) {
+      day = CivilTime.addDays(day, step);
+    }
+
+    return closureOn(plan, day);
+  };
+
+  // A weekend belongs to the holidays only when they go on after it.
+  const own = Option.orElse(closureOn(plan, date), () =>
+    isSchoolDay(plan, date)
+      ? Option.none()
+      : Option.flatMap(beside(date, 1), () => beside(date, -1)),
+  );
+
+  return Option.map(own, (piece) => {
+    let { since, until } = piece;
+    let after = beside(until, 1);
+    let before = beside(since, -1);
+
+    while (Option.isSome(after) && CivilTime.order(after.value.until, until) > 0) {
+      until = after.value.until;
+      after = beside(until, 1);
+    }
+
+    while (Option.isSome(before) && CivilTime.order(before.value.since, since) < 0) {
+      since = before.value.since;
+      before = beside(since, -1);
+    }
+
+    const pieces = plan.closures.flatMap(({ name, dates }) =>
+      dates.flatMap(({ start, end }) =>
+        CivilTime.order(start, until) <= 0 && CivilTime.order(end, since) >= 0
+          ? [{ name, days: CivilTime.daysUntil(start, end) }]
+          : [],
+      ),
+    );
+
+    const [longest = piece] = Arr.sort(
+      pieces,
+      Order.mapInput(Order.flip(Order.Number), ({ days }: { readonly days: number }) => days),
+    );
+
+    return { name: longest.name, since, until };
+  });
+};
 
 /** The school has published `date`: on or before `coveredUntil`, or any date without a Stand. */
 const covered = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
@@ -285,6 +367,36 @@ export const hours = (
       });
 };
 
+/**
+ * Who teaches each course, by most of its lessons as they were planned: a teacher replaced for a day
+ * still counts, and their replacement doesn't.
+ */
+export const teachers = (
+  lessons: ReadonlyArray<Pick<Timed, "courseId" | "teacherIds" | "change">>,
+): ReadonlyMap<string, string> => {
+  const planned = lessons.flatMap(({ courseId, teacherIds, change: changed }) =>
+    Option.match(Arr.head([...(changed?.previousTeacherIds ?? []), ...teacherIds]), {
+      onNone: () => [],
+      onSome: (teacher) => [{ courseId, teacher }],
+    }),
+  );
+
+  const often = Order.mapInput(
+    Order.flip(Order.Number),
+    ({ lessons: count }: { readonly lessons: number }) => count,
+  );
+
+  return new Map(
+    Object.entries(Arr.groupBy(planned, (each) => each.courseId)).map(([courseId, ofCourse]) => {
+      const counted = Object.entries(Arr.groupBy(ofCourse, (each) => each.teacher)).map(
+        ([teacher, given]) => ({ teacher, lessons: given.length }),
+      );
+
+      return [courseId, Arr.sort(counted, often)[0]?.teacher ?? ofCourse[0].teacher] as const;
+    }),
+  );
+};
+
 /** Days a lesson stays published after its day (D113). The server then removes it from devices. */
 export const keptDays = 28;
 
@@ -318,22 +430,18 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   const lessons = blocks(plan.lessons);
   const on = (date: CivilTime.PlainDate) => lessons.filter((lesson) => sameDate(lesson.date, date));
 
-  const isSchoolDay = (date: CivilTime.PlainDate) =>
-    Option.isNone(closureOn(plan, date)) &&
-    (CivilTime.dayOfWeek(date) <= 5 || lessons.some((lesson) => sameDate(lesson.date, date)));
-
   /** The first school day from `date` on, `date` itself included. */
   const schoolDayFrom = (date: CivilTime.PlainDate) =>
     Arr.findFirst(Arr.range(0, searchDays), (days) => {
       const candidate = CivilTime.addDays(date, days);
 
-      return isSchoolDay(candidate) ? Option.some(candidate) : Option.none();
+      return isSchoolDay(plan, candidate) ? Option.some(candidate) : Option.none();
     }).pipe(Option.getOrElse(() => date));
 
   const dayOf = (date: CivilTime.PlainDate): Shown<A> =>
     Shown.Day({ date, rows: day(on(date), published(plan, mondayOf(date))) });
 
-  const closure = closureOn(plan, now.date);
+  const closure = holidaysOn(plan, now.date);
 
   if (Option.isSome(closure)) {
     const resumes = schoolDayFrom(CivilTime.addDays(closure.value.until, 1));
@@ -503,7 +611,11 @@ export const week = <A extends Timed>(
     const date = CivilTime.addDays(monday, offset);
     const closed = closureOn(plan, date);
 
-    if (Option.isSome(closed)) return Column.Closed({ date, ...closed.value });
+    if (Option.isSome(closed)) {
+      const { name, until } = closed.value;
+
+      return Column.Closed({ date, name, until });
+    }
 
     const held = plan.lessons.some((lesson) => sameDate(lesson.date, date));
 
@@ -550,12 +662,41 @@ export const staleAfter = 60 * minute;
 // (`IgsLilienthal.test.ts`), so the window leaves the nightly run half an hour and closes before.
 const awake = { from: 6 * 60 * minute, until: 22 * 60 * minute };
 
+// Clocks differ by a little, and a Stand reaches the device soon after the import read it.
+const clockSlack = 10 * minute;
+
+/** What a screen has to say about how old its plan is. */
+export type Age = Data.TaggedEnum<{
+  /** When the import last read the school's timetable, as the school's clock showed it. */
+  Old: { readonly read: CivilTime.Moment };
+  /** The import read after the device's now, so the device's clock is behind, and maybe its day. */
+  ClockBehind: {};
+}>;
+
+export const Age = Data.taggedEnum<Age>();
+
+/** The night's last moment at which the import still ran: this evening's or yesterday's. */
+const evening = (now: CivilTime.Moment): CivilTime.Moment => ({
+  date: now.time >= awake.until ? now.date : CivilTime.addDays(now.date, -1),
+  time: awake.until,
+});
+
 /**
- * When the import last read the school's timetable, as the school's clock showed it, once that is
- * more than an hour before `now` at a time the import runs. `None` while the Stand is fresh, and at
- * night.
+ * The age of a plan the import last read at `observedAt`, once a screen has to say it. By day that
+ * is more than an hour before `now`. At night the import sleeps, so what counts is whether the plan
+ * was old already as the evening ended. `None` while the plan is fresh.
  */
-export const staleSince = (observedAt: number, now: School.Now): Option.Option<CivilTime.Moment> =>
-  now.at - observedAt > staleAfter && now.time >= awake.from && now.time < awake.until
-    ? Option.some(CivilTime.momentIn(observedAt, now.timeZone))
-    : Option.none();
+export const age = (observedAt: number, now: School.Now): Option.Option<Age> => {
+  if (observedAt - now.at > clockSlack) return Option.some(Age.ClockBehind());
+
+  const read = CivilTime.momentIn(observedAt, now.timeZone);
+  const isDay = now.time >= awake.from && now.time < awake.until;
+  const { date, time } = evening(now);
+  const days = CivilTime.order(read.date, date);
+
+  const isOld = isDay
+    ? now.at - observedAt > staleAfter
+    : days < 0 || (days === 0 && read.time < time - staleAfter);
+
+  return isOld ? Option.some(Age.Old({ read })) : Option.none();
+};

@@ -315,6 +315,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Access.redeem": Effect.exit(
                 client["Access.redeem"]({ code: "ZZZZ-ZZZZ-ZZZZ-ZZZZ" }, bearer(mia)),
               ),
+              "Crash.report": Effect.exit(client["Crash.report"]({ reports: [] }, bearer(mia))),
               "Keys.state": Effect.exit(client["Keys.state"](undefined, bearer(mia))),
               "Keys.init": Effect.exit(
                 client["Keys.init"](
@@ -369,6 +370,9 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               ),
               "AccountDeletion.endedBy": Effect.exit(
                 client["AccountDeletion.endedBy"](undefined, bearer(mia)),
+              ),
+              "AccountDeletion.whyEnded": Effect.exit(
+                client["AccountDeletion.whyEnded"](undefined, bearer(mia)),
               ),
               "Devices.list": Effect.exit(client["Devices.list"](undefined, bearer(mia))),
               "Devices.remove": Effect.exit(
@@ -458,6 +462,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Demo.rootKey": "Failure",
               // No school has this code.
               "Access.redeem": "Failure",
+              "Crash.report": "Success",
               "Keys.state": "Success",
               "Keys.init": "Success",
               "Keys.addWrapper": "Success",
@@ -472,6 +477,7 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
               "Keys.rotateKept": "Failure",
               "AccountDeletion.deleted": "Success",
               "AccountDeletion.endedBy": "Success",
+              "AccountDeletion.whyEnded": "Success",
               "Devices.list": "Success",
               // No session of Mia's has this id.
               "Devices.remove": "Failure",

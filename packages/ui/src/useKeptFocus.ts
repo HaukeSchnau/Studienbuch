@@ -35,6 +35,12 @@ export function useKeptFocus(_key: string | undefined): KeptFocus {
 }
 
 /**
+ * Before a control goes that brings the item of `key` back, such as "Rückgängig": the item's control
+ * takes its keyboard focus (useKeptFocus.web.ts). The phones' screen readers find their own way.
+ */
+export const keepFocusFor = (_key: string): void => undefined;
+
+/**
  * For a list that renders only the rows near the screen and may move a row with the kept focus
  * where it renders none. useKeptFocus.web.ts scrolls the list to the row's new place; on the phones
  * the hook only holds the ref.

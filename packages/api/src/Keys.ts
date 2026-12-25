@@ -4,6 +4,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 import { Accounts } from "./Accounts.ts";
+import { Busy } from "./Busy.ts";
 
 // An account's key chain and its recovery wrappers (recovery.md, section 7). They aren't sync
 // rows, because nobody but the account reads them, and the server holds public keys, signatures
@@ -57,6 +58,13 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    * the time the restore took back, which the device asks the student to make anew.
    */
   droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * For 35 days after a restore of the server, the last moment its backup holds: what came later is
+   * gone there. `null` without such a restore, or where the backup didn't tell.
+   */
+  restoredTo: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 }) {}
 
 /**
@@ -282,8 +290,8 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * `rotate`, answering the renewal as the server keeps it, which the device keeps to send again
-   * after a restore. For 35 days after a restore of the server, it needs a fresh sign-in until a
-   * device sent the account's renewals again (`NotFresh`); `rotate` answers `Stale` there.
+   * after a restore. For 35 days after a restore of the server it answers `NotFresh`, and `rotate`
+   * `Stale`: the student reviews the ways in first, and `WaysIn.removeKept` renews.
    */
   Rpc.make("Keys.rotateKept", {
     payload: { rotation: Rotation },
@@ -304,4 +312,4 @@ export const Rpcs = RpcGroup.make(
    * `null` when the device's wrapper isn't bound to this session.
    */
   Rpc.make("Keys.ownSeal", { success: Schema.NullOr(OwnSeal), error: SignedOut }),
-);
+).middleware(Busy.Answer);

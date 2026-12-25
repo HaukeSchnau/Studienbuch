@@ -15,8 +15,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { AuthServerTesting } from "../../infra/auth/AuthServerTesting.ts";
 import { PendingStep } from "../../infra/auth/PendingStep.ts";
+import { PendingStepTesting } from "../../infra/auth/PendingStepTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
-import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
@@ -38,20 +38,21 @@ const noa: AuthServerTesting.Account = {
 const email = "noa@example.org";
 const password = Option.some("noas-passwort-123");
 
-/** One device: each run starts the app with empty memory and the same keychain. */
-const device = Effect.map(
-  KeychainTesting.make,
-  ({ keychain }) =>
-    <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.provide(
-        effect,
-        Address.layer.pipe(
-          Layer.provideMerge(Layer.mergeAll(stepStore, SessionStore.layer)),
-          Layer.provideMerge(DeviceSessions.layer),
-          Layer.provide(Layer.mergeAll(keychain, phone, server)),
-        ),
+/** One device: each run starts the app with empty memory, the same keychain and the same steps. */
+const device = Effect.gen(function* () {
+  const { keychain } = yield* KeychainTesting.make;
+  const steps = Layer.succeedContext(yield* Layer.build(PendingStepTesting.layer));
+
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provide(
+      effect,
+      Address.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(steps, SessionStore.layer)),
+        Layer.provideMerge(DeviceSessions.layer),
+        Layer.provide(Layer.mergeAll(keychain, phone, server)),
       ),
-);
+    );
+});
 
 const signIn = (account: string, publicComputer = false) =>
   SessionStore.Service.use((store) =>
@@ -184,7 +185,7 @@ describe("Address", () => {
     }),
   );
 
-  // A shared tablet: the next student must not find the address in Profil or in the keychain.
+  // A shared tablet: the next student must not find the address in Profil or on the device.
   it.effect("leaves nothing of the address behind once the account leaves the device", () =>
     Effect.gen(function* () {
       const run = yield* device;

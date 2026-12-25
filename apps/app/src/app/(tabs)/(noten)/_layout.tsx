@@ -18,10 +18,8 @@ export default function GradesLayout() {
       screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}
     >
       <Stack.Screen name="noten/index" options={{ title: "Noten", headerShown: false }} />
-      <Stack.Screen
-        name="noten/[courseId]/index"
-        options={{ title: "Kurs", ...StackOptions.overHero }}
-      />
+      {/* It draws its own way back. */}
+      <Stack.Screen name="noten/[courseId]/index" options={{ title: "Kurs", headerShown: false }} />
       <Stack.Screen name="noten/[courseId]/neu" options={sheet("Note eintragen")} />
       <Stack.Screen name="noten/[courseId]/[id]" options={sheet("Note bearbeiten")} />
       <Stack.Screen name="noten/pruefung/[subjectId]" options={sheet("Prüfungsergebnis")} />

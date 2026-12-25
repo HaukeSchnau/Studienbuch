@@ -9,16 +9,22 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { storageFailed } from "./storage-failed.ts";
 
 /**
- * In place of every screen when the device's storage failed at start: its keychain
- * (`Account.access`), so it can't tell whether an account is signed in, or in a browser that
- * refuses the device's lock (`DeviceGate`). It says why and how to start again.
+ * In place of every screen when the device's storage failed: its keychain at start
+ * (`Account.access`), so it can't tell whether an account is signed in, a browser that refuses the
+ * device's lock (`DeviceGate`), or either store when a screen crashed on it (`CrashedScreen`). It
+ * says why and how to start again.
  */
-export function StorageFailedScreen() {
+export function StorageFailedScreen({
+  what = "keychain",
+}: {
+  /** What of the storage failed. */
+  readonly what?: keyof typeof storageFailed.problem;
+}) {
   const { problem, hint, reload } = storageFailed;
 
   return (
     <View role="main" style={styles.main}>
-      <HeroScreen title="Moin!" subtitle={problem}>
+      <HeroScreen title="Moin!" subtitle={problem[what]}>
         <Card style={styles.card}>
           <Text>{hint}</Text>
           {Option.match(reload, {
