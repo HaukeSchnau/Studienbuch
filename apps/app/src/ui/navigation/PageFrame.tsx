@@ -22,7 +22,14 @@ export function PageFrame({
   const { left, right } = useSafeAreaInsets();
 
   // Without a window yet, the frame says what it is without one.
-  const frame = width === 0 ? undefined : { width: width - beside - left - right, height };
+  const frame =
+    width === 0
+      ? undefined
+      : {
+          width: width - beside - left - right,
+          height,
+          middle: width / 2 - beside - left,
+        };
 
   return <Frame.Provider value={frame}>{children}</Frame.Provider>;
 }

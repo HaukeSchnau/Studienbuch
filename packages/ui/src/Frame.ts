@@ -13,6 +13,10 @@ export interface Frame {
    * coming or going turns one page into two.
    */
   readonly height: number;
+  /**
+   * Where the window's middle lies in it, from its left. A rail beside it moves that off its own middle.
+   */
+  readonly middle?: number;
 }
 
 const Around = createContext<Frame | undefined>(undefined);

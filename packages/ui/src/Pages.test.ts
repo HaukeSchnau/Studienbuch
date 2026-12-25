@@ -41,3 +41,35 @@ it("a page may hold two pages and still be too narrow for the Übersicht's two l
   assert.isTrue(Pages.listsBeside({ width: 804, height: 834 }, 1));
   assert.isFalse(Pages.listsBeside({ width: 804, height: 834 }, 1.1));
 });
+
+describe("Pages.split", () => {
+  it.each([
+    ["Pixel 10 Pro Fold: at the crease", { width: 852, height: 883 }, 426, 426],
+    [
+      "a browser with its rail: at the window's middle",
+      { width: 1064, height: 800, middle: 424 },
+      424,
+      640,
+    ],
+    ["iPhone Duo's rail at the right", { width: 867, height: 669, middle: 475.5 }, 475.5, 391.5],
+    [
+      "a rail that would leave too little at the left",
+      { width: 672, height: 834, middle: 288 },
+      321,
+      351,
+    ],
+  ] as const)("%s", (_, frame, first, second) => {
+    const halves = Pages.split(frame, "Beside");
+
+    assert.deepStrictEqual([halves.first.width, halves.second.width], [first, second]);
+  });
+
+  it("one above the other, both have the whole width and half the height", () => {
+    const half = { width: 669, height: 475.5 };
+
+    assert.deepStrictEqual(Pages.split({ width: 669, height: 951 }, "Below"), {
+      first: half,
+      second: half,
+    });
+  });
+});

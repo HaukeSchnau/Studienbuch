@@ -29,3 +29,30 @@ export function arrange({ width, height }: Frame, large: boolean): Arrangement {
  */
 export const listsBeside = ({ width }: Frame, fontScale: number) =>
   width >= 804 * Math.max(1, fontScale);
+
+export interface Halves {
+  readonly first: Frame;
+  readonly second: Frame;
+}
+
+/** The narrowest page whose rows don't stack (`useLargeText`). */
+const narrowest = Tokens.layout.reflowWidth + 1;
+
+/**
+ * The two pages' frames. They meet at the window's middle, where a phone that opens like a book has its
+ * crease, so beside a rail the first is the narrower one, unless it would get too narrow for its rows.
+ */
+export function split(
+  { width, height, middle = width / 2 }: Frame,
+  arrangement: Exclude<Arrangement, "One">,
+): Halves {
+  if (arrangement === "Below") {
+    const half = { width, height: height / 2 };
+
+    return { first: half, second: half };
+  }
+
+  const at = Math.min(width - narrowest, Math.max(narrowest, middle));
+
+  return { first: { width: at, height }, second: { width: width - at, height } };
+}

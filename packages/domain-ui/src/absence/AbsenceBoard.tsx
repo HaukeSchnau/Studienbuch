@@ -12,7 +12,7 @@ import { StatusSticker } from "../status/StatusSticker.tsx";
 import type { Slip } from "./AbsenceSlip.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
 import type { MissedExam } from "./MissedExamSheet.tsx";
-import { Paperwork } from "./Paperwork.tsx";
+import { Paperwork, type PaperworkProps } from "./Paperwork.tsx";
 import { examKey, useStamped } from "./useStamped.ts";
 
 /** Something that is done: an absence everyone has signed, or a Klausur that is sorted out. */
@@ -30,7 +30,7 @@ export interface Board {
   readonly done: ReadonlyArray<Done>;
 }
 
-export interface AbsenceBoardProps {
+export interface AbsenceBoardProps extends Pick<PaperworkProps, "marked" | "onMarked" | "inLine"> {
   readonly board: Board;
   readonly today: CivilTime.PlainDate;
   /** No other page covers the board, so a stamp may land (`useStamped`). */
@@ -41,7 +41,7 @@ export interface AbsenceBoardProps {
   readonly landed: number;
   /** A stamp lands: its haptic. */
   readonly onStamp: () => void;
-  /** An absence's own page. */
+  /** An absence's own page, or its day in the calendar beside. */
   readonly onOpen: (id: string) => void;
   readonly onSign: (id: string, signer: Absence.Signer) => void;
   /** "Geklärt", or "Doch noch offen" with `false`. */
@@ -59,6 +59,9 @@ export function AbsenceBoard({
   onOpen,
   onSign,
   onSettle,
+  marked,
+  onMarked,
+  inLine,
 }: AbsenceBoardProps) {
   const { shown, release } = useStamped(board, visible, landed);
   const { exams, unsigned, done } = shown;
@@ -76,6 +79,9 @@ export function AbsenceBoard({
         onSettle={onSettle}
         onStamp={onStamp}
         onClosed={release}
+        marked={marked}
+        onMarked={onMarked}
+        inLine={inLine}
       />
       {done.length === 0 ? null : <DoneList done={done} onOpen={onOpen} onSettle={onSettle} />}
     </View>

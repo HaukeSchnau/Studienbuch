@@ -19,6 +19,8 @@ declare module "react-native" {
 
 export interface PageHeaderProps {
   readonly title: string;
+  /** `back` shows the title on its own line (`PageBar`), so it isn't here as well. */
+  readonly titled?: boolean | undefined;
   /**
    * The title names Meine Woche's dates: smaller, on one line in `room` points where the text is
    * `fontScale` times its size, with a quieter line under it, or beside it on a `wide` screen. The
@@ -60,6 +62,7 @@ export interface HeaderAction extends LinePillProps {
  */
 export function PageHeader({
   title,
+  titled = false,
   dates,
   fill = false,
   subtitle,
@@ -83,63 +86,67 @@ export function PageHeader({
   return (
     <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      <View
-        style={[
-          styles.heading,
-          dates === undefined ? null : styles.close,
-          above ? styles.above : null,
-        ]}
-      >
-        {leading}
+      {titled ? (
+        status
+      ) : (
         <View
-          style={[above ? styles.wide : styles.text, dates?.wide === true ? styles.beside : null]}
+          style={[
+            styles.heading,
+            dates === undefined ? null : styles.close,
+            above ? styles.above : null,
+          ]}
         >
-          {dates === undefined ? (
-            <Heading variant="screen" accessibilityRole="header">
-              {title}
-            </Heading>
-          ) : (
-            <Text variant="dates" accessibilityRole="header" style={datesType(title, dates)}>
-              {title}
-            </Text>
-          )}
-          {subtitle === undefined ? null : (
-            <View style={[styles.line, besideAction === undefined ? styles.wrap : null]}>
-              <Text
-                variant={dates === undefined ? "headline" : "subhead"}
-                weight="bold"
-                style={[
-                  { color: color.inkSoft },
-                  besideAction === undefined ? null : { fontSize: besideAction },
-                ]}
-              >
-                {subtitle}
+          {leading}
+          <View
+            style={[above ? styles.wide : styles.text, dates?.wide === true ? styles.beside : null]}
+          >
+            {dates === undefined ? (
+              <Heading variant="screen" accessibilityRole="header">
+                {title}
+              </Heading>
+            ) : (
+              <Text variant="dates" accessibilityRole="header" style={datesType(title, dates)}>
+                {title}
               </Text>
-              {/* On a line of its own, it takes that line only while it's shown. */}
-              {action === undefined || (besideAction === undefined && !action.shown) ? null : (
-                <View
-                  // A view of its own, so hiding it from screen readers builds nothing anew.
-                  collapsable={false}
-                  aria-hidden={!action.shown}
-                  inert={!action.shown}
-                  pointerEvents={action.shown ? "box-none" : "none"}
-                  style={besideAction === undefined ? null : styles.inLine}
+            )}
+            {subtitle === undefined ? null : (
+              <View style={[styles.line, besideAction === undefined ? styles.wrap : null]}>
+                <Text
+                  variant={dates === undefined ? "headline" : "subhead"}
+                  weight="bold"
+                  style={[
+                    { color: color.inkSoft },
+                    besideAction === undefined ? null : { fontSize: besideAction },
+                  ]}
                 >
-                  <Glide spring="tab" scale={action.shown ? 1 : 0}>
-                    <LinePill
-                      label={action.label}
-                      focusable={action.shown}
-                      onPress={action.onPress}
-                    />
-                  </Glide>
-                </View>
-              )}
-            </View>
-          )}
-          {status}
+                  {subtitle}
+                </Text>
+                {/* On a line of its own, it takes that line only while it's shown. */}
+                {action === undefined || (besideAction === undefined && !action.shown) ? null : (
+                  <View
+                    // A view of its own, so hiding it from screen readers builds nothing anew.
+                    collapsable={false}
+                    aria-hidden={!action.shown}
+                    inert={!action.shown}
+                    pointerEvents={action.shown ? "box-none" : "none"}
+                    style={besideAction === undefined ? null : styles.inLine}
+                  >
+                    <Glide spring="tab" scale={action.shown ? 1 : 0}>
+                      <LinePill
+                        label={action.label}
+                        focusable={action.shown}
+                        onPress={action.onPress}
+                      />
+                    </Glide>
+                  </View>
+                )}
+              </View>
+            )}
+            {status}
+          </View>
+          {aside}
         </View>
-        {aside}
-      </View>
+      )}
       <View
         style={[
           styles.content,
