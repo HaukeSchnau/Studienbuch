@@ -1232,7 +1232,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
 
           const deletion = remove(fixture.school, "--confirm").pipe(on(endsOn));
 
-          const kontoLöschen = Deletion.run(fixture.tom).pipe(
+          const kontoLöschen = Deletion.run(fixture.tom, { listed: true }).pipe(
             Effect.provide(Deletion.ended),
             Effect.as("ok"),
           );
@@ -1382,12 +1382,16 @@ const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit
   ...more,
 });
 
-/** A school with neither records of an accounts hand-over nor of deletions on its instruction. */
-const none = { handedOver: false, instructed: false };
+/** A school without records of an accounts hand-over or of deletions on its instruction, and no list. */
+const none = { handedOver: false, instructed: false, listed: false };
 
 /** The line legal approved on 12.12. for a school that instructed deletions of single accounts. */
 const instructedLine =
   "- die Nachweise über Löschungen einzelner Konten auf Weisung der Schule (Aktenzeichen der Weisung, Zeitpunkt), ohne Kennung des Kontos, jeweils bis zum Ende des sechsten Jahres nach der Löschung";
+
+/** The line legal approved on 25.12. for the list of deletions, once it runs. */
+const listedLine =
+  "- in einer verschlüsselten Liste außerhalb der Datenbank bis zu 35 Tage die zufälligen Kennungen der betroffenen Konten mit Art und Zeitpunkt der Löschung und die Kennung der Schule mit dem Tag ihres Auftragsverarbeitungsvertrags, damit die Löschung auch nach dem Einspielen einer Datensicherung bestehen bleibt";
 
 // The Urbs legal thread's text of 12.12., filled in; only the counts' forms differ between them.
 describe("SchoolExit.letter", () => {
@@ -1396,7 +1400,7 @@ describe("SchoolExit.letter", () => {
     () =>
       Effect.gen(function* () {
         const lines = Option.map(
-          yield* SchoolExit.letter(finished(1, {}), { handedOver: false, instructed: true }),
+          yield* SchoolExit.letter(finished(1, {}), { ...none, instructed: true }),
           (text) =>
             text
               .split("\n")
@@ -1473,7 +1477,9 @@ describe("SchoolExit.letter", () => {
           deletedAt: instant("2027-07-31T22:30:00Z"),
         });
 
-        expect(yield* SchoolExit.letter(exit, { handedOver: true, instructed: true })).toEqual(
+        expect(
+          yield* SchoolExit.letter(exit, { handedOver: true, instructed: true, listed: true }),
+        ).toEqual(
           Option.some(
             [
               "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
@@ -1507,6 +1513,7 @@ describe("SchoolExit.letter", () => {
               "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 11.08.2027; Auszüge daraus länger nur, falls sie zur Aufklärung eines Sicherheitsvorfalls nötig sind, und dann bis zu dessen Abschluss",
               "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 30.10.2027",
               "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+              listedLine,
               "- nicht umkehrbare Prüfwerte beendeter Sitzungen mit Grund und Zeitpunkt, ohne Kennung von Konto oder Schule, bis zu 13 Monate, damit Geräte, die sich später melden, ihre Kopie löschen",
               "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
               "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Die übrigen Kopien sind nicht in unserem Besitz.",
@@ -1529,7 +1536,7 @@ describe("SchoolExit.letter", () => {
           (text) => text.split("\n")[2],
         );
 
-        const all = { handedOver: true, instructed: true };
+        const all = { handedOver: true, instructed: true, listed: true };
 
         expect({
           addressee,

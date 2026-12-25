@@ -424,7 +424,7 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
         );
 
         yield* Deferred.await(pause.held);
-        const deleting = yield* Effect.forkChild(Deletion.run("mia"));
+        const deleting = yield* Effect.forkChild(Deletion.run("mia", { listed: true }));
 
         // The deletion runs to its end, or waits for the account the push holds.
         yield* Effect.raceFirst(

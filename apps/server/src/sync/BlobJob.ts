@@ -10,43 +10,28 @@ import * as Cron from "effect/Cron";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import { S3Bucket } from "../infra/blobs/S3Bucket.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
+import { LastSuccess } from "../infra/jobs/LastSuccess.ts";
 
 export * as BlobJob from "./BlobJob.ts";
 
-/**
- * Seconds since 1970 of the last run that succeeded. A server without a bucket exports none. The unit
- * keeps VictoriaMetrics from adding `_ratio` to the name, which the alert in fleet reads.
- */
-export const lastSuccess = Metric.gauge("studienbuch_blob_gc_last_success_timestamp_seconds", {
-  description: "When the cleanup of unreferenced photos last succeeded.",
-  attributes: { unit: "s" },
-});
+const success = LastSuccess.make(
+  "blobs",
+  // fleet's alert reads this name.
+  "studienbuch_blob_gc_last_success_timestamp_seconds",
+  "When the cleanup of unreferenced photos last succeeded.",
+);
 
-const report = (at: DateTime.Utc) =>
-  Metric.update(lastSuccess, Math.floor(DateTime.toEpochMillis(at) / 1000));
+/** A server without a bucket exports none. */
+export const lastSuccess = success.gauge;
 
-/**
- * Exports the last success, as after a restart, and answers it. The first time a server has a bucket,
- * that is now: photos were switched on, and there is nothing to clean up yet. While the database
- * won't record that, the time shown first stays, so the alert still goes off.
- */
+/** Exports the last success and answers it, the first time a server has a bucket that is now. */
 export const restate = Effect.gen(function* () {
-  if (Option.isNone(yield* Ports.BlobStore)) return Option.none();
-  let last = (yield* Jobs.lastRuns).get("blobs");
-
-  if (last === undefined) {
-    const shown = (yield* Metric.value(lastSuccess)).value;
-    last = shown > 0 ? DateTime.makeUnsafe(shown * 1000) : yield* DateTime.now;
-    yield* Jobs.recordRun("blobs", last);
-  }
-
-  yield* report(last);
-
-  return Option.some(last);
+  return Option.isNone(yield* Ports.BlobStore)
+    ? Option.none()
+    : Option.some(yield* success.restate);
 });
 
 /** Runs the cleanup unless it succeeded on this UTC date. */
@@ -60,8 +45,7 @@ export const runDue = Effect.gen(function* () {
   const collected = yield* Blobs.collect(now);
 
   if (Option.isNone(collected)) return;
-  yield* Jobs.recordRun("blobs");
-  yield* report(now);
+  yield* success.succeeded(now);
   yield* Effect.logInfo("Cleaned up the photos").pipe(Effect.annotateLogs({ ...collected.value }));
 }).pipe(
   Effect.catchCause((cause) =>

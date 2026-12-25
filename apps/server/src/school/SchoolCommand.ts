@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { InstructedDeletion } from "../account/InstructedDeletion.ts";
+import { DeletionList } from "../restore/DeletionList.ts";
 import { AccessCommand } from "./AccessCommand.ts";
 import { SchoolExit } from "./SchoolExit.ts";
 import { SchoolExport } from "./SchoolExport.ts";
@@ -138,7 +139,15 @@ const showExit = Effect.fn("SchoolCommand.showExit")(function* (options: {
 
   const runs = yield* SchoolExport.accountRuns(school);
   const instructed = yield* InstructedDeletion.recordedFor(school);
-  const letter = yield* SchoolExit.letter(exit.value, { handedOver: runs.length > 0, instructed });
+  // Set once the list was written, so the letter never names one that doesn't run.
+  const { markedAt } = yield* DeletionList.standing;
+
+  const letter = yield* SchoolExit.letter(exit.value, {
+    handedOver: runs.length > 0,
+    instructed,
+    listed: Option.isSome(markedAt),
+  });
+
   const record = recorded(school, exit.value, runs);
 
   if (Option.isSome(letter)) {
