@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 import { useClearTop } from "./useClearTop.ts";
 
@@ -32,6 +33,7 @@ export function Banner({
 }) {
   const insets = useSafeAreaInsets();
   const top = useClearTop();
+  const taken = SheetRoom.useTakenTop();
   const { color } = Theme.useTheme();
 
   // One tree either way, so the screens keep their state when the notice comes or goes.
@@ -59,7 +61,9 @@ export function Banner({
         </View>
       )}
       <SafeAreaInsetsContext.Provider value={notice === undefined ? insets : { ...insets, top: 0 }}>
-        {children}
+        <SheetRoom.TakenTop value={notice === undefined ? taken : Math.max(taken, top)}>
+          {children}
+        </SheetRoom.TakenTop>
       </SafeAreaInsetsContext.Provider>
     </View>
   );
