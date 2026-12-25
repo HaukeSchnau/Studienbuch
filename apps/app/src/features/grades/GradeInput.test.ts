@@ -156,6 +156,29 @@ describe("GradeInput.sameDay", () => {
   });
 
   it.each([
+    [{ kind: "Written" as const }, undefined],
+    [{ date: date("2026-11-15") }, undefined],
+    [{ endOfTerm: true }, undefined],
+    [{ value: 9 }, ["a"]],
+    [{ note: "Referat" }, ["a"]],
+  ])("a choice to replace, then %j, leaves %j", (changes, replaces) => {
+    const chosen = { kind: "Oral" as const, replaces: ["a"] };
+
+    expect(GradeInput.change(chosen, changes, undefined)).toEqual({
+      kind: "Oral",
+      ...changes,
+      replaces,
+    });
+  });
+
+  it("a correction keeps the topic it began from", () => {
+    expect(GradeInput.change({}, { note: "neu" }, { ...mark, note: "alt" })).toEqual({
+      note: "neu",
+      base: { note: "alt" },
+    });
+  });
+
+  it.each([
     [{}, ["a"], false],
     [{ replaces: ["a"] }, ["a"], true],
     // The student moved on to a day without one, or another device added a second.

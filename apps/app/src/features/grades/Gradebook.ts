@@ -140,15 +140,19 @@ const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course:
 
 /**
  * The Mitarbeit and the Gesamtnote that count, where the course has several of the kind and the
- * others don't. None for the Klausuren, which all count.
+ * others don't. None for the Klausuren, which all count, and no Mitarbeit where its `share` is 0.
  */
 const countingOfSeveral = (
   counted: ReadonlyArray<Standing.Grade>,
   { oral }: Standing.Parts,
   standing: Standing.Result,
+  share: GradeRules.Share,
 ): ReadonlyArray<string> =>
-  [...Option.toArray(oral), ...(standing._tag === "Entered" ? [standing.grade] : [])].flatMap(
-    ({ id, kind }) => (counted.filter((each) => each.kind === kind).length > 1 ? [id] : []),
+  [
+    ...Option.toArray(Option.filter(oral, () => share.ratio.other > 0)),
+    ...(standing._tag === "Entered" ? [standing.grade] : []),
+  ].flatMap(({ id, kind }) =>
+    counted.filter((each) => each.kind === kind).length > 1 ? [id] : [],
   );
 
 const byStart = Order.mapInput(CivilTime.order, (term: Tx.Entry<Term.Row>) => term.row.dates.start);
@@ -277,12 +281,17 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
 
       const parts = Standing.parts(counted);
 
-      const standing = Option.match(rules, {
+      const share = Option.map(rules, (each) => shareOf(each, source.settings, course));
+
+      const standing = Option.match(share, {
         onNone: () => Standing.Result.None(),
-        onSome: (each) => Standing.ofCourse(counted, shareOf(each, source.settings, course)),
+        onSome: (each) => Standing.ofCourse(counted, each),
       });
 
-      const counting = Option.isSome(today) ? countingOfSeveral(counted, parts, standing) : [];
+      const counting =
+        Option.isSome(today) && Option.isSome(share)
+          ? countingOfSeveral(counted, parts, standing, share.value)
+          : [];
 
       const chosen = enrollment.courseIds.includes(course.id);
 

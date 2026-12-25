@@ -219,12 +219,14 @@ const insert = Effect.fn("Grade.insert")(function* ({
   const scale = yield* requireOnScale(termScale(yield* rulesFor(notebook, row.termId)), row);
 
   yield* tx.insert(Row, notebook, id, { ...row, scale });
+
+  return { ...row, scale };
 });
 
 /**
  * Adds a grade, beside any the course has. Of the ids in `replaces`, which the student chose to
- * replace, it deletes those that still are the course's grades of that day and kind ({@link alike}):
- * another device may have changed one since.
+ * replace, it deletes those that still are the course's grades of that day, kind ({@link alike}) and
+ * scale: another device may have changed one, or the Jahrgang, since.
  */
 export const add = Sync.mutator("grade.add", {
   version: 1,
@@ -239,7 +241,7 @@ export const add = Sync.mutator("grade.add", {
   run: Effect.fn("Grade.add")(function* ({ replaces, ...grade }) {
     const tx = yield* Tx.Service;
 
-    yield* insert(grade);
+    const added = yield* insert(grade);
 
     yield* Effect.forEach(
       replaces,
@@ -249,10 +251,13 @@ export const add = Sync.mutator("grade.add", {
         const still = Option.exists(
           entry,
           (each) =>
-            each.courseId === grade.courseId && each.termId === grade.termId && alike(each, grade),
+            each.courseId === added.courseId &&
+            each.termId === added.termId &&
+            alike(each, added) &&
+            Option.contains(scaleOf(each, Option.some(added.scale)), added.scale),
         );
 
-        if (still) yield* tx.remove(Row, grade.notebook, id);
+        if (still && id !== grade.id) yield* tx.remove(Row, grade.notebook, id);
       }),
       { concurrency: 1, discard: true },
     );
@@ -271,7 +276,7 @@ export const record = Sync.mutator("grade.record", {
   error: Schema.Union([CourseNotChosen, OffScale]),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: insert,
+  run: (args) => Effect.asVoid(insert(args)),
 });
 
 /**

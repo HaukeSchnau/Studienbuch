@@ -41,6 +41,12 @@ describe("GradeText.sameDay", () => {
       [{ value: 7, note: long }],
       "stehen schon 7 Punkte (Referat über die Entwicklung der Bevölk…).",
     ],
+    // An emoji is two code units, and half of one shows as a replacement character.
+    [
+      "Points",
+      [{ value: 7, note: "Lied mit Klavier und Gitarre gesungen 🎵 und getanzt" }],
+      "stehen schon 7 Punkte (Lied mit Klavier und Gitarre gesungen 🎵…).",
+    ],
     ["Marks", [{ value: 2, note: "Vokabeln" }], "steht schon die Note 2 (Vokabeln)."],
     ["Marks", [plain(2), plain(3)], "stehen schon die Noten 2 und 3."],
   ] as const)("on the scale %s, %j", (scale, grades, sentence) => {

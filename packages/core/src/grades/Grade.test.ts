@@ -258,6 +258,12 @@ describe("grade.add", () => {
       two: zwischenstand,
       kept: true,
     },
+    {
+      rule: "the Mitarbeit, by one with a mark that only a Gesamtnote keeps",
+      one: { ...day, kind: "Oral" },
+      two: { ...day, kind: "Oral", endOfTerm: true },
+      kept: false,
+    },
     { rule: "a grade of another kind", one: day, two: { ...day, kind: "Oral" }, kept: true },
     {
       rule: "a grade moved to another day since",
@@ -274,6 +280,28 @@ describe("grade.add", () => {
   ] as const)("chosen to be replaced: $rule, kept $kept", ({ one, two, kept }) =>
     Effect.gen(function* () {
       expect(yield* entered(one, two, [first])).toEqual([kept, true]);
+    }),
+  );
+
+  // Offline, a device replays the new grade after another one corrected the Jahrgang.
+  it.effect("keeps a chosen grade that is on another scale than the new one", () =>
+    Effect.gen(function* () {
+      const db = yield* school(11);
+      const oral = { ...day, kind: "Oral" } as const;
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      yield* Fixture.run(db, Grade.add, { ...oral, id: first, enteredAt, replaces: [] });
+      yield* enrolled(db, 10);
+      yield* Fixture.run(db, Grade.add, { ...oral, value: 4, enteredAt, replaces: [first] });
+
+      expect(Option.isSome(db.stored(notebook, Grade.Row.name, first))).toBe(true);
+      expect(stored(db)).toMatchObject({ value: 4, scale: "Marks" });
+    }),
+  );
+
+  it.effect("never deletes the grade it adds", () =>
+    Effect.gen(function* () {
+      expect(yield* entered(day, day, [id])).toEqual([true, true]);
     }),
   );
 

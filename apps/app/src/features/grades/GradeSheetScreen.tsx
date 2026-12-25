@@ -266,7 +266,8 @@ function Entry({
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  const pinned = useRoomToPin();
+  // Several grades with their topics make a tall sentence, which would cover the dial.
+  const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -407,7 +408,7 @@ function Entry({
           // The dial ticks by itself.
           if (!done && changes.note === undefined && changes.value === undefined) haptic("tick");
 
-          const next = DraftBase.touch(touched, changes, texts);
+          const next = GradeInput.change(touched, changes, current);
 
           change(changes.value === undefined ? next : { ...next, scale });
         }}

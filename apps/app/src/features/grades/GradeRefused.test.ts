@@ -11,6 +11,7 @@ import {
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import { GradeRefused } from "./GradeRefused.ts";
@@ -52,7 +53,7 @@ const held = {
 // The args as the outbox stores them: encoded by the mutator's own JSON codec.
 const encodeUpdate = Schema.encodeSync(Grade.update.args);
 
-const recorded = Schema.encodeSync(Grade.record.args)({
+const grade = {
   notebook,
   id: Grade.Id.make("0b7f5c1e-2d3a-4e5f-8a9b-1c2d3e4f5a6b"),
   courseId: Course.Id.make("ma-1"),
@@ -60,6 +61,14 @@ const recorded = Schema.encodeSync(Grade.record.args)({
   kind: "Oral",
   value: 11.5,
   date,
+} as const;
+
+const recorded = Schema.encodeSync(Grade.record.args)(grade);
+
+const added = Schema.encodeSync(Grade.add.args)({
+  ...grade,
+  enteredAt: DateTime.makeUnsafe("2026-10-21T16:00:00.000Z"),
+  replaces: [],
 });
 
 const marked = Schema.encodeSync(ExamSubjects.choose.args)({
@@ -78,7 +87,8 @@ const encodeResult = Schema.encodeSync(ExamSubjects.enterResult.args);
 
 describe("GradeRefused.change", () => {
   it.each([
-    ["a new grade", Grade.record.name, recorded, "Neue Note: Mathematik, 11,5"],
+    ["a new grade", Grade.add.name, added, "Neue Note: Mathematik, 11,5"],
+    ["a new grade of an older app", Grade.record.name, recorded, "Neue Note: Mathematik, 11,5"],
     [
       "an update with an absent note, stored as null",
       Grade.update.name,

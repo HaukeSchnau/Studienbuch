@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { CivilTime, type GradeRules, SchoolYear, type Subject, Term } from "@stu/core";
+import { CivilTime, type GradeRules, SchoolYear, Subject, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -177,6 +177,16 @@ describe("Gradebook.terms", () => {
         latest,
         { ...older, scale: "Marks" },
       ]),
+    ).toEqual([]);
+
+    // At a school where only the Klausuren of a subject count, no Mitarbeit does.
+    expect(
+      marked([older, latest], {
+        ...source.settings,
+        writtenShareBySubject: [
+          { subjectId: Subject.Id.make("ma"), share: { written: 1, other: 0 } },
+        ],
+      }),
     ).toEqual([]);
 
     // Without the state's rules no Stand shows that a grade could count in.

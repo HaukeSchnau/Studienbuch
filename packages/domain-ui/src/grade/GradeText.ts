@@ -63,8 +63,17 @@ export const said = (scale: GradeRules.Graded, entered: number) =>
 /** A longer topic ends in "…" inside a sentence. The list shows it whole. */
 const topicMax = 40;
 
-const topic = (note: string) =>
-  note.length > topicMax ? `${note.slice(0, topicMax - 1).trimEnd()}…` : note;
+const topic = (note: string) => {
+  // By code point, as half an emoji shows as a replacement character.
+  const letters = Array.from(note);
+
+  return letters.length > topicMax
+    ? `${letters
+        .slice(0, topicMax - 1)
+        .join("")
+        .trimEnd()}…`
+    : note;
+};
 
 /** "a", "a und b", "a, b und c" */
 const listed = (items: ReadonlyArray<string>) =>
