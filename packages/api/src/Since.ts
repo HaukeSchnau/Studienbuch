@@ -59,7 +59,7 @@ export const errors = {
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
-    "Dev.OtherSchool": { pr: 479, oldClients: "Never sent: they don't call `Dev.admit`." },
+    "Dev.OtherSchool": { pr: 506, oldClients: "Never sent: they don't call `Dev.admit`." },
   },
   "Dev.admitToDemoSchool": {
     "Dev.Unavailable": "audited",
@@ -67,7 +67,7 @@ export const errors = {
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
     "Dev.OtherSchool": {
-      pr: 479,
+      pr: 506,
       oldClients: "Never sent: they don't call `Dev.admitToDemoSchool`.",
     },
   },
@@ -139,7 +139,7 @@ export const errors = {
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
     "Keys.NotFresh": {
-      pr: 500,
+      pr: 506,
       oldClients: "Never sent: only a card made with `confirms` gets it, which they don't send.",
     },
     "Busy.TryAgain": busy,
