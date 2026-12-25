@@ -687,7 +687,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
 
 <section id="tests">
   <h2><span class="n">14</span>How it's tested</h2>
-  <p>Most confidence comes from two places: tests next to each module that run against a real PostgreSQL 18, and a deterministic simulation that runs the real client and server engines with three devices, crashes, lost answers and forged commands. Three E2E scenarios drive the real web app against each pull request's preview; the other scenario contracts wait for theirs.</p>
+  <p>Most confidence comes from two places: tests next to each module that run against a real PostgreSQL 18, and a deterministic simulation that runs the real client and server engines with three devices, crashes, lost answers and forged commands. The E2E scenarios drive the real web app on the bundle each pull request ships; the other scenario contracts wait for theirs.</p>
   <div class="tbl"><table>
     <thead><tr><th>Layer</th><th>Where and how it runs</th><th>In CI</th><th>What it catches</th></tr></thead>
     <tbody>
@@ -700,7 +700,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
       <tr><th>serverSmoke, closureGuard</th><td>Nix checks on the release bundle</td><td><span class="cell yes">yes</span></td><td>a bundle that doesn't migrate, serve or shut down cleanly, or that drags in store paths</td></tr>
       <tr><th>Sync Lab</th><td>by hand at <code>/app/dev/sync-lab</code> on dev and previews: 3 devices, offline, latency, drop answer, duplicate push, crash, wipe, two forges</td><td><span class="cell meta">manual</span></td><td>what a person notices: a stuck outbox, a refusal without its reason, devices that disagree</td></tr>
       <tr><th>On-device self test</th><td><code>/app/selbsttest</code>: crypto vectors on the platform's WebCrypto, conformance replay on its SQLite</td><td><span class="cell meta">manual</span></td><td>Hermes, quick-crypto or SQLCipher behaving differently from Node</td></tr>
-      <tr><th>E2E</th><td>Playwright in headless Chromium against each preview, after it reports the pull request's revision (<code>apps/e2e</code>, <code>docs/internals/e2e.md</code>): a school of its own per run, two browser contexts and <code>setOffline</code>; 3 of the 77 scenario contracts so far, and a native runner still to choose (D4)</td><td><span class="cell yes">previews</span></td><td>a broken core loop on a release build: sign-up with the Notfallkarte, homework offline and after a cold start, a second device converging</td></tr>
+      <tr><th>E2E</th><td>Playwright in headless Chromium against the release bundle, which the step starts with a PostgreSQL 18 of its own (<code>apps/e2e</code>, <code>docs/internals/e2e.md</code>): a school of its own per run, two browser contexts and <code>setOffline</code>; a native runner is still to choose (D4)</td><td><span class="cell yes">yes</span></td><td>a broken core loop on a release build: sign-up with the Notfallkarte, homework offline and after a cold start, a second device converging</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -766,7 +766,6 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
   <p>Things I found surprising while reading, with what I'd do about them.</p>
   <ul class="findings">
     <li><b>On the web, a copied browser profile still opens the notebook.</b>The account's SQLite in OPFS is encrypted like the phones' (ADR 0038), and the keychain seals its key, the root key and the device seed under a non-extractable WebCrypto key in IndexedDB. Chromium and Firefox write that WebCrypto key into the profile as raw bytes, so a copy of the whole profile reads today's notebook, and through <code>sync_space_key</code> every row written later, because key rotation isn't built. The database files alone open nothing. Closing the rest needs a secret the student gives at each start, such as a passkey's PRF.</li>
-    <li><b>E2E doesn't run in CI.</b>No E2E runner exists yet although 74 scenario contracts are accepted. The browser tests run in CI (<code>test-app-browser</code>), in the CI shell's Chromium and Firefox, which an E2E job can use as well.</li>
     <li><b>Some security state lives only in memory.</b>Rate limits and session revocations are per process. A restart clears every limit. A second server process would miss revocations, so a revoked session's sockets there stay open until that connection checks its session again, 4 to 6 minutes later. Only the sessions the console ends travel between processes, by <code>NOTIFY</code>.</li>
     <li><b>Provisioned, unused.</b>Every dev instance runs Garage and hands the server its credentials, and no code reads it until M4. Deployed environments get no bucket; infra's tokens stack still holds the R2 buckets and keys they once got. The heartbeat job runs on every preview because <code>STUDIENBUCH_JOBS</code> is never set.</li>
     <li><b>Probing seal fetches is free.</b><code>fetchSeals</code> counts only fetches that found seals. Probing unknown credential ids costs nothing, though it also returns nothing.</li>
@@ -1399,7 +1398,7 @@ DIAGRAMS.ship = {
   nodes: [
     { id: "c-push", x: 30, y: 48, w: 150, h: 70, t: "jj-push", s: "a bookmark to Gitea\nPR opened with tea" },
     { id: "c-plan", x: 210, y: 48, w: 160, h: 70, t: "Calder plans", s: ".calder/ci.ts\nreuses results" , k: "infra" },
-    { id: "c-checks", x: 400, y: 36, w: 230, h: 94, t: "Checks", s: "fmt, lint, knip, typecheck\ntest, test-app, app browser\ntest-server, test-sync, deploy" },
+    { id: "c-checks", x: 400, y: 36, w: 230, h: 94, t: "Checks", s: "fmt, lint, knip, typecheck\ntest, test-app, app browser\ntest-server, test-sync, deploy,\ne2e on the bundle" },
     { id: "c-build", x: 400, y: 146, w: 230, h: 86, t: "Artifacts", s: "bundle (x86_64, tower or\ndev-hauke), node (aarch64)" , k: "infra" },
     { id: "c-smoke", x: 660, y: 146, w: 170, h: 86, t: "serverSmoke", s: "prepare, verify, serve,\nready on PG 18; the one\ncheck previews wait for" },
     { id: "c-preview", x: 860, y: 146, w: 150, h: 86, t: "preview", s: "alchemy deploy\n--stage pr-N\nbefore checks end", k: "wire" },
@@ -1844,7 +1843,7 @@ const INFO = {
 
   "c-plan": { t: "Calder's plan", k: "infra", d: ["<code>.calder/ci.ts</code> declares every job and their order. The format, lint, typecheck and test jobs time out after 15 minutes; the Nix builds have no limit of their own."], f: [".calder/ci.ts"] },
 
-  "c-checks": { t: "Checks", d: ["fmt, lint (oxlint with type information from tsrs, and the local plugin), knip, typecheck (<code>tsrs -p</code> for every project, which also checks shared packages under each app's options), and the test jobs: test, test-app, test-app-browser (headless Chromium and Firefox), test-server and test-sync (both on a real PostgreSQL 18), typecheck-deploy and test-deploy, plus the flake checks serverSmoke and closureGuard."], f: [".calder/ci.ts", "vite.config.ts"], a: [10, 32] },
+  "c-checks": { t: "Checks", d: ["fmt, lint (oxlint with type information from tsrs, and the local plugin), knip, typecheck (<code>tsrs -p</code> for every project, which also checks shared packages under each app's options), and the test jobs: test, test-app, test-app-browser (headless Chromium and Firefox), test-server and test-sync (both on a real PostgreSQL 18), typecheck-deploy and test-deploy, e2e (the scenarios against the bundle, in pull requests, checks and merge trains, not on main), plus the flake checks serverSmoke and closureGuard."], f: [".calder/ci.ts", "vite.config.ts"], a: [10, 32] },
 
   "c-build": { t: "Artifacts", k: "infra", d: ["The architecture-independent bundle (server, landing, console, Expo web export), built on x86_64 on the tower or dev-hauke from the packages bun.lock names, fetched once (fetchBunDeps), and Node for aarch64."], f: ["nix/bundle.nix", "flake.nix"], a: [5] },
 
