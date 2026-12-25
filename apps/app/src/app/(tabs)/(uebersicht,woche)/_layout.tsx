@@ -40,7 +40,8 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       />
       <Stack.Screen
         name="hausaufgaben/[id]/index"
-        options={{ title: "Hausaufgabe", headerShown: false }}
+        // The sheet is pushed to the right too.
+        options={{ title: "Hausaufgabe", headerShown: false, fullScreenGestureEnabled: false }}
       />
       <Stack.Screen name="fehlzeiten/index" options={{ title: "Fehlzeiten", headerShown: false }} />
       <Stack.Screen

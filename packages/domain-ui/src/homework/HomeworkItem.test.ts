@@ -91,16 +91,15 @@ describe("HomeworkItem", () => {
   });
 
   it.each([
-    ["open", homework("a", "2026-10-30"), "Noch offen"],
+    ["open", homework("a", "2026-10-30"), "Freitag, 30. Oktober"],
+    ["today's", homework("a", "2026-10-28"), "Heute, Mittwoch"],
+    ["tomorrow's", homework("a", "2026-10-29"), "Morgen, Donnerstag"],
     ["overdue", homework("a", "2026-10-26"), "Überfällig seit Montag"],
-    ["done", homework("a", "2026-10-30", "2026-10-27"), "Erledigt am Dienstag, 27. Oktober"],
-    [
-      "done last year",
-      homework("a", "2025-12-20", "2025-12-19"),
-      "Erledigt am Freitag, 19. Dezember 2025",
-    ],
-  ])("names the state of %s homework on its page", (_, source, state) => {
-    expect(HomeworkItem.detail({ ...source, description: undefined }, today).state).toBe(state);
+    // As the sheet still says while the student ticks it.
+    ["late and done", homework("a", "2026-10-26", "2026-10-28"), "Überfällig seit Montag"],
+    ["next year's", homework("a", "2027-01-11"), "Montag, 11. Januar 2027"],
+  ])("names when %s homework is due on its page", (_, source, due) => {
+    expect(HomeworkItem.detail(source, today).dueDate).toBe(due);
   });
 
   it("names and marks a course without a subject by the course", () => {
