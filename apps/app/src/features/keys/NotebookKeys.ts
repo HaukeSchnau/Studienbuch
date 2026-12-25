@@ -259,6 +259,9 @@ const heldRootKey = Effect.map(
     ),
 );
 
+/** Whether this device can read the notebook's entries, asking nobody. */
+export const holdsKey = Effect.map(heldRootKey, Option.isSome);
+
 const heldSeed = Effect.map(
   Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("device-seed")),
   Option.map((bytes) => Redacted.make(bytes)),

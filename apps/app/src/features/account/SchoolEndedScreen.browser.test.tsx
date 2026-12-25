@@ -1,0 +1,532 @@
+import { RegistryContext } from "@effect/atom-react";
+import { expect, it } from "@effect/vitest";
+import { Ports, SyncClient } from "@stu/sync/client";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { Text } from "react-native";
+
+import RootLayout from "../../app/_layout.tsx";
+import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
+import { SessionStore } from "../../infra/auth/SessionStore.ts";
+import { Names } from "../../infra/device/Names.ts";
+import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
+import { Keychain } from "../../infra/keychain/Keychain.ts";
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Layers } from "../../infra/runtime/Layers.ts";
+import { render } from "../../infra/testing/render.tsx";
+import { AppLockState } from "../app-lock/AppLockState.ts";
+import { EntriesState } from "../export/EntriesState.ts";
+import { SchoolEndedGate } from "./AccountGates.tsx";
+import { AccountState } from "./AccountState.ts";
+import { Deletion } from "./Deletion.ts";
+import { DeletionServer } from "./DeletionServer.ts";
+
+// The last step of a student whose school left Studienbuch while the phone was off: the device
+// keeps the entries for the PDF until "Weiter" (docs/product/scenarios/school-exit.md).
+
+const passed = "2020-07-31";
+
+const afterTheDay = TestClock.setTime(
+  DateTime.toEpochMillis(DateTime.makeUnsafe("2026-12-24T08:00:00Z")),
+);
+
+const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+const signIn = (accountId: string, publicComputer = false) =>
+  Effect.flatMap(SessionStore.Service, (store) =>
+    store.signedIn(
+      { accountId, token: Redacted.make(`token-${accountId}`), demo: false },
+      publicComputer,
+    ),
+  );
+
+const engineOf = (accountId: string) =>
+  Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId));
+
+/** A notebook with one homework, opened on this device or never, at a school that ends `endsOn`. */
+const seed = Effect.fn("Test.seed")(function* (
+  accountId: string,
+  { endsOn, opened }: { readonly endsOn: string | undefined; readonly opened: boolean },
+) {
+  const engine = yield* engineOf(accountId);
+  yield* Context.get(engine, SyncClient.Service).setOffline(true);
+  const sql = Context.get(engine, SqlClient.SqlClient);
+  const notebook = `nb-${accountId}`;
+
+  if (opened) {
+    yield* Context.get(engine, Ports.DeviceSecrets).set("root-key", new Uint8Array(32).fill(7));
+  }
+
+  yield* sql`
+    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
+      (${notebook}, 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0)
+  `;
+
+  const rows = [
+    [notebook, "Notebook", notebook, { schoolId: "demo" }],
+    [
+      notebook,
+      "Homework",
+      "hw-1",
+      {
+        courseId: "ma",
+        title: "Vokabeln Kapitel 3",
+        assignedOn: "2026-12-01",
+        dueOn: "2026-12-08",
+      },
+    ],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    ...(endsOn === undefined ? [] : [["demo", "SchoolEnd", "demo", { endsOn }] as const]),
+  ] as const;
+
+  for (const [space, table, id, data] of rows) {
+    yield* sql`
+      insert into base_row (space, tbl, id, version, data)
+      values (${space}, ${table}, ${id}, 1, ${json(data)})
+    `;
+  }
+});
+
+const device = (name: string) =>
+  AccountEngine.engines.pipe(
+    Layer.provideMerge(SessionStore.layer),
+    Layer.provideMerge(Layers.device({ name })),
+    Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
+    Layer.provideMerge(AtomRegistry.layer),
+  );
+
+/** Reads or writes the account's own key-value store, which holds its drafts and settings. */
+const keptIn = <A, E>(
+  accountId: string,
+  use: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A, E>,
+) =>
+  Effect.flatMap(engineOf(accountId), (engine) =>
+    Effect.flatMap(KeyValueStore.KeyValueStore, use).pipe(
+      Effect.provide(KeyValueStore.layerSql().pipe(Layer.provide(Layer.succeedContext(engine)))),
+    ),
+  );
+
+const holding = Effect.map(
+  Effect.flatMap(SessionStore.Service, (store) => store.current),
+  Option.map((signed) => signed.schoolEnded),
+);
+
+// Only the school's end holds the wipe back, and only where the student can still save something.
+it.effect.each([
+  { name: "ended", held: true },
+  { name: "not-yet", endsOn: "2099-07-31", wiped: "accountDeleted" },
+  { name: "no-notice", endsOn: undefined, wiped: "accountDeleted" },
+  { name: "removed", why: "deviceRemoved", wiped: "deviceRemoved" },
+  { name: "never-opened", opened: false, wiped: "schoolEnded" },
+  { name: "public", publicComputer: true, wiped: "schoolEnded" },
+] as const)("the entries wait for the last step only at the school's end: $name", (row) =>
+  Effect.gen(function* () {
+    const registry = yield* AtomRegistry.AtomRegistry;
+    const accountId = `last-${row.name}`;
+    yield* afterTheDay;
+
+    yield* signIn(accountId, "publicComputer" in row);
+    yield* seed(accountId, {
+      endsOn: "endsOn" in row ? row.endsOn : passed,
+      opened: !("opened" in row),
+    });
+
+    // "Konto löschen" failed here before, and the account stood.
+    registry.set(AccountState.deletionProblem, Option.some("not-fresh"));
+    const why = "why" in row && row.why !== undefined ? row.why : "accountDeleted";
+    yield* AccountState.leaveEnded(accountId, why);
+
+    const now = { held: yield* holding, wiped: registry.get(AccountState.wiped) };
+
+    if ("held" in row) {
+      const problem = registry.get(AccountState.deletionProblem);
+
+      expect({ ...now, problem }).toEqual({
+        held: Option.some(true),
+        wiped: Option.none(),
+        problem: Option.none(),
+      });
+    } else {
+      expect(now).toEqual({ held: Option.none(), wiped: Option.some(row.wiped) });
+    }
+  }).pipe(Effect.provide(device(`last-step-${row.name}`))),
+);
+
+const keychainEntry = (deviceName: string, accountId: string, name: string) =>
+  Effect.flatMap(Keychain.Store, (store) =>
+    store.get(
+      `secret.${Names.secrets(new URL(window.location.origin), deviceName, accountId)}.${name}`,
+    ),
+  );
+
+// The student closes the app on the step, and opens it again in flight mode. The server is never
+// asked, and what an earlier run kept is still there: the entries, a draft and the key.
+it.effect("the step comes back after a restart with everything, and its wipe leaves nothing", () =>
+  Effect.gen(function* () {
+    yield* afterTheDay;
+    const name = "last-step-restart";
+    const accountId = "restart-lena";
+    const inRun = Effect.provide(device(name));
+
+    const silent = Layer.succeed(DeletionServer.Service)({
+      delete: () => Effect.die("asked to delete"),
+      endedBy: () => Effect.die("asked why"),
+    });
+
+    const kept = Effect.gen(function* () {
+      const engine = yield* engineOf(accountId);
+
+      const homework = yield* Context.get(engine, SqlClient.SqlClient)`
+        select id from base_row where tbl = 'Homework'
+      `;
+
+      const draft = yield* keptIn(accountId, (store) => store.get("homework-new"));
+
+      return {
+        homework: homework.length,
+        draft: draft !== undefined,
+        key: Option.isSome(yield* keychainEntry(name, accountId, "root-key")),
+      };
+    });
+
+    yield* Effect.gen(function* () {
+      yield* signIn(accountId);
+      yield* seed(accountId, { endsOn: passed, opened: true });
+      yield* keptIn(accountId, (store) => store.set("homework-new", "Ein Entwurf"));
+      yield* AccountState.leaveEnded(accountId, "accountDeleted");
+    }).pipe(inRun);
+
+    const restarted = yield* Effect.gen(function* () {
+      yield* Effect.forkChild(
+        Deletion.forgetWhenDeleted(AccountState.leaveEnded).pipe(Effect.provide(silent)),
+        { startImmediately: true },
+      );
+
+      return { held: yield* holding, kept: yield* kept };
+    }).pipe(inRun);
+
+    const wiped = yield* Effect.gen(function* () {
+      yield* AccountState.wipeHeld(accountId);
+      const left = yield* holding;
+      // The same account's storage, opened afresh, shows what the wipe left behind.
+      yield* signIn(accountId);
+
+      return { left, held: yield* holding, kept: yield* kept };
+    }).pipe(inRun);
+
+    expect({ restarted, wiped }).toEqual({
+      restarted: { held: Option.some(true), kept: { homework: 1, draft: true, key: true } },
+      wiped: {
+        left: Option.none(),
+        held: Option.some(false),
+        kept: { homework: 0, draft: false, key: false },
+      },
+    });
+  }),
+);
+
+/** What the keychain refuses now, by the start of an entry's name. */
+class Refusing extends Context.Service<
+  Refusing,
+  Ref.Ref<{ readonly get: string; readonly set: string }>
+>()("@stu/app/features/account/SchoolEndedScreen.browser.test/Refusing") {}
+
+const nothing = { get: "nothing", set: "nothing" };
+
+/** `device` whose keychain refuses what `Refusing` says. */
+const refusingDevice = (name: string) =>
+  AccountEngine.engines.pipe(
+    Layer.provideMerge(SessionStore.layer),
+    // Fresh, or it would be the build below, which reads the platform's keychain.
+    Layer.provideMerge(Layer.fresh(DeviceSessions.layer)),
+    Layer.provideMerge(
+      Layer.effect(Keychain.Store)(
+        Effect.gen(function* () {
+          const store = yield* Keychain.Store;
+          const refusing = yield* Refusing;
+
+          const unless = <A,>(
+            operation: "get" | "set",
+            entry: string,
+            run: Effect.Effect<A, Keychain.Unavailable>,
+          ) =>
+            Effect.flatMap(Ref.get(refusing), (now) =>
+              entry.startsWith(now[operation])
+                ? Effect.fail(Keychain.Unavailable.make({ operation, cause: "locked" }))
+                : run,
+            );
+
+          return Keychain.Store.of({
+            ...store,
+            get: (entry) => unless("get", entry, store.get(entry)),
+            set: (entry, value) => unless("set", entry, store.set(entry, value)),
+          });
+        }),
+      ),
+    ),
+    Layer.provideMerge(Layers.device({ name })),
+    Layer.provideMerge(Layer.effect(Refusing)(Ref.make(nothing))),
+    Layer.provideMerge(AuthApiTesting.layer({ signOut: () => Effect.void })),
+    Layer.provideMerge(AtomRegistry.layer),
+  );
+
+// A wipe can't be taken back, so a device that can't open its rows asks itself again rather than
+// guess. One that can't keep the note shows the step already, and a clock set back changes neither.
+it.effect("a keychain that refuses for a while neither wipes the entries nor opens the app", () =>
+  Effect.gen(function* () {
+    const name = "last-step-refusing";
+    const accountId = "refusing-lena";
+    yield* afterTheDay;
+
+    yield* Effect.andThen(
+      signIn(accountId),
+      seed(accountId, { endsOn: passed, opened: true }),
+    ).pipe(Effect.provide(device(name)));
+
+    const seen = yield* Effect.gen(function* () {
+      const refusing = yield* Refusing;
+      const leave = Effect.exit(AccountState.leaveEnded(accountId, "accountDeleted"));
+
+      const tried = Effect.map(
+        Effect.all([leave, holding], { concurrency: 1 }),
+        ([exit, held]) => ({
+          done: Exit.isSuccess(exit),
+          held,
+        }),
+      );
+
+      yield* Ref.set(refusing, { ...nothing, get: "database." });
+      const unread = yield* tried;
+      yield* Ref.set(refusing, { ...nothing, set: "school-ended." });
+      const unkept = yield* tried;
+      yield* Ref.set(refusing, nothing);
+      yield* TestClock.setTime(0);
+
+      return { unread, unkept, kept: yield* tried };
+    }).pipe(Effect.provide(refusingDevice(name)));
+
+    const restarted = yield* Effect.provide(holding, device(name));
+
+    expect({ ...seen, restarted }).toEqual({
+      unread: { done: false, held: Option.some(false) },
+      unkept: { done: false, held: Option.some(true) },
+      kept: { done: true, held: Option.some(true) },
+      restarted: Option.some(true),
+    });
+  }),
+);
+
+/** The next file the page hands to the browser, as `download.web.ts` does. */
+const nextDownload = Effect.fn("Test.nextDownload")(function* () {
+  const file = Promise.withResolvers<{ readonly name: string; readonly bytes: Uint8Array }>();
+
+  const listen = (event: MouseEvent) => {
+    const link = event.target;
+
+    if (!(link instanceof HTMLAnchorElement) || link.download === "") return;
+
+    event.preventDefault();
+    file.resolve(
+      fetch(link.href)
+        .then((answer) => answer.arrayBuffer())
+        .then((bytes) => ({ name: link.download, bytes: new Uint8Array(bytes) })),
+    );
+  };
+
+  yield* Effect.acquireRelease(
+    Effect.sync(() => window.addEventListener("click", listen, true)),
+    () => Effect.sync(() => window.removeEventListener("click", listen, true)),
+  );
+
+  return { file: Effect.promise(() => file.promise) };
+});
+
+/** Runs `effect` on this tab's own device, as the app's atoms do. */
+const here = <A, E>(
+  registry: AtomRegistry.AtomRegistry,
+  effect: Effect.Effect<
+    A,
+    E,
+    Layer.Success<typeof AccountEngine.device> | AtomRegistry.AtomRegistry
+  >,
+) =>
+  AtomRegistry.getResult(registry, Atom.runtime(AccountEngine.device).atom(effect), {
+    suspendOnWaiting: true,
+  });
+
+/** This tab's own device, whose account went with its school. */
+const heldHere = Effect.fn("Test.heldHere")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  accountId: string,
+) {
+  yield* here(registry, signIn(accountId));
+  yield* here(registry, seed(accountId, { endsOn: passed, opened: true }));
+  yield* here(
+    registry,
+    Effect.flatMap(SessionStore.Service, (store) => store.holdAtSchoolEnd(accountId)),
+  );
+});
+
+// "Konto löschen" never heard from the server, which had deleted the account. The student asked for
+// the wipe, so it comes without the school's step.
+it.effect("a deletion the student asked for wipes at once, though the school ended", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const accountId = "asked-lena";
+    yield* here(registry, signIn(accountId));
+    yield* here(registry, seed(accountId, { endsOn: passed, opened: true }));
+
+    // This page's server answers no RPC, which counts as unreachable.
+    registry.mount(AccountState.deleteAccount);
+    registry.set(AccountState.deleteAccount, undefined);
+    yield* Effect.exit(
+      AtomRegistry.getResult(registry, AccountState.deleteAccount, { suspendOnWaiting: true }),
+    );
+    const problem = registry.get(AccountState.deletionProblem);
+    yield* here(registry, AccountState.leaveEnded(accountId, "accountDeleted"));
+
+    expect({ problem, wiped: registry.get(AccountState.wiped) }).toEqual({
+      problem: Option.some("offline"),
+      wiped: Option.some("schoolEnded"),
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("the step stands in for the app, saves the entries without a session, then wipes", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const accountId = "step-lena";
+    yield* heldHere(registry, accountId);
+    const { file } = yield* nextDownload();
+
+    const view = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <SchoolEndedGate>
+              <Text>Moin!</Text>
+            </SchoolEndedGate>
+          </RegistryContext.Provider>,
+        ),
+      ),
+    );
+
+    const app = view.getByText("Moin!");
+    const save = view.getByRole("button", { name: "Einträge sichern" });
+
+    yield* Effect.promise(async () => {
+      await expect
+        .element(view.getByRole("heading", { name: "Studienbuch ist an deiner Schule beendet." }))
+        .toBeVisible();
+      await expect.element(app).not.toBeInTheDocument();
+      await expect.element(save).toBeEnabled();
+    });
+
+    const source = registry.get(EntriesState.source(accountId));
+
+    yield* Effect.promise(() => save.click());
+    const { name, bytes } = yield* file;
+
+    // A sign-out confirmed just before the end came, which would delete the last copy.
+    registry.mount(AccountState.signOut);
+    registry.set(AccountState.signOut, Option.none());
+    yield* Effect.exit(
+      AtomRegistry.getResult(registry, AccountState.signOut, { suspendOnWaiting: true }),
+    );
+    yield* Effect.promise(() => expect.element(save).toBeVisible());
+
+    yield* Effect.promise(async () => {
+      await view.getByRole("button", { name: "Weiter" }).click();
+      await expect.element(app).toBeVisible();
+    });
+
+    expect({
+      entries: source.pipe(
+        AsyncResult.value,
+        Option.flatten,
+        Option.map((held) => held.homework.map((each) => each.title)),
+      ),
+      name: /^Studienbuch-Eintraege-.*\.pdf$/.test(name),
+      pdf: new TextDecoder().decode(bytes.slice(0, 5)),
+      wiped: registry.get(AccountState.wiped),
+      current: AsyncResult.value(registry.get(AccountState.current)),
+    }).toEqual({
+      entries: Option.some(["Vokabeln Kapitel 3"]),
+      name: true,
+      pdf: "%PDF-",
+      wiped: Option.some("schoolEnded"),
+      current: Option.some(Option.none()),
+    });
+  }).pipe(Effect.scoped),
+);
+
+// The step offers every entry as a file, so whoever holds the phone must unlock it first, and
+// "Abmelden" there would let whoever can't delete the last copy.
+it.effect("the app lock stands before the step, and opens on it", () =>
+  Effect.gen(function* () {
+    // A phone with a screen lock, which a browser never has.
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [AppLockState.method, AsyncResult.success("biometrics"), { skipInitialRun: true }],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    registry.mount(AppLockState.method);
+    const accountId = "locked-lena";
+    yield* heldHere(registry, accountId);
+
+    // As the switch on Profil keeps it (`AppLockState.turn`).
+    yield* here(
+      registry,
+      keptIn(accountId, (store) => store.set("app-lock", json(true))),
+    );
+
+    const view = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(<Text>Moin!</Text>, {
+          routes: {
+            _layout: () => (
+              <RegistryContext.Provider value={registry}>
+                <RootLayout />
+              </RegistryContext.Provider>
+            ),
+          },
+        }),
+      ),
+    );
+
+    const shown = () =>
+      ["heading", "button"].flatMap((role) =>
+        view
+          .getByRole(role)
+          .elements()
+          .map((each) => each.textContent),
+      );
+
+    yield* Effect.promise(() =>
+      expect.poll(shown).toEqual(["Studienbuch ist gesperrt", "Entsperren"]),
+    );
+    registry.set(AppLockState.on(accountId), false);
+    yield* Effect.promise(() =>
+      expect
+        .poll(shown)
+        .toEqual(["Studienbuch ist an deiner Schule beendet.", "Einträge sichern", "Weiter"]),
+    );
+  }).pipe(Effect.scoped),
+);

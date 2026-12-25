@@ -51,7 +51,8 @@ export const isFinal = (reason: Reason) =>
 
 /**
  * Forgets the account on this device after the server deleted it or removed the device, which
- * `why` says. Fails with `Unchanged` before its point of no return (`Forgetting.begin`).
+ * `why` says, or holds it for its last step (`AccountState.leaveEnded`). Fails with `Unchanged`
+ * before its point of no return (`Forgetting.begin`).
  */
 export type Leave<R> = (
   accountId: string,
@@ -66,13 +67,17 @@ const askAgain = Schedule.min([Schedule.exponential("2 seconds"), Schedule.space
  * refused may work later. A failure past that point stays with its note, which finishes the rest
  * at the next start or before the next session (`Forgetting`); a second run could race that.
  */
-const leaving = <R>(leave: Effect.Effect<void, Problem | Unchanged, R>) =>
+export const leaving = <R>(leave: Effect.Effect<void, Problem | Unchanged, R>) =>
   Effect.uninterruptible(leave).pipe(
     Effect.retry({ schedule: askAgain, while: Schema.is(Unchanged) }),
     Effect.catchTags({
       "Deletion.Unchanged": () => Effect.fail(Problem.make({ reason: "not-forgotten" })),
     }),
   );
+
+/** Whether the server may have deleted the account, though "Konto löschen" failed with `reason`. */
+export const mayBeDeleted = (reason: Reason) =>
+  reason === "offline" || reason === "not-forgotten" || reason === "forget-failed";
 
 export const sentence: Record<Reason, string> = {
   offline:
@@ -157,14 +162,15 @@ interface Ended {
 
 /**
  * The account whose session has ended now, with the token this run saw it hold before. One that
- * ended before this run comes without, and the check reads the token the device stored.
+ * ended before this run comes without, and the check reads the token the device stored. An account
+ * held at its school's end has its answer already.
  */
 const endedOf = (
   before: Option.Option<SessionStore.Signed>,
   now: Option.Option<SessionStore.Signed>,
 ): Option.Option<Ended> =>
   Option.map(
-    Option.filter(now, (signed) => Option.isNone(signed.token)),
+    Option.filter(now, (signed) => Option.isNone(signed.token) && !signed.schoolEnded),
     ({ accountId }) => ({
       accountId,
       token: Option.flatMap(

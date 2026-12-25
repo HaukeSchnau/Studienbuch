@@ -186,13 +186,14 @@ const passkeyProblem = (error: Passkeys.Failed) =>
 
 /**
  * Refuses a new session while the device still holds another account whose session ended: its
- * database may hold changes that never reached the server, so that account signs out first.
+ * database may hold changes that never reached the server, so that account signs out first. One
+ * held at its school's end takes no session at all, not even a late one of its own.
  */
 const refuseOther = (
   held: Option.Option<SessionStore.Signed>,
   signedIn: AuthApi.SignedIn,
 ): Effect.Effect<void, Problem> =>
-  Option.exists(held, (signed) => signed.accountId !== signedIn.accountId)
+  Option.exists(held, (signed) => signed.schoolEnded || signed.accountId !== signedIn.accountId)
     ? Effect.fail(Problem.make({ reason: "other-account" }))
     : Effect.void;
 

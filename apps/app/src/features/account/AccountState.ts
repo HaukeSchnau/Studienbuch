@@ -22,12 +22,14 @@ import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { download } from "../../infra/device/download.ts";
 import { publicComputer } from "../../infra/device/public-computer.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
 import { NotebookSchool } from "../device-status/NotebookSchool.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Offered } from "../keys/Offered.ts";
 import { Account } from "./Account.ts";
 import { Deletion } from "./Deletion.ts";
@@ -407,6 +409,8 @@ export const signOut = runtime
       );
     }).pipe(
       Effect.catchTags({
+        // Only "Weiter" deletes it (`leaveSchool`), and its screen shows by now.
+        "AccountEngine.LastCopy": () => failed,
         "Forgetting.Unfinished": () => failed,
         "Keychain.Unavailable": () => failed,
         SqlError: () => failed,
@@ -440,19 +444,22 @@ const leftDeleted = (why: Wipe) =>
     }),
   );
 
+/** Reads `effect` on the account's own rows and keys. */
+const onEngine = <A, E>(accountId: string, effect: Effect.Effect<A, E, AccountEngine.Running>) =>
+  Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId)).pipe(
+    Effect.flatMap((engine) => Effect.provide(effect, engine)),
+  );
+
 /**
  * Why the server ended `accountId`, read before the device wipes it: a deleted account whose
  * school's end has come went with the school (`NotebookSchool.ended`). The server says only
- * `accountDeleted`, as an app one release back must understand it. An engine that can't open
- * names no school.
+ * `accountDeleted`, as an app one release back must understand it.
  */
 const wipeOf = (accountId: string, why: AccountDeletion.Ending) =>
   why === "deviceRemoved"
     ? Effect.succeed<Wipe>(why)
-    : Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId)).pipe(
-        Effect.flatMap((engine) => Effect.provide(NotebookSchool.ended, engine)),
-        Effect.map((ended): Wipe => (ended ? "schoolEnded" : why)),
-        Effect.orElseSucceed((): Wipe => why),
+    : Effect.map(onEngine(accountId, NotebookSchool.ended), (ended): Wipe =>
+        ended ? "schoolEnded" : why,
       );
 
 /**
@@ -476,17 +483,13 @@ const liveToken = Effect.fn("AccountState.liveToken")(function* (
 });
 
 /**
- * Leaves the account by its id after a deletion or this device's removal, without asking about
- * unsent changes the server won't take (`AccountEngine.forgetIfHeld`), and forgets it in this tab.
- * A failure before the point of no return is `Deletion.Unchanged` and can run again; one after it
- * is "forget-failed" and finishes at the next start.
+ * Wipes the account by its id, without asking about unsent changes the server won't take
+ * (`AccountEngine.forgetIfHeld`), and forgets it in this tab. A failure before the point of no
+ * return is `Deletion.Unchanged` and can run again; one after it is "forget-failed" and finishes at
+ * the next start.
  */
-export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
-  accountId: string,
-  why: AccountDeletion.Ending,
-) {
+const wipeNow = Effect.fn("AccountState.wipeNow")(function* (accountId: string, wipe: Wipe) {
   const live = yield* Ref.make(Option.none<Redacted.Redacted>());
-  const wipe = yield* wipeOf(accountId, why);
 
   yield* AccountEngine.forgetIfHeld(
     accountId,
@@ -495,6 +498,7 @@ export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
     Effect.catchTags({
       // `Engines.forget` fails with these before it writes the note, its point of no return.
       "AccountEngine.MoreUnsent": () => unchanged,
+      "AccountEngine.LastCopy": () => unchanged,
       "Keychain.Unavailable": () => unchanged,
       SqlError: () => unchanged,
       "Forgetting.Unfinished": () =>
@@ -512,30 +516,141 @@ export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
 const unchanged = Effect.fail(Deletion.Unchanged.make());
 
 /**
+ * Leaves the account at once, as "Konto löschen" does. An engine that can't open names no school.
+ */
+export const leaveDeleted = Effect.fn("AccountState.leaveDeleted")(function* (
+  accountId: string,
+  why: AccountDeletion.Ending,
+) {
+  yield* wipeNow(accountId, yield* Effect.orElseSucceed(wipeOf(accountId, why), (): Wipe => why));
+});
+
+/**
  * Why the device's account couldn't be deleted, for "Konto löschen". It belongs to that account:
  * another account holding the device starts without one.
  */
 export const deletionProblem = memory(Option.none<Deletion.Reason>());
 
+/**
+ * Whether the student pressed "Konto löschen" here and the server may have done it, so an end of
+ * the account is theirs and not the school's.
+ */
+const askedToDelete = memory(false);
+
 /** "Konto löschen" (`Deletion.deleteAccount`), which leaves its reason in `deletionProblem`. */
 export const deleteAccount = runtime
   .fn<void>()((_, get) =>
     Effect.andThen(
-      Effect.sync(() => get.set(deletionProblem, Option.none())),
+      Effect.sync(() => {
+        get.set(deletionProblem, Option.none());
+        get.set(askedToDelete, true);
+      }),
       Deletion.deleteAccount(leaveDeleted, (reason) =>
-        Effect.sync(() => get.set(deletionProblem, Option.some(reason))),
+        Effect.sync(() => {
+          get.set(deletionProblem, Option.some(reason));
+          get.set(askedToDelete, Deletion.mayBeDeleted(reason));
+        }),
       ),
     ),
   )
   .pipe(Atom.keepAlive);
 
-const forgetWhenDeleted = runtime
-  .atom(Deletion.forgetWhenDeleted(leaveDeleted))
+/**
+ * Whether this device can still save the entries of `accountId`. A public computer keeps no file,
+ * and a notebook that was never opened here holds nothing readable, which no key opens any more. A
+ * device that can't tell counts as able.
+ */
+const canSave = Effect.fn("AccountState.canSave")(
+  function* (accountId: string) {
+    const current = yield* (yield* SessionStore.Service).current;
+
+    if (Option.isNone(download) || Option.exists(current, (signed) => signed.publicComputer)) {
+      return false;
+    }
+
+    return yield* onEngine(accountId, NotebookKeys.holdsKey);
+  },
+  Effect.orElseSucceed(() => true),
+);
+
+/**
+ * Leaves an account the server ended while the student was away. One that went with its school
+ * keeps its entries for its last step (`SessionStore.holdAtSchoolEnd`), and `leaveSchool` wipes
+ * them; any other end wipes at once, as `leaveDeleted` does. A device that can't read whether the
+ * school ended changes nothing yet, since a wipe can't be taken back (`Deletion.leaving`).
+ */
+export const leaveEnded = Effect.fn("AccountState.leaveEnded")(function* (
+  accountId: string,
+  why: AccountDeletion.Ending,
+) {
+  const store = yield* SessionStore.Service;
+  const registry = yield* AtomRegistry.AtomRegistry;
+  const shown = Option.exists(yield* store.current, (signed) => signed.schoolEnded);
+
+  // A step the student already sees stays, whatever the device's clock says by now.
+  if (!shown) {
+    const wipe = yield* wipeOf(accountId, why).pipe(
+      // The engine is off: the device holds the account no more, or began to wipe it.
+      Effect.catchTags({ "AccountEngine.SignedOut": () => Effect.succeed<Wipe>(why) }),
+      Effect.catch(() => unchanged),
+    );
+
+    const byStudent = registry.get(askedToDelete);
+
+    if (wipe !== "schoolEnded" || byStudent || !(yield* canSave(accountId))) {
+      return yield* wipeNow(accountId, wipe);
+    }
+
+    // The step shows why its own "Weiter" failed, and not an earlier "Konto löschen".
+    registry.set(deletionProblem, Option.none());
+  }
+
+  // In a turn of its own, so no sign-out under way leaves the note behind.
+  yield* Effect.flatMap(AccountEngine.Engines, (engines) =>
+    engines.keep(store.holdAtSchoolEnd(accountId)),
+  ).pipe(
+    Effect.catchTags({
+      "Forgetting.Unfinished": () => unchanged,
+      "Keychain.Unavailable": () => unchanged,
+    }),
+  );
+});
+
+const forgetWhenDeleted = runtime.atom(Deletion.forgetWhenDeleted(leaveEnded)).pipe(Atom.keepAlive);
+
+/** The account held at its school's end, whose last step the device shows instead of the app. */
+export const heldAtSchoolEnd = Atom.make((get) =>
+  get(current).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.filter((signed) => signed.schoolEnded),
+    Option.map((signed) => signed.accountId),
+  ),
+).pipe(Atom.withEquality(Equal.equals));
+
+/** Wipes the account held at its school's end, without the server. */
+export const wipeHeld = (accountId: string) => wipeNow(accountId, "schoolEnded");
+
+/**
+ * "Weiter" on the last step (`wipeHeld`). It leaves its reason in `deletionProblem` while the device
+ * can't, and tries again as after "Konto löschen" (`Deletion.leaving`).
+ */
+export const leaveSchool = runtime
+  .fn<string>()((accountId, get) => {
+    const report = (reason: Deletion.Reason) =>
+      Effect.sync(() => get.set(deletionProblem, Option.some(reason)));
+
+    return Deletion.leaving(
+      wipeHeld(accountId).pipe(
+        Effect.tapErrorTag("Deletion.Unchanged", () => report("not-forgotten")),
+      ),
+    ).pipe(Effect.tapError((problem) => report(problem.reason)));
+  })
   .pipe(Atom.keepAlive);
 
 /**
- * Forgets the account when its session ends because it was deleted (`Deletion.forgetWhenDeleted`).
- * The root layout mounts it, so it watches from the start.
+ * Forgets the account when its session ends because it was deleted, or holds it for its last step
+ * (`Deletion.forgetWhenDeleted`). The root layout mounts it, so it watches from the start.
  */
 export const useForgetWhenDeleted = () => useAtomMount(forgetWhenDeleted);
 

@@ -261,6 +261,13 @@ describe("Account", () => {
         assert.isTrue(
           Option.isSome(Option.flatMap(yield* sessions.current, (signed) => signed.token)),
         );
+
+        // Her school's end came while this sign-in waited for its answer: it opens the app no more.
+        yield* sessions.holdAtSchoolEnd("lena");
+        const late = yield* Effect.flip(Account.signIn("lena@example.org", "geheim-genug", false));
+
+        assert.strictEqual(late.reason, "other-account");
+        assert.isTrue(Option.exists(yield* sessions.current, (signed) => signed.schoolEnded));
       }).pipe(
         Effect.provide(
           Layer.merge(
@@ -1809,6 +1816,7 @@ describe("Account", () => {
           token: Option.map(token, Redacted.make),
           demo: false,
           publicComputer: false,
+          schoolEnded: false,
         }),
       );
 
@@ -1830,7 +1838,13 @@ describe("Account", () => {
   it("keeps nothing as the held account chose, else as the tab chose", () => {
     const held = (publicComputer: boolean) =>
       AsyncResult.success(
-        Option.some({ accountId: "lena", token: Option.none(), demo: false, publicComputer }),
+        Option.some({
+          accountId: "lena",
+          token: Option.none(),
+          demo: false,
+          publicComputer,
+          schoolEnded: false,
+        }),
       );
 
     assert.deepStrictEqual(
