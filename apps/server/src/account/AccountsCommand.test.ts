@@ -370,6 +370,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
       "removes the device a student names and tells the serving process, locks, unlocks for one way in, and locks every way again",
       () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           yield* withoutAddress("ida");
           const browser = yield* signedIn("ida", 0);
           const phone = yield* signedIn("ida", 1);
@@ -405,6 +406,20 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               : lines.filter((line) => /^(?:lock|sessions|keys) /u.test(line)),
           );
 
+          /** Nobody may have the code of a card the student hasn't confirmed. */
+          const whileUnconfirmed = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+            yield* sql`
+              update key_wrapper set unconfirmed_login = (
+                select "accountId" from auth_account
+                where "userId" = 'ida' and "providerId" = 'recovery-code'
+              ) where id = 'ida-card'
+            `;
+            const answer = yield* step(args);
+            yield* sql`update key_wrapper set unconfirmed_login = null where id = 'ida-card'`;
+
+            return answer;
+          });
+
           const steps = {
             removeCounted: yield* step(["remove", "--account", "ida", "--session", phone]),
             notIts: yield* step(["remove", "--account", "ida", "--session", "ben-0", "--confirm"]),
@@ -415,6 +430,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             notItsWay: [
               yield* step(["unlock", "--account", "ida", "--only", "passkey:pk-thief"]),
               yield* step(["unlock", "--account", "ida", "--only", "password"]),
+              yield* whileUnconfirmed(["unlock", "--account", "ida", "--only", "card"]),
             ],
             noSuchWay: yield* step(["unlock", "--account", "ida", "--only", "fingerprint"]),
             onlyCounted: yield* step(["unlock", "--account", "ida", "--only", "card"]),
@@ -463,7 +479,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "keys      generation 0  renewal due (drops ended links)  listed: device 1, passkey links 1, card 1",
             ],
             locked: expect.any(Array),
-            notItsWay: ["LockoutsCommand.NotItsWay", "LockoutsCommand.NotItsWay"],
+            notItsWay: Array.from({ length: 3 }, () => "LockoutsCommand.NotItsWay"),
             noSuchWay: "ShowHelp",
             onlyCounted: "LockoutsCommand.NotConfirmed",
             onlyCard: [

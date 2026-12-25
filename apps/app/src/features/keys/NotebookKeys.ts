@@ -32,6 +32,8 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { KeptRenewals } from "../../infra/runtime/KeptRenewals.ts";
+import type { AuthApi } from "../../infra/auth/AuthApi.ts";
+import { WaysIn } from "../ways-in/WaysIn.ts";
 import { KeyServer } from "./KeyServer.ts";
 
 // The notebook's root key on this device (recovery.md, sections 1 and 2). A recovered key counts
@@ -767,8 +769,11 @@ export const removeRenewing = <E, R>(
 
       if (Option.isNone(keys)) return yield* problem("stale");
 
-      // As on a public computer, which has no wrapper, opened with the lost phone's passkey.
-      if (state.wrappers.every(({ statement }) => dropped.has(statement.id))) {
+      // As on a public computer, which has no wrapper, opened with the lost phone's passkey. A card
+      // the student hasn't confirmed keeps no way in, as nobody may have its code.
+      if (
+        state.wrappers.every(({ statement, confirmed }) => dropped.has(statement.id) || !confirmed)
+      ) {
         return yield* noWayIn(state);
       }
 
@@ -2129,6 +2134,22 @@ export interface Summary {
 /** Said on "Geräte und Schlüssel" and in Profil where no card and no passkey opens the notebook. */
 export const onlyDevicesOpen =
   "Nur deine Geräte öffnen dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.";
+
+/**
+ * The ways "Kurz bestätigen" offers of those the account has. A card the student hasn't confirmed is
+ * offered only as the one way there is, as right after a sign-up with it. Without the server's word
+ * on it, it counts as unconfirmed.
+ */
+export const waysToConfirm = Effect.fn("NotebookKeys.waysToConfirm")(function* (
+  ways: AuthApi.WaysIn,
+) {
+  if (!ways.card || !(ways.passkey || ways.password)) return ways;
+
+  return yield* (yield* KeyServer.Service).state.pipe(
+    Effect.map(({ wrappers }) => ({ ...ways, card: WaysIn.cardCounts(wrappers) })),
+    Effect.orElseSucceed(() => ({ ...ways, card: false })),
+  );
+});
 
 /** Whether the account holds a Notfallkarte that counts. */
 export const holdsCard = (summary: Summary) =>
