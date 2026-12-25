@@ -391,6 +391,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
       <ReconnectPasskeys
         accountId={accountId}
         passkeys={done.reconnecting}
+        dropped
         whose={`Dein Passkey ${WaysIn.fromDevice(done.name)}`}
       />
       {done.cardRemoved ? (

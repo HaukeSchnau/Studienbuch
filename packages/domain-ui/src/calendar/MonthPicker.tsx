@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -6,7 +7,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useFocusPastDisabled } from "@stu/ui/useFocusPastDisabled";
 import * as Arr from "effect/Array";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import { Pickable } from "./Pickable.ts";
@@ -66,7 +67,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
             const isToday = PlainDateFns.equals(day, today);
 
             return (
-              <Pressable
+              <Press
                 key={key}
                 accessibilityRole="button"
                 accessibilityLabel={DateText.full(day, today)}
@@ -101,7 +102,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                     {String(day.day)}
                   </Text>
                 </View>
-              </Pressable>
+              </Press>
             );
           })}
         </View>
@@ -163,7 +164,7 @@ function Step({
   const ref = useFocusPastDisabled(onPress === undefined, beside);
 
   return (
-    <Pressable
+    <Press
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -175,7 +176,7 @@ function Step({
       ]}
     >
       <Icon name={icon} color={color.ink} size={22} />
-    </Pressable>
+    </Press>
   );
 }
 

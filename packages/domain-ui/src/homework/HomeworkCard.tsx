@@ -1,10 +1,11 @@
+import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { memoByValue } from "@stu/ui/memo-by-value";
 import { Theme } from "@stu/ui/Theme";
 import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
-import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
@@ -38,7 +39,8 @@ export const HomeworkCard = memoByValue(function HomeworkCard({
 
   return (
     <View ref={card} style={[styles.card, { width, backgroundColor: color.panelCard }]}>
-      <Pressable
+      <Press
+        gives="cell"
         accessibilityRole="button"
         accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}`}
         onPress={() => onOpen(item.id)}
@@ -85,7 +87,7 @@ export const HomeworkCard = memoByValue(function HomeworkCard({
             </View>
           ) : null}
         </View>
-      </Pressable>
+      </Press>
       <View style={[styles.tick, item.dimmed ? styles.dimmed : null]}>
         <TickBox
           checked={item.done}

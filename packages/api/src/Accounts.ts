@@ -18,7 +18,10 @@ export const challengeHeader = "passkey-challenge";
  * What a device sends to `/sign-out` for a session it replaced, as after "Kurz bestätigen": the
  * token of its new one. The server moves what the device added to its keys there (ADR 0043).
  */
-export const SignOut = Schema.Struct({ replacedBy: Schema.optionalKey(Schema.String) });
+export const SignOut = Schema.Struct({
+  // As a header can carry it: visible ASCII.
+  replacedBy: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[!-~]+$/))),
+});
 
 /** The shortest password the server accepts, and the sign-up screen counts toward. */
 export const minPasswordLength = 10;

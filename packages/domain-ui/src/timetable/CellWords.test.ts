@@ -24,7 +24,7 @@ const mathe: WeekItem.Cell = {
 
 // A phone 390 points wide gives a day 64.8, and its screen about 1.45 a minute.
 const said = (more: Partial<WeekItem.Cell>, height: number, width = 64.8) => {
-  const { sticker, name, lines, pencil } = CellWords.of(
+  const { sticker, name, lines, pencil, book } = CellWords.of(
     { ...mathe, ...more },
     {
       width,
@@ -38,6 +38,7 @@ const said = (more: Partial<WeekItem.Cell>, height: number, width = 64.8) => {
     name.text,
     ...lines.map(({ kind, text }) => `${kind} ${text}`),
     ...(pencil ? ["pencil"] : []),
+    ...(book ? ["book"] : []),
   ].join(", ");
 };
 
@@ -82,6 +83,12 @@ describe("CellWords.of", () => {
       in45: "28 sticker, Mathe, note Aufsicht",
     },
     {
+      name: "that lesson in its usual room",
+      more: { teacher: { now: "", was: "Brandt" }, note: "Betreuung", shortChange: "Aufsicht" },
+      in90: "40 sticker, Mathe, room A101, note Aufsicht",
+      in45: "28 sticker, Mathe, note Aufsicht",
+    },
+    {
       name: "a cancelled lesson",
       more: { off: "Entfall" },
       in90: "40 sticker, Mathe, off Entfall",
@@ -113,8 +120,8 @@ describe("CellWords.of", () => {
         teacher: { now: "Voss", was: "Brandt" },
         note: "Vertretung",
       },
-      in90: "40 sticker, Mathe, room A101, note Voss, exam Klausur",
-      in45: "28 sticker, Mathe, note Voss, pencil",
+      in90: "40 sticker, Mathe, room A101, note Voss, exam Klausur, book",
+      in45: "28 sticker, Mathe, note Voss, pencil, book",
     },
     {
       name: "a long room",
@@ -169,12 +176,28 @@ describe("CellWords.of", () => {
     const more = { short: "Englisch", mark: { ...mathe.mark, letters: "EN" } };
 
     expect(said(more, 34)).toBe("no sticker, Englisch, room A101");
-    expect(said({ ...more, homework: true }, 34)).toBe("no sticker, EN, room A101");
+    expect(said({ ...more, homework: true }, 34)).toBe("no sticker, EN, room A101, book");
     // Five days at 330 points, and six at 390.
-    expect(said({ ...more, homework: true }, 34, 52)).toBe("no sticker, EN, room A101");
+    expect(said({ ...more, homework: true }, 34, 52)).toBe("no sticker, EN, room A101, book");
     expect(said({ ...more, homework: true, exam: "Klausur" }, 34)).toBe(
-      "no sticker, EN, room A101, pencil",
+      "no sticker, EN, room A101, pencil, book",
     );
+  });
+
+  it("leaves the homework's badge out where the name has no room between two of them", () => {
+    const more = { homework: true, exam: "Klausur" };
+
+    // Six days at 330 points, five at 330, and six at 390.
+    expect([43, 52, 53].map((width) => said(more, 34, width))).toEqual([
+      "no sticker, MA, room A101, pencil",
+      "no sticker, MA, room A101, pencil",
+      "no sticker, MA, room A101, pencil",
+    ]);
+  });
+
+  it("says the full name and the teacher in a tablet's column", () => {
+    expect(said({}, 128, 104)).toBe("40 sticker, Mathematik, room A101, teacher Brandt");
+    expect(said({ off: "Entfall" }, 128, 104)).toBe("40 sticker, Mathematik, off Entfall");
   });
 
   it("never shortens a room's number", () => {
@@ -184,6 +207,86 @@ describe("CellWords.of", () => {
       "40 sticker, Mathe, room A101 +1",
       "40 sticker, Mathe, room A101+",
       "40 sticker, Mathe, room A101+",
+    ]);
+  });
+});
+
+// A grown weekday is 175 points wide on a phone of 390, and 142 on one of 330.
+const inFull = (more: Partial<WeekItem.Cell>, height: number, width = 175) => {
+  const { sticker, name, rows } = CellWords.inFull(
+    { ...mathe, ...more },
+    { width, height, scale: 1 },
+  );
+
+  return [
+    String(sticker),
+    name.text,
+    ...rows.map((row) => row.map(({ kind, text }) => `${kind} ${text}`).join(" + ")),
+  ].join(", ");
+};
+
+describe("CellWords.inFull", () => {
+  const substitute = { teacher: { now: "Voss", was: "Brandt" }, note: "Vertretung" };
+
+  it.each([
+    { name: "a lesson as planned", more: {}, says: "53, Mathematik, room A101, teacher Brandt" },
+    {
+      name: "a change in full",
+      more: { note: "Zusätzlich", shortChange: "Zusatz" },
+      says: "53, Mathematik, room A101, teacher Brandt, note Zusätzlich",
+    },
+    {
+      name: "a cancelled lesson in full",
+      more: { off: "Freisetzung", shortChange: "Frei" },
+      says: "53, Mathematik, off Freisetzung",
+    },
+    {
+      name: "an exam with a substitute",
+      more: { ...substitute, exam: "Klausur Sek2" },
+      says: "53, Mathematik, room A101, note Voss, exam Klausur Sek2",
+    },
+    {
+      name: "a teacher who is gone without a substitute",
+      more: { teacher: { now: "", was: "Brandt" }, note: "Betreuung" },
+      says: "53, Mathematik, room A101, note Betreuung",
+    },
+    {
+      name: "the same in a new room",
+      more: {
+        teacher: { now: "", was: "Brandt" },
+        room: { now: "B201", was: "A101" },
+        note: "Betreuung",
+      },
+      says: "53, Mathematik, note B201, note Betreuung",
+    },
+  ])("says $name", ({ more, says }) => {
+    expect(inFull(more, 128)).toBe(says);
+  });
+
+  it("leaves an exam that doesn't fit whole to the pencil", () => {
+    const exam = { exam: "Lernkontrolle", teacher: undefined };
+
+    expect(inFull(exam, 128, 175)).toBe("53, Mathematik, room A101, exam Lernkontrolle");
+    expect(inFull(exam, 128, 125)).toBe("38, Mathe, room A101");
+  });
+
+  it("takes a change's shorter word before it abbreviates", () => {
+    const untaught = { teacher: { now: "", was: "Brandt" }, note: "Betreuung" };
+
+    expect(inFull({ ...untaught, shortChange: "Aufsicht" }, 128, 116)).toBe(
+      "35, Mathe, room A101, note Aufsicht",
+    );
+  });
+
+  it("drops the teacher first and what changed last as the cell gets lower", () => {
+    const all = { ...substitute, exam: "Klausur" };
+
+    expect([128, 64, 48, 34, 20].map((height) => inFull(all, height))).toEqual([
+      "53, Mathematik, room A101, note Voss, exam Klausur",
+      "36, Mathematik, room A101 + note Voss, exam Klausur",
+      "36, Mathematik, note Voss + exam Klausur",
+      "24, Mathematik, note Voss + exam Klausur",
+      "14, Mathematik",
     ]);
   });
 });

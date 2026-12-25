@@ -136,6 +136,7 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
       reason: "Krank",
       courses: [{ courseId: "ma", lessons: ["2026-09-10"] }],
       parentSignature: { ...signature, signedOn: "2026-11-05" },
+      classTeacherSignature: { ...signature, signedOn: "2026-11-05" },
     },
   ],
 ];
@@ -181,6 +182,26 @@ const closing: ReadonlyArray<
         notebook,
         id: stored,
         signer: Absence.Parent.make({}),
+        signature: signature.id,
+      }),
+  ],
+  [
+    Absence.classTeacherSign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.sign(accountId), {
+        notebook,
+        id: stored,
+        signer: Absence.ClassTeacher.make({}),
+        signature,
+      }),
+  ],
+  [
+    Absence.classTeacherUnsign.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.unsign(accountId), {
+        notebook,
+        id: stored,
+        signer: Absence.ClassTeacher.make({}),
         signature: signature.id,
       }),
   ],

@@ -129,6 +129,24 @@ export const keyring = Layer.effect(Keyring)(
   ),
 );
 
+/**
+ * Whether an entry waits for a notebook key only another device holds: one of this device's own,
+ * which the engine holds back for it, or one that arrived and stays closed. Not once the account's
+ * key was renewed past this device's, which unlocking again brings.
+ */
+export const entryWaits = (
+  sync: SyncClient.Interface,
+  { held, behind }: Pick<SyncClient.Status, "held" | "behind">,
+): Effect.Effect<boolean> => {
+  const reason = Option.getOrUndefined(held);
+
+  if (behind || reason === "keys-behind") return Effect.succeed(false);
+
+  return reason === "key-missing" || reason === "old-epoch" || reason === "retry"
+    ? Effect.succeed(true)
+    : Effect.catchTags(sync.unopened, { SqlError: Effect.die });
+};
+
 /** Where this device stands with the notebook's key. */
 export type Status = Data.TaggedEnum<{
   /** The device holds the root key. */

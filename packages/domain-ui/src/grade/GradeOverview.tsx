@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText, type GradeRules, Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
@@ -8,7 +9,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
@@ -258,7 +259,7 @@ function CourseRow({
   ].join(", ");
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => onOpen(course.id)}
@@ -290,7 +291,7 @@ function CourseRow({
           </Text>
         </View>
       </StackingRow>
-    </Pressable>
+    </Press>
   );
 }
 

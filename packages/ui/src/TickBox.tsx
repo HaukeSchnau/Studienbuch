@@ -34,11 +34,7 @@ export function TickBox({ checked, onChange, label, color, size = 30, kept }: Ti
       kept={kept}
       onPress={() => onChange(!checked)}
       // The target itself is larger, as react-native-web ignores `hitSlop`.
-      style={({ pressed }) => [
-        styles.box,
-        { margin: -(Tokens.layout.minTarget - size) / 2 },
-        pressed ? styles.pressed : null,
-      ]}
+      style={() => [styles.box, { margin: -(Tokens.layout.minTarget - size) / 2 }]}
     >
       <View style={{ width: size, height: size }}>
         <Vector width={size} height={size} viewBox="0 0 32 32" paths={[box(color)]} />
@@ -81,5 +77,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pressed: { transform: [{ scale: 0.9 }] },
 });

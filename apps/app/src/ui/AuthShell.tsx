@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Arrive } from "@stu/ui/Arrive";
 import { AuthBackdrop } from "@stu/ui/AuthBackdrop";
 import { AuthCard } from "@stu/ui/AuthCard";
@@ -8,7 +9,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { ReactNode } from "react";
-import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Image, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
@@ -101,7 +102,7 @@ function Legal() {
   return Links.legal.length === 0 ? null : (
     <View style={styles.legal}>
       {Links.legal.map((page) => (
-        <Pressable
+        <Press
           key={page.path}
           accessibilityRole="link"
           {...Links.press(page.href)}
@@ -110,7 +111,7 @@ function Legal() {
           <Text variant="subhead" style={[styles.legalText, { color: color.inkSoft }]}>
             {page.label}
           </Text>
-        </Pressable>
+        </Press>
       ))}
     </View>
   );
@@ -121,7 +122,7 @@ function BackButton({ top, onPress }: { readonly top: number; readonly onPress: 
   const { color, elevation } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel="Zurück"
       onPress={onPress}
@@ -132,7 +133,7 @@ function BackButton({ top, onPress }: { readonly top: number; readonly onPress: 
       ]}
     >
       <Icon name="back" color={color.ink} size={24} />
-    </Pressable>
+    </Press>
   );
 }
 

@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
@@ -10,7 +11,7 @@ import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { type Glyph, MethodTile } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -71,7 +72,7 @@ export function RemoveLink({
   const { color } = Theme.useTheme();
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={`${row.title} entfernen`}
       accessibilityState={{ busy }}
@@ -82,7 +83,7 @@ export function RemoveLink({
       <Text variant="headline" style={{ color: color.danger }}>
         Entfernen
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
