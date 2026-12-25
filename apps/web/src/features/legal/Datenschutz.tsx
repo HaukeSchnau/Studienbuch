@@ -116,17 +116,16 @@ export function Datenschutz() {
         entsperrten Gerät sind die Inhalte so lesbar wie in jeder anderen App.
       </p>
       <p>
-        Die dritte Grenze betrifft nur die App im Browser, und wir beheben sie vor dem öffentlichen
-        Start. Auch dort speichert die App Ihre Einträge und die Schlüssel Ihres Studienbuchs
-        verschlüsselt. Den Schlüssel dazu verwahrt aber der Browser selbst in Ihrem Browserprofil.
-        Wer eine vollständige Kopie dieses Profils hat, kann Ihre Einträge deshalb lesen. Nutzen
-        auch andere den Computer, wählen Sie bei der Anmeldung „Öffentlicher Computer“. Dann
-        speichert die App Ihre Einträge und Schlüssel nicht auf diesem Computer. Während einer
-        Registrierung oder einer Passwort-Zurücksetzung behält der Browser Ihre E-Mail-Adresse, bis
-        alle Browserfenster geschlossen sind, und länger, wenn er die letzte Sitzung
-        wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am Ende alle
-        Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für iPhone und
-        Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
+        Die dritte Grenze betrifft nur die App im Browser. Auch dort speichert die App Ihre Einträge
+        und die Schlüssel Ihres Studienbuchs verschlüsselt. Den Schlüssel dazu verwahrt aber der
+        Browser selbst in Ihrem Browserprofil. Wer eine vollständige Kopie dieses Profils hat, kann
+        Ihre Einträge deshalb lesen. Nutzen auch andere den Computer, wählen Sie bei der Anmeldung
+        „Öffentlicher Computer“. Dann speichert die App Ihre Einträge und Schlüssel nicht auf diesem
+        Computer. Während einer Registrierung oder einer Passwort-Zurücksetzung behält der Browser
+        Ihre E-Mail-Adresse, bis alle Browserfenster geschlossen sind, und länger, wenn er die
+        letzte Sitzung wiederherstellt. Schließen Sie auf einem öffentlichen Computer deshalb am
+        Ende alle Browserfenster. Die Programmdateien der App behält der Browser. Die Apps für
+        iPhone und Android verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
       </p>
 
       <h3>Verarbeitete Daten</h3>
