@@ -94,6 +94,16 @@ export class NotClosed extends Schema.TaggedError<NotClosed, { readonly brand: u
   }
 }
 
+/** The database came back from a backup, and no deploy got as far as noticing it. */
+export class NotNoticed extends Schema.TaggedError<NotNoticed, { readonly brand: unique symbol }>()(
+  "RestoreCommand.NotNoticed",
+  {},
+) {
+  override get [CliError.userMessage]() {
+    return "The database was restored from a backup, but `prepare` hasn't noticed yet. Deploy first, then open the server.";
+  }
+}
+
 /** The report without `--confirm`, which opened nothing. */
 export class NotConfirmed extends Schema.TaggedError<
   NotConfirmed,
@@ -109,7 +119,9 @@ const open = Effect.fn("RestoreCommand.open")(function* ({
 }: {
   readonly confirm: boolean;
 }) {
-  const facts = yield* closedAfter;
+  const facts = yield* closedAfter.pipe(
+    Effect.catchTags({ "SyncEpoch.NotStarted": () => NotNoticed.make() }),
+  );
 
   if (Option.isNone(facts)) return yield* NotClosed.make();
   const { backupMade, changesLost, accounts } = facts.value;

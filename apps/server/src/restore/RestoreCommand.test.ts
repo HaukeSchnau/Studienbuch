@@ -74,7 +74,7 @@ describe.skipIf(Postgres18.socket === null)("RestoreCommand on PostgreSQL 18", (
 
           // The opening holds for this restore only, so the next one closes the server again.
           yield* sql`update sync_epoch set id = id`;
-          expect(yield* outcome(cli(["open", "--confirm"]))).toBe("SyncEpoch.NotStarted");
+          expect(yield* outcome(cli(["open", "--confirm"]))).toBe("RestoreCommand.NotNoticed");
           yield* SyncEpoch.start(Option.some(made));
           expect(yield* outcome(RestoreCommand.requireOpen)).toBe("RestoreCommand.Refused");
           yield* cli(["open", "--confirm"]);

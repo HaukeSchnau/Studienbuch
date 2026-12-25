@@ -1,7 +1,7 @@
 # Restoring a backup of beta's database
 
 Each step that writes needs the Geschäftsführer's go at the time (AGENTS.md, "The four ways to hurt
-yourself", rule 4), and so does every console command on beta, one that only prints included. Devices keep working offline the whole time, and send what the server lost once it is back.
+yourself", rule 4), `restore open --confirm` included. Devices keep working offline the whole time, and send what the server lost once it is back.
 
 `prepare` notices the restore by itself, tells every device, and keeps the server closed until you
 open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It can do that only if
@@ -13,13 +13,20 @@ the server is stopped first and the whole database comes back, never single tabl
    start it on a half-restored database. Calder's queue merges green pull requests by itself, so:
    - `calder merge studienbuch` lists the queue. Cancel each running run in it with
      `calder cancel <run>`. Close each pull request whose run already passed, and note its number.
-   - Wait until `calder runs studienbuch` shows no `push to main` planning or running.
+   - Wait until `calder runs studienbuch` shows no `push to main` planning or running, and
+     `calder projects` no `retry` for studienbuch. When the newest run of `main`'s head failed on
+     the way to beta, Calder repeats it by itself, after 10 minutes and then after twice the wait
+     each time, up to 6 hours.
+   - If there is a `retry`, end it now, while beta's name still has the old database:
+     `calder rerun <that run>` and at once `calder cancel <that run>`, since Calder doesn't repeat a
+     cancelled run. Then look at `calder projects` again. There is no pause for a single project.
+     This comes from reading Calder's `Delivery.ts` on 25.12.2026; nobody has tried it.
    - Tell everyone who queues pull requests.
    - Note whether the import is paused:
      `ssh srv-2 sudo -n fleet console studienbuch-beta import status`.
 
    Don't start between 23:40 and 02:30. The nightly dump and the backup run then, and either could
-   save a half-restored database or block the rename in step 4.
+   save a half-restored database or block the swap in step 6.
 
 2. **Stop the server.** This also keeps the last heartbeat in the restored database the backup's own.
 
@@ -38,19 +45,19 @@ the server is stopped first and the whole database comes back, never single tabl
    chown postgres /run/studienbuch-restore/night.dump
    ```
 
-4. **Restore into a new, empty database** and keep the old one under another name. With `--clean`
-   into the old one, tables from migrations newer than the backup would stay. A name that starts
-   with `fleet-` would send the old one into the nightly backups. As `postgres`:
+4. **Restore beside the old database,** under another name, so that no deploy ever meets an empty one
+   under beta's. Don't use `--clean` on the old one: tables from migrations newer than the backup
+   would stay. A name that starts with `fleet-` would go into the nightly backups. The `revoke` comes
+   before any data, because PostgreSQL lets every role connect to a new database, and the previews'
+   roles are on the same server. Renaming keeps it. As `postgres`:
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 -d postgres \
-     -c 'alter database "fleet-studienbuch-beta" rename to "before-restore-studienbuch-beta"' \
-     -c 'create database "fleet-studienbuch-beta" owner "fleet-studienbuch-beta"'
+     -c 'create database "restored-studienbuch-beta" owner "fleet-studienbuch-beta"' \
+     -c 'revoke connect, temporary on database "restored-studienbuch-beta" from public'
    pg_restore --exit-on-error --single-transaction \
-     -d fleet-studienbuch-beta /run/studienbuch-restore/night.dump
+     -d restored-studienbuch-beta /run/studienbuch-restore/night.dump
    ```
-
-   If something is still connected, the rename fails. Find out what it is.
 
 5. **Only for a backup from before ADR 0054 reached beta,** rewrite the restore epoch by hand.
    `prepare` can't tell such a backup from an ordinary deploy, and logs "The database had no restore
@@ -58,11 +65,22 @@ the server is stopped first and the whole database comes back, never single tabl
    left, and this step can go.
 
    ```sh
-   psql -X -v ON_ERROR_STOP=1 -d fleet-studienbuch-beta \
+   psql -X -v ON_ERROR_STOP=1 -d restored-studienbuch-beta \
      -c 'update sync_epoch set id = gen_random_uuid() returning id'
    ```
 
-6. **Deploy, which fails on purpose:** `calder rerun --force <the last run of main>`. `prepare`
+6. **Swap the two databases** in one transaction:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 --single-transaction -d postgres \
+     -c 'alter database "fleet-studienbuch-beta" rename to "before-restore-studienbuch-beta"' \
+     -c 'alter database "restored-studienbuch-beta" rename to "fleet-studienbuch-beta"'
+   ```
+
+   If something is still connected, both keep their names. Find out what it is. If a deploy started
+   the server again, stop it (step 2).
+
+7. **Deploy, which fails on purpose:** `calder rerun --force <the last run of main>`. `prepare`
    notices the restore and stops the deploy, so beta stays closed, also when a push to `main` slips
    through. The deploy's error says "The database was restored from a backup, so the server stays
    closed on purpose". Calder repeats the failed deploy by itself and `CalderStepFailing` fires:
@@ -74,29 +92,30 @@ the server is stopped first and the whole database comes back, never single tabl
 
    opens nothing and prints when the backup was made, whether changes are lost for good, and how
    many accounts each school has. If it says that the server isn't closed, `prepare` didn't notice
-   the restore, and the server is running: stop it again (step 2), then go back to step 5.
+   the restore, and the server is running: stop it again (step 2), run step 5's statement on
+   `fleet-studienbuch-beta`, and deploy again.
 
-7. **Get the reopening and the notice to the school approved together** by the Geschäftsführer, with
-   the numbers of step 6. The notice goes out by email, with a call. If the Geschäftsführer can't be
+8. **Get the reopening and the notice to the school approved together** by the Geschäftsführer, with
+   the numbers of step 7. The notice goes out by email, with a call. If the Geschäftsführer can't be
    reached, beta stays closed. Devices keep working offline.
 
-8. **Repeat what the restore took back,** as far as the console can while the server is closed:
+9. **Repeat what the restore took back,** as far as the console can while the server is closed:
    removed devices and locked accounts ([incident-response.md](incident-response.md), "Before
    reopening after a restore"), deletions a school instructed, and deleted schools
    ([school-exit.md](school-exit.md), "A restore within 35 days"). If the import was paused in step 1,
    pause it again with `import pause --by <you>`, or it logs in to WebUntis once the server starts.
 
-9. **Open and deploy,** once the notice is out and with the Geschäftsführer's go for this command:
+10. **Open and deploy,** once the notice is out and with the Geschäftsführer's go for this command:
 
-   ```sh
-   ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
-   calder rerun --force <the last run of main>
-   ```
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
+calder rerun --force <the last run of main>
+```
 
-   `fleet status studienbuch-beta` then says `active (running)`. Devices hear of the restore when
-   they connect, and key renewals wait 35 days for a fresh sign-in.
+`fleet status studienbuch-beta` then says `active (running)`. Devices hear of the restore when
+they connect, and key renewals wait 35 days for a fresh sign-in.
 
-10. **Clean up.** Let merges go again: reopen what you closed and queue it with
+11. **Clean up.** Let merges go again: reopen what you closed and queue it with
     `calder merge studienbuch <n>`. Delete `/run/studienbuch-restore`. Drop `before-restore-studienbuch-beta` once
     nobody needs it, at the latest 35 days after the restore, since it holds what the backups no
     longer may.
@@ -105,9 +124,9 @@ the server is stopped first and the whole database comes back, never single tabl
 
 The last lines of the deploy's error or of `fleet logs studienbuch-beta` name one of two reasons:
 
-- "the server stays closed on purpose": it waits for step 9.
+- "the server stays closed on purpose": it waits for step 10.
 - "`prepare` hasn't noticed yet": the database came back and `prepare` hasn't run since, as when
-  someone started the unit by hand. Go on with step 6.
+  someone started the unit by hand. Go on with step 7.
 
 ## When the server closes by mistake
 
@@ -132,7 +151,7 @@ psql -X -v ON_ERROR_STOP=1 -d fleet-studienbuch-beta -c "update restore_start se
 ## Moving the database to another PostgreSQL server
 
 `prepare` can't tell a planned move from a restore: the server closes, and every device fetches
-everything again. If nothing was lost, open it with step 9. The school needs no notice then.
+everything again. If nothing was lost, open it with step 10. The school needs no notice then.
 
 ## What doesn't come back
 
@@ -140,4 +159,4 @@ everything again. If nothing was lost, open it with step 9. The school needs no 
 - Accounts and sign-ins made after the backup. Those devices ask to sign in again.
 
 An old copy of PostgreSQL's data files is the one restore `prepare` can't notice. Don't restore that
-way. If you must, run step 5 before step 6.
+way. If you must, run step 5's statement before step 7.
