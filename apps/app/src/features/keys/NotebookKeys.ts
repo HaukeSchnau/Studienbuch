@@ -195,6 +195,7 @@ export const Reason = Schema.Literals([
   "not-staged",
   "keys-missing",
   "no-way-in",
+  "elsewhere",
 ]);
 
 export type Reason = typeof Reason.Type;
@@ -211,7 +212,7 @@ export const sentence: Record<Reason, string> = {
   "no-match":
     "Diese Notfallkarte passt nicht zu deinem Konto. Vielleicht ist es eine ältere Karte, die du ersetzt hast, oder die Karte eines anderen Kontos.",
   "passkey-no-match":
-    "Du bist angemeldet. Dein Passkey kann dein Notizbuch auf diesem Gerät nicht öffnen. Nimm ein anderes Gerät oder deine Notfallkarte.",
+    "Du bist angemeldet. Dein Passkey kann dein Notizbuch auf diesem Gerät nicht öffnen. Nimm deine Notfallkarte, oder erstell eine auf einem Gerät, das dein Notizbuch noch öffnet.",
   untrusted:
     "Der Schlüssel vom Server passt nicht zu deinem Konto, deshalb bleibt dein Notizbuch gesperrt.",
   update: "Diese Version der App kennt deinen Schlüssel noch nicht. Aktualisiere die App.",
@@ -235,9 +236,13 @@ export const sentence: Record<Reason, string> = {
   // address, and a lost phone whose session ended that way no longer wipes itself.
   "no-way-in":
     "Danach käme kein Weg mehr in dein Notizbuch. Behalte deine Notfallkarte, oder erstell zuerst eine, wenn du keine hast.",
+  elsewhere: "Hier geht das gerade nicht. Mach es auf einem Gerät, das dein Notizbuch öffnet.",
 };
 
 const problem = (reason: Reason) => Problem.make({ reason });
+
+/** While a renewal is due the server takes no new card, so the student can't make one first. */
+const noWayIn = (state: Keys.State) => problem(state.renewal ? "elsewhere" : "no-way-in");
 
 /** How every server call's common failures read on a screen, spread into `catchTags`. */
 const fromServer = {
@@ -456,7 +461,7 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 /**
  * The next generation of `keys`, sealed to every wrapper and staged card `state` lists that the
  * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
- * next key epoch (`SyncClient.renewal`). Fails `no-way-in` when no way in would keep it, and
+ * next key epoch (`SyncClient.renewal`). Fails `noWayIn` when no way in would keep it, and
  * `keys-missing` while the notebook's keys aren't all here.
  */
 const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
@@ -499,7 +504,7 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     state.wrappers.map(({ statement }) => statement).filter(({ id }) => !dropped.has(id)),
   );
 
-  if (wrappers.length === 0) return yield* problem("no-way-in");
+  if (wrappers.length === 0) return yield* noWayIn(state);
 
   const staged = yield* sealTo(state.staged);
   const rekeyed = yield* (yield* Keyring).rekey(next, record);
@@ -644,7 +649,7 @@ export const removeRenewing = <E, R>(
 
       // As on a public computer, which has no wrapper, opened with the lost phone's passkey.
       if (state.wrappers.every(({ statement }) => dropped.has(statement.id))) {
-        return yield* problem("no-way-in");
+        return yield* noWayIn(state);
       }
 
       const built = yield* nextKey(keys.value, state, dropped);

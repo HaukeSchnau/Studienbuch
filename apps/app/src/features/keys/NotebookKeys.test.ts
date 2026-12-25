@@ -1389,9 +1389,17 @@ describe("NotebookKeys", () => {
             return yield* server.server.rotate(rotation);
           });
 
-        // Dropping every way in reaches no server and says what to do first.
-        const refused = yield* reasonOf(
-          phone.run(NotebookKeys.removeRenewing(state, new Set(listed), () => Effect.die("sent"))),
+        // Dropping every way in reaches no server and says what to do first. While a renewal is
+        // due, as in a review after a restore, the server takes no new card either.
+        const [refused, refusedWhileDue] = yield* Effect.forEach(
+          [state, yield* server.server.state],
+          (read) =>
+            reasonOf(
+              phone.run(
+                NotebookKeys.removeRenewing(read, new Set(listed), () => Effect.die("sent")),
+              ),
+            ),
+          { concurrency: 1 },
         );
 
         yield* phone.run(NotebookKeys.removeRenewing(state, dropped, send));
@@ -1403,6 +1411,7 @@ describe("NotebookKeys", () => {
           {
             listed: listed.length,
             refused,
+            refusedWhileDue,
             sent: yield* Ref.get(sent),
             holdsNew:
               held !== undefined && newest !== undefined && AccountKey.matches(held, newest),
@@ -1410,6 +1419,7 @@ describe("NotebookKeys", () => {
           {
             listed: 3,
             refused: "no-way-in",
+            refusedWhileDue: "elsewhere",
             sent: listed.slice(0, 1),
             holdsNew: true,
           },

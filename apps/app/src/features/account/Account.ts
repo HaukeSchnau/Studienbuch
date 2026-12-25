@@ -1212,7 +1212,7 @@ const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
     "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
   unknown: Option.some(
-    `${WaysIn.unchecked("dieses Gerät")} Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.`,
+    `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
   ),
 };
 
