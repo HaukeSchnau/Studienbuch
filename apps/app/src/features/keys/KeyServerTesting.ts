@@ -84,6 +84,14 @@ export const make = Effect.gen(function* () {
   const due = yield* Ref.make(false);
   // Until when that renewal waits for the student (`Keys.State.renewalWaitsUntil`).
   const waitsUntil = yield* Ref.make(Option.none<DateTime.Utc>());
+
+  // As `FreshSignIn.isFresh`: a reset's password makes no fresh sign-in while that renewal waits.
+  const stale = Effect.zipWith(
+    Ref.get(notFresh),
+    Ref.get(waitsUntil),
+    (old, until) => old || Option.isSome(until),
+  );
+
   // The renewals the server keeps, which `ownSeal` hands out (`Keys.Kept`).
   const kept = yield* Ref.make<ReadonlyArray<Keys.Kept>>([]);
   // The next automatic renewal is lost on the way and never reaches the server.
@@ -161,7 +169,7 @@ export const make = Effect.gen(function* () {
       return yield* Keys.Invalid.make({ reason: "statement" });
     }
 
-    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
+    if (statement.kind !== Wrapper.kindByte.device && (yield* stale)) {
       return yield* Keys.NotFresh.make();
     }
 
@@ -218,7 +226,7 @@ export const make = Effect.gen(function* () {
     const gone = yield* Ref.get(unbound);
     const newest = records.at(-1);
     const renewed = rotation.wrappers.filter(({ statement }) => carries(statement));
-    const takesLinks = !(yield* Ref.get(olderServer)) && !(yield* Ref.get(notFresh));
+    const takesLinks = !(yield* Ref.get(olderServer)) && !(yield* stale);
     const links = takesLinks ? (rotation.links ?? []) : [];
     const sealed = renewed.map(({ statement }) => statement.id);
 
@@ -394,7 +402,7 @@ export const make = Effect.gen(function* () {
             droppedLink: [...leftOut].some((credential) => !linked.has(credential)),
             renewal,
             renewalWaitsUntil: Option.getOrNull(until),
-            newPasswordUntil: null,
+            newPasswordUntil: Option.getOrNull(until),
             droppedCard: dropped,
             restoredTo: null,
             staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
@@ -501,7 +509,7 @@ export const make = Effect.gen(function* () {
           ({ statement }) => statement.kind === Wrapper.kindByte.device || unsaid.has(statement.id),
         );
 
-        if (!(own && first) && (yield* Ref.get(notFresh))) return yield* Keys.NotFresh.make();
+        if (!(own && first) && (yield* stale)) return yield* Keys.NotFresh.make();
 
         return yield* answer(add(beside, Option.some(login)));
       }
