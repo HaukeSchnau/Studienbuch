@@ -123,7 +123,7 @@ let
     src = depsSource;
     os = "linux";
     cpu = "x64";
-    hash = "sha256-0CIBHlLSj6gfoBVn73Itn2g44VXZ0+TNmWVuFQ2nIN0=";
+    hash = "sha256-flD9d5JYrNHw396O2TJr75szK5wBCjIxOhFn+WXN5C4=";
   };
 
   # Every workspace package's node_modules, installed by Bun from `bunDeps`.

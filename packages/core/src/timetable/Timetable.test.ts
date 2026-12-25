@@ -724,6 +724,40 @@ describe("Timetable.week", () => {
   });
 });
 
+describe("Timetable.hours", () => {
+  it.each([
+    { name: "every week's lessons", more: {}, hours: "08:00-17:00" },
+    {
+      name: "none on a Sunday",
+      more: { lessons: [lesson("2026-11-22 07:00-08:00 de")] },
+      hours: "none",
+    },
+    {
+      name: "none after the last day published or in a closure",
+      more: {
+        coveredUntil: date("2026-11-20"),
+        closures: [
+          { name: "Studientag", dates: [{ start: date("2026-11-18"), end: date("2026-11-18") }] },
+        ],
+      },
+      hours: "08:00-14:35",
+    },
+  ])("spans $name", ({ more, hours }) => {
+    const later = lesson("2026-11-27 15:30-17:00 sp");
+
+    const spanned = Timetable.hours(
+      plan({ lessons: [...week, later], coveredUntil: date("2026-11-27"), ...more }),
+    );
+
+    expect(
+      Option.match(spanned, {
+        onNone: () => "none",
+        onSome: ({ start, end }) => DateText.range(start, end).replace("–", "-"),
+      }),
+    ).toBe(hours);
+  });
+});
+
 describe("Timetable.schoolWeek", () => {
   it.each([
     { day: "2026-11-16", monday: "2026-11-16" },

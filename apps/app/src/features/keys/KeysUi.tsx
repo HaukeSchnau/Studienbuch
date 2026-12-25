@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -12,7 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ProblemBox } from "../account/AccountForm.tsx";
 import { NotebookKeys } from "./NotebookKeys.ts";
@@ -83,7 +84,7 @@ export function MethodRow({ glyph, title, detail, onPress, busy = false }: Metho
   ) : (
     // Named by its text, title and detail: react-native-web drops a hint, and a label alone would
     // leave the web with only the title, such as seven rows "Chrome auf Linux" in Geräte.
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityState={{ busy }}
       disabled={busy}
@@ -91,7 +92,7 @@ export function MethodRow({ glyph, title, detail, onPress, busy = false }: Metho
       style={({ pressed }) => [styles.row, { opacity: pressed || busy ? 0.6 : 1 }]}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 

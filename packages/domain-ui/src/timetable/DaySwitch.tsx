@@ -1,7 +1,8 @@
+import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { WeekItem } from "./WeekItem.ts";
 
@@ -27,7 +28,7 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
         const chosen = index === selected;
 
         return (
-          <Pressable
+          <Press
             key={day.id}
             accessibilityRole="tab"
             accessibilityLabel={`${day.long}, ${String(day.date)}.`}
@@ -60,7 +61,7 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
             >
               {`${String(day.date)}.`}
             </Text>
-          </Pressable>
+          </Press>
         );
       })}
     </View>

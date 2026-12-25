@@ -46,12 +46,11 @@ export function PillChoice<A extends string | number | boolean>({
               kind="radio"
               checked={chosen}
               onPress={() => onChange(option.value)}
-              style={({ pressed }) => [
+              style={() => [
                 styles.pill,
                 option.outlined === true
                   ? [styles.outlined, { borderColor: chosen ? color.accent : color.inkSoft }]
                   : { backgroundColor: chosen ? color.accent : color.fieldFill },
-                pressed ? styles.pressed : null,
               ]}
             >
               <Text
@@ -86,5 +85,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   outlined: { borderWidth: 1.5, borderStyle: "dashed" },
-  pressed: { transform: [{ scale: Tokens.motion.press.scale }] },
 });

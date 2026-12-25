@@ -431,6 +431,46 @@ interface Row {
 }
 
 /**
+ * One absence in the persona's Jahrgang 10 last school year, in every course they had then, where
+ * the class teacher signs (`DemoSchool`'s limit). Only a parent has, so testers can go on.
+ */
+const absenceInTenth = Effect.fn("DemoNotebooks.absenceInTenth")(function* (
+  notebook: Notebook.Id,
+  past: ReadonlyArray<DemoSchool.PastTerm>,
+  choices: ReadonlyArray<Schools.Choice>,
+) {
+  const choice = choices.findLast(({ gradeLevel }) => gradeLevel === 10);
+  const term = past.find((each) => each.id === choice?.termId);
+  const [first, ...more] = choice?.courseIds ?? [];
+
+  if (term === undefined || first === undefined) return [];
+
+  const day = CivilTime.addDays(Timetable.schoolWeek(term.half.dates.start), 72);
+  const on = yield* encodeDate(day);
+  const missedOn = (courseId: string) => ({ courseId, lessons: [on] as const });
+
+  const parentSignature = {
+    id: yield* entryId(notebook, "absence-tenth-parent"),
+    strokes: scrawls.parent,
+    signedOn: yield* encodeDate(CivilTime.addDays(day, 1)),
+  };
+
+  return [
+    {
+      table: Absence.Row.name,
+      id: yield* entryId(notebook, "absence-tenth"),
+      json: yield* json(Absence.Row, {
+        termId: term.id,
+        days: { start: on, end: on },
+        reason: "krank",
+        courses: [missedOn(first), ...more.map(missedOn)],
+        parentSignature,
+      }),
+    },
+  ];
+});
+
+/**
  * The persona's profile, Prüfungsfächer, homework, grades and absences in `term`, its grades in
  * `past` terms, and the copy of its Kurswahlen, as rows a device's run would write.
  */
@@ -577,6 +617,8 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
     { concurrency: 1 },
   );
 
+  const lastYear = yield* absenceInTenth(notebook, past, choices);
+
   const history = {
     table: CourseHistory.Row.name,
     id: Sync.idIn(CourseHistory.Row, notebook),
@@ -587,7 +629,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
 
   const earlier = yield* pastGrades(persona, past, choices);
 
-  return [profile, ...exams, ...entries, ...marks, ...earlier, ...missed, history];
+  return [profile, ...exams, ...entries, ...marks, ...earlier, ...missed, ...lastYear, history];
 }, Effect.orDie);
 
 /**

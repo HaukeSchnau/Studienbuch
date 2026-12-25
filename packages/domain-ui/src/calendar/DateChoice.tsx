@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText } from "@stu/core";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -5,7 +6,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useRefocus } from "@stu/ui/useRefocus";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { MonthPicker } from "./MonthPicker.tsx";
 import type { Pickable } from "./Pickable.ts";
@@ -33,7 +34,7 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
     <View style={[styles.part, { borderColor: color.hairline }]}>
       <View style={styles.row}>
         <Text variant="callout">{`${label}:`}</Text>
-        <Pressable
+        <Press
           ref={dateButton}
           accessibilityRole="button"
           // The name starts with what the button shows, so a voice command that reads it finds it.
@@ -50,7 +51,7 @@ export function DateChoice({ label, value, onChange, days, today }: DateChoicePr
           <Text variant="callout" weight="bold" style={{ color: color.accent }}>
             {shown}
           </Text>
-        </Pressable>
+        </Press>
       </View>
       {calendar.open ? (
         <MonthPicker
