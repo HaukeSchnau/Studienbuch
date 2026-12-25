@@ -15,12 +15,12 @@ export interface DaySwitchProps {
 
 /**
  * The week's days as buttons above the day list, which takes the grid's place at large text sizes
- * (design-language rule 7). The chosen day is green. Five chips share a phone's width, so their
- * text is a step smaller than the list's. At the largest sizes it shrinks to fit on iOS and Android,
- * and on a very narrow web page the chips wrap, rather than break a date between letters.
+ * (design-language rule 7). The chosen day is green, and its date is the screen's title. Five share a
+ * phone's width: at the largest sizes their text shrinks to fit on iOS and Android, and on a very
+ * narrow web page they wrap.
  */
 export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
-  const { color, elevation } = Theme.useTheme();
+  const { color } = Theme.useTheme();
 
   return (
     <View accessibilityRole="tablist" style={styles.row}>
@@ -33,33 +33,18 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
             accessibilityRole="tab"
             accessibilityLabel={`${day.long}, ${String(day.date)}.`}
             aria-selected={chosen}
+            gives="cell"
             onPress={() => onSelect(index)}
-            style={({ pressed }) => [
-              styles.day,
-              {
-                backgroundColor: chosen ? color.accent : color.surface,
-                borderColor: color.cardEdge,
-                boxShadow: elevation.card,
-              },
-              pressed ? styles.pressed : null,
-            ]}
+            style={[styles.day, { backgroundColor: chosen ? color.accent : color.track }]}
           >
             <Text
-              variant="subhead"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={{ color: chosen ? color.onAccent : color.inkSoft }}
-            >
-              {day.short}
-            </Text>
-            <Text
               variant="headline"
-              weight="bold"
+              weight="heavy"
               numberOfLines={1}
               adjustsFontSizeToFit
               style={{ color: chosen ? color.onAccent : color.ink }}
             >
-              {`${String(day.date)}.`}
+              {day.short}
             </Text>
           </Press>
         );
@@ -69,8 +54,7 @@ export function DaySwitch({ days, selected, onSelect }: DaySwitchProps) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
-  // Five to a row while each keeps room for "10." in its type, else fewer rows wrap.
+  row: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs + Tokens.space.xxs },
   day: {
     flexGrow: 1,
     flexBasis: "15%",
@@ -79,9 +63,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: Tokens.space.xs,
-    borderRadius: 14,
-    borderWidth: 1,
+    borderRadius: Tokens.radius.field,
     cursor: "pointer",
   },
-  pressed: { opacity: 0.8 },
 });

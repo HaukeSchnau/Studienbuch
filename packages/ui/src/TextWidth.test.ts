@@ -31,6 +31,11 @@ describe("TextWidth", () => {
     expect(`${text} ${String(size)}`).toBe(fitted);
   });
 
+  it("measures what keeps a line together as if it weren't there", () => {
+    expect(TextWidth.width("Raum\u00A0A101", "700")).toBe(TextWidth.width("Raum A101", "700"));
+    expect(TextWidth.width("A-\u2060Woche", "700")).toBe(TextWidth.width("A-Woche", "700"));
+  });
+
   it("keeps the tail behind an abbreviated word", () => {
     const words = { texts: ["Schwimmhalle, Aula"], word: "Schwimmhalle", tail: " +1" } as const;
 

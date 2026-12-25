@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DaySwitch } from "@stu/domain-ui/timetable/DaySwitch";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { Arrive } from "@stu/ui/Arrive";
@@ -84,6 +84,12 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const grown = chosen === -1 ? undefined : chosen;
   const show = (day: string | undefined) => router.setParams({ tag: day });
 
+  const listed = list && card._tag === "Week" ? card : undefined;
+  const today = listed?.week.days.findIndex((day) => day.today) ?? -1;
+  const selected = grown ?? Math.max(today, 0);
+  // The day the list shows, whose date is the title.
+  const day = listed?.days[selected];
+
   // The grown weekday stays grown in the next week. The list starts anew.
   const turn = (to: number) => {
     haptic("tick");
@@ -97,7 +103,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
 
   return (
     <HeroScreen
-      title={heading}
+      title={day?.date ?? heading}
       dates
       fill={grid}
       subtitle={name}
@@ -148,27 +154,21 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
           WeekState.Card.$match(card, {
             Reading: () => null,
             NoTimetable: () => <NoTimetable />,
-            Week: (shown) => {
-              const today = shown.week.days.findIndex((day) => day.today);
-              const selected = grown ?? Math.max(today, 0);
-              const day = shown.days[selected];
-
-              return (
-                <>
-                  <DaySwitch
-                    days={shown.week.days}
-                    selected={selected}
-                    onSelect={(index) => show(shown.week.days[index]?.id)}
-                  />
-                  <AgendaCard
-                    items={day?.items ?? []}
-                    notice={day?.notice}
-                    stand={shown.stand}
-                    onOpen={open}
-                  />
-                </>
-              );
-            },
+            Week: (shown) => (
+              <>
+                <DaySwitch
+                  days={shown.week.days}
+                  selected={selected}
+                  onSelect={(index) => show(shown.week.days[index]?.id)}
+                />
+                <DayList
+                  items={day?.items ?? []}
+                  notice={day?.notice}
+                  stand={shown.stand}
+                  onOpen={open}
+                />
+              </>
+            ),
           })
         )}
       </Arrive>

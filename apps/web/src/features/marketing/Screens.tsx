@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-import { type Exam, GradesCard } from "#/domain-ui/app/GradesCard.tsx";
+import { GradesCard } from "#/domain-ui/app/GradesCard.tsx";
 
 import { Demo } from "./Demo.ts";
 
@@ -42,19 +42,9 @@ export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
 }
 
 /** A course page with its grades. With `onBack`, it was opened from the Übersicht and leads back. */
-export function CourseScreen({
-  course,
-  exams,
-  onSign,
-  onBack,
-}: {
-  course: Demo.CourseId;
-  exams: ReadonlyArray<Exam>;
-  onSign?: (id: string) => void;
-  onBack?: () => void;
-}) {
+export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
   const { color, elevation } = Theme.useTheme();
-  const { name, slot, teacher, term, oral } = Demo.courses[course];
+  const { name, slot, oral, exams } = Demo.courses[course];
 
   return (
     <PhonePage
@@ -75,16 +65,10 @@ export function CourseScreen({
       back={
         onBack === undefined ? undefined : <Pill icon="back" label="Übersicht" onPress={onBack} />
       }
-      subtitle={`${teacher}, ${term}`}
+      subtitle={Demo.term}
       title={name}
     >
-      <GradesCard
-        average={Demo.confirmedAverage(exams)}
-        exams={exams}
-        oral={oral}
-        slot={slot}
-        onSign={onSign}
-      />
+      <GradesCard average={Demo.average(exams)} exams={exams} oral={oral} slot={slot} />
     </PhonePage>
   );
 }

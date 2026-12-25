@@ -1,12 +1,11 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
-import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeText } from "@stu/ui/useLargeText";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
@@ -23,18 +22,25 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
-import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
+import {
+  DayListOverview,
+  DaySnow,
+  useSnow,
+  DayOverview,
+  useDayHeading,
+  useWidePage,
+} from "./DayOverview.tsx";
 import { OverviewState } from "./OverviewState.ts";
+import { ProfileButton } from "./ProfileButton.tsx";
 
 /**
- * "Übersicht", the Flutter app's home: "Moin, Lena!" and "Das steht heute an:" in the green hero,
- * the day's lessons on its band, each opening its lesson sheet, the Fehlzeiten card, and the blue
- * homework panel below. Without a timetable the hero names today's date and the card stays away. A
- * refused change waits as a card on the band until the student picks what happens to it.
+ * "Übersicht", the home: "Moin, Lena!" and the day on the green hero's wave (`DayOverview`), the
+ * Fehlzeiten card, and the blue homework panel below. A refused change waits as a card under the
+ * wave until the student picks what happens to it.
  */
 export function OverviewScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen wave title="Moin!" subtitle="Schön, dass du da bist." />,
+    onNone: () => <HeroScreen title="Moin!" subtitle="Schön, dass du da bist." />,
     onSome: (accountId) => <AccountOverview accountId={accountId} />,
   });
 }
@@ -45,6 +51,10 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const refresh = DeviceStatus.useRefresh(accountId);
   const { color } = Theme.useTheme();
   const overview = useAtomValue(OverviewState.overview(accountId));
+  const listed = useLargeText();
+  const wide = useWidePage() && !listed;
+  const heading = useDayHeading(accountId);
+  const snows = useSnow(accountId);
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
 
   // One identity, so a card renders again only when its homework changed.
@@ -61,8 +71,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, locked, readable, offline, reading, panel, agenda, ending } = overview.value;
-  const card = Option.getOrUndefined(agenda)?.card;
+  const { name, today, locked, readable, offline, reading, panel, ending } = overview.value;
 
   const notice = Option.map(ending, (end) => ({
     text: endingText(end),
@@ -73,16 +82,15 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     <Banner notice={Option.getOrUndefined(notice)}>
       <FirstScreen.Shown />
       <HeroScreen
-        wave
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
-        subtitle={Option.match(agenda, {
-          onNone: () => DateText.long(today),
-          onSome: ({ heading }) => heading,
-        })}
+        subtitle={heading}
+        columns={wide}
+        sky={snows ? <DaySnow /> : undefined}
+        day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} />}
         refresh={refresh}
         aside={
-          <Pill label="Profil" icon="person" iconOnly onPress={() => router.navigate("/profil")} />
+          <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
         }
         footer={{
           color: color.panelFold,
@@ -102,14 +110,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         }}
       >
         <Arrive delay={110} style={styles.band}>
-          {card === undefined ? null : (
-            <AgendaCard
-              items={card.items}
-              notice={card.notice}
-              stand={Option.getOrUndefined(agenda)?.stand}
-              onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
-            />
-          )}
+          {listed ? <DayListOverview accountId={accountId} /> : null}
           {Option.match(reading, {
             onNone: () => null,
             onSome: (reading) => (
