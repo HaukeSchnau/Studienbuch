@@ -8,7 +8,9 @@ const at = (iso: string) => DateTime.makeUnsafe(iso);
 describe("NewPasswordWait", () => {
   it("names the minute the new password counts from, by Germany's calendar day", () => {
     const says = (until: string, now: string) =>
-      /ab ([^,]+, \S+ Uhr),/u.exec(NewPasswordWait.sentence("adds", at(until), at(now)))?.[1];
+      /ab ([^,]+, \S+ Uhr),/u.exec(
+        NewPasswordWait.sentence("adds", { until: at(until), now: at(now) }, false),
+      )?.[1];
 
     assert.deepStrictEqual(
       [
@@ -31,6 +33,18 @@ describe("NewPasswordWait", () => {
         "übermorgen, 00:00 Uhr",
         "morgen, 00:15 Uhr",
       ],
+    );
+  });
+
+  it("names the passkey as the faster way to delete only where the account has one", () => {
+    const wait = { until: at("2026-12-26T13:30:00Z"), now: at("2026-12-25T13:30:00Z") };
+
+    const sentence =
+      "Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab morgen, 14:30 Uhr, dein Konto löschen.";
+
+    assert.deepStrictEqual(
+      [false, true].map((passkey) => NewPasswordWait.sentence("deletes", wait, passkey)),
+      [sentence, `${sentence} Mit einem Passkey geht es sofort.`],
     );
   });
 });

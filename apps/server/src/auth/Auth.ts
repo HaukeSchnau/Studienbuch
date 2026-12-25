@@ -228,7 +228,7 @@ const wayOf = (
   }
 };
 
-/** What `auth_session.way` keeps of it (`FreshSignIn.mayChangeWays`). */
+/** What `auth_session.way` keeps of it (`FreshSignIn.isFresh`). */
 const wayName = Lockouts.Way.$match({
   Password: () => "password",
   NewPassword: () => "password",

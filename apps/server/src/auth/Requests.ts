@@ -93,17 +93,7 @@ export const caller = Effect.fn("Requests.caller")(function* (
   };
 });
 
-/** Refuses a session that may not add a way in (`FreshSignIn.mayChangeWays`). */
-export const mayChangeWays = Effect.fn("Requests.mayChangeWays")(function* (
-  account: string,
-  session: string,
-) {
-  if (!(yield* FreshSignIn.mayChangeWays(account, session))) {
-    return yield* refused("FORBIDDEN", notFresh);
-  }
-});
-
-/** Refuses a session whose sign-in is too old to delete the account or change its address. */
+/** Refuses a session that is no fresh sign-in (`FreshSignIn.isFresh`). */
 export const fresh = Effect.fn("Requests.fresh")(function* (account: string, session: string) {
   if (!(yield* FreshSignIn.isFresh(account, session))) return yield* refused("FORBIDDEN", notFresh);
 });

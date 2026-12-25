@@ -7,7 +7,6 @@ import { Text } from "@stu/ui/Text";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 
@@ -52,7 +51,7 @@ export function ConfirmSignIn({
               <PasswordOrWait
                 accountId={accountId}
                 purpose={purpose}
-                quiet={passkey}
+                passkey={passkey}
                 onConfirmed={onConfirmed}
               />
             ) : (
@@ -107,13 +106,13 @@ function WithPasskey({
 
 /**
  * The password, or from when it counts: whoever holds an unlocked phone could reset it with the
- * phone's mail app, so a new one adds and removes no way in for a day.
+ * phone's mail app, so a new one confirms nothing for a day.
  */
-function PasswordOrWait(props: Parameters<typeof WithPassword>[0]) {
-  const { purpose } = props;
+function PasswordOrWait({
+  purpose,
+  ...props
+}: Parameters<typeof WithPassword>[0] & { readonly purpose: NewPasswordWait.Purpose }) {
   const waits = useAtomValue(KeysState.newPasswordUntil(props.accountId));
-
-  if (purpose === "other") return <WithPassword {...props} />;
 
   if (AsyncResult.isInitial(waits)) return null;
 
@@ -122,9 +121,9 @@ function PasswordOrWait(props: Parameters<typeof WithPassword>[0]) {
     Option.flatten,
     Option.match({
       onNone: () => <WithPassword {...props} />,
-      onSome: ({ until, now }) => (
+      onSome: (wait) => (
         <>
-          <Text variant="subhead">{NewPasswordWait.sentence(purpose, until, now)}</Text>
+          <Text variant="subhead">{NewPasswordWait.sentence(purpose, wait, props.passkey)}</Text>
           {purpose === "removes" ? <Link label="Hilfe holen" {...Links.press(support)} /> : null}
         </>
       ),
@@ -136,14 +135,12 @@ const support = Links.mail("Ich kann gerade keinen Weg in mein Notizbuch entfern
 
 function WithPassword({
   accountId,
-  purpose,
-  quiet,
+  passkey,
   onConfirmed,
 }: {
   readonly accountId: string;
-  readonly purpose: NewPasswordWait.Purpose;
-  /** A passkey comes first, so this button steps back. */
-  readonly quiet: boolean;
+  /** Whether the account has one. It comes first, so this button steps back. */
+  readonly passkey: boolean;
   readonly onConfirmed: () => void;
 }) {
   const { email, setEmail, password, setPassword, passwordField, toPassword } = useCredentials();
@@ -155,16 +152,6 @@ function WithPassword({
   const running = useRunning(KeysState.withPassword(accountId));
   const router = useRouter();
   const keepSentTo = useAtomSet(Steps.resetSentTo);
-  const [reset, forgetReset] = useAtom(KeysState.resetPassword(accountId));
-  const [checked, forgetChecked] = useAtom(KeysState.signInAfterReset(accountId));
-
-  const confirmed = () => {
-    // Used once: the same step may ask again later, for a sign-in that got old.
-    forgetReset(Atom.Reset);
-    forgetChecked(Atom.Reset);
-    onConfirmed();
-  };
-
   const [asked, ask] = useAtom(KeysState.requestPasswordReset(accountId), { mode: "promiseExit" });
 
   const forgot = async () => {
@@ -175,16 +162,6 @@ function WithPassword({
     keepSentTo(Option.some(exit.value));
     router.push("/passwort-zuruecksetzen");
   };
-
-  // The new password signed this device in a moment ago, which is all the step asks for.
-  if (purpose === "other" && (AsyncResult.isSuccess(reset) || AsyncResult.isSuccess(checked))) {
-    return (
-      <>
-        <Text variant="subhead">Dein neues Passwort ist gespeichert.</Text>
-        <Button label="Weiter" block onPress={confirmed} />
-      </>
-    );
-  }
 
   // The keyboard's submit isn't disabled with the button, and a second call of the running atom
   // would answer both with "busy".
@@ -227,7 +204,7 @@ function WithPassword({
       <ProblemText reason={reasonOf(withPasswordResult)} />
       <Button
         label="Mit Passwort bestätigen"
-        kind={quiet ? "quiet" : "filled"}
+        kind={passkey ? "quiet" : "filled"}
         block
         busy={withPasswordResult.waiting}
         onPress={submit}

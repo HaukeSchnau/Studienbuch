@@ -412,6 +412,40 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
         }),
     );
 
+    // Whoever holds an unlocked phone and its mail app can reset the password, which deleted the
+    // whole notebook a moment later.
+    it.effect(
+      "deletes nothing by a password reset less than a day ago, and at once by a passkey",
+      () =>
+        Effect.gen(function* () {
+          const client = yield* rpc;
+          const sql = yield* SqlClient.SqlClient;
+          const { id, token } = yield* cardAccount(90);
+
+          const deleting = Effect.match(
+            client["AccountDeletion.delete"](undefined, bearer(token)),
+            { onFailure: (error) => error._tag, onSuccess: () => "deleted" },
+          );
+
+          const signedInBy = (way: string) => sql`
+          update auth_session set way = ${way}, "createdAt" = now() where "userId" = ${id}
+        `;
+
+          yield* ageSession(token);
+          const old = yield* deleting;
+          yield* sql`update auth_user set "passwordResetAt" = now() where id = ${id}`;
+          yield* signedInBy("password");
+          const afterReset = yield* deleting;
+          yield* signedInBy("passkey");
+
+          expect({ old, afterReset, byPasskey: yield* deleting }).toEqual({
+            old: "AccountDeletion.NotFresh",
+            afterReset: "AccountDeletion.NotFresh",
+            byPasskey: "deleted",
+          });
+        }),
+    );
+
     // D98: every tester shares the personas, so none deletes one or removes another's device. The
     // refusal comes before the sign-in check, so a stale sign-in isn't asked to confirm only to be
     // refused.

@@ -319,26 +319,27 @@ export function Datenschutz() {
         wir seine Kennung für den Abgleich und alle Angaben, die noch für es bereitliegen. Von
         gelöschten Einträgen behalten wir 180&nbsp;Tage lang nur einen Vermerk ohne Inhalt: wo der
         Eintrag lag, seine Kennung und den Tag der Löschung. So löschen ihn auch Geräte, die so
-        lange nicht abgeglichen haben. Ihr Konto können Sie jederzeit in der App löschen. Ein Konto,
-        mit dem sich 13&nbsp;Monate lang kein Gerät angemeldet oder abgeglichen hat, löschen wir mit
-        seinen Daten auf unseren Servern; vorher weist die App auf den Geräten des Kontos darauf
-        hin, und Konten mit bestätigter E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse
-        noch gibt. Solange ein Konto bei uns vollständig gesperrt ist, löschen wir es nicht wegen
-        Inaktivität. Heben wir die Sperre ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage,
-        bevor wir es deswegen löschen. Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben
-        haben, bis sich wieder ein Gerät mit dem Konto anmeldet oder abgleicht. Für die Frist von
-        13&nbsp;Monaten speichern wir zu jedem Konto den Tag, an dem sich zuletzt eines seiner
-        Geräte gemeldet hat, solange das Konto besteht. Geräte, die bei der Löschung noch angemeldet
-        sind, löschen ihre Kopie, wenn sie sich innerhalb von 13&nbsp;Monaten wieder verbinden.
-        Beenden wir die Sitzungen eines Kontos oder löschen wir ein Konto oder ein Gerät, behalten
-        wir von den betroffenen Sitzungen einen nicht umkehrbaren Prüfwert, damit ein Gerät, das
-        sich später meldet, erfährt, warum es abgemeldet ist, und seine Kopie löscht: bei beendeten
-        Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
-        bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
-        die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
-        Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen
-        seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu
-        35&nbsp;Tage).
+        lange nicht abgeglichen haben. Ihr Konto können Sie jederzeit in der App löschen. Haben Sie
+        Ihr Passwort in den letzten 24&nbsp;Stunden zurückgesetzt, geht das zu Ihrem Schutz erst
+        danach oder sofort mit einem Passkey. Ein Konto, mit dem sich 13&nbsp;Monate lang kein Gerät
+        angemeldet oder abgeglichen hat, löschen wir mit seinen Daten auf unseren Servern; vorher
+        weist die App auf den Geräten des Kontos darauf hin, und Konten mit bestätigter
+        E-Mail-Adresse erhalten eine E-Mail, sofern es die Adresse noch gibt. Solange ein Konto bei
+        uns vollständig gesperrt ist, löschen wir es nicht wegen Inaktivität. Heben wir die Sperre
+        ganz oder teilweise auf, bleiben mindestens 30&nbsp;Tage, bevor wir es deswegen löschen.
+        Dafür speichern wir, wann wir die Sperre zuletzt aufgehoben haben, bis sich wieder ein Gerät
+        mit dem Konto anmeldet oder abgleicht. Für die Frist von 13&nbsp;Monaten speichern wir zu
+        jedem Konto den Tag, an dem sich zuletzt eines seiner Geräte gemeldet hat, solange das Konto
+        besteht. Geräte, die bei der Löschung noch angemeldet sind, löschen ihre Kopie, wenn sie
+        sich innerhalb von 13&nbsp;Monaten wieder verbinden. Beenden wir die Sitzungen eines Kontos
+        oder löschen wir ein Konto oder ein Gerät, behalten wir von den betroffenen Sitzungen einen
+        nicht umkehrbaren Prüfwert, damit ein Gerät, das sich später meldet, erfährt, warum es
+        abgemeldet ist, und seine Kopie löscht: bei beendeten Sitzungen mit Bezug zum Konto bis zu
+        90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto bis zu 13&nbsp;Monate. Auf anderen
+        Geräten bleiben Ihre Einträge, bis Sie dort die App oder die Websitedaten löschen.
+        Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf, Server-Protokolle bis zu
+        10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen seiner Schlüssel. In den
+        Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

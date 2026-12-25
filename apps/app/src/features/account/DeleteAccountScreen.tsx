@@ -104,7 +104,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
       {waiting ? (
         <ConfirmSignIn
           accountId={accountId}
-          purpose="other"
+          purpose="deletes"
           why="Bevor du dein Konto löschst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät dein Konto löschen."
           onConfirmed={() => {
             setWaiting(false);

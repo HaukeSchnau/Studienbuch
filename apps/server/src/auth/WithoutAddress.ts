@@ -344,7 +344,7 @@ export const plugin = (callbacks: Callbacks) => {
           ctx.headers,
         );
 
-        yield* Requests.mayChangeWays(account, session);
+        yield* Requests.fresh(account, session);
 
         // A new passkey signs nobody in, so a fresh sign-in can't be stretched by registering
         // again. The passkey's name and display name (the passkey patch) are never a placeholder.

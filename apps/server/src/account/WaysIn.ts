@@ -164,7 +164,7 @@ export const list = Effect.fn("WaysIn.list")(function* (
         // The console lists without a session, which no removal can follow.
         fresh: yield* Option.match(current, {
           onNone: () => Effect.succeed(false),
-          onSome: (session) => FreshSignIn.mayChangeWays(account, session),
+          onSome: (session) => FreshSignIn.isFresh(account, session),
         }),
       });
     }),
@@ -280,7 +280,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
       // under the old key.
       yield* KeyStore.holdCaller(account, session, "update");
 
-      if (!(yield* FreshSignIn.mayChangeWays(account, session))) return yield* Keys.NotFresh.make();
+      if (!(yield* FreshSignIn.isFresh(account, session))) return yield* Keys.NotFresh.make();
 
       const live = yield* held(account, sessions);
 

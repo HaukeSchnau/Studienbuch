@@ -536,8 +536,7 @@ export const signInAfterReset = Atom.family((accountId: string) =>
 );
 
 /**
- * Until when "Kurz bestätigen" takes no password for a way in, as the server says it
- * (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
  */
 export const newPasswordUntil = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>

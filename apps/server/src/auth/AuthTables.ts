@@ -48,7 +48,7 @@ export const session = pgTable(
     updatedAt: updatedAt(),
     ipAddress: text("ipAddress"),
     userAgent: text("userAgent"),
-    /** How it signed in (`Auth.options`), which `FreshSignIn.mayChangeWays` asks. */
+    /** How it signed in (`Auth.options`), which `FreshSignIn.isFresh` asks. */
     way: text("way"),
     userId: text("userId")
       .notNull()

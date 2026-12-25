@@ -64,8 +64,8 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    */
   droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**
-   * Until when the account's password adds and removes no way in, because a reset set it. A fresh
-   * sign-in by passkey or card still does, and one by password answers `NotFresh`.
+   * Until when the account's password makes no fresh sign-in, because a reset set it, so every step
+   * that needs one answers `NotFresh`. A passkey or the card still makes one.
    */
   newPasswordUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),

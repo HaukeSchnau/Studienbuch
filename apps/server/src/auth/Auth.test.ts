@@ -1621,9 +1621,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
       );
 
       // Whoever holds an unlocked phone usually has its mail app too, and could reset the password to
-      // pass "Kurz bestätigen" and add a way in of their own.
+      // pass "Kurz bestätigen", add a way in of their own or delete the account.
       it.effect(
-        "a password reset less than a day ago adds and removes no way in, and a passkey does at once",
+        "a password reset less than a day ago is no fresh sign-in, and a passkey is one at once",
         () =>
           Effect.gen(function* () {
             const sql = yield* SqlClient.SqlClient;
@@ -1652,10 +1652,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               });
 
               return {
-                ways: yield* FreshSignIn.mayChangeWays(account, session),
+                fresh: yield* FreshSignIn.isFresh(account, session),
                 passkey: passkey.status,
-                // Deleting the account and changing its address, as before.
-                rest: yield* FreshSignIn.isFresh(account, session),
               };
             });
 
@@ -1692,8 +1690,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             });
             yield* resetWas(25);
 
-            const refused = { ways: false, passkey: 403, rest: true };
-            const allowed = { ways: true, passkey: 200, rest: true };
+            const refused = { fresh: false, passkey: 403 };
+            const allowed = { fresh: true, passkey: 200 };
 
             assert.deepStrictEqual(
               {
@@ -1720,13 +1718,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           }),
       );
 
-      // The address takes its password's row with it, and a new address brings a new password.
-      it.effect("a reset's day outlasts the address it came from", () =>
+      // Without its address the student can't reset the password from another computer any more. The
+      // address takes its password's row with it, and a new address brings a new password.
+      it.effect("a reset's password changes no address for a day, which outlasts the address", () =>
         Effect.gen(function* () {
           const email = "lena.weicht@example.org";
           const next = "lena.neu@example.org";
-          const token = yield* signUp(email);
-          yield* addPasskey(token);
+          const own = yield* addPasskey(yield* signUp(email));
           const account = yield* holdsKey(email);
           yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
 
@@ -1734,30 +1732,38 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             body: { email, otp: yield* resetCodeFor(email), password: "ganz-neu-4567" },
           });
 
-          const resolver = yield* Ports.SessionResolver;
-
-          const mayChange = Effect.fnUntraced(function* (bearing: string) {
-            const session = yield* resolver.resolve(bearer(bearing));
-
-            return Option.isSome(session)
-              ? yield* FreshSignIn.mayChangeWays(account, session.value.sessionId)
-              : "signed out";
-          });
-
           const signedIn = yield* call("POST", "/sign-in/email", {
             body: { email, password: "ganz-neu-4567" },
           });
 
           const thief = signedIn.token ?? "";
-          const removed = yield* removeAddress(thief, email);
-          const without = yield* mayChange(thief);
-          yield* addAddress(thief, next);
+
+          const byPassword = [
+            refusal(yield* requestAddress(thief, next)),
+            refusal(yield* removeAddress(thief, email)),
+          ];
+
+          const student = (yield* passkeySignIn(own)).token ?? "";
+          const byPasskey = refusal(yield* removeAddress(student, email));
+          yield* addAddress(student, next);
 
           const again = yield* call("POST", "/sign-in/email", { body: { email: next, password } });
+          const resolver = yield* Ports.SessionResolver;
+          const session = yield* resolver.resolve(bearer(again.token ?? ""));
 
           assert.deepStrictEqual(
-            { removed: removed.status, without, again: yield* mayChange(again.token ?? "") },
-            { removed: 200, without: false, again: false },
+            {
+              byPassword,
+              byPasskey,
+              again: Option.isSome(session)
+                ? yield* FreshSignIn.isFresh(account, session.value.sessionId)
+                : "signed out",
+            },
+            {
+              byPassword: ["403 SESSION_NOT_FRESH", "403 SESSION_NOT_FRESH"],
+              byPasskey: "200",
+              again: false,
+            },
           );
         }),
       );
@@ -1800,7 +1806,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           const session = yield* resolver.resolve(bearer(changed.token ?? ""));
 
           assert.isTrue(
-            yield* FreshSignIn.mayChangeWays(
+            yield* FreshSignIn.isFresh(
               account,
               Option.match(session, { onNone: () => "", onSome: (found) => found.sessionId }),
             ),
