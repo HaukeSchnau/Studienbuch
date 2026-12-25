@@ -21,6 +21,8 @@ import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
 const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
+const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
+
 /**
  * Only another device can confirm. With the day of the backup where the server knows it. Words
  * approved by the legal thread on 25.12.2026.
@@ -70,7 +72,8 @@ const passkeySignsInOnly = "Dein Passkey meldet dich an, öffnet dein Notizbuch 
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
  * here to "Notizbuch entsperren", a renewal that waits for the student's review to the list (before
- * the older notebook key it leaves), a key the account doesn't know or an older one to support.
+ * the older notebook key it leaves), a key the account doesn't know, an older one or a change this
+ * build can't run to support.
  */
 function Notice({
   accountId,
@@ -206,25 +209,31 @@ function Notice({
                               />
                             ),
                           }
-                        : Option.isSome(unlinkedPasskey)
+                        : held === "no-verdict"
                           ? {
                               // Words approved by the legal thread on 25.12.2026.
-                              text:
-                                unlinkedPasskey.value === "this-device"
-                                  ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
-                                  : passkeySignsInOnly,
-                              action: (
-                                <Link
-                                  label="Notizbuch absichern"
-                                  onPress={() => router.push("/notizbuch-schluessel")}
-                                />
-                              ),
+                              text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
+                              action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
-                          : privateWindow
+                          : Option.isSome(unlinkedPasskey)
                             ? {
-                                text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                                // Words approved by the legal thread on 25.12.2026.
+                                text:
+                                  unlinkedPasskey.value === "this-device"
+                                    ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                                    : passkeySignsInOnly,
+                                action: (
+                                  <Link
+                                    label="Notizbuch absichern"
+                                    onPress={() => router.push("/notizbuch-schluessel")}
+                                  />
+                                ),
                               }
-                            : undefined;
+                            : privateWindow
+                              ? {
+                                  text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                                }
+                              : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

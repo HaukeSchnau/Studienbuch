@@ -115,6 +115,7 @@ type Step =
   | "keys-behind"
   | "key-missing"
   | "old-epoch"
+  | "no-verdict"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -124,6 +125,7 @@ type Step =
 /**
  * Why `Seal`s wait. `retry`: the server asked for them later. `key-missing` and `old-epoch`: see
  * `Sealing.Blocked`. `rejoined`: the student reviews them first, as the device rejoined the chain.
+ * `no-verdict`: this build gives the first of them none (`Rebase.replay`).
  */
 export type Held =
   /** The account has no key record on the server. */
@@ -133,7 +135,8 @@ export type Held =
   | "retry"
   | "key-missing"
   | "old-epoch"
-  | "rejoined";
+  | "rejoined"
+  | "no-verdict";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -439,6 +442,9 @@ export const make = (device: Device) => {
 
         if (snapshot) return "snapshot";
         const reason = Option.getOrUndefined(blocked);
+
+        // Newer rows or another build give the command a verdict. Everything after it waits too.
+        if (reason === "held") return "no-verdict";
 
         return reason === "key-missing" || reason === "old-epoch" ? reason : "retry";
       }
@@ -882,15 +888,21 @@ export const make = (device: Device) => {
       }
 
       // The pull may have brought what the push waited for: the box of the key, as a renewal's own
-      // keys count only once listed, or the newer epoch. Then the push goes on at once rather than
-      // after a backoff.
-      if (pushed === "key-missing" || pushed === "old-epoch") {
+      // keys count only once listed, the newer epoch, or rows that give the command its verdict.
+      // Then the push goes on at once rather than after a backoff.
+      if (pushed === "key-missing" || pushed === "old-epoch" || pushed === "no-verdict") {
         const waits =
           pushed === "key-missing"
             ? yield* Keyring.keyMissing
-            : (yield* Keyring.takenBack).size > 0;
+            : pushed === "old-epoch"
+              ? (yield* Keyring.takenBack).size > 0
+              : yield* Outbox.undrafted;
 
-        if (pulled === "done" && !waits) continue;
+        if (pulled === "done" && !waits) {
+          yield* hold(Option.none());
+          continue;
+        }
+
         yield* hold(Option.some(pushed));
 
         return "retry";
