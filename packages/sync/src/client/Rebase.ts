@@ -468,6 +468,12 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
   const awaiting = yield* awaitingSnapshot;
 
   for (const command of yield* Outbox.pending) {
+    // The server never takes the blob its rows name, whichever build wrote them.
+    if (command.refused !== null) {
+      yield* Outbox.materialize(command.mutationId, [], command.refused);
+      continue;
+    }
+
     const mutator = definition.byName.mutators[command.mode].get(command.name);
 
     // A newer build wrote it, and this one runs after it, as after a rollback. It waits with the
@@ -713,7 +719,7 @@ export const forgetCursors = Effect.gen(function* () {
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });
 
-/** Drops every row, space and key, and a rejoin's hold, for a device another device removed. */
+/** Drops every row, blob, space and key, and a rejoin's hold, for a device another device removed. */
 export const clear = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -724,5 +730,6 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_key_box`;
   yield* sql`delete from sync_key_operation`;
   yield* sql`delete from sync_rejoin`;
+  yield* sql`delete from sync_blob`;
   yield* sql`delete from sync_space`;
 });

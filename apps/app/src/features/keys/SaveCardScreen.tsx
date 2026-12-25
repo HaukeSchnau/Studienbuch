@@ -17,7 +17,7 @@ import { Form, Lead, PasskeyLead, ProblemText, reasonOf } from "../account/Accou
 import { AccountState } from "../account/AccountState.ts";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { CardCodeField } from "./CardCodeField.tsx";
-import { CardCode, KeyProblemBox, keyReasonOf, newCardLead } from "./KeysUi.tsx";
+import { CardCode, KeyProblemBox, keyReasonOf, newCardLead, signInCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
@@ -49,7 +49,7 @@ export function SaveCardScreen({
   const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => false);
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       {/* Only the tab's memory holds the card on a public computer. */}
       <LeaveWarning active={keepsNothing} />
       {step === "card" ? (
@@ -71,7 +71,7 @@ export function CardTrouble({ accountId }: { readonly accountId: string }) {
   const retry = useAtomSet(KeysState.retryCard(accountId));
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       <AuthHeading>Deine Notfallkarte</AuthHeading>
       <Lead>
         Dieses Gerät konnte deine Notfallkarte gerade nicht speichern oder lesen. Ohne sie geht es
@@ -105,7 +105,7 @@ function ShowCard({
   const [left, leave] = useAtom(KeysState.leaveCard(accountId), { mode: "promiseExit" });
   const pdf = useCardPdf();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
-  const replaced = Option.contains(keyReasonOf(sent), "no-match");
+  const replaced = card.replaced || Option.contains(keyReasonOf(sent), "no-match");
 
   const saved = async () => {
     const exit = await send();
@@ -145,11 +145,7 @@ function ShowCard({
     <>
       <AuthHeading>Deine Notfallkarte</AuthHeading>
       {/* A card-first sign-up's card is its account; any other opens the notebook. */}
-      <Lead>
-        {card.endsAtSaved
-          ? newCardLead
-          : "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein."}
-      </Lead>
+      <Lead>{card.endsAtSaved ? newCardLead : signInCardLead}</Lead>
       <Form>
         <CardCode text={card.text} />
         <Text variant="subhead" style={[styles.center, { color: color.inkSoft }]}>
@@ -161,7 +157,7 @@ function ShowCard({
         {keepsNothing ? (
           <Text variant="subhead" style={[styles.center, { color: color.danger }]}>
             {card.endsAtSaved
-              ? "Auf diesem öffentlichen Computer gibt es diesen Code nur in diesem Tab. Lädst du die Seite neu oder schließt du den Tab, bevor du ihn aufgeschrieben hast, ist er weg. Eine Notfallkarte, die du vorher hattest, gilt trotzdem nicht mehr."
+              ? "Auf diesem öffentlichen Computer gibt es diesen Code nur in diesem Tab. Lädst du die Seite neu oder schließt du den Tab, bevor du ihn aufgeschrieben hast, ist er weg. Eine Notfallkarte, die du vorher hattest, öffnet dein Notizbuch, bis du diese hier bestätigst."
               : "Auf diesem öffentlichen Computer gibt es die Karte nur in diesem Tab. Lädst du die Seite neu oder schließt du den Tab, bevor du sie aufgeschrieben hast, ist dein neues Konto verloren. Für ein neues brauchst du dann einen Zugangscode, der noch gilt."}
           </Text>
         ) : null}
@@ -218,9 +214,27 @@ function OfferPasskey({
     mode: "promiseExit",
   });
 
+  // Only a passkey that opens the notebook spares the student the read-back.
   const add = async () => {
-    if (Exit.isSuccess(await addPasskey())) await release();
+    const exit = await addPasskey();
+
+    if (Exit.isSuccess(exit) && exit.value === "opens") await release();
   };
+
+  if (Option.contains(AsyncResult.value(added), "signs-in-only")) {
+    return (
+      <>
+        <AuthHeading>Schneller anmelden</AuthHeading>
+        <Lead>
+          Passkey gespeichert. Damit meldest du dich an. Dein Notizbuch kann er nicht öffnen,
+          deshalb ist eine Notfallkarte wichtig.
+        </Lead>
+        <Form>
+          <Button kind="action" label="Weiter" block onPress={onLater} />
+        </Form>
+      </>
+    );
+  }
 
   return (
     <>
@@ -228,7 +242,6 @@ function OfferPasskey({
       <Form>
         <PasskeyLead>
           Mit einem Passkey meldest du dich mit Face ID, deinem Fingerabdruck oder deinem Handy an.
-          Die Notfallkarte brauchst du dann nur noch im Notfall.
         </PasskeyLead>
         <ProblemText reason={reasonOf(added)} />
         <KeyProblemBox reason={Option.orElse(keyReasonOf(added), () => keyReasonOf(released))} />

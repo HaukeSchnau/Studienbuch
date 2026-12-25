@@ -117,6 +117,7 @@ describe("SyncClient.mutate", () => {
             ],
             failure: null,
             sealed: null,
+            refused: null,
           },
         ]);
         expect((yield* (yield* SyncClient.Service).status.get).waiting, driver).toBe(1);
@@ -661,7 +662,7 @@ describe("SyncClient online", () => {
             Effect.forkScoped,
           );
 
-          return yield* WebSocketTransport.fromSocket(link.device);
+          return yield* WebSocketTransport.fromSocket(link.device, Devices.noBlobs);
         }),
     });
 

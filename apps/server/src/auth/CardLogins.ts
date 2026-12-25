@@ -16,7 +16,7 @@ import { AccountLock } from "../account/AccountLock.ts";
 export * as CardLogins from "./CardLogins.ts";
 
 /** The `providerId` of a card login. */
-export const provider = "recovery-code";
+export const provider = Accounts.cardLogin;
 
 /** The `accountId` a login is stored under: the hex SHA-256 of its 32 bytes. */
 export const digest = Effect.fn("CardLogins.digest")(function* (login: string) {
@@ -71,6 +71,39 @@ export const signingIn = <A, E, R>(
   );
 
 /**
+ * `signingIn` for somebody who types the card. It notes first that the card was used, whether or not
+ * their app then confirms it, so `replace` ends their session. The note is a statement of its own
+ * that holds nothing while it waits, since two sign-ins that share the login couldn't both write it.
+ * Without a note nobody signs in: a login that is added just then is known at the next try.
+ */
+export const signInWith = Effect.fn("CardLogins.signInWith")(function* <A, E, R>(
+  login: string,
+  signIn: (account: string) => Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const noted = yield* sql`
+    update auth_account set used = true
+    where "providerId" = ${provider} and "accountId" = ${yield* digest(login)}
+    returning 1
+  `;
+
+  return noted.length === 0 ? Option.none<A>() : yield* signingIn(login, signIn);
+});
+
+/**
+ * Notes that somebody opens the notebook with one of the account's cards, which may be on a session
+ * they had before. In the caller's transaction, which holds the account for update (`AccountLock`).
+ */
+export const opening = Effect.fn("CardLogins.opening")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update auth_account set used = true where "userId" = ${account} and "providerId" = ${provider}
+  `;
+});
+
+/**
  * Whether the account's Notfallkarte signs in: it has a card login, which an address added later
  * leaves alone, or it has no address, so its first card gets one.
  */
@@ -87,6 +120,24 @@ export const signsIn = Effect.fn("CardLogins.signsIn")(function* (account: strin
   return row !== undefined && (row.login || Accounts.isPlaceholder(row.email));
 });
 
+/**
+ * Whether a card the student confirmed signs in to the account. Nobody may have the code of one that
+ * waits (`key_wrapper.unconfirmed_login`), so it is no way in that anything may rely on.
+ */
+export const confirmed = Effect.fn("CardLogins.confirmed")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from auth_account a
+    where a."userId" = ${account} and a."providerId" = ${provider} and not exists (
+      select 1 from key_wrapper w
+      where w.account_id = ${account} and w.unconfirmed_login = a."accountId"
+    )
+  `;
+
+  return row !== undefined;
+});
+
 /** A session that ended, and the SHA-256 of its token, which a renewal keeps (`Keys.Ended`). */
 export interface Ended {
   readonly id: string;
@@ -94,16 +145,11 @@ export interface Ended {
 }
 
 /**
- * Makes the login the account's only card login, in the caller's transaction, and answers the
- * sessions it ended. Answers none, and changes nothing, when the login is another account's.
+ * Gives the account a card login beside those it has, by its `digest`, in the caller's transaction.
+ * Answers false, and changes nothing, when the login is another account's.
  */
-export const replace = Effect.fn("CardLogins.replace")(function* (
-  account: string,
-  login: string,
-  session: string,
-) {
+export const add = Effect.fn("CardLogins.add")(function* (account: string, accountId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const accountId = yield* digest(login);
 
   yield* sql`
     insert into auth_account (id, "accountId", "providerId", "userId")
@@ -116,15 +162,35 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
     select "userId" from auth_account where "providerId" = ${provider} and "accountId" = ${accountId}
   `;
 
-  if (row?.userId !== account) return Option.none<ReadonlyArray<Ended>>();
+  return row?.userId === account;
+});
 
-  const retired = yield* sql`
+/**
+ * Makes the login the account's only card login, in the caller's transaction, and answers the
+ * sessions it ended. Answers none, and changes nothing, when the login is another account's.
+ * `unconfirmed` are the digests of the logins whose card never counted.
+ */
+export const replace = Effect.fn("CardLogins.replace")(function* (
+  account: string,
+  login: string,
+  session: string,
+  unconfirmed: ReadonlyArray<string> = [],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const accountId = yield* digest(login);
+
+  if (!(yield* add(account, accountId))) return Option.none<ReadonlyArray<Ended>>();
+
+  const retired = yield* sql<{ readonly login: string; readonly used: boolean | null }>`
     delete from auth_account
     where "userId" = ${account} and "providerId" = ${provider} and "accountId" <> ${accountId}
-    returning 1
+    returning "accountId" as login, used
   `;
 
-  if (retired.length === 0) return Option.some<ReadonlyArray<Ended>>([]);
+  // As far as anyone knows, nobody has the code of a card that never counted and was never used.
+  if (retired.every(({ login: old, used }) => unconfirmed.includes(old) && used !== true)) {
+    return Option.some<ReadonlyArray<Ended>>([]);
+  }
 
   // Whoever found the old card may have signed in with it, so a new card signs out every other
   // device, as a new password does. These rows pass no Better Auth hook.

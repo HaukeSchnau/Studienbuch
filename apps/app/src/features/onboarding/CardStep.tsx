@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
@@ -16,6 +16,7 @@ import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblemBox, keyReasonOf, keyReasonOfExit } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { WithoutCard } from "../keys/WithoutCard.ts";
 
 export interface CardStepProps {
   readonly accountId: string;
@@ -38,32 +39,50 @@ export function useCardStep() {
 
 /**
  * "Deine Notfallkarte" in the first start (D39): offered to every account that has none, and
- * declined only with "Ich riskiere den Verlust". A new card shows on the gate's card step
+ * declined only with "Ich riskiere den Verlust", which a browser that deletes the notebook by itself
+ * doesn't offer (`WithoutCard.needsCard`). A new card shows on the gate's card step
  * (`SaveCardScreen`), which survives a restart until the student saved it.
  */
 export function CardStep({ accountId, summary, onPassed }: CardStepProps) {
   const step = useCardStep();
 
-  return step.declining ? (
+  const needed = WithoutCard.needsCard(
+    KeysState.useRisk(),
+    AsyncResult.value(summary),
+    useAtomValue(KeysState.cardWaits(accountId)),
+  );
+
+  return step.declining && Option.isNone(needed) ? (
     <Decline
       left={leftWith(summary)}
       onBack={() => step.setDeclining(false)}
       onDecline={() => onPassed("declined")}
     />
   ) : (
-    <Offer accountId={accountId} summary={summary} step={step} onMade={() => onPassed("made")} />
+    <Offer
+      accountId={accountId}
+      summary={summary}
+      needed={needed}
+      step={step}
+      onMade={() => onPassed("made")}
+    />
   );
 }
 
 function Offer({
   accountId,
   summary,
+  needed,
   step,
   onMade,
 }: Omit<CardStepProps, "onPassed"> & {
+  /** Why there is no way past the card here, if there is none. */
+  readonly needed: Option.Option<string>;
   readonly step: ReturnType<typeof useCardStep>;
   readonly onMade: () => void;
 }) {
+  const { color } = Theme.useTheme();
+
   const [created, create] = useAtom(KeysState.createFirstCard(accountId), {
     mode: "promiseExit",
   });
@@ -95,6 +114,7 @@ function Offer({
         {step.confirming ? (
           <ConfirmSignIn
             accountId={accountId}
+            purpose="adds"
             why="Für deine Notfallkarte meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
             // Pressed again after, so a confirmation landing after a decline makes nothing.
             onConfirmed={() => step.setConfirming(false)}
@@ -118,42 +138,41 @@ function Offer({
         )}
       </Form>
       <View style={styles.center}>
-        {/* A card under way shows next, so declining waits for it. */}
-        <Link
-          label="Ich riskiere den Verlust"
-          variant="subhead"
-          disabled={created.waiting}
-          onPress={() => step.setDeclining(true)}
-        />
+        {Option.match(needed, {
+          onNone: () => (
+            // A card under way shows next, so declining waits for it.
+            <Link
+              label="Ich riskiere den Verlust"
+              variant="subhead"
+              disabled={created.waiting}
+              onPress={() => step.setDeclining(true)}
+            />
+          ),
+          onSome: (why) => (
+            <Text variant="subhead" style={[styles.centerText, { color: color.inkSoft }]}>
+              {why}
+            </Text>
+          ),
+        })}
       </View>
     </>
   );
 }
 
-/** What the student keeps without a card, as the server last said. */
-type Left = "this-device" | "passkey" | "unknown";
-
-const leftWith = (summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): Left =>
+const leftWith = (
+  summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
+): WithoutCard.Left =>
   Option.match(AsyncResult.value(summary), {
     onNone: () => "unknown",
     onSome: (held) => (NotebookKeys.opensWithPasskey(held) ? "passkey" : "this-device"),
   });
-
-const risk: Record<Left, string> = {
-  "this-device":
-    "Dann hängt dein Notizbuch an diesem Gerät. Geht es verloren oder kaputt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht. Stundenplan und Kurse kommen zurück, deine Einträge nicht.",
-  passkey:
-    "Dann ist dein Passkey dein einziger Weg zurück. Verlierst du ihn oder das Konto, in dem er liegt, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-  unknown:
-    "Dann kommst du nur mit diesem Gerät oder einem Passkey wieder an dein Notizbuch. Gehen beide verloren, sind deine Einträge weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-};
 
 function Decline({
   left,
   onBack,
   onDecline,
 }: {
-  readonly left: Left;
+  readonly left: WithoutCard.Left;
   readonly onBack: () => void;
   readonly onDecline: () => void;
 }) {
@@ -162,7 +181,7 @@ function Decline({
   return (
     <>
       <AuthHeading>Ohne Notfallkarte weiter?</AuthHeading>
-      <Lead>{risk[left]}</Lead>
+      <Lead>{WithoutCard.risk(left, NotebookKeys.lossHere(KeysState.useRisk()))}</Lead>
       <Form>
         <Button kind="action" label="Notfallkarte sichern" block onPress={onBack} />
         <Button kind="danger" label="Ich riskiere den Verlust" block onPress={onDecline} />

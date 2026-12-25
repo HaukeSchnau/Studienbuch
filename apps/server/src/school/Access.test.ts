@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { AccountLock } from "../account/AccountLock.ts";
+import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Access } from "./Access.ts";
 import { SchoolTesting } from "./SchoolTesting.ts";
 import { Schools } from "./Schools.ts";
@@ -138,6 +140,68 @@ describe.skipIf(Postgres18.socket === null)("Access on PostgreSQL 18", () => {
           left: [],
           back: admitted,
         });
+      }),
+    );
+
+    it.effect(
+      "an account at one school gets into another only once its access there has ended",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const other = School.Id.make("im-tal");
+          yield* Schools.publish(data, SchoolTesting.replacing);
+          yield* Schools.publish({ ...data, id: other }, SchoolTesting.replacing);
+          yield* SchoolTesting.account("ada");
+          const first = yield* Access.admit("ada", school, Option.none());
+          const atSchool = yield* SchoolTesting.memberships("ada");
+          const before = yield* notebooks;
+          const refusal = yield* Effect.flip(Access.admit("ada", other, choose("ma-1")));
+
+          const refused = {
+            refusal,
+            memberships: yield* SchoolTesting.memberships("ada"),
+            notebooks: yield* notebooks,
+            again: yield* Access.admit("ada", school, Option.none()),
+          };
+
+          yield* sql`delete from school_access where account_id = 'ada'`;
+          const later = yield* Access.admit("ada", other, choose("ma-1"));
+
+          expect({ refused, later: later.created }).toEqual({
+            refused: {
+              refusal: Access.OtherSchool.make({ school: other, admittedTo: school }),
+              memberships: atSchool,
+              notebooks: before,
+              again: { notebook: first.notebook, created: false },
+            },
+            later: true,
+          });
+        }),
+    );
+
+    it.effect("two schools admitting one account at once end with one of them", () =>
+      Effect.gen(function* () {
+        const other = School.Id.make("im-tal");
+        yield* Schools.publish(data, SchoolTesting.replacing);
+        yield* Schools.publish({ ...data, id: other }, SchoolTesting.replacing);
+        yield* SchoolTesting.account("kai");
+
+        // Both hold their school and wait for the account.
+        const [first, second] = yield* DatabaseTesting.behind(
+          AccountLock.hold("kai", "update"),
+          Access.admit("kai", school, Option.none()),
+          Access.admit("kai", other, Option.none()),
+        );
+
+        const schools = (yield* SchoolTesting.memberships("kai")).filter((line) =>
+          line.startsWith("school"),
+        );
+
+        expect([first._tag, DatabaseTesting.settled(second), schools]).toEqual([
+          "Success",
+          "Access.OtherSchool",
+          [`school ${school} reader`],
+        ]);
       }),
     );
 

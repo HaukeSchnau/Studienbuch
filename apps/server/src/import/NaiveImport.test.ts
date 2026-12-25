@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { SchoolYear } from "@stu/core";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
+import type { Corpus } from "./corpus/Corpus.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
 import type { Policy } from "./corpus/Policy.ts";
 import { TinySchool } from "./evaluation/TinySchool.ts";
@@ -241,7 +242,16 @@ describe("NaiveImport", () => {
       day: withSecondMaE(undefined),
       courses: ["MA-E/12"],
     },
-  ])("$name", ({ night, day, courses }) =>
+    {
+      // The next night gives the other group its course of that day.
+      name: "keeps a lesson cancelled in a daytime run that first shows another group in its slot",
+      night: TinySchool.corpus,
+      day: withSecondMaE("first"),
+      courses: ["MA-E/12"],
+      cancelled: true,
+      unattributed: [{ date: "2026-11-02", ids: [9001] }],
+    },
+  ])("$name", ({ night, day, courses, cancelled = false, unattributed = [] }) =>
     Effect.gen(function* () {
       const nightly = yield* ImportTesting.naive(night);
       const previous = SchoolImport.apply(SchoolImport.empty, nightly.result);
@@ -259,10 +269,74 @@ describe("NaiveImport", () => {
               .filter(({ date, start }) => date === "2026-11-02" && start === maEStart)
               .map(({ courseId }) => courseId),
           ).toSorted(),
+          cancelled: result.lessons.some(
+            ({ courseId, date, status }) =>
+              courseId === course("MA-E/12") && date === "2026-11-02" && status === "Cancelled",
+          ),
           unattributed: result.unattributed.filter(({ date }) => date === "2026-11-02"),
         },
-        { courses: courses.map(course).toSorted(), unattributed: [] },
+        { courses: courses.map(course).toSorted(), cancelled, unattributed },
       );
+    }),
+  );
+
+  // `ZZ` is a teacher the directory lacks, whose name the import drops.
+  it.effect.each([
+    {
+      name: "LC, LB instead",
+      now: "LB",
+      text: "Vertretung",
+      is: ["Substitution", "Vertretung", 1],
+    },
+    { name: "LC, a stranger instead", now: "ZZ", text: "", is: ["Substitution", "", 0] },
+    { name: "LC, nobody instead", now: "", text: "", is: ["Other", "", 0] },
+    { name: "LC, and the class works alone", now: "", text: "EVA", is: ["Other", "EVA", 0] },
+    {
+      name: "LC, a Vertretung by nobody",
+      now: "",
+      text: "vertretung ",
+      is: ["Other", undefined, 0],
+    },
+    {
+      name: "LC, and the class is free",
+      now: "",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 0],
+    },
+    {
+      name: "nobody, and the class is free",
+      now: "LC",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 1],
+    },
+  ])("names what changed when a lesson loses $name", ({ now, text, is }) =>
+    Effect.gen(function* () {
+      const { result } = yield* ImportTesting.naive(
+        planted(TinySchool.corpus, entriesOf(112), (body) => {
+          const entry = object(list(dayOf(body, "2026-11-02").gridEntries)[0]);
+          const position = object(list(entry.position1)[0]);
+          const planned = object(position.current);
+
+          entry.status = "CHANGED";
+          entry.substitutionText = text;
+
+          if (now === "LC") return;
+
+          position.removed = planned;
+          position.current = now === "" ? null : { ...planned, shortName: now, status: "ADDED" };
+        }),
+      );
+
+      const lesson = result.lessons.find(
+        ({ courseId, date, start }) =>
+          courseId === course("MA-E/12") && date === "2026-11-02" && start === maEStart,
+      );
+
+      assert.deepStrictEqual(
+        [lesson?.change?.kind, lesson?.change?.text, lesson?.teacherIds.length],
+        is,
+      );
+      assert.strictEqual(lesson?.change?.previousTeacherIds.length, now === "LC" ? 0 : 1);
     }),
   );
 
@@ -373,13 +447,26 @@ describe("NaiveImport", () => {
             : TinySchool.profile.entryKind(entry),
       };
 
-      const { result } = yield* ImportTesting.naive(kopplung, { profile });
-      const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+      const night = yield* ImportTesting.naive(kopplung, { profile });
+      const planned = yield* ImportTesting.naive(TinySchool.corpus, { profile });
+      const known = SchoolImport.apply(SchoolImport.empty, planned.result);
+
+      // The same entered by day, and as the night after it reads the week.
+      const byDay = yield* ImportTesting.naive(kopplung, {
+        profile,
+        previous: known,
+        nightly: false,
+        now: ImportTesting.noon,
+      });
+
+      const nightAfter = yield* ImportTesting.naive(kopplung, { profile, previous: known });
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it
       // is read from, and who it is offered to. A grade-12 student has no class to name.
-      assert.deepStrictEqual(
-        Object.keys(courses).map((key) => {
+      const filedIn = (result: SchoolImport.ImportResult) => {
+        const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+
+        return Object.keys(courses).map((key) => {
           const id = course(key);
 
           return {
@@ -393,8 +480,11 @@ describe("NaiveImport", () => {
               .filter(({ courseId }) => courseId === id)
               .map(({ gradeLevels, classIds, groupKey }) => ({ gradeLevels, classIds, groupKey })),
           };
-        }),
-        Object.entries(courses).map(([key, { classes, gradeLevels, lasting, joined }]) => ({
+        });
+      };
+
+      const expected = Object.entries(courses).map(
+        ([key, { classes, gradeLevels, lasting, joined }]) => ({
           lessons: [[[1212, 1213]]],
           classes,
           offerings: [
@@ -404,7 +494,15 @@ describe("NaiveImport", () => {
               groupKey: joined === true ? undefined : SchoolImport.ownGroup(course(key)),
             },
           ],
-        })),
+        }),
+      );
+
+      assert.deepStrictEqual(filedIn(night.result), expected);
+      assert.deepStrictEqual(byDay.result.unattributed, []);
+
+      assert.deepStrictEqual(
+        filedIn(SchoolImport.apply(known, byDay.result)),
+        filedIn(SchoolImport.apply(known, nightAfter.result)),
       );
     }),
   );
@@ -453,14 +551,220 @@ describe("NaiveImport", () => {
 
         const first = yield* ImportTesting.naive(outingOfInf(true));
 
-        const { result } = yield* ImportTesting.naive(outingOfInf(false), {
-          previous: SchoolImport.apply(SchoolImport.empty, first.result),
+        const previous = SchoolImport.apply(SchoolImport.empty, first.result);
+        const { result } = yield* ImportTesting.naive(outingOfInf(false), { previous });
+        const inf = course("INF/11.1+12");
+
+        // The outing has no subject, which its course keeps.
+        const named = ({ courses }: SchoolImport.ImportResult) =>
+          courses.find(({ id }) => id === inf);
+
+        assert.deepStrictEqual([filed(first.result), filed(result)], [inf, inf]);
+        assert.isDefined(named(previous)?.subjectId);
+        assert.deepStrictEqual(named(SchoolImport.apply(previous, result)), named(previous));
+      }),
+  );
+
+  // `LE`'s group has its own outing, though its teacher gave `LC`'s group a lesson, which stays in
+  // that group's course too.
+  it.effect("takes an outing to its teacher's course alone, whichever entry comes first", () =>
+    Effect.gen(function* () {
+      const extra = { start: "2026-11-02T14:00", end: "2026-11-02T14:45" };
+
+      /** Both groups each Monday, an extra lesson under `teacher`, and `outings` of `LE`'s. */
+      const plan = (teacher: string, outings: boolean, extraFirst = false) =>
+        planted(TinySchool.corpus, entriesOf(112), (body) => {
+          const copy = (from: Policy.Json | undefined, id: number, by: string) => {
+            const entry = object(structuredClone(from ?? null));
+
+            entry.ids = [id];
+            object(object(list(entry.position1)[0]).current).shortName = by;
+
+            return entry;
+          };
+
+          for (const [index, date] of ["2026-11-02", "2026-11-09"].entries()) {
+            const day = dayOf(body, date);
+            const [lc] = list(day.gridEntries);
+
+            day.gridEntries = [...list(day.gridEntries), copy(lc, 9101 + index, "LE")];
+          }
+
+          const monday = dayOf(body, "2026-11-02");
+          const thursday = dayOf(body, "2026-11-05");
+          const lesson = copy(list(monday.gridEntries)[0], 9500, teacher);
+          const outing = copy(lesson, 9600, "LE");
+
+          lesson.duration = extra;
+          outing.position2 = null;
+          monday.gridEntries = extraFirst
+            ? [lesson, ...list(monday.gridEntries)]
+            : [...list(monday.gridEntries), lesson];
+
+          if (outings) thursday.gridEntries = [...list(thursday.gridEntries), outing];
         });
 
-        assert.deepStrictEqual(
-          [filed(first.result), filed(result)],
-          [course("INF/11.1+12"), course("INF/11.1+12")],
+      const night = yield* ImportTesting.naive(plan("LC", false));
+      const previous = SchoolImport.apply(SchoolImport.empty, night.result);
+
+      const coursesOn = (extraFirst: boolean) =>
+        Effect.map(
+          ImportTesting.naive(plan("LE", true, extraFirst), { previous }),
+          ({ result }) => ({
+            extra: result.lessons
+              .filter(({ date, start }) => date === "2026-11-02" && start === 50_400_000)
+              .map(({ courseId }) => courseId)
+              .toSorted(),
+            outing: result.lessons
+              .filter(({ date, start }) => date === "2026-11-05" && start === maEStart)
+              .map(({ courseId }) => courseId),
+          }),
         );
+
+      const expected = {
+        extra: [course("MA-E/12/LE"), course("MA-E/12/LC")].toSorted(),
+        outing: [course("MA-E/12/LE")],
+      };
+
+      assert.deepStrictEqual(
+        [yield* coursesOn(true), yield* coursesOn(false)],
+        [expected, expected],
+      );
+    }),
+  );
+
+  /** `12`'s `MA-E` each Monday, 11:30, under `LC` or `teacher`, beside a second group under `LB`. */
+  const twoGroups = (
+    teacher = "LC",
+    change: (body: NamedSchoolTesting.Mutable) => void = () => {},
+  ) =>
+    planted(TinySchool.corpus, entriesOf(112), (body) => {
+      for (const [index, { start }] of [thisWeek, nextWeek, ...laterWeeks].entries()) {
+        const day = dayOf(body, start);
+        const first = object(list(day.gridEntries)[0]);
+        const second = object(structuredClone(first));
+
+        second.ids = [9101 + index];
+        object(object(list(second.position1)[0]).current).shortName = "LB";
+        object(object(list(first.position1)[0]).current).shortName = teacher;
+        day.gridEntries = [...list(day.gridEntries), second];
+      }
+
+      change(body);
+    });
+
+  /** The exam of `MA-E` under `teacher` on `date`, 11:30. */
+  const withExam = (corpus: Corpus.Corpus, date: string, teacher: string) =>
+    planted(corpus, RecordedWebUntis.paths.exams(10), (body) => {
+      const exam = object(list(body.exams)[0]);
+
+      exam.examStart = `${date}T11:30`;
+      exam.examEnd = `${date}T12:50`;
+      object(list(exam.teachers)[0]).shortName = teacher;
+    });
+
+  // A daytime run that finds no course for an exam would delete it at once.
+  it.effect.each([
+    {
+      name: "beside its course's cancelled lesson, under another teacher",
+      night: withExam(TinySchool.corpus, "2026-11-02", "LB"),
+      day: withExam(
+        planted(TinySchool.corpus, entriesOf(112), (body) => {
+          object(list(dayOf(body, "2026-11-02").gridEntries)[0]).status = "CANCELLED";
+        }),
+        "2026-11-02",
+        "LB",
+      ),
+      exam: "MA-E/12",
+    },
+    {
+      name: "under the new teacher of its group",
+      night: twoGroups(),
+      day: withExam(twoGroups("LD"), "2026-11-05", "LD"),
+      exam: "MA-E/12/LC",
+    },
+    {
+      name: "under a teacher the import can't place",
+      night: twoGroups(),
+      day: withExam(twoGroups(), "2026-11-05", "LE"),
+      exam: "MA-E/12/LC",
+    },
+    {
+      name: "of a split course under a teacher the import can't place",
+      first: TinySchool.corpus,
+      night: twoGroups(),
+      day: withExam(twoGroups(), "2026-11-05", "LE"),
+      exam: "MA-E/12/LC",
+    },
+  ])("keeps an exam in its course by day $name", ({ first, night, day, exam }) =>
+    Effect.gen(function* () {
+      const store = (corpus: Corpus.Corpus, previous: SchoolImport.ImportResult) =>
+        Effect.map(ImportTesting.naive(corpus, { previous }), ({ result }) =>
+          SchoolImport.apply(previous, result),
+        );
+
+      const whole =
+        first === undefined ? SchoolImport.empty : yield* store(first, SchoolImport.empty);
+
+      const previous = yield* store(night, whole);
+
+      const { result } = yield* ImportTesting.naive(day, {
+        previous,
+        nightly: false,
+        now: ImportTesting.noon,
+      });
+
+      const [before, after] = [previous, result].map(({ exams }) =>
+        exams.map(({ id, courseId }) => `${id} ${courseId}`).toSorted(),
+      );
+
+      assert.isTrue(before?.some((each) => each.endsWith(course(exam))));
+      assert.deepStrictEqual(after, before);
+    }),
+  );
+
+  it.effect(
+    "shows the outing of an added lesson's teacher in the course that shows the lesson",
+    () =>
+      Effect.gen(function* () {
+        const whole = yield* ImportTesting.naive(TinySchool.corpus);
+        const first = SchoolImport.apply(SchoolImport.empty, whole.result);
+        const split = yield* ImportTesting.naive(twoGroups(), { previous: first });
+
+        const { result } = yield* ImportTesting.naive(
+          twoGroups("LC", (body) => {
+            const lesson = object(structuredClone(list(dayOf(body, "2026-11-16").gridEntries)[0]));
+
+            lesson.ids = [9500];
+            lesson.status = "ADDITIONAL";
+            lesson.duration = { start: "2026-11-16T14:00", end: "2026-11-16T14:45" };
+            object(object(list(lesson.position1)[0]).current).shortName = "LE";
+
+            const outing = object(structuredClone(lesson));
+
+            outing.ids = [9600];
+            outing.status = "REGULAR";
+            outing.position2 = null;
+
+            for (const [date, entry] of [
+              ["2026-11-16", lesson],
+              ["2026-11-19", outing],
+            ] as const) {
+              dayOf(body, date).gridEntries = [...list(dayOf(body, date).gridEntries), entry];
+            }
+          }),
+          { previous: SchoolImport.apply(first, split.result) },
+        );
+
+        const coursesOn = (date: string) =>
+          result.lessons
+            .filter((each) => each.date === date && each.start === 50_400_000)
+            .map(({ courseId }) => courseId)
+            .toSorted();
+
+        const both = [course("MA-E/12"), course("MA-E/12/LE")].toSorted();
+
+        assert.deepStrictEqual([coursesOn("2026-11-16"), coursesOn("2026-11-19")], [both, both]);
       }),
   );
 

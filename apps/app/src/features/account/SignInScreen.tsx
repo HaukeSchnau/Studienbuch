@@ -17,8 +17,9 @@ import { Steps } from "./Steps.ts";
 
 /**
  * "Anmelden", in the old web's order: email and password, "Passwort vergessen?", then "oder", the
- * passkey and the Notfallkarte, which signs in to an account without an address. A device whose session ended goes back to its tabs from here, and a code can't add
- * another account to it.
+ * passkey and the Notfallkarte, which signs in to an account that signed up without an address. A
+ * device whose session ended goes back to its tabs from here, and a code can't add another account
+ * to it.
  */
 export function SignInScreen() {
   const router = useRouter();

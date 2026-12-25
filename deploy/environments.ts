@@ -8,7 +8,10 @@ export interface Environment {
   readonly stage: string;
   /** `STUDIENBUCH_ENVIRONMENT`, which turns on dev-only features such as persona sign-in. */
   readonly kind: "preview" | "beta" | "production";
-  /** The service's name on the host: the grant's name `studienbuch`, or that name and a suffix. */
+  /**
+   * The service's name on the host, which decides its grant there (fleet `hosts/srv-2/services.nix`):
+   * `studienbuch-pr-<n>` falls under the previews' `studienbuch-pr`, any other under `studienbuch`.
+   */
   readonly service: string;
   readonly hostName: string;
   /** Previews stay on the Tailnet. */
@@ -58,7 +61,7 @@ export interface NativeApps {
 }
 
 /**
- * TestFlight, Play internal and the stores all ship `dev.schnau.studienbuch` (apps/app/app.config.ts).
+ * TestFlight's beta and Play ship `dev.schnau.studienbuch` (apps/app/app.config.ts).
  * Play signs every build it installs with its app signing key (`gplay generated-apks list`). A build
  * installed outside Play carries the upload key, which passkeys would need listed too.
  */
@@ -72,6 +75,12 @@ const studienbuchApps: NativeApps = {
       ],
     },
   ],
+};
+
+/** On iOS production ships as the old app's next version first, and as `dev.schnau.studienbuch` later (D146). */
+const productionApps: NativeApps = {
+  ...studienbuchApps,
+  ios: ["2243J9RD68.de.haukeschnau.classMate", ...studienbuchApps.ios],
 };
 
 const preview = (pr: number): Environment => ({
@@ -114,7 +123,7 @@ const prod: Environment = {
   memory: "1G",
   dropDatabase: false,
   databaseConnections: 40,
-  nativeApps: Option.some(studienbuchApps),
+  nativeApps: Option.some(productionApps),
   webuntis: Option.none(),
   previousAuthSecretUntil: Option.none(),
 };

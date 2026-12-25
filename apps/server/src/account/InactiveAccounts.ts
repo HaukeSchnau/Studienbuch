@@ -28,11 +28,18 @@ const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 /**
  * Notes that the account used a session today (`Auth.resolve`), and forgets when its lock was
  * lifted, as the privacy notice promises. A day already noted writes nothing and waits for no other
- * check: `on conflict` alone would lock the row before it compares the days.
+ * check: `on conflict` alone would lock the row before it compares the days. Runs in no larger
+ * transaction, whose commit wouldn't wait for the disk either.
  */
 export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const today = Inactivity.dateAt(DateTime.toEpochMillis(yield* DateTime.now));
+
+  // Each write takes this with it, as `set local` for its transaction: the commit doesn't wait for
+  // the disk, where a stall would hold the row and fail the account's other checks. A crash of
+  // Postgres loses what the disk hasn't taken yet, about the last second or everything since a stall
+  // began, and the next check writes it again.
+  const unwaited = sql`set_config('synchronous_commit', 'off', true) = 'off'`;
 
   yield* sql`
     with noted as (
@@ -41,11 +48,12 @@ export const seen = Effect.fn("InactiveAccounts.seen")(function* (account: strin
       where not exists (
         select from account_activity
         where account_id = ${account} and active_on >= ${CivilTime.format(today)}::date
-      )
+      ) and ${unwaited}
       on conflict (account_id) do update set active_on = excluded.active_on
       where account_activity.active_on < excluded.active_on
     )
-    delete from account_unlock where account_id = ${account} and unlocked_at < now()
+    delete from account_unlock
+    where account_id = ${account} and unlocked_at < now() and ${unwaited}
   `;
 });
 

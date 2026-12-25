@@ -17,7 +17,10 @@ takes the card too. The card of an account with an email address opens the noteb
 with it alone is refused, and the answer sends the student to their email address first and tells them
 to keep the card. An account signed in on a public computer keeps its card in the tab's memory
 when it signs in again there, as its first sign-in chose. The device sends its own key until the
-server holds it, from whatever screen the app shows, so a renewal on another device reaches it.
+server holds it, from whatever screen the app shows, so a renewal on another device reaches it. While the
+server is too busy to answer, the app asks again by itself for about 30 seconds, and then says that
+the server is busy and that nothing is lost. "Dein Notizbuch ist gesperrt" shows only once the
+server answered that this device holds no key.
 
 ## Example
 
@@ -40,6 +43,7 @@ a's sign-in has ended
 | A public computer works        | With "Öffentlicher Computer", the card signs in and opens the notebook                       |
 | The card confirms a sign-in    | An hour after sign-in, "Notfallkarte erstellen" asks "Kurz bestätigen" and the card confirms |
 | The device's key arrives       | Its first sends lost, a start straight on "Geräte und Schlüssel" says this device opens it   |
+| A busy server is waited out    | The first answers "try again", and the overview greets the student without another press     |
 
 ## State
 

@@ -5,6 +5,7 @@ import { Redirect } from "expo-router";
 import type { ReactNode } from "react";
 
 import { AccountState } from "./AccountState.ts";
+import { SchoolEndedScreen } from "./SchoolEndedScreen.tsx";
 import { StorageFailedScreen } from "./StorageFailedScreen.tsx";
 
 /**
@@ -41,6 +42,18 @@ export function SignedOut({ children }: { readonly children: ReactNode }) {
   if (access === "loading") return null;
 
   return access === "signed-out" || access === "ended" ? children : <Redirect href="/" />;
+}
+
+/**
+ * The app, unless the device holds an account at its school's end: then its last step stands in
+ * place of every route and of the key's upkeep, so nothing writes, syncs or signs in behind it. The
+ * root layout renders it behind the app lock.
+ */
+export function SchoolEndedGate({ children }: { readonly children: ReactNode }) {
+  return Option.match(useAtomValue(AccountState.heldAtSchoolEnd), {
+    onNone: () => children,
+    onSome: (accountId) => <SchoolEndedScreen accountId={accountId} />,
+  });
 }
 
 /**

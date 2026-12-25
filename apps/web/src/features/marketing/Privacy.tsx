@@ -20,8 +20,8 @@ const { course, exam, absence, homework, signature } = Demo.sealed;
 
 // The same records the cards above show, worded as they word them.
 const entries = [
-  { kind: "Note", text: `${course.name}: ${String(exam.points)} Punkte, ${exam.title}` },
-  { kind: "Fehlzeit", text: `${absence.date}: ${absence.reason}` },
+  { kind: "Note", text: `${course.name}: ${String(exam.value)} Punkte, ${exam.note}` },
+  { kind: "Fehlzeit", text: `${Demo.dated(absence)}: ${absence.reason}` },
   { kind: "Hausaufgabe", text: `${homework.subject}: ${homework.title}` },
   { kind: "Unterschrift", text: `${signature.by}, am ${signature.date}` },
 ] as const;
@@ -73,8 +73,8 @@ export function Privacy({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.D
           <div className="section-heading">
             <h2>Deine Noten liest nur du</h2>
             <p>
-              Noten, Fehlzeiten, Hausaufgaben, Fotos und Unterschriften verschlüsselt dein Handy,
-              bevor sie es verlassen. Lesen kannst du sie auf deinen Geräten. Wir können es nicht.
+              Noten, Fehlzeiten, Hausaufgaben und Unterschriften verschlüsselt dein Handy, bevor sie
+              es verlassen. Lesen kannst du sie auf deinen Geräten. Wir können es nicht.
             </p>
           </div>
           <ul className="benefits">

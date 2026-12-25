@@ -24,12 +24,20 @@ export interface Session {
   readonly demo: boolean;
 }
 
+/** A session as the device keeps it. */
+export interface Kept extends Session {
+  /** Its account went with its school, and its entries wait for the student (`holdAtSchoolEnd`). */
+  readonly schoolEnded: boolean;
+}
+
 export class Service extends Context.Service<
   Service,
   {
     /** Every account signed in on this device. */
-    readonly all: Effect.Effect<ReadonlyArray<Session>, Keychain.Unavailable>;
+    readonly all: Effect.Effect<ReadonlyArray<Kept>, Keychain.Unavailable>;
     readonly set: (session: Session) => Effect.Effect<void, Keychain.Unavailable>;
+    /** Notes that the account went with its school. Only `remove` takes the note back. */
+    readonly holdAtSchoolEnd: (accountId: string) => Effect.Effect<void, Keychain.Unavailable>;
     /** Removes the account's session. An account that has none succeeds. */
     readonly remove: (accountId: string) => Effect.Effect<void, Keychain.Unavailable>;
     /** Removes a sign-up's card that older builds staged here. */
@@ -69,8 +77,9 @@ export const layer = Layer.effect(Service)(
     const tokens = entry<Record<string, string>>(`sessions.${name}`, Tokens, {});
     // An entry of its own, so the app one release back still reads the tokens.
     const demoAccounts = entry<ReadonlyArray<string>>(`demo-sessions.${name}`, AccountIds, []);
+    const heldAccounts = entry<ReadonlyArray<string>>(`school-ended.${name}`, AccountIds, []);
 
-    // `set` and `remove` read, change and write whole entries, one at a time.
+    // Each of these reads, changes and writes whole entries, one at a time.
     const writer = yield* Semaphore.make(1);
 
     const set = Effect.fn("DeviceSessions.set")(function* ({ accountId, token, demo }: Session) {
@@ -85,19 +94,29 @@ export const layer = Layer.effect(Service)(
 
       yield* tokens.write(Object.fromEntries(kept));
       yield* demoAccounts.write((yield* demoAccounts.read).filter((id) => id !== accountId));
+      yield* heldAccounts.write((yield* heldAccounts.read).filter((id) => id !== accountId));
+    }, Semaphore.withPermit(writer));
+
+    const holdAtSchoolEnd = Effect.fn("DeviceSessions.holdAtSchoolEnd")(function* (
+      accountId: string,
+    ) {
+      yield* heldAccounts.write([...new Set([...(yield* heldAccounts.read), accountId])]);
     }, Semaphore.withPermit(writer));
 
     return Service.of({
       all: Effect.gen(function* () {
         const demo = new Set(yield* demoAccounts.read);
+        const held = new Set(yield* heldAccounts.read);
 
         return Object.entries(yield* tokens.read).map(([accountId, token]) => ({
           accountId,
           token: Redacted.make(token),
           demo: demo.has(accountId),
+          schoolEnded: held.has(accountId),
         }));
       }),
       set,
+      holdAtSchoolEnd,
       remove,
       tidy: store.remove(`sign-up-card.${name}`),
     });

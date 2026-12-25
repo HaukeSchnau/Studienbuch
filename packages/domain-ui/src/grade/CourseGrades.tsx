@@ -1,7 +1,7 @@
 import { Press } from "@stu/ui/Press";
 import { CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
+import { Drawing } from "@stu/ui/Drawing";
+import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -9,108 +9,61 @@ import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
-import { GradeMarker } from "./GradeMarker.tsx";
+import { Figures } from "./Figures.tsx";
+import { GradeArt } from "./GradeArt.ts";
 import { GradeText } from "./GradeText.ts";
 
-// A grade's bubble in "Alle Noten". A Stand row's marker sits in a slot as wide, so the texts of both
-// cards start on one line.
-const bubble = 44;
-
-const marker = 36;
-
-export interface StandRowsProps {
+export interface CourseFiguresProps {
   readonly standing: Standing.Result;
   readonly parts: Standing.Parts;
-  /** The course's colour, which the grade kinds' blobs take. */
-  readonly slot: Tokens.SubjectSlot;
   readonly today: CivilTime.PlainDate;
 }
 
 /**
- * The course's Stand, its Mitarbeit and its Klausuren's mean, one row each as legacy's "Deine
- * Noten" (D83), and when grades came after an entered Gesamtnote, how many and the estimate with
- * them (D84).
+ * The course's Stand, its Klausuren's mean and its Mitarbeit as numbers on the canvas (D147), and when
+ * grades came after an entered Gesamtnote, how many and the estimate with them (D84).
  */
-export function StandRows({ standing, parts, slot, today }: StandRowsProps) {
+export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
+  const { color } = Theme.useTheme();
   const stand = GradeText.stand(standing);
 
   return (
-    <Card>
-      <StandRow
-        kind="Overall"
-        slot={slot}
-        label={Option.match(stand, { onNone: () => "Stand", onSome: (shown) => shown.label })}
-        detail={GradeText.newer(standing, today)}
-        value={Option.map(stand, (shown) => (shown.approx ? `≈ ${shown.text}` : shown.text))}
-        spoken={Option.map(stand, GradeText.spoken)}
+    <View style={styles.figures}>
+      <Figures
+        small
+        figures={[
+          {
+            label:
+              standing._tag === "Entered"
+                ? `Gesamtnote vom ${DateText.dayMonth(standing.grade.date, today)}`
+                : "Stand",
+            value: stand,
+            tone: "accent",
+          },
+          {
+            label: "Klausuren",
+            value: Option.map(parts.written, (mean) => ({
+              text: GradeText.decimal(mean),
+              approx: false,
+            })),
+          },
+          {
+            label: "Mündlich",
+            value: Option.map(parts.oral, (grade) => ({
+              text: GradeText.value(grade.value),
+              approx: false,
+            })),
+          },
+        ]}
       />
-      <StandRow
-        kind="Oral"
-        slot={slot}
-        label="mündlich"
-        value={Option.map(parts.oral, (grade) => GradeText.value(grade.value))}
-        divided
-      />
-      <StandRow
-        kind="Written"
-        slot={slot}
-        label="schriftlich"
-        value={Option.map(parts.written, GradeText.decimal)}
-        divided
-      />
-    </Card>
-  );
-}
-
-function StandRow({
-  kind,
-  slot,
-  label,
-  detail = Option.none(),
-  value,
-  spoken = value,
-  divided = false,
-}: {
-  readonly kind: GradeRules.Kind;
-  readonly slot: Tokens.SubjectSlot;
-  readonly label: string;
-  readonly detail?: Option.Option<string>;
-  readonly value: Option.Option<string>;
-  readonly spoken?: Option.Option<string>;
-  readonly divided?: boolean;
-}) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View
-      accessible
-      accessibilityLabel={[
-        `${label}: ${Option.getOrElse(spoken, () => "noch nichts")}`,
-        ...Option.toArray(detail),
-      ].join(", ")}
-      style={[styles.stand, divided ? { borderTopWidth: 1, borderColor: color.hairline } : null]}
-    >
-      <View style={styles.marker}>
-        <GradeMarker kind={kind} slot={slot} size={marker} />
-      </View>
-      <View style={styles.text}>
-        <Text variant="headline">{label}</Text>
-        {Option.match(detail, {
-          onNone: () => null,
-          onSome: (line) => (
-            <Text variant="footnote" style={{ color: color.inkSoft }}>
-              {line}
-            </Text>
-          ),
-        })}
-      </View>
-      <Text
-        variant="title2"
-        weight="bold"
-        style={[styles.value, { color: Option.isSome(value) ? color.ink : color.inkSoft }]}
-      >
-        {Option.getOrElse(value, () => "–")}
-      </Text>
+      {Option.match(GradeText.newer(standing), {
+        onNone: () => null,
+        onSome: (line) => (
+          <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
+            {line}
+          </Text>
+        ),
+      })}
     </View>
   );
 }
@@ -128,109 +81,102 @@ export interface GradeLine {
   readonly waiting: boolean;
   /** The grade's scale when the term's is another: it shows on its own and doesn't count. */
   readonly otherScale: GradeRules.Graded | undefined;
+  /** The one that counts of several Mitarbeit grades or Gesamtnoten in the course. */
+  readonly counts: boolean;
 }
 
 export interface GradeListProps {
   /** Newest first. */
   readonly grades: ReadonlyArray<GradeLine>;
-  readonly slot: Tokens.SubjectSlot;
   readonly today: CivilTime.PlainDate;
   /** Opens a grade to correct or delete it; absent where grades can't be changed. */
   readonly onOpen?: ((id: string) => void) | undefined;
 }
 
-/** "Alle Noten": every grade of the course in the term, newest first, each with its kind. */
-export function GradeList({ grades, slot, today, onOpen }: GradeListProps) {
+/** Every grade of the course in the term as a plain row, newest first, each with its kind. */
+export function GradeList({ grades, today, onOpen }: GradeListProps) {
   const { color } = Theme.useTheme();
 
-  return (
-    <Card title="Alle Noten">
-      {grades.length === 0 ? (
-        <Text variant="callout" style={[styles.none, { color: color.inkSoft }]}>
-          Noch keine Noten in diesem Halbjahr.
-        </Text>
-      ) : (
-        grades.map((grade, index) => (
-          <GradeRow
-            key={grade.id}
-            grade={grade}
-            slot={slot}
-            today={today}
-            divided={index > 0}
-            onOpen={onOpen}
-          />
-        ))
-      )}
-    </Card>
+  return grades.length === 0 ? (
+    <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
+      Noch keine Noten in diesem Halbjahr.
+    </Text>
+  ) : (
+    <View>
+      {grades.map((grade, index) => (
+        <GradeRow key={grade.id} grade={grade} today={today} divided={index > 0} onOpen={onOpen} />
+      ))}
+    </View>
   );
 }
 
 function GradeRow({
   grade,
-  slot,
   today,
   divided,
   onOpen,
 }: {
   readonly grade: GradeLine;
-  readonly slot: Tokens.SubjectSlot;
   readonly today: CivilTime.PlainDate;
   readonly divided: boolean;
   readonly onOpen: ((id: string) => void) | undefined;
 }) {
-  const { color, subject } = Theme.useTheme();
-  const title = [GradeText.title(grade), ...(grade.note === undefined ? [] : [grade.note])];
-  const when = DateText.short(grade.date, today);
-  const value = GradeText.value(grade.value);
-  const apart = grade.otherScale === undefined ? undefined : GradeText.apart(grade.otherScale);
+  const { color } = Theme.useTheme();
 
-  const content = (
-    <>
-      <View style={[styles.bubble, { backgroundColor: subject[slot].tint }]}>
-        <Text variant="headline" weight="bold" style={{ color: subject[slot].text }}>
-          {value}
-        </Text>
-      </View>
-      <View style={styles.text}>
-        <Text variant="headline" numberOfLines={2}>
-          {title.join(", ")}
-        </Text>
-        <View style={styles.when}>
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {when}
-          </Text>
-          {grade.waiting ? (
-            <Text variant="footnote" weight="semibold" style={{ color: color.inkSoft }}>
-              · wartet auf Verbindung
-            </Text>
-          ) : null}
-        </View>
-        {apart === undefined ? null : (
-          <Text variant="footnote" style={{ color: color.inkSoft }}>
-            {apart}
-          </Text>
-        )}
-      </View>
-      {onOpen === undefined ? null : <Icon name="chevron" color={color.inkSoft} size={18} />}
-    </>
+  const title = [GradeText.title(grade), ...(grade.note === undefined ? [] : [grade.note])].join(
+    ": ",
   );
 
-  const rowStyle = [
-    styles.grade,
-    divided ? { borderTopWidth: 1, borderColor: color.hairline } : null,
+  const value = GradeText.value(grade.value);
+
+  const details = [
+    DateText.short(grade.date, today),
+    ...(grade.counts ? ["zählt"] : []),
+    ...(grade.waiting ? ["wartet auf Verbindung"] : []),
   ];
+
+  const apart = grade.otherScale === undefined ? [] : [GradeText.apart(grade.otherScale)];
+
+  const content = (
+    <StackingRow
+      lead={<Drawing xml={GradeArt.drawings[grade.kind]} size={40} />}
+      trail={
+        <Text
+          variant="title2"
+          weight="black"
+          style={[
+            styles.value,
+            { color: grade.otherScale === undefined ? color.ink : color.inkSoft },
+          ]}
+        >
+          {value}
+        </Text>
+      }
+    >
+      <Text variant="headline" weight="heavy">
+        {title}
+      </Text>
+      {[details.join(" · "), ...apart].map((line) => (
+        <Text
+          key={line}
+          variant="subhead"
+          weight="bold"
+          style={[styles.detail, { color: color.inkSoft }]}
+        >
+          {line}
+        </Text>
+      ))}
+    </StackingRow>
+  );
+
+  const rowStyle = [styles.row, divided ? { borderTopWidth: 1, borderColor: color.rule } : null];
 
   return onOpen === undefined ? (
     <View style={rowStyle}>{content}</View>
   ) : (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={[
-        `${title.join(", ")}: ${value}`,
-        when,
-        ...(grade.waiting ? ["wartet auf Verbindung"] : []),
-        ...(apart === undefined ? [] : [apart]),
-      ].join(", ")}
+      accessibilityLabel={[`${title}: ${value}`, ...details, ...apart].join(", ")}
       onPress={() => onOpen(grade.id)}
       style={({ pressed }) => [...rowStyle, styles.pressable, pressed ? styles.pressed : null]}
     >
@@ -251,7 +197,10 @@ export function ExamList({ exams, today }: ExamListProps) {
   const next = ExamLine.next(exams, today);
 
   return (
-    <Card title="Klausuren">
+    <View>
+      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+        Klausuren
+      </Text>
       {exams.map((exam, index) => {
         const when = DateText.medium(exam.date);
         const what = `${ExamLine.name(exam)} · ${DateText.range(exam.start, exam.end)}`;
@@ -268,22 +217,31 @@ export function ExamList({ exams, today }: ExamListProps) {
             accessible
             accessibilityLabel={[when, what, ...Option.toArray(until)].join(", ")}
             style={[
+              styles.row,
               styles.exam,
-              index > 0 ? { borderTopWidth: 1, borderColor: color.hairline } : null,
+              index > 0 ? { borderTopWidth: 1, borderColor: color.rule } : null,
             ]}
           >
             <View style={styles.text}>
-              <Text variant="headline" style={{ color: past ? color.inkSoft : color.ink }}>
+              <Text
+                variant="headline"
+                weight="heavy"
+                style={{ color: past ? color.inkSoft : color.ink }}
+              >
                 {when}
               </Text>
-              <Text variant="subhead" style={{ color: color.inkSoft }}>
+              <Text
+                variant="subhead"
+                weight="bold"
+                style={[styles.detail, { color: color.inkSoft }]}
+              >
                 {what}
               </Text>
             </View>
             {Option.match(until, {
               onNone: () => null,
               onSome: (text) => (
-                <Text variant="footnote" weight="semibold" style={{ color: color.accent }}>
+                <Text variant="subhead" weight="heavy" style={{ color: color.accent }}>
                   {text}
                 </Text>
               ),
@@ -291,45 +249,17 @@ export function ExamList({ exams, today }: ExamListProps) {
           </View>
         );
       })}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  stand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    paddingHorizontal: Tokens.space.lg,
-    paddingVertical: Tokens.space.sm,
-  },
-  marker: { width: bubble, alignItems: "center" },
+  figures: { gap: Tokens.space.sm },
+  row: { justifyContent: "center", minHeight: 64, paddingVertical: Tokens.space.sm },
+  detail: { fontSize: 14, lineHeight: 19 },
   value: { textAlign: "right", fontVariant: ["tabular-nums"] },
-  none: { paddingHorizontal: Tokens.layout.cardPadding, paddingBottom: Tokens.space.lg },
-  grade: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    paddingHorizontal: Tokens.space.lg,
-    paddingVertical: Tokens.space.md,
-    minHeight: Tokens.layout.minTarget + Tokens.space.lg,
-  },
-  exam: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    paddingHorizontal: Tokens.space.lg,
-    paddingVertical: Tokens.space.md,
-  },
+  exam: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   pressable: { cursor: "pointer" },
   pressed: { opacity: 0.7 },
-  bubble: {
-    width: bubble,
-    height: bubble,
-    borderRadius: Tokens.radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  text: { flex: 1, gap: Tokens.space.xxs },
-  when: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs },
+  text: { flex: 1 },
 });

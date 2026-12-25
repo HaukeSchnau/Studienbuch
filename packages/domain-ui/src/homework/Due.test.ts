@@ -35,4 +35,46 @@ describe("Due", () => {
       label,
     );
   });
+
+  it.each([
+    ["2026-10-28", "heute", undefined, true],
+    ["2026-10-29", "morgen", "morgen", false],
+    ["2026-11-03", "Dienstag", "Dienstag", false],
+    ["2026-11-04", "4. November", "4. November", false],
+    ["2027-01-11", "11. Januar", "11. Januar", false],
+    ["2027-10-27", "27. Oktober 2027", "27. Oktober 2027", false],
+    ["2026-10-27", "seit gestern überfällig", "seit gestern", true],
+    ["2026-10-22", "seit Donnerstag überfällig", "seit Donnerstag", true],
+    ["2026-10-21", "seit 21. Oktober überfällig", "seit 21. Oktober", true],
+  ])(
+    "writes in a row that homework due on %s is due %s, and %s under its heading",
+    (dueOn, alone, headed, pressing) => {
+      const due = date(dueOn);
+
+      expect([
+        Due.brief({ dueOn: due }, today, false),
+        Due.brief({ dueOn: due }, today, true),
+        Due.isPressing(due, today),
+      ]).toEqual([alone, headed, pressing]);
+    },
+  );
+
+  it("adds the lesson's time to what is due today, under its heading too", () => {
+    const homework = { id: "a", dueOn: today, dueAt: (11 * 60 + 40) * 60_000 };
+
+    expect([
+      Due.brief(homework, today, false),
+      Due.brief(homework, today, true),
+      Due.label(homework, today),
+    ]).toEqual(["heute, 11:40", "11:40", "Heute fällig, 11:40"]);
+  });
+
+  it.each([
+    ["2026-10-28", "heute"],
+    ["2026-10-27", "gestern"],
+    ["2026-10-22", "am Donnerstag"],
+    ["2026-10-21", "am 21. Oktober"],
+  ])("writes in a row that homework was done on %s as %s", (doneOn, words) => {
+    expect(Due.doneBrief(date(doneOn), today)).toBe(words);
+  });
 });

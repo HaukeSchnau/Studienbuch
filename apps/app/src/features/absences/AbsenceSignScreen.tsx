@@ -23,6 +23,7 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { FieldPage } from "../../ui/FieldPage.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
@@ -166,6 +167,7 @@ function Signing({
   const running = useRunning(AbsencesState.sign(accountId));
   const drawing = useSignatureDrawing(Absence.strokesRoom(absence));
   const confirm = useConfirm();
+  const haptic = useHaptics();
 
   const back = () => Navigate.back(router, AbsencesRoutes.signatures(absence.id));
 
@@ -198,6 +200,11 @@ function Signing({
     });
 
     if (Exit.isFailure(exit)) onSaving(false);
+    // After the last one, the stamp on the list has it.
+    else if (
+      line.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1
+    )
+      haptic("success");
 
     if (Exit.isFailure(exit) || !navigation.isFocused()) return;
 

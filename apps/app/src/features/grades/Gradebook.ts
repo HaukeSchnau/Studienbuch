@@ -36,6 +36,8 @@ export interface Stored {
   readonly note: string | undefined;
   /** An `Overall` that is the term's Zeugnisnote. */
   readonly endOfTerm: boolean;
+  /** Absent in rows from before grades kept it (`Standing.byTime`). */
+  readonly enteredAt: CivilTime.Instant | undefined;
   /** Absent in rows from before grades kept their scale (`Grade.scaleOf`). */
   readonly scale: GradeRules.Graded | undefined;
   /** This device hasn't sent it yet. */
@@ -49,6 +51,8 @@ export interface Entry extends Stored {
    * grade shows on its own scale and doesn't count in the term's Stand and Schnitt.
    */
   readonly otherScale: GradeRules.Graded | undefined;
+  /** The one that counts ({@link countingOfSeveral}), which its row then says. */
+  readonly counts: boolean;
 }
 
 /** A Kurswahl or a history entry as the device holds it: one term's grade level and courses. */
@@ -124,12 +128,8 @@ export interface TermBook {
   readonly examSubjects: boolean;
 }
 
-const newestFirst: Order.Order<Stored> = Order.flip(
-  Order.combine(
-    Order.mapInput(CivilTime.order, (grade: Stored) => grade.date),
-    Order.mapInput(Order.String, (grade: Stored) => grade.id),
-  ),
-);
+/** The later grade first, as the Stand reads them, so of one day's grades the one that counts leads. */
+const newestFirst: Order.Order<Stored> = Order.flip(Standing.byTime);
 
 /** The share a course's estimate mixes by: the school's for its subject, else the state's. */
 const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course: Course) =>
@@ -137,6 +137,23 @@ const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course:
     onNone: (): GradeRules.Share => ({ ratio: rules.defaultShare, from: "State" }),
     onSome: (subjectId) => GradeRules.share(rules, settings, Subject.Id.make(subjectId), undefined),
   });
+
+/**
+ * The Mitarbeit and the Gesamtnote that count, where the course has several of the kind and the
+ * others don't. None for the Klausuren, which all count, and no Mitarbeit where its `share` is 0.
+ */
+const countingOfSeveral = (
+  counted: ReadonlyArray<Standing.Grade>,
+  { oral }: Standing.Parts,
+  standing: Standing.Result,
+  share: GradeRules.Share,
+): ReadonlyArray<string> =>
+  [
+    ...Option.toArray(Option.filter(oral, () => share.ratio.other > 0)),
+    ...(standing._tag === "Entered" ? [standing.grade] : []),
+  ].flatMap(({ id, kind }) =>
+    counted.filter((each) => each.kind === kind).length > 1 ? [id] : [],
+  );
 
 const byStart = Order.mapInput(CivilTime.order, (term: Tx.Entry<Term.Row>) => term.row.dates.start);
 
@@ -250,7 +267,7 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
       const entries = Arr.sort(
         ofTerm.filter((grade) => grade.courseId === course.id),
         newestFirst,
-      ).map((grade): Entry => {
+      ).map((grade) => {
         const own = Grade.scaleOf(grade, today);
 
         return {
@@ -264,6 +281,20 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
       const counted = entries
         .filter((entry) => entry.otherScale === undefined)
         .map((entry) => Grade.counted(entry.id, entry));
+
+      const parts = Standing.parts(counted);
+
+      const share = Option.map(rules, (each) => shareOf(each, source.settings, course));
+
+      const standing = Option.match(share, {
+        onNone: () => Standing.Result.None(),
+        onSome: (each) => Standing.ofCourse(counted, each),
+      });
+
+      const counting =
+        Option.isSome(today) && Option.isSome(share)
+          ? countingOfSeveral(counted, parts, standing, share.value)
+          : [];
 
       const chosen = enrollment.courseIds.includes(course.id);
 
@@ -290,17 +321,14 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         subject: course.subject,
         mark: course.mark,
         grades: entries.length,
-        entries,
+        entries: entries.map((entry) => ({ ...entry, counts: counting.includes(entry.id) })),
         chosen,
         exams,
         subjectId: course.subjectId,
         examSubject: marked?.examSubject,
         markedSubject: marked?.subject,
-        parts: Standing.parts(counted),
-        standing: Option.match(rules, {
-          onNone: () => Standing.Result.None(),
-          onSome: (each) => Standing.ofCourse(counted, shareOf(each, source.settings, course)),
-        }),
+        parts,
+        standing,
       };
     })
     .sort((a, b) => a.subject.localeCompare(b.subject, "de"));

@@ -5,10 +5,13 @@
  */
 import { Keys } from "@stu/api/Keys";
 import { AccountKey, SpaceKey, Wrapper } from "@stu/e2ee";
+import { SyncEpoch } from "@stu/sync/server";
 import * as ConfigProvider from "effect/ConfigProvider";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -44,10 +47,21 @@ export const backup = Effect.gen(function* () {
 });
 
 /**
- * Puts the last `backup` back in place of every table under a new restore epoch, and starts the
- * server on it, as the restore procedure and `prepare` do (ADR 0021).
+ * Makes the server one no backup was restored on, whatever earlier tests on this database did, so
+ * it takes automatic renewals (`KeyStore.quarantined`).
  */
-export const restore = Effect.gen(function* () {
+export const neverRestored = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`delete from restore_start where epoch <> ${yield* SyncEpoch.current}`;
+});
+
+/**
+ * Puts the last `backup` back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does. `heartbeat` is the last one
+ * the backup holds.
+ */
+export const restoreUntil = Effect.fnUntraced(function* (heartbeat: Option.Option<DateTime.Utc>) {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* publicTables;
 
@@ -61,12 +75,13 @@ export const restore = Effect.gen(function* () {
           `insert into public.${table} overriding system value select * from ${backupSchema}.${table}`,
         );
       }
-
-      yield* sql`update sync_epoch set id = gen_random_uuid()`;
     }),
   );
-  yield* KeyStore.restoreStarted;
+  yield* SyncEpoch.start(heartbeat);
 });
+
+/** `restoreUntil` with a backup that holds no heartbeat. */
+export const restore = restoreUntil(Option.none());
 
 /** The server's receipts under a fixed `AUTH_SECRET`, as every test of the key store needs. */
 export const receipts = Receipts.layer.pipe(
@@ -214,6 +229,18 @@ export const cardFrom = (
     (created) => Keys.Sealed.make(created),
   );
 
+/** A passkey as Better Auth's registration stores it. */
+export const passkeyRow = (account: string, id: string, credentialId: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType",
+        "backedUp", transports, "createdAt", aaguid)
+      values (${id}, 'key', ${account}, ${credentialId}, 0, 'multiDevice', true, 'internal,hybrid',
+        now(), 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4')
+    `,
+  );
+
 /** An account without an address, as a sign-up without one leaves it. */
 export const withoutAddress = (id: string) =>
   Effect.flatMap(
@@ -241,3 +268,50 @@ export const signedIn = (account: string, minutes: number) =>
       id,
     );
   });
+
+/** The ids of the account's sessions. */
+export const sessions = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly id: string }>`
+      select id from auth_session where "userId" = ${account} order by id
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ id }) => id)));
+
+/**
+ * Where each of the account's cards stands, by the code `fill` makes: it `counts` once confirmed,
+ * only `opens` the notebook until then, or is `gone`. `dead` counts the cards the server calls
+ * confirmed that none of the codes opens.
+ */
+export const cardsOf = Effect.fnUntraced(function* (account: string, fills: ReadonlyArray<number>) {
+  const seals = yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+  const { wrappers } = yield* KeyStore.state(account, Option.none());
+  const confirmed = new Set<string>();
+
+  for (const { statement, confirmed: counts } of wrappers) {
+    if (statement.kind === Wrapper.kindByte.code && counts) confirmed.add(statement.id);
+  }
+
+  const opened = new Set<string>();
+
+  const cards = yield* Effect.forEach(
+    fills,
+    Effect.fnUntraced(function* (fill) {
+      for (const { statement, seal } of seals.wrappers) {
+        const key = yield* Effect.option(
+          Wrapper.recover("code", secret(fill, 16), account, statement, seal, seals.records),
+        );
+
+        if (Option.isNone(key)) continue;
+        opened.add(statement.id);
+
+        return confirmed.has(statement.id) ? ("counts" as const) : ("opens" as const);
+      }
+
+      return "gone" as const;
+    }),
+    { concurrency: 1 },
+  );
+
+  return { cards, dead: [...confirmed].filter((id) => !opened.has(id)).length };
+});

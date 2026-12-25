@@ -63,6 +63,12 @@ export const keyWrapper = pgTable(
      * id, bound to that one (`NotebookKeys.reconcile`).
      */
     createdBySession: text("created_by_session"),
+    /**
+     * For a Notfallkarte the student hasn't confirmed yet, the SHA-256 of the login that confirms it
+     * (`KeyStore.confirmCard`). Such a card opens the notebook and counts for nothing. `null` once it
+     * is confirmed, for one from an app that confirms none, and for every other kind.
+     */
+    unconfirmedLogin: text("unconfirmed_login"),
     createdAt: createdAt(),
   },
   (table) => [
@@ -128,16 +134,6 @@ export const keyOperation = pgTable(
   ],
 );
 
-/**
- * Each restore epoch the server started on, and when it first did (`prepare`). For 35 days after a
- * start on a restored backup, automatic renewals wait for a fresh sign-in (`KeyStore.renew`).
- */
-export const restoreStart = pgTable("restore_start", {
-  /** `SyncEpoch.current`. */
-  epoch: text("epoch").primaryKey(),
-  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
-
 /** The accounts a device sent renewals again for since the server started on a restore epoch. */
 export const keyResent = pgTable(
   "key_resent",
@@ -181,8 +177,8 @@ export const retiredCard = pgTable(
 );
 
 /**
- * A new card that will sign in (`CardLogins.signsIn`) and waits for its read-back (`KeyStore.newCard`),
- * checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
+ * A new card that will sign in in place of another (`CardLogins.signsIn`) and waits for its
+ * read-back (`KeyStore.newCard`), checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
  * that made it confirms it, and goes with that session.
  */
 export const pendingCard = pgTable("pending_card", {

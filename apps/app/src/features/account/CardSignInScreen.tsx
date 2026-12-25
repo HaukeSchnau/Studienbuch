@@ -12,7 +12,7 @@ import { Form, Lead, OtherWay, ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /**
- * "Mit Notfallkarte anmelden": the 28 characters sign in to an account without an address and open
+ * "Mit Notfallkarte anmelden": the 28 characters sign in to an account that signed up without an address and open
  * its notebook in one go, on any device, a public computer included. A typo is caught on the
  * device, so it gets its answer offline.
  */

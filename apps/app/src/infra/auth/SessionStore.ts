@@ -40,6 +40,11 @@ export interface Signed {
   readonly demo: boolean;
   /** `Device.PublicComputer` for the account, fixed while the device holds it. */
   readonly publicComputer: boolean;
+  /**
+   * The server deleted the account because Studienbuch ended at its school, and its entries wait
+   * here until the student has saved them (`holdAtSchoolEnd`). It has no `token` then.
+   */
+  readonly schoolEnded: boolean;
 }
 
 export class Service extends Context.Service<
@@ -62,6 +67,13 @@ export class Service extends Context.Service<
      * restart the server says so once more.
      */
     readonly ended: (token: Redacted.Redacted) => Effect.Effect<void>;
+    /**
+     * Holds the account at its school's end, also after a restart, until `forget`: without a
+     * session, and for the one screen that saves its entries. Nothing if the device holds another
+     * account or none. When the keychain refuses, this run holds it already, and a second call
+     * keeps it for the next start.
+     */
+    readonly holdAtSchoolEnd: (accountId: string) => Effect.Effect<void, Keychain.Unavailable>;
     /** Forgets the account, at sign-out, and answers its token for the server to end. */
     readonly forget: Effect.Effect<Option.Option<Redacted.Redacted>, Keychain.Unavailable>;
     /**
@@ -92,11 +104,12 @@ export const layer = Layer.effect(Service)(
 
     const stored = Option.map(
       Option.fromIterable(yield* sessions.all),
-      ({ accountId, token, demo }): Signed => ({
+      ({ accountId, token, demo, schoolEnded }): Signed => ({
         accountId,
-        token: Option.some(token),
+        token: schoolEnded ? Option.none() : Option.some(token),
         demo,
         publicComputer: false,
+        schoolEnded,
       }),
     );
 
@@ -121,7 +134,13 @@ export const layer = Layer.effect(Service)(
 
         yield* SubscriptionRef.set(
           ref,
-          Option.some({ accountId, token: Option.some(token), demo, publicComputer }),
+          Option.some({
+            accountId,
+            token: Option.some(token),
+            demo,
+            publicComputer,
+            schoolEnded: false,
+          }),
         );
       }),
       ended: (gone) =>
@@ -133,6 +152,21 @@ export const layer = Layer.effect(Service)(
               : signed,
           ),
         ),
+      holdAtSchoolEnd: Effect.fn("SessionStore.holdAtSchoolEnd")(function* (accountId: string) {
+        const current = yield* SubscriptionRef.get(ref);
+
+        if (!Option.exists(current, (signed) => signed.accountId === accountId)) return;
+
+        yield* SubscriptionRef.set(
+          ref,
+          Option.map(current, (signed) => ({
+            ...signed,
+            token: Option.none(),
+            schoolEnded: true,
+          })),
+        );
+        yield* sessions.holdAtSchoolEnd(accountId);
+      }),
       forget: Effect.flatMap(SubscriptionRef.get(ref), (current) =>
         Option.match(current, {
           onNone: () => Effect.succeed(Option.none<Redacted.Redacted>()),

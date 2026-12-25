@@ -60,7 +60,7 @@ export const statusStep = Duration.minutes(30);
 
 export interface Options {
   readonly profile: SchoolProfile.SchoolProfile;
-  /** The nightly run, which alone creates courses and offerings. */
+  /** The nightly run, which alone creates and offers the courses students choose. */
   readonly nightly: boolean;
   /** The most requests the run may send, reserved before its first. */
   readonly maximum: number;
@@ -607,7 +607,7 @@ const without = (
  * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
  * published says they are there. A course without a subject, an event or an outing, goes too
  * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
- * snapshot names the courses it knows but offers none, so the kept ones keep their offerings.
+ * snapshot offers none of the courses students choose, so the kept ones keep their offerings.
  */
 const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.ImportResult) => {
   const named = new Set<string>(result.courses.map(({ id }) => id));
@@ -708,12 +708,15 @@ export const startOver = Effect.fn("ImportRun.startOver")(
 
     if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
 
-    // Only the courses stay, so a group the next snapshot can't tell apart keeps its id. A course
-    // publishes only with an offering, which the next nightly run makes afresh.
-    const courses = row.previous === null ? [] : (yield* decodePrevious(row.previous)).courses;
+    // Only the courses and their groups stay, so a group the next snapshot can't tell apart keeps
+    // its id. A course publishes only with an offering, which the next nightly run makes afresh.
+    const { courses, filings } =
+      row.previous === null ? SchoolImport.empty : yield* decodePrevious(row.previous);
 
     const previous =
-      courses.length === 0 ? null : yield* encodePrevious({ ...SchoolImport.empty, courses });
+      courses.length === 0
+        ? null
+        : yield* encodePrevious({ ...SchoolImport.empty, courses, filings });
 
     yield* sql`
       update import_school

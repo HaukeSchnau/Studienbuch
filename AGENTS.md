@@ -16,7 +16,7 @@ Most users are minors. Grades, absences, homework, signatures, photos and the di
 
 ### 3. Three platforms
 
-iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht's card and the week are the app's own `AgendaCard` and `WeekGrid` from `packages/domain-ui`; the other screens are still stand-ins in `apps/web/src/domain-ui/app/`.
+iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. Every screen on it is built from the app's own parts in `packages/domain-ui`, such as `DayWave`, `WeekGrid`, `CourseGrades`, `AbsenceSlip` and `HomeworkLine`, with the demo data in `apps/web/src/features/marketing/Demo.ts`.
 
 ### 4. Long-term maintainability
 
@@ -88,7 +88,7 @@ The domain. UI copy is German, code is English:
 The most common defect is a change that works where you tested it and is missing everywhere else. Before calling work done, walk this list and say which entries applied:
 
 - **Platforms.** iOS, Android and the web app under `/app`. A native-only API needs a web answer, and the reverse.
-- **Apps.** The Expo app, the landing page (its stand-ins mirror app screens) and the operator console.
+- **Apps.** The Expo app, the landing page (its phones show app screens with demo data) and the operator console.
 - **Offline.** The change works offline, survives a restart and converges after reconnecting. A refusal shows with its reason.
 - **Two devices.** The same student on two devices, or `?device=a` and `?device=b` side by side, ends in the same state.
 - **Table class.** Readable tables (school data, `Enrollment`) and encrypted tables (notebook content) take different write paths. A mutator writes one class only.
@@ -118,7 +118,7 @@ An empty database is a bad test.
 
 - The demo school: `prepare` seeds it deterministically when `STUDIENBUCH_DEMO_SCHOOL=seed`, with personas: three students, and later a teacher and a parent. The first `prepare` of a school week or term, and one whose seed writes a persona otherwise, resets that persona's notebook, testers' changes included. On dev instances and previews, the welcome and sign-in screens show "Anmelden als Lena" and "Anmelden als Tom", which sign in without a password. The server decides: the app shows them when `System.info` names a development or preview server, and `Demo.signIn` refuses on every other. On beta the personas sign in with the demo password only.
 - The import is measured on invented schools. Real WebUntis data stays out of the tree. `vp run import:eval` in `apps/server` measures an import against a corpus; by default it uses TinySchool, an invented school in the tree. `--corpus synthetic` measures the synthetic school, generated from the aggregates in `src/import/synthetic/calibration.json`, the realistic data agents work on (D112). CI's `import-eval-synthetic` step gates every pull request and every push to main against `baseline.json`. A change that moves a number updates `baseline.json` in the same commit (`--corpus synthetic --against baseline --json src/import/evaluation/baseline.json`).
-- E2E tests (`apps/e2e`, [docs/internals/e2e.md](docs/internals/e2e.md)) create their own school per run with the `Dev` RPCs, so they run against any preview or dev instance without a reset. Beta answers no `Dev` RPC, so they don't run there.
+- E2E tests (`apps/e2e`, [docs/internals/e2e.md](docs/internals/e2e.md)) create their own school per run with the `Dev` RPCs, so they run against any preview or dev instance without a reset. CI's `e2e` step needs neither: `apps/e2e/test-release.sh <bundle>` starts the release bundle with a database of its own. Beta answers no `Dev` RPC, so they don't run there.
 
 ## Verifying
 
@@ -139,7 +139,7 @@ Agents work through pull requests ([ADR 0008](docs/adr/0008-agents-work-through-
 - Work in your own jj workspace. Pull `main` with `jj-pull main` before you start and again during long tasks. Your brief names the files you own; when parallel packages run, ownership is exclusive.
 - Commit with conventional titles in plain language: `fix(app): a refused homework entry keeps its reason`. The body says the problem in a sentence or two, then how you fixed it.
 - Push a bookmark to Gitea (`origin`, git.schnau.dev) and open the PR there with `tea`. GitHub is a mirror for outside contributors.
-- A PR that changes what a user sees links its preview and shows before and after screenshots. At most six previews run. When they are all taken, `preview` passes as skipped with the PRs that hold them, and the PR can merge without one; to get one, rerun `preview` once one of them closes (`calder rerun`). A PR that changes no file the bundle or the stack in `deploy/` reads, such as docs, tests or agent files only, gets no preview.
+- A PR that changes what a user sees links its preview and shows before and after screenshots. At most six previews run. When they are all taken, `preview` passes as skipped with the PRs that hold them, and the PR can merge without one, since `e2e` doesn't need it; to get one, rerun `preview` once one of them closes (`calder rerun`). A PR that changes no file the bundle or the stack in `deploy/` reads, such as docs, tests or agent files only, gets no preview.
 - A new or redesigned screen starts from its counterpart in the legacy Flutter app or the old web (`legacy-2026-10`), and its PR shows the two side by side. Departing from the legacy look needs Hauke's OK on that comparison first.
 - The orchestrator merges once checks pass and the preview looks right. Hauke can open any preview and never has to review code.
 - The catalog in `package.json` (`workspaces.catalog`) is append-only while packages run in parallel: add entries only for dependencies you introduce, and their reasons in [docs/internals/dependencies.md](docs/internals/dependencies.md). Regenerate `bun.lock` with `bun install` after a rebase, never merge it by hand.

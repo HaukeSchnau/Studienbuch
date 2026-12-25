@@ -1,10 +1,12 @@
 /**
  * docs/product/scenarios/sign-in-with-the-notfallkarte.md: "One entry signs in and unlocks", "Only
- * the read-back replaces", "A replaced card is refused", "Other devices are signed out" and "The
- * device's key arrives". Each device is a browser context of its own.
+ * the read-back replaces", "A replaced card is refused", "Other devices are signed out", "The
+ * device's key arrives" and "A busy server is waited out". Each device is a browser context of its
+ * own.
  */
 import { type BrowserContext, expect } from "playwright/test";
 import { Device } from "../device/Device.ts";
+import { Waits } from "../device/Waits.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
 
@@ -27,6 +29,33 @@ RunSchool.test(
     await context.close();
   },
 );
+
+// A server that waits for its disk gives up on calls, as srv-2 did on 25.12.2026. The app asks again
+// by itself, then says so, and never that the notebook is locked, which nobody knows yet. The state
+// comes first after the card, and the seal it opens takes the locks a hung write holds.
+for (const call of ["Keys.state", "Keys.fetchSeals"]) {
+  RunSchool.test(
+    `a card opens the notebook once a busy server has time for ${call}`,
+    async ({ page: a, browser, baseURL, locale, timezoneId, school }) => {
+      const card = await Student.signUp(a, school.code, "Nele");
+      const context = await browser.newContext({ baseURL, locale, timezoneId });
+      const b = await context.newPage();
+      const hasTime = await Device.busy(b, call);
+
+      await Student.typeCard(b, card);
+      await expect(b.getByText("Dein Notizbuch wird geöffnet.")).toBeVisible();
+      const again = b.getByRole("button", { name: "Noch einmal versuchen" });
+      await expect(again).toBeVisible({ timeout: Waits.patience });
+      await expect(b.getByText("Unser Server hat gerade sehr viel zu tun")).toBeVisible();
+      await expect(b.getByText("Dein Notizbuch ist gesperrt")).toBeHidden();
+
+      hasTime();
+      await again.click();
+      await expect(b.getByRole("heading", { name: "Moin, Nele!" })).toBeVisible();
+      await context.close();
+    },
+  );
+}
 
 RunSchool.test(
   "a new card replaces the old one only once the student typed it back",

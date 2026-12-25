@@ -4,6 +4,7 @@
  * authenticator, so the app offers the card, as it does on a public computer.
  */
 import { expect, type Page } from "playwright/test";
+import { Mailbox } from "./Mailbox.ts";
 
 export * as Student from "./Student.ts";
 
@@ -51,6 +52,37 @@ export const cardSaved = async (page: Page) => {
 export const confirmCard = async (page: Page, card: Card) => {
   await cardSaved(page);
   await readBack(page, card);
+};
+
+/**
+ * A configured student who signed up with `email` and `password`, with a Notfallkarte that opens the
+ * notebook and signs in nowhere (D60). Answers the card.
+ */
+export const signUpByEmail = async (
+  page: Page,
+  code: string,
+  name: string,
+  { email, password }: { readonly email: string; readonly password: string },
+): Promise<Card> => {
+  await page.goto("/app/");
+  await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("link", { name: "Lieber mit E-Mail-Adresse" }).click();
+  await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
+  await page.getByLabel("Passwort", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Konto erstellen" }).click();
+  await expect(page.getByText("Schau in dein Postfach")).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Code aus der E-Mail" })
+    .fill(await Mailbox.codeFor(email));
+  await page.getByRole("button", { name: "Bestätigen" }).click();
+  await page.getByRole("button", { name: "Später" }).click();
+  await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
+  const card = await shownCard(page);
+  await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
+  await firstStart(page, name);
+
+  return card;
 };
 
 /** Types `typed` under "Einmal abtippen" and presses "Prüfen". */

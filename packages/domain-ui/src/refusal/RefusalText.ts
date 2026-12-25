@@ -59,6 +59,12 @@ const sentences = {
   // The device decides this itself for an old change whose record the server deleted after 90 days.
   "SyncClient.OutcomeUnknown":
     "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
+  // The server took no upload of a photo, so the device refuses its command itself.
+  "SyncClient.BlobQuotaFull":
+    "Dein Speicherplatz für Fotos ist voll. Lösch Fotos, die du nicht mehr brauchst, und versuch es in ein paar Wochen noch einmal.",
+  // The device lacks the photo of its own command, which is a bug.
+  "SyncClient.BlobLost":
+    "Das Foto ist nicht mehr auf diesem Gerät. Das ist ein Fehler in der App. Mach das Foto noch einmal.",
   // After the device wiped itself; the server never sends it yet.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde aus deinem Konto entfernt. Seine Daten wurden gelöscht.",
@@ -77,7 +83,15 @@ const retired = {
     "Dieser Kurs ist nicht mehr in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
 };
 
-const byTag: ReadonlyMap<string, string> = new Map(Object.entries({ ...retired, ...sentences }));
+// No command ends with it: this device's own database failed, as when its storage is full.
+const device = {
+  SqlError:
+    "Dieses Gerät konnte die Änderung nicht speichern. Vielleicht ist sein Speicher voll. Schaff Platz und versuch es noch einmal.",
+};
+
+const byTag: ReadonlyMap<string, string> = new Map(
+  Object.entries({ ...retired, ...device, ...sentences }),
+);
 
 /** The sentence for a refusal's tag. */
 export const sentence = (reason: { readonly _tag: string }): string =>

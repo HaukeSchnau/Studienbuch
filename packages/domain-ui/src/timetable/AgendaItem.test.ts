@@ -197,6 +197,8 @@ describe("AgendaItem", () => {
       word({ status: "Added", change: changed("Other", {}).change }),
       word(changed("Other", {}, "Exkursion")),
       word(changed("Other", {})),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }) }),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }, "EVA") }),
     ]).toEqual([
       "- / -",
       "- / Entfall",
@@ -209,6 +211,8 @@ describe("AgendaItem", () => {
       "Extra / -",
       "Exkursion / -",
       "Geändert / -",
+      "Vertretung offen / -",
+      "EVA / -",
     ]);
   });
 
@@ -374,11 +378,11 @@ describe("AgendaItem", () => {
       { title: "Stand: heute, 07:40", hint: "Neuere Vertretungen fehlen vielleicht." },
       {
         title: "Stand: gestern, 15:05",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
       {
         title: "Stand: Fr, 13.11., 06:30",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
     ]);
   });

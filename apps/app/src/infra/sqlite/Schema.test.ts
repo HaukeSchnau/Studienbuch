@@ -119,6 +119,7 @@ const released = {
     note: "text",
     endOfTerm: "boolean",
     scale: "text",
+    enteredAt: "text",
   },
   ExamSubjects: {
     p1: "text",
@@ -139,6 +140,8 @@ const released = {
     parentSignature: "json",
     teacherSignatures: "json",
     classTeacherSignature: "json",
+    exams: "json",
+    partDays: "json",
   },
 } satisfies Record<string, Record<string, DeviceSchema.Kind>>;
 

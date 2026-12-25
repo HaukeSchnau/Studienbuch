@@ -52,7 +52,7 @@ in
 
   services.garage = {
     enable = true;
-    package = pkgs.garage_2;
+    package = toolchain.garage;
     s3Address = "127.0.0.1:${toString (block + 3)}";
     adminAddress = "127.0.0.1:${toString (block + 4)}";
     buckets = [ bucket ];
@@ -79,7 +79,6 @@ in
     S3_REGION = config.services.garage.region;
     S3_BUCKET = bucket;
     S3_PREFIX = "";
-    S3_FORCE_PATH_STYLE = "true";
     S3_ACCESS_KEY_ID = key.id;
     S3_SECRET_ACCESS_KEY = key.secret;
     MAIL_URL = "capture:";

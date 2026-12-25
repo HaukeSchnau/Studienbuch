@@ -25,10 +25,15 @@ export interface Account {
   readonly password: string;
   readonly confirmed: boolean;
   readonly passkeys: ReadonlyArray<string>;
+  /** Its Notfallkarte signs in, as for an account that signed up without an address. */
+  readonly card?: boolean;
 }
 
 /** Where the connection drops: before the server gets the request, or after it did the work. */
 export type Loss = "before" | "after";
+
+/** What the server keeps as the address of an account without one. */
+export const noAddress = "konto@konto.placeholder.invalid";
 
 /** The mailed code, for confirming an address and for a reset. */
 export const code = "123456";
@@ -37,6 +42,7 @@ const Body = Schema.Struct({
   email: Schema.optional(Schema.String),
   password: Schema.optional(Schema.String),
   otp: Schema.optional(Schema.String),
+  newEmail: Schema.optional(Schema.String),
   response: Schema.optional(Schema.Struct({ id: Schema.String })),
 });
 
@@ -91,8 +97,78 @@ export const make = Effect.fn("AuthServerTesting.make")(function* (
   const answer = Effect.fn("AuthServerTesting.answer")(function* (
     route: string,
     body: typeof Body.Type,
+    bearer: string | undefined,
   ) {
+    const caller = yield* find((account) => bearer === `Bearer token-${account.id}`);
+
     switch (route) {
+      case "GET /get-session":
+        return Response.json(
+          Option.getOrNull(Option.map(caller, ({ email }) => ({ user: { email } }))),
+        );
+
+      case "GET /list-accounts":
+        return Option.match(caller, {
+          onNone: () => refused(401, "UNAUTHORIZED"),
+          onSome: ({ password, card = false }) =>
+            Response.json([
+              ...(password === "" ? [] : [{ providerId: "credential" }]),
+              ...(card ? [{ providerId: "recovery-code" }] : []),
+            ]),
+        });
+
+      case "GET /passkey/list-user-passkeys":
+        return Option.match(caller, {
+          onNone: () => refused(401, "UNAUTHORIZED"),
+          onSome: ({ passkeys }) => Response.json(passkeys.map((id) => ({ id }))),
+        });
+
+      case "POST /email-otp/request-email-change":
+        if (Option.isNone(caller)) return refused(401, "UNAUTHORIZED");
+
+        if (caller.value.email === body.newEmail) return refused(400, Accounts.sameAddress);
+
+        yield* Ref.update(mailed, (count) => count + 1);
+
+        return Response.json({ success: true });
+
+      // As `AccountAddress` answers: the address the account has already needs no code, and only an
+      // account without a password sets one.
+      case "POST /email-otp/change-email": {
+        if (Option.isNone(caller)) return refused(401, "UNAUTHORIZED");
+
+        const { id, email, password } = caller.value;
+
+        if (email === body.newEmail) return Response.json({ success: true });
+
+        if (password === "" && body.password === undefined)
+          return refused(400, "PASSWORD_REQUIRED");
+
+        if (!(yield* takeCode(body.otp))) return refused(400, "INVALID_OTP");
+
+        yield* change(id, (account) => ({
+          ...account,
+          email: body.newEmail ?? "",
+          password: password === "" ? (body.password ?? "") : password,
+        }));
+
+        return Response.json({ success: true });
+      }
+
+      case "POST /address/remove": {
+        if (Option.isNone(caller)) return refused(401, "UNAUTHORIZED");
+
+        const { id, email, card = false, passkeys } = caller.value;
+
+        if (email !== body.email) return Response.json({ success: true });
+
+        if (!card && passkeys.length === 0) return refused(400, Accounts.lastWayIn);
+
+        yield* change(id, (account) => ({ ...account, email: noAddress, password: "" }));
+
+        return Response.json({ success: true });
+      }
+
       case "POST /sign-up/email":
       case "POST /sign-out":
         return Response.json({ status: true });
@@ -202,7 +278,11 @@ export const make = Effect.fn("AuthServerTesting.make")(function* (
         () => ({}),
       );
 
-      const response = yield* answer(`${request.method} ${path}`, body);
+      const response = yield* answer(
+        `${request.method} ${path}`,
+        body,
+        request.headers["authorization"],
+      );
 
       if (Option.contains(loss, "after")) return yield* dropped;
 

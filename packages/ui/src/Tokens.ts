@@ -12,12 +12,21 @@ const light = {
   inkSoft: "#5B6B80",
   // Decoration only, never the only cue.
   hairline: "#E4E8EE",
+  // Between the rows of a list that stands on the canvas.
+  rule: "#DCE7DA",
+  // The one chosen on a switch, over its `track`.
+  thumb: "#FFFFFF",
   // Light cards separate from the canvas by their shadow, dark cards by this border.
   cardEdge: "transparent",
   // Text green for text, icons and filled buttons. The brand green fails 4.5:1 with white (D50).
   accent: "#097D00",
   onAccent: "#FFFFFF",
   accentTint: "#EEF5ED",
+  // Our own tab bar, the pill behind its chosen glyph, and the paler one behind a chosen name in the
+  // wide web page's sidebar, where the name stands on it.
+  tabBar: "#E6F0E3",
+  tabPill: "#C5E3BE",
+  railPill: "#E0F1DC",
   // Button blue for links and secondary buttons (D50), a shade under legacy's #2A6FC7 so a link
   // reads 4.5:1 on the warning tint of a banner too.
   action: "#2869C0",
@@ -35,6 +44,19 @@ const light = {
   note: "#FFE27A",
   noteInk: "#203755",
   noteFold: "#E9C649",
+  // A sheet of paper, such as an absence's slip: its lines, what is written on it, and the green of
+  // its stamp and button. It stays light in the dark scheme, as paper on a dark desk.
+  paper: "#FFFFFF",
+  paperRule: "#DCE6F4",
+  paperInk: "#203755",
+  paperSoft: "#56667C",
+  paperAccent: "#097D00",
+  // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
+  // A missed exam has the mark, with white on it.
+  examMark: "#C4303A",
+  schoolDay: "#D5E3D2",
+  dayMissed: "#3B7FD9",
+  dayOpen: "#FFC531",
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
@@ -46,18 +68,18 @@ const light = {
   heroUnderline: "#CFE3FF",
   // Under the choices of a switch, such as the week's day buttons.
   track: "#DDE9DB",
-  // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
+  // Homework's blue: the panel and its page. White text on it reads 4.7:1.
   panel: "#3674C7",
-  panelCard: "#203755",
-  panelTitle: "#3CC233",
-  // A due date that has passed, on a panel card.
-  panelDue: "#FF9C9C",
-  // The subject's name and quieter words on a panel card.
-  panelSoft: "#C9D6E8",
-  // The darker wave across the panel, legacy's AufgabenClipper (the panel under 10 % black). It
-  // reaches the panel's bottom, so it is also the colour below it.
-  panelFold: "#3168B3",
-  // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
+  // The band below a homework that is swiped, with "Erledigt" in white.
+  panelBand: "#2A5EA5",
+  // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
+  panelMark: "#FFE27A",
+  // A sheet and the fields to write in on it.
+  sheet: "#FFFFFF",
+  sheetField: "#EEF5ED",
+  // The one chosen of a sheet's choices, with white text.
+  chosen: "#3674C7",
+  // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
   // The picture across days without school: the sky, two hills under snow or in summer, and the firs.
@@ -92,10 +114,15 @@ const dark = {
   ink: "#E7ECF2",
   inkSoft: "#A6AFBB",
   hairline: "#2C333D",
+  rule: "#22332A",
+  thumb: "#33473B",
   cardEdge: "#2C333D",
   accent: "#65C55B",
   onAccent: "#06210A",
   accentTint: "#15291A",
+  tabBar: "#17221C",
+  tabPill: "#2F5237",
+  railPill: "#24402A",
   action: "#77ADF5",
   onAction: "#0B1B33",
   actionTint: "#132238",
@@ -108,6 +135,15 @@ const dark = {
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
+  paper: "#E3E9F0",
+  paperRule: "#C6D2E2",
+  paperInk: "#203755",
+  paperSoft: "#4F5E73",
+  paperAccent: "#076B00",
+  examMark: "#C4303A",
+  schoolDay: "#26392E",
+  dayMissed: "#5B9AED",
+  dayOpen: "#FFC531",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",
@@ -115,11 +151,11 @@ const dark = {
   heroUnderline: "#A9CBFA",
   track: "#1C2C23",
   panel: "#1B3A63",
-  panelCard: "#0E1B2D",
-  panelTitle: "#65C55B",
-  panelDue: "#FF9C9C",
-  panelSoft: "#A9B9CF",
-  panelFold: "#163051",
+  panelBand: "#2C5690",
+  panelMark: "#FFE27A",
+  sheet: "#18221F",
+  sheetField: "#22303A",
+  chosen: "#3674C7",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",
@@ -145,21 +181,6 @@ export const highContrast = {
   light: { accent: "#066201", inkSoft: "#3E4C5E", action: "#1F5AA8", hairline: "#9AA6B4" },
   dark: { accent: "#8BDE80", inkSoft: "#CBD3DD", action: "#A4C8FA" },
 } as const satisfies Record<Scheme, Partial<Palette>>;
-
-// Android's tab bar: a static scheme, never Material You (D48). Hand-picked
-// approximations of an M3 static scheme from `accent`.
-export const androidChrome = {
-  light: {
-    container: "#EDF2EA",
-    indicator: "#D5E8CD",
-    onIndicator: "#102010",
-  },
-  dark: {
-    container: "#18201A",
-    indicator: "#3B4B37",
-    onIndicator: "#D5E8CD",
-  },
-} as const;
 
 // Course colours, chosen by subject (D49). `fill` carries white labels at 6:1 or more in both schemes;
 // `tint` and `text` are for list rows and badges; `cell` and `onCell` for a lesson in the week that
@@ -331,6 +352,8 @@ export const layout = {
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
   wideBreakpoint: 768,
+  // From here on the web's tabs show their names beside the icons (useArrangement).
+  sidebarBreakpoint: 1100,
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,

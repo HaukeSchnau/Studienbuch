@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
 import { Deletion } from "../account/Deletion.ts";
+import { S3Bucket } from "../infra/blobs/S3Bucket.ts";
 import type { Schools } from "../school/Schools.ts";
 import { Sync as ServerSync } from "../sync/Sync.ts";
 import { DemoAccounts } from "./DemoAccounts.ts";
@@ -228,8 +229,15 @@ interface Missed {
   readonly weekday: number;
   readonly length?: number;
   readonly reason: string;
-  /** Excused: a parent signed two days after it, and each course's teacher the day after that. */
-  readonly signed?: true;
+  /**
+   * Who signed: a parent two days after it, and the day after that each course's teacher, or only the
+   * first course's.
+   */
+  readonly signed?: "all" | "first";
+  /** The Klausuren it missed, none sorted out yet. */
+  readonly exams?: Arr.NonEmptyReadonlyArray<{ readonly courseId: string; readonly on: number }>;
+  /** The days on which the persona was at another lesson. */
+  readonly inPart?: Arr.NonEmptyReadonlyArray<number>;
   /** Sorted by course, as `absence.record` keeps them. */
   readonly courses: Arr.NonEmptyReadonlyArray<{
     readonly courseId: string;
@@ -269,12 +277,26 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
       weekday: 4,
       length: 2,
       reason: "krank",
-      signed: true,
+      signed: "all",
+      exams: [{ courseId: "ma-1", on: 1 }],
+      inPart: [1],
       courses: [
         { courseId: "bi-1", on: [0] },
         { courseId: "ge-1", on: [0] },
         { courseId: "ku-1", on: [1] },
         { courseId: "ma-1", on: [1] },
+      ],
+    },
+    {
+      weeksAgo: 3,
+      weekday: 1,
+      reason: "krank",
+      signed: "first",
+      inPart: [0],
+      courses: [
+        { courseId: "bi-1", on: [0] },
+        { courseId: "de-1", on: [0] },
+        { courseId: "ma-1", on: [0] },
       ],
     },
   ],
@@ -283,6 +305,7 @@ const absences: Readonly<Record<Demo.Persona, ReadonlyArray<Missed>>> = {
       weeksAgo: 1,
       weekday: 3,
       reason: "Arzttermin",
+      inPart: [0],
       courses: [
         { courseId: "de-1", on: [0] },
         { courseId: "ma-1", on: [0] },
@@ -575,7 +598,27 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
           })),
         };
 
-        if (absence.signed === true) {
+        if (absence.exams !== undefined) {
+          fields.exams = yield* Effect.forEach(
+            absence.exams,
+            ({ courseId, on }) =>
+              Effect.map(encodeDate(CivilTime.addDays(first, on)), (date) => ({
+                courseId,
+                date,
+                kind: "Klausur",
+                settled: false,
+              })),
+            { concurrency: 1 },
+          );
+        }
+
+        if (absence.inPart !== undefined) {
+          fields.partDays = Arr.map(absence.inPart, (on) =>
+            CivilTime.format(CivilTime.addDays(first, on)),
+          );
+        }
+
+        if (absence.signed !== undefined) {
           const parent = yield* entryId(notebook, `${place}-parent`);
 
           fields.parentSignature = {
@@ -587,7 +630,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
           const signedOn = yield* encodeDate(CivilTime.addDays(last, 3));
 
           const teachers = yield* Effect.forEach(
-            absence.courses,
+            absence.signed === "all" ? absence.courses : [absence.courses[0]],
             ({ courseId }, at) =>
               Effect.map(
                 entryId(notebook, `${place}-${courseId}`),
@@ -891,5 +934,5 @@ export const follow = Effect.fn("DemoNotebooks.follow")(function* (
  */
 export const layer = Push.layer(Studienbuch.schema.contract).pipe(
   Layer.provideMerge(SyncServer.writers(Studienbuch.schema)),
-  Layer.provide(Layer.merge(ServerSync.accountKeys, Deletion.accounts)),
+  Layer.provide(Layer.mergeAll(ServerSync.accountKeys, Deletion.accounts, S3Bucket.layer)),
 );

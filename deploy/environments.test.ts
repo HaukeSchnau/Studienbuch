@@ -24,6 +24,17 @@ describe("Environments.of", () => {
     }
   });
 
+  it("lets production's old and new iOS app use its passkeys, and beta's only the new one", () => {
+    const ios = (stage: string) =>
+      Option.getOrThrow(Option.getOrThrow(Environments.of(stage)).nativeApps).ios;
+
+    assert.deepStrictEqual(ios("beta"), ["2243J9RD68.dev.schnau.studienbuch"]);
+    assert.deepStrictEqual(ios("prod"), [
+      "2243J9RD68.de.haukeschnau.classMate",
+      "2243J9RD68.dev.schnau.studienbuch",
+    ]);
+  });
+
   it("lets a seventh preview wait for one of six running previews, but redeploys a running one", () => {
     const stages = ["beta", "pr-3", "pr-4", "pr-5", "pr-6", "pr-7", "pr-9"];
 

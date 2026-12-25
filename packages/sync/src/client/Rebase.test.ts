@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Protocol } from "../protocol/Protocol.ts";
+import { Refusal } from "../protocol/Refusal.ts";
 import { Statements } from "../testing/Statements.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
@@ -54,6 +55,7 @@ const forgotten = (
   writes,
   failure: null,
   sealed: null,
+  refused: null,
 });
 
 const note = (id: string) => ({ notebook: "nb-lena", id });
@@ -213,6 +215,29 @@ describe("Rebase.replay", () => {
           }).pipe(Effect.provide(Devices.database(driver)), Effect.scoped),
         { concurrency: 1, discard: true },
       ),
+  );
+
+  it.effect("a command refused for its photo stays refused on a build that lacks its mutator", () =>
+    Effect.forEach(
+      Object.entries(newer),
+      ([name, command]) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const lost: Refusal.Reason = { _tag: Refusal.BlobLost.make()._tag };
+          yield* pulled;
+          yield* Outbox.start("client-a");
+          yield* Outbox.append([{ ...command, writes: drafted, refused: lost }]);
+          yield* Rebase.replay(Notes.schema, Devices.actor);
+
+          const [waiting] = yield* Outbox.pending;
+          expect([waiting?.writes, waiting?.failure?._tag], name).toEqual([[], lost._tag]);
+          expect(
+            yield* sql`select data from sync_row_view where space = 'nb-lena' and id = 'n1'`,
+            name,
+          ).toEqual([{ data: `{"title":"Mathe"}` }]);
+        }).pipe(Effect.provide(Devices.database("sqlite-node")), Effect.scoped),
+      { concurrency: 1, discard: true },
+    ),
   );
 
   it.effect(

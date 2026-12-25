@@ -304,6 +304,8 @@ export const lines = (report: Report): ReadonlyArray<string> => {
             ? "never used"
             : `last used ${DateTime.formatIso(ways.card.lastUsed)}`,
           `staged ${keys.staged.length}`,
+          // Nobody may have such a card's code, so it's no way back an operator can count on.
+          `unconfirmed ${keys.wrappers.filter(({ confirmed }) => !confirmed).length}`,
         ].join("  "),
     generation === undefined
       ? "keys      none"

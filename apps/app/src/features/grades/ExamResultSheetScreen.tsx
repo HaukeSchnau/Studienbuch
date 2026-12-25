@@ -1,8 +1,11 @@
-import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { Abitur } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { ExamResultForm } from "@stu/domain-ui/grade/ExamResultForm";
+import { FormProblem } from "@stu/domain-ui/refusal/FormProblem";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Button } from "@stu/ui/Button";
+import { Tokens } from "@stu/ui/Tokens";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -10,21 +13,27 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
-import { locked, Notice } from "../../ui/Notice.tsx";
+import { locked } from "../../ui/Notice.tsx";
+import { SheetNotice } from "../../ui/SheetNotice.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
+import { useExamPoints } from "./useExamPoints.ts";
 
 const heading = "Prüfungsergebnis";
 
 /**
  * The sheet that enters the Abitur exam result of one Prüfungsfach in Jahrgang 13, or removes it.
- * A press on the points saves at once and closes the sheet.
+ * The dial turns to the points, and the button saves them.
  */
 export function ExamResultSheetScreen() {
   const { subjectId } = useLocalSearchParams<{ subjectId: string }>();
@@ -43,11 +52,9 @@ function AccountSheet({
   readonly subjectId: string;
 }) {
   const router = useRouter();
-  const navigation = useNavigation();
   const status = useAtomValue(GradesState.screen(accountId));
-  const [entered, reset] = useAtom(GradesState.enterExamResult(accountId));
+  const reset = useAtomSet(GradesState.enterExamResult(accountId));
   const running = useRunning(GradesState.enterExamResult(accountId));
-  const enter = useAtomSet(GradesState.enterExamResult(accountId), { mode: "promiseExit" });
 
   const close = () => {
     // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
@@ -56,12 +63,18 @@ function AccountSheet({
     Navigate.back(router, GradesRoutes.tab);
   };
 
+  const wayOut = (content: ReactNode) => (
+    <Sheet
+      label={heading}
+      onClose={close}
+      footer={<Button block large label="Schließen" onPress={close} />}
+    >
+      {content}
+    </Sheet>
+  );
+
   if (Option.exists(status, (current) => current.locked)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice {...locked("Deine Noten")} action={<Close onPress={close} />} />
-      </Sheet>
-    );
+    return wayOut(<SheetNotice {...locked("Deine Noten")} />);
   }
 
   const reading = Option.flatMap(status, (current) =>
@@ -69,13 +82,7 @@ function AccountSheet({
   );
 
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
-  if (Option.isNone(status) || Option.isNone(reading)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Close onPress={close} />
-      </Sheet>
-    );
-  }
+  if (Option.isNone(status) || Option.isNone(reading)) return wayOut(null);
 
   const books = Gradebook.terms(reading.value);
 
@@ -86,56 +93,136 @@ function AccountSheet({
   );
 
   if (Option.isNone(exam)) {
-    return (
-      <Sheet label={heading} onClose={close}>
-        <Notice
-          title="Hier lässt sich kein Prüfungsergebnis eintragen"
-          text="Das Fach ist keins deiner fünf Prüfungsfächer, oder du bist noch nicht im 13. Jahrgang."
-          action={<Close onPress={close} />}
-        />
-      </Sheet>
+    return wayOut(
+      <SheetNotice
+        title="Hier lässt sich kein Prüfungsergebnis eintragen"
+        text="Das Fach ist keins deiner fünf Prüfungsfächer, oder du bist noch nicht im 13. Jahrgang."
+      />,
     );
   }
 
   const { notebook, courses } = reading.value;
-  const name = Gradebook.subjectName(courses, subjectId);
 
-  const problem = AsyncResult.error(entered).pipe(
+  return (
+    <Result
+      accountId={accountId}
+      notebook={notebook}
+      name={Gradebook.subjectName(courses, subjectId) ?? "Prüfungsfach"}
+      exam={exam.value}
+      onClosed={close}
+    />
+  );
+}
+
+/** The sheet's form, once the exam is there. */
+function Result({
+  accountId,
+  notebook,
+  name,
+  exam,
+  onClosed,
+}: {
+  readonly accountId: string;
+  readonly notebook: GradesState.Reading["notebook"];
+  readonly name: string;
+  readonly exam: Abitur.Exam;
+  readonly onClosed: () => void;
+}) {
+  const navigation = useNavigation();
+  const haptic = useHaptics();
+  const action = GradesState.enterExamResult(accountId);
+  const saved = useAtomValue(action);
+  const clearSaved = useClearRefusal(action);
+  const running = useRunning(action);
+  const enter = useAtomSet(action, { mode: "promiseExit" });
+
+  const entered = exam.estimated
+    ? null
+    : Option.getOrNull(Option.map(exam.points, BigDecimal.toNumberUnsafe));
+
+  const { points, turn, shakes, shake, hold, release, closing, close, ...sheet } =
+    useExamPoints(entered);
+
+  // Gone while a save runs, so one that fails again shows and reads its problem anew.
+  const problem = AsyncResult.error(saved).pipe(
+    Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(GradesState.Unsaved)),
     Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.orElse(() =>
+      points === null && shakes > 0 ? Option.some("Dreh noch auf deine Punkte.") : Option.none(),
+    ),
   );
 
-  const submit = async (points: number | null) => {
-    const exit = await enter({ notebook, subjectId, points });
+  const submit = async (to: number | null) => {
+    // A second press while the first runs would save again.
+    if (running() || closing) return;
+
+    hold();
+
+    const exit = await enter({ notebook, subjectId: exam.subject, points: to });
+
+    if (!Exit.isSuccess(exit)) {
+      release();
+
+      return;
+    }
 
     // A press that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (Exit.isSuccess(exit) && navigation.isFocused()) close();
+    if (!navigation.isFocused()) return;
+
+    haptic("success");
+    close();
   };
 
   return (
-    <Sheet label={heading} onClose={close}>
+    <Sheet
+      label={heading}
+      onClose={onClosed}
+      closing={closing}
+      footer={
+        <View style={styles.foot}>
+          {Option.match(problem, {
+            onNone: () => null,
+            onSome: (sentence) => <FormProblem problem={sentence} />,
+          })}
+          <Button
+            block
+            large
+            label={sheet.entered ? "Speichern" : "Eintragen"}
+            onPress={() => {
+              if (points !== null) {
+                void submit(points);
+
+                return;
+              }
+
+              haptic("firm");
+              shake();
+            }}
+          />
+        </View>
+      }
+    >
       <ExamResultForm
-        about={`${name ?? "Prüfungsfach"} (${GradeText.examSubject(exam.value.examSubject)})`}
-        entered={
-          exam.value.estimated
-            ? null
-            : Option.getOrNull(Option.map(exam.value.points, BigDecimal.toNumberUnsafe))
-        }
-        estimate={Option.map(exam.value.points, (points) => `≈ ${GradeText.decimal(points)}`)}
-        problem={Option.getOrUndefined(problem)}
-        // A second press while the first runs would save again.
-        onPick={(points) => {
-          if (!running()) void submit(points);
+        about={`${name} (${GradeText.examSubject(exam.examSubject)})`}
+        points={points}
+        onChange={(to) => {
+          if (running() || closing) return;
+
+          // What the last save was refused for may no longer hold.
+          clearSaved();
+
+          turn(to);
         }}
-        onRemove={() => {
-          if (!running()) void submit(null);
-        }}
-        onClose={close}
+        onTick={() => haptic("tick")}
+        busy={sheet.holds}
+        entered={sheet.entered}
+        estimate={Option.map(exam.points, (estimate) => `≈ ${GradeText.decimal(estimate)}`)}
+        shakes={shakes}
+        onRemove={() => void submit(null)}
       />
     </Sheet>
   );
 }
 
-function Close({ onPress }: { readonly onPress: () => void }) {
-  return <Button small kind="secondary" label="Schließen" onPress={onPress} />;
-}
+const styles = StyleSheet.create({ foot: { gap: Tokens.space.md } });

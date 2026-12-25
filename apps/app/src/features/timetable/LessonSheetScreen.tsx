@@ -62,7 +62,7 @@ function AccountLesson({ accountId, id }: { readonly accountId: string; readonly
           onAdd={
             add === undefined
               ? undefined
-              : () => router.replace(HomeworkRoutes.addFor(add.courseId, add.dueOn))
+              : () => router.replace(HomeworkRoutes.addFor(add.courseId, add.givenOn))
           }
           report={Links.press(report)}
           onClose={close}

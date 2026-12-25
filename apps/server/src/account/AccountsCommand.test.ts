@@ -132,7 +132,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           yield* Access.admit("lena", amSee, Option.none(), Notebook.Id.make("nb-lena-see"));
-          yield* Access.admit("lena", imWald, Option.none(), Notebook.Id.make("nb-lena-wald"));
+          yield* SchoolTesting.alsoAt("lena", imWald, Notebook.Id.make("nb-lena-wald"));
 
           // Her browser holds the key. Her phone linked a passkey and then signed out.
           const browser = yield* signedIn("lena", 0);
@@ -161,6 +161,10 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           yield* sql`
             update school_access set admitted_at = '2026-09-02T08:05:00Z' where account_id = 'lena'
+          `;
+
+          yield* sql`
+            update key_wrapper set created_at = '2026-11-01T09:00:00Z' where id = 'lena-card'
           `;
 
           yield* sql`
@@ -195,7 +199,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "passkeys  2",
               `  pk-own  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-10-01T10:00:00.000Z  opened the notebook 2026-12-01T18:00:00.000Z  linked by ${browser}`,
               `  pk-new  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-12-10T22:45:00.000Z  never opened the notebook  linked by ${phone} (ended)`,
-              "card      doesn't sign in  opens the notebook  last used 2026-11-20T17:30:00.000Z  staged 0",
+              "card      doesn't sign in  opens the notebook  last used 2026-11-20T17:30:00.000Z  staged 0  unconfirmed 0",
               "keys      generation 0  renewal due  listed: device 1, passkey links 2, card 1",
             ],
             byId: byAddress,
@@ -230,9 +234,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           yield* Access.admit("jona", anDerBucht, Option.none(), Notebook.Id.make("nb-jona"));
           yield* Access.admit("noah", anDerBucht, Option.none(), Notebook.Id.make("nb-noah-bucht"));
-          yield* Access.admit("noah", amBerg, Option.none(), Notebook.Id.make("nb-noah-berg"));
+          yield* SchoolTesting.alsoAt("noah", amBerg, Notebook.Id.make("nb-noah-berg"));
           yield* Access.admit("lio", anDerBucht, Option.none(), Notebook.Id.make("nb-lio-bucht"));
-          yield* Access.admit("lio", amMoor, Option.none(), Notebook.Id.make("nb-lio-moor"));
+          yield* SchoolTesting.alsoAt("lio", amMoor, Notebook.Id.make("nb-lio-moor"));
 
           yield* sql`
             update school_access set admitted_at = '2026-09-02T08:05:00Z'
@@ -304,12 +308,17 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           const session = yield* signedIn("tom", 0);
           const tom = yield* keyed("tom", session, 20);
-          yield* tom.add(
-            session,
-            yield* cardFrom("tom-card", 21, tom.keys),
-            Option.some(loginOf(21)),
-          );
+          // Made on a new account's first start, and not confirmed yet.
+          const card = yield* cardFrom("tom-card", 21, tom.keys);
+          yield* KeyStore.newCard("tom", session, card, loginOf(21), { confirms: true });
           yield* Containment.endSessions("tom");
+          // A device whose sign-in was too old to confirm the card opened the notebook with it.
+          yield* sql`update key_wrapper set created_at = '2026-10-05T09:01:00Z' where id = 'tom-card'`;
+
+          yield* sql`
+            insert into recovery_event (account_id, kind, method, at)
+            values ('tom', 'sealsFetched', 'code', '2026-10-06T07:00:00Z')
+          `;
 
           yield* sql`
             insert into auth_user (id, name, email, "emailVerified", "createdAt") values
@@ -331,7 +340,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "schools   0",
               "sessions  0",
               "passkeys  0",
-              "card      signs in  opens the notebook  never used  staged 0",
+              "card      signs in  opens the notebook  last used 2026-10-06T07:00:00.000Z  staged 0  unconfirmed 1",
               // The console ended the session of the device that published the key, so the
               // renewal leaves it out.
               "keys      generation 0  renewal due (drops ended links)  listed: device 0, passkey links 0, card 1",
@@ -662,10 +671,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           for (const at of ["am-see", "im-tal"]) {
-            yield* Access.admit(
+            yield* SchoolTesting.alsoAt(
               "kim",
               School.Id.make(at),
-              Option.none(),
               Notebook.Id.make(`nb-kim-${at}`),
             );
           }

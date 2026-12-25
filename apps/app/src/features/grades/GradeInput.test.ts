@@ -53,12 +53,53 @@ describe("GradeInput.decode", () => {
   });
 });
 
+// A draft can be older than what it is shown over: the student corrected the Jahrgang, or another device
+// changed the grade's kind. What no longer fits would leave a button that does nothing.
+describe("GradeInput.values", () => {
+  const context = { scale: "Points", days, firstDay: days.range.end } as const;
+
+  it.each([
+    ["keeps what fits", { kind: "Oral", value: 10.5 }, "Points", 10.5],
+    ["makes a half whole for a Klausur", { kind: "Written", value: 10.5 }, "Points", 10],
+    [
+      "makes a half whole for a Zeugnisnote",
+      { kind: "Overall", value: 9.5, endOfTerm: true },
+      "Points",
+      9,
+    ],
+    ["drops points off the marks", { kind: "Written", value: 12 }, "Marks", null],
+    ["drops points that would read as a mark", { value: 5, scale: "Points" }, "Marks", null],
+    ["keeps a mark on its scale", { value: 5, scale: "Marks" }, "Marks", 5],
+  ] as const)("%s", (_, touched, scale, value) => {
+    expect(GradeInput.values(undefined, touched, { ...context, scale }).value).toBe(value);
+  });
+
+  it("drops a half another device's change of the kind no longer takes, and saves nothing for it", () => {
+    const touched = { value: 9.5, scale: "Points" } as const;
+    const values = GradeInput.values(current, touched, context);
+
+    expect(values.value).toBe(9);
+    expect(
+      Option.map(GradeInput.decode(values, "Points", days), (valid) =>
+        GradeInput.changes(valid, current, touched),
+      ),
+    ).toEqual(Option.some({}));
+  });
+
+  it("falls back from a day the term no longer has", () => {
+    const touched = { date: date("2026-12-24") };
+
+    expect(GradeInput.values(undefined, touched, context).date).toEqual(days.range.end);
+    expect(GradeInput.values(current, touched, context).date).toEqual(current.date);
+  });
+});
+
 describe("GradeInput.changes", () => {
   it("sends only the fields the student touched that differ, and null for a removed note", () => {
     const values = GradeInput.values(
       current,
       { value: 10, kind: "Written", note: "" },
-      days.range.end,
+      { scale: "Points", days, firstDay: days.range.end },
     );
 
     const valid = Option.getOrThrow(GradeInput.decode(values, "Points", days));
@@ -68,4 +109,103 @@ describe("GradeInput.changes", () => {
       note: null,
     });
   });
+
+  // She picked "Klausur" for a 10, and another device made it 10,5 meanwhile. The sheet shows 10, so
+  // the change has to say 10 too, or `grade.update` refuses a Klausur with a half.
+  it.each([
+    { touched: { kind: "Written" } as const, now: { kind: "Oral" as const } },
+    { touched: { endOfTerm: true } as const, now: { kind: "Overall" as const } },
+  ])("sends the whole value the sheet shows once $touched takes no half", ({ touched, now }) => {
+    const later: GradeInput.Current = { ...current, ...now, value: 10.5 };
+
+    const values = GradeInput.values(later, touched, {
+      scale: "Points",
+      days,
+      firstDay: days.range.end,
+    });
+
+    const valid = Option.getOrThrow(GradeInput.decode(values, "Points", days));
+
+    expect(GradeInput.changes(valid, later, touched)).toEqual({ ...touched, value: 10 });
+  });
+});
+
+describe("GradeInput.sameDay", () => {
+  const day = date("2026-11-16");
+  const mark = { kind: "Oral", value: 7, date: day, note: undefined, endOfTerm: false } as const;
+
+  const entries = [
+    { ...mark, id: "oral", otherScale: undefined },
+    { ...mark, id: "day-before", date: date("2026-11-15"), otherScale: undefined },
+    { ...mark, id: "other-scale", otherScale: "Marks" as const },
+    { ...mark, id: "klausur", kind: "Written" as const, otherScale: undefined },
+    { ...mark, id: "zwischenstand", kind: "Overall" as const, otherScale: undefined },
+    { ...mark, id: "zeugnis", kind: "Overall" as const, endOfTerm: true, otherScale: undefined },
+  ];
+
+  it.each([
+    [{ kind: "Oral" as const, endOfTerm: false }, ["oral"]],
+    // The mark stays in a draft whose kind changed since, and says nothing about a Mitarbeit.
+    [{ kind: "Oral" as const, endOfTerm: true }, ["oral"]],
+    [{ kind: "Written" as const, endOfTerm: false }, ["klausur"]],
+    [{ kind: "Overall" as const, endOfTerm: false }, ["zwischenstand"]],
+    [{ kind: "Overall" as const, endOfTerm: true }, ["zeugnis"]],
+    [{ kind: null, endOfTerm: false }, []],
+  ])("finds for %j the grades %j", (values, ids) => {
+    expect(GradeInput.sameDay({ ...values, date: day }, entries).map(({ id }) => id)).toEqual(ids);
+  });
+
+  it.each([
+    [{ kind: "Written" as const }, undefined],
+    [{ date: date("2026-11-15") }, undefined],
+    [{ endOfTerm: true }, undefined],
+    [{ value: 9 }, ["a"]],
+    [{ note: "Referat" }, ["a"]],
+    // Tapped again, as to close the calendar.
+    [{ kind: "Oral" as const }, ["a"]],
+    [{ date: day }, ["a"]],
+    [{ endOfTerm: false }, ["a"]],
+  ])("a choice to replace, then %j, leaves %j", (changes, replaces) => {
+    const chosen = { kind: "Oral" as const, replaces: ["a"] };
+
+    expect(GradeInput.change(chosen, changes, { ...mark, note: "" }, undefined)).toEqual({
+      kind: "Oral",
+      ...changes,
+      replaces,
+    });
+  });
+
+  it("a correction keeps the topic it began from", () => {
+    const current = { ...mark, note: "alt" };
+
+    expect(GradeInput.change({}, { note: "neu" }, current, current)).toEqual({
+      note: "neu",
+      base: { note: "alt" },
+    });
+  });
+
+  it.each([
+    [{}, ["a"], false],
+    [{ replaces: ["a"] }, ["a"], true],
+    // The student moved on to a day without one, or another device added a second.
+    [{ replaces: ["a"] }, [], false],
+    [{ replaces: ["a"] }, ["a", "b"], false],
+  ])("a draft %j over the grades %j replaces them: %s", (draft, ids, replacing) => {
+    expect(
+      GradeInput.isReplacing(
+        draft,
+        ids.map((id) => ({ id })),
+      ),
+    ).toBe(replacing);
+  });
+});
+
+// "So lassen" beside a newer note changes only what the draft compares with.
+it("counts a draft as unchanged since its save when only its base moved", () => {
+  const submitted = { note: "neu", base: { note: "alt" } };
+
+  expect(GradeInput.unchangedSince(submitted, { note: "neu", base: { note: "Laptop" } })).toBe(
+    true,
+  );
+  expect(GradeInput.unchangedSince(submitted, { ...submitted, note: "neuer" })).toBe(false);
 });

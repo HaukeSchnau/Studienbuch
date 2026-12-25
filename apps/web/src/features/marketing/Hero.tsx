@@ -10,11 +10,15 @@ import { CourseScreen, TodayScreen } from "./Screens.tsx";
 
 /**
  * The August composition: the notebook and headline on the left, and two phones of different sizes
- * tilted apart. Each phone works on its own: a lesson opens its course inside the Übersicht phone,
- * and the course phone signs inside itself. Neither overlaps the other's controls.
+ * tilted apart. The Übersicht's wave can be dragged, and a lesson on it opens its course inside the
+ * phone. The other phone never covers it.
  */
 export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
   const screen = demo.todayScreen;
+
+  const absence = Demo.unsigned(demo.signed).excused
+    ? "keine offene Fehlzeit"
+    : "die Fehlzeit von gestern";
 
   const open = (id: string) => {
     if (Demo.isCourse(id)) dispatch({ kind: "open", course: id });
@@ -53,36 +57,28 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
               className="phone-today"
               label={
                 screen === "today"
-                  ? "Die Übersicht der App: der heutige Tag mit Vertretung und Entfall, darunter die Fehlzeiten."
+                  ? `Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter ${absence} und drei Hausaufgaben.`
                   : `Die Kursseite ${Demo.courses[screen].name}, aus der Übersicht geöffnet.`
               }
               tab="today"
               wave={screen === "today"}
             >
               {screen === "today" ? (
-                <TodayScreen onOpen={open} />
+                <TodayScreen signed={demo.signed} onOpen={open} />
               ) : (
-                <CourseScreen
-                  course={screen}
-                  exams={Demo.signedExams(screen, demo.signed.today)}
-                  onBack={() => dispatch({ kind: "back" })}
-                  onSign={(exam) => dispatch({ kind: "sign", place: "today", exam })}
-                />
+                <CourseScreen course={screen} onBack={() => dispatch({ kind: "back" })} />
               )}
             </PhoneFrame>
             <PhoneFrame
               className="phone-course"
               label="Die Kursseite Deutsch mit den Noten."
-              tab="today"
+              still
+              tab="grades"
             >
-              <CourseScreen
-                course="de"
-                exams={Demo.signedExams("de", demo.signed.grades)}
-                onSign={(exam) => dispatch({ kind: "sign", place: "grades", exam })}
-              />
+              <CourseScreen course="de" />
             </PhoneFrame>
             <p aria-hidden className="hero-hint">
-              Probier's aus: Tipp auf eine Stunde
+              Probier's aus: Zieh über die Welle
               <svg className="hero-hint-arrow" viewBox="0 0 34 46">
                 <path d="M30 4C8 10 4 28 14 42M14 42 4 34M14 42 20 30" />
               </svg>
@@ -93,7 +89,7 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
         <div className="hero-download enter enter-later">
           <p className="hero-download-prompt">Für iPhone, Android und im Browser:</p>
           <StoreBadges tone="canvas" />
-          <p className="hero-proof">Seit 2023 im täglichen Einsatz.</p>
+          <p className="hero-proof">Die erste Version ist seit 2023 im täglichen Einsatz.</p>
         </div>
       </div>
     </section>

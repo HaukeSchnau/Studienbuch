@@ -1,6 +1,7 @@
 import {
   Action,
   Calder,
+  CurrentRun,
   Files,
   Flake,
   Nix,
@@ -205,6 +206,7 @@ const testClockAhead = Task.make("test-clock-ahead", {
     "suite test . --project root",
     "suite test-app apps/app --project node",
     "suite test-server apps/server",
+    "suite test-app-server apps/e2e",
     "suite test-sync packages/sync",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
     // The run's excerpt is the log's last 40 lines. A suite that failed without a failed test, such
@@ -226,6 +228,7 @@ const tests = [
       "**/*.test.ts",
       "!apps/app/**",
       "!apps/server/**",
+      "!apps/e2e/**",
       "!packages/sync/**",
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
@@ -287,6 +290,17 @@ const tests = [
     before: postgres18,
     vitest: ["vp", "test"],
   }),
+  // The app's key steps and engine against the server's own code, which neither may import.
+  Vitest.files({
+    name: "test-app-server",
+    shell,
+    setup: install,
+    dir: "apps/e2e",
+    tests: ["src/**/*.test.ts"],
+    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["vp", "test"],
+  }),
   // The tests that serve through HttpServerTesting, again on Bun, the release's runtime: its HTTP
   // adapter hands a route another request than Node's. The other server tests don't meet an adapter.
   Vitest.files({
@@ -304,6 +318,7 @@ const tests = [
       "src/main.test.ts",
       "src/routes/WebBuilds.test.ts",
       "src/routes/WellKnown.test.ts",
+      "src/sync/BlobRoutes.test.ts",
       "src/updates/Updates.test.ts",
     ],
     inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
@@ -362,63 +377,29 @@ const deployChecks = [
 ];
 
 /**
- * The E2E scenarios of apps/e2e against a pull request's preview, once it reports the pull request's
- * revision. They make a school of their own, so they need no reset and run on every update. One
- * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
- * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
+ * The E2E scenarios of apps/e2e against the bundle that ships, on a server and a PostgreSQL of the
+ * step's own, so no pull request merges untested because the previews are full. They run wherever a
+ * pull request's checks do: in its runs, in `calder check` and in merge trains. A bundle that already
+ * passed keeps its result until the scenarios or what they import change.
  *
- * They reach the previews on the Tailnet through their agent's egress proxy (`reach`, which the
- * project's reach in fleet covers), so they stay in the pull request's sandbox, without the deploy
- * lease or secrets, and run on an agent rather than on srv-2 beside the orchestrators, where one
- * scenario starved under load (#206). The preview must report this run's revision, or the step fails:
- * a newer push's preview that replaced it is the newer run's to test.
+ * Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes), so a
+ * slow run ends with Playwright's report rather than being stopped mid-scenario.
  */
-const e2e = (
-  deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
-) => {
-  const output = (name: string, pick: (outputs: Step.Success<typeof deployed>) => string) =>
-    Action.make(name, { needs: { outputs: deployed } }, function* ({ outputs }) {
-      return pick(outputs);
-    });
-
-  const origin = output("preview-origin", (outputs) => outputs.url);
-  const readiness = output("preview-readiness", (outputs) => outputs.readiness);
-
-  return [
-    origin,
-    readiness,
-    // Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes),
-    // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
-    Task.make("e2e", {
-      shell,
-      // A task with outputs runs only on agents of its own platform (Calder's `portable`), so it
-      // names x86_64 to stay off srv-2.
-      platform: "x86_64-linux",
-      setup: x86Install,
-      reuse: "never",
-      reach: ["*.studienbuch.schnau.dev"],
-      // Each failed scenario's trace, error context and screenshots, at the step's `traces` link.
-      // Passing scenarios leave nothing in it.
-      outputs: { traces: "apps/e2e/test-results" },
-      run: cmd`bash -c ${[
-        "set -uo pipefail",
-        'readiness="$2"',
-        // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision() { node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$readiness"; }`,
-        // This run's revision before the scenarios and still after them: a retried older run could
-        // otherwise test a newer push's preview and pass for the wrong commit.
-        'same() { r=$(revision) || exit 1; [ "$r" = "$CALDER_REVISION" ] || { echo "the preview runs $r, not $CALDER_REVISION"; exit 1; }; }',
-        "same",
-        "cd apps/e2e",
-        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && { same; exit 0; }',
-        "status=$?",
-        // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
-        "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
-        'exit "$status"',
-      ].join("\n")} e2e ${origin} ${readiness}`,
-    }).pipe(Step.timeout("30 minutes")),
-  ];
-};
+const e2e = Task.make("e2e", {
+  shell,
+  // A task with outputs runs only on agents of its own platform (Calder's `portable`), so it names
+  // x86_64 to stay off srv-2.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  inputs: Files.union(
+    Files.of("apps/e2e", "nix/start-release.sh"),
+    Files.imports(["apps/e2e/playwright.config.ts", "apps/e2e/src/**/*.ts"]),
+  ),
+  // Each failed scenario's trace, error context and screenshots, and the server's log, at the step's
+  // `traces` link. A passing run leaves nothing in it.
+  outputs: { traces: "apps/e2e/test-results" },
+  run: cmd`apps/e2e/test-release.sh ${bundle}`,
+}).pipe(Step.timeout("30 minutes"));
 
 const checks = [
   quickChecks,
@@ -515,9 +496,13 @@ const appFiles = Files.union(
  * the JavaScript over the air (ADR 0041). Any other key, a revert's included, builds and uploads.
  *
  * A `refresh` is also keyed by `appFiles`, so it uploads when the app changed since the last refresh.
- * Should the update path break, testers are a day behind at most. It has steps of its own: a store build
- * takes only its own step's newest result, so under the push's names its key would make the next push
- * build again.
+ * Should the update path break, testers get what they missed with the next one. It has steps of its own:
+ * a store build takes only its own step's newest result, so under the push's names its key would make the
+ * next push build again.
+ *
+ * A busy night may skip the refresh, on purpose: it waits until the run of main's head ends, and the next
+ * push to main cancels it unless it builds already. The next night tries again. Only TestFlight's 90 days
+ * need an upload, and any native change or the manual trigger below makes one.
  */
 const storeBuilds = (ready: Step.Any, options: { readonly refresh?: true } = {}) => {
   const suffix = options.refresh ? "-refresh" : "";
@@ -576,6 +561,83 @@ const betaCurrent = Task.make("beta-current", {
 const refreshedStoreBuilds = storeBuilds(betaCurrent, { refresh: true });
 
 /**
+ * The app students get: against studienbuch.app, and on iOS under the old app's record and bundle id
+ * (apps/app/app.config.ts). Its fingerprint is its own, so no beta build or update proves or reaches it.
+ */
+const production = { appId: "6449227364", package: "dev.schnau.studienbuch" } as const;
+
+const productionApp = {
+  dir: app.dir,
+  env: {
+    EXPO_PUBLIC_API_URL: "https://studienbuch.app",
+    EXPO_PUBLIC_APP_STORE_ID: production.appId,
+    STUDIENBUCH_ASSOCIATED_DOMAIN: "studienbuch.app",
+    STUDIENBUCH_CHANNEL: "production",
+  },
+};
+
+/**
+ * An internal TestFlight build of the production app, which proves its signing, its keychain groups and
+ * the update over the old app before anything is submitted. Nothing submits or releases from here: that
+ * comes with the `release` branch, which only Hauke's go moves.
+ */
+const testflightProduction = Expo.testflight({
+  ...productionApp,
+  shell,
+  packageManager: "bun",
+  after: [betaCurrent],
+  inputs: appFiles,
+  name: "testflight-production",
+  runtime: Expo.runtimeVersion("ios", {
+    ...productionApp,
+    shell,
+    setup: install,
+    name: "runtime-ios-production",
+  }),
+  appId: production.appId,
+  appStoreConnect,
+  group: "Release",
+  bundleId: "de.haukeschnau.classMate",
+  entitlements: {
+    "com.apple.developer.associated-domains": ["webcredentials:studienbuch.app"],
+    "com.apple.security.application-groups": ["group.dev.schnau.studienbuch"],
+    "keychain-access-groups": [
+      "2243J9RD68.de.haukeschnau.classMate",
+      "2243J9RD68.dev.schnau.studienbuch.shared",
+    ],
+  },
+}).pipe(Step.timeout("90 minutes"));
+
+/** What a stop's trigger must say. Without all of it no rule matches, and the trigger is refused. */
+const stopInputs = {
+  /** The build to stop: App Store Connect's build number, or Play's versionCode. */
+  build: Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/)),
+};
+
+const stopBuild = Action.make("stop-build", {}, function* () {
+  const { event } = yield* CurrentRun;
+  const inputs = event._tag === "Manual" ? event.inputs : {};
+
+  return (yield* Schema.decodeUnknownEffect(Schema.Struct(stopInputs))(inputs).pipe(Effect.orDie))
+    .build;
+});
+
+const pauseAppStore = Expo.appStorePause({
+  shell,
+  appId: production.appId,
+  build: stopBuild,
+  appStoreConnect,
+}).pipe(Step.timeout("15 minutes"));
+
+const haltPlay = Expo.playHalt({
+  shell,
+  package: production.package,
+  versionCode: stopBuild,
+  track: "production",
+  serviceAccount: "play-service-account",
+}).pipe(Step.timeout("15 minutes"));
+
+/**
  * Beta's over-the-air updates (ADR 0041): the native export on the tower, where hermesc runs, with the
  * store builds' env, signed for the runtime versions those builds embed. Only pushes to main get the
  * key (a `defaultBranchSecret` in fleet), and only beta's deploy gets the result, so no branch can
@@ -614,6 +676,15 @@ const stack = {
 };
 
 /**
+ * The stack as previews deploy and as their stages go. A preview runs its pull request's own code, so its
+ * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`).
+ */
+const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "preview-placement-token" } };
+
+const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
+const readiness = (outputs: { readonly readiness: string }) => outputs.readiness;
+
+/**
  * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
  * Calder can miss a close (F54), and the stage then holds one of the six preview slots
  * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
@@ -622,8 +693,8 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(stack.secrets.FLEET_TOKEN_FILE),
-    ALCHEMY_ENV_FILE: Secret.file(stack.env),
+    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
   lease: "reconcile-previews",
@@ -656,12 +727,10 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
-  readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
-  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
-  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
+  artifacts,
+  readiness,
+  // A plan of beta runs the pull request's own code with beta's token, so no pull request gets one.
+  planDeploys: false,
   environments: {
     beta: {
       on: { push: "main" },
@@ -672,13 +741,54 @@ export default Environments.project({
   },
   nightly,
   rules: [
-    On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+    // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+    // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+    ...Environments.preview(
+      { stack: previewStack, artifacts, readiness },
+      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
+    ),
+    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),
     // Builds whether or not anything changed, such as when a TestFlight build expires after 90 days:
     // calder trigger studienbuch --inputs '{"store":"refresh"}'
     On.manual({ inputs: { store: Schema.Literal("refresh") } }, refreshedStoreBuilds),
+    // Uploads to the App Store record students have. Only after Hauke's go for this very build:
+    // calder trigger studienbuch --inputs '{"store":"production","app":"6449227364"}'
+    On.manual(
+      {
+        inputs: { store: Schema.Literal("production"), app: Schema.Literal(production.appId) },
+      },
+      [testflightProduction],
+    ),
+    // Stop a rollout to students. Hauke approved both in advance (24.12.2026): the agent on the platform
+    // thread may start one when a stop condition of the release fires, and tells Hauke at once. Anyone
+    // else asks first. Going on afterwards is a new release and needs Hauke's go. The trigger names the
+    // app and the one build it stops; a stop leaves every other build alone and fails if one still rolls out.
+    // calder trigger studienbuch --inputs '{"stop":"ios","app":"6449227364","build":"<build number>"}'
+    On.manual(
+      {
+        inputs: {
+          stop: Schema.Literal("ios"),
+          app: Schema.Literal(production.appId),
+          ...stopInputs,
+        },
+      },
+      [pauseAppStore],
+    ),
+    // calder trigger studienbuch --inputs '{"stop":"android","app":"dev.schnau.studienbuch","build":"<versionCode>"}'
+    On.manual(
+      {
+        inputs: {
+          stop: Schema.Literal("android"),
+          app: Schema.Literal(production.package),
+          ...stopInputs,
+        },
+      },
+      [haltPlay],
+    ),
     On.push("main", [importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, [reconcilePreviews]),
     On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),

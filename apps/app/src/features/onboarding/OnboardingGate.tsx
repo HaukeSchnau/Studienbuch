@@ -1,7 +1,7 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -26,6 +26,18 @@ export function OnboardingGate({ children }: { readonly children: ReactNode }) {
   });
 }
 
+/**
+ * Whether the tabs showed already while the server gave no answer about the key. They stay then
+ * while the notebook opens, as tabs that go and come back start on the Übersicht again.
+ */
+export function useTabsStay(showing: boolean) {
+  const [stay, setStay] = useState(false);
+
+  if (showing && !stay) setStay(true);
+
+  return stay;
+}
+
 function Gate({
   accountId,
   children,
@@ -36,6 +48,12 @@ function Gate({
   const status = useAtomValue(KeysState.status(accountId));
   const reading = useAtomValue(OnboardingState.reading(accountId));
   const pending = useAtomValue(KeysState.pendingCard(accountId));
+
+  const tabsStay = useTabsStay(
+    Option.isSome(NotebookKeys.unopened(status)) &&
+      AsyncResult.isSuccess(pending) &&
+      !Option.exists(pending.value, NotebookKeys.inCardStep),
+  );
 
   // The first start's last step outlives its screen here, and goes with the account at sign-out.
   // So does its draft, which the card step writes as the gate moves on to the new card.
@@ -62,13 +80,16 @@ function Gate({
   if (!unlocked.value) return children;
 
   return AsyncResult.match(reading, {
-    onInitial: () => null,
+    onInitial: () => (tabsStay ? children : null),
     onFailure: () => children,
-    onSuccess: ({ value }) =>
-      Onboarding.next(value) === "done" ? (
+    onSuccess: ({ value }) => {
+      const step = Onboarding.next(value);
+
+      return step === "done" || (step === "waiting" && tabsStay) ? (
         children
       ) : (
         <OnboardingScreen accountId={accountId} reading={value} />
-      ),
+      );
+    },
   });
 }

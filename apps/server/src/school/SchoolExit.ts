@@ -5,7 +5,7 @@
  * deletions on its instruction (`InstructedDeletion`) (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, DateText, Notebook, School, SchoolEnd } from "@stu/core";
-import { Compaction, SyncWriter } from "@stu/sync/server";
+import { Blobs, Compaction, SyncWriter } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -487,9 +487,13 @@ const onlySignedUp = (account: string, school: School.Id) =>
 /**
  * Step 2, one transaction per account, in id order: every account admitted to the school loses its
  * part there, the whole account when the school is its only one (`Deletion.atSchool`), then every
- * account at no school that the school's codes made or signed up ({@link signedUpOnly}).
+ * account at no school that the school's codes made or signed up ({@link signedUpOnly}). Each deleted
+ * account's devices learn that the school's end was the reason (`AccountDeletion.WhyEnded`).
  */
-const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: School.Id) {
+const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (
+  school: School.Id,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const first = (accounts: Statement.Statement<{ readonly account: string }>) =>
@@ -509,7 +513,7 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
 
   for (let account = yield* admitted; account !== undefined; account = yield* admitted) {
     // One that left the school meanwhile isn't listed again.
-    const outcome = yield* Deletion.atSchool(account, school).pipe(
+    const outcome = yield* Deletion.atSchool(account, school, { on, schoolEnded: true }).pipe(
       Effect.catchTags({ "Deletion.NotAtSchool": () => Effect.succeedNone }),
     );
 
@@ -519,7 +523,7 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
   // One that another school admitted since stays, and its tie here goes with the codes in step 3.
   for (let account = yield* signedUp; account !== undefined; account = yield* signedUp) {
     const { value: deleted } = yield* Deletion.announcing(
-      Deletion.run(account, onlySignedUp(account, school)).pipe(
+      Deletion.run(account, onlySignedUp(account, school), true).pipe(
         Effect.as(true),
         Effect.catchTags({ "SchoolExit.OtherSchool": () => Effect.succeed(false) }),
       ),
@@ -589,7 +593,11 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
  * `access_code`, `processing_agreement` and `space.parent_id` don't cascade, so a row step 2 left
  * fails a delete, and the check fails on anything else that still names the school.
  */
-const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: School.Id, by: string) {
+const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (
+  school: School.Id,
+  by: string,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.toDateUtc(yield* DateTime.now);
 
@@ -632,6 +640,7 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `).map(({ id }) => id);
 
       // Rows, memberships and resets cascade, the notebooks' sealed rows and key boxes among them.
+      yield* Blobs.leave(spaces, on);
       yield* sql`delete from space where parent_id = ${school}`;
       yield* sql`delete from space where id = ${school}`;
 
@@ -663,8 +672,10 @@ export const erase = Effect.fn("SchoolExit.erase")(function* (school: School.Id,
   if (started.deletedAt !== null) return started;
 
   yield* stopImport(school);
-  yield* eraseAccounts(school);
-  const deletedAt = yield* eraseSchool(school, by);
+  // The day itself and not the run, so a deletion repeated after a restore keeps the photos' time.
+  const on = yield* Effect.orDie(Effect.fromOption(DateTime.make(started.endsOn)));
+  yield* eraseAccounts(school, on);
+  const deletedAt = yield* eraseSchool(school, by, on);
 
   return { ...started, deletedAt, deletedBy: by } satisfies Exit;
 });
@@ -826,11 +837,12 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, kept
       "",
       "Was danach noch besteht, und bis wann:",
       `- technische Abläufe (Traces), bis ${after(lasting.traces)}`,
-      `- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis ${after(lasting.logs)}`,
+      `- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis ${after(lasting.logs)}; Auszüge daraus länger nur, falls sie zur Aufklärung eines Sicherheitsvorfalls nötig sind, und dann bis zu dessen Abschluss`,
       `- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens ${after(Compaction.commandDays)}`,
       `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
+      "- nicht umkehrbare Prüfwerte beendeter Sitzungen mit Grund und Zeitpunkt, ohne Kennung von Konto oder Schule, bis zu 13 Monate, damit Geräte, die sich später melden, ihre Kopie löschen",
       "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Die übrigen Kopien sind nicht in unserem Besitz.",
+      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Die übrigen Kopien sind nicht in unserem Besitz.",
       `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${keptThrough(deletedAt)}`,
       ...(instructed
         ? [

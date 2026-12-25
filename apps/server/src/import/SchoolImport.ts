@@ -183,6 +183,22 @@ export const Diagnostic = Schema.Struct({ code: Schema.String, detail: Schema.St
  */
 export const UnlistedClass = Schema.Struct({ id: Schema.Int, since: Day });
 
+/**
+ * Where the lessons of one teacher group go in one Halbjahr (`CourseFiling`). A group is a subject,
+ * its classes and its planned teachers, `CourseKey.group`, and `family` is the first two.
+ */
+export const Filing = Schema.Struct({
+  termId: Term.Id,
+  family: Schema.String,
+  group: Schema.String,
+  /** The group's course, which a student of the group chooses. */
+  courseId: Course.Id,
+  /** Older courses that show its lessons too, because students in them may be in this group. */
+  also: Schema.Array(Course.Id),
+});
+
+export type Filing = typeof Filing.Type;
+
 /** Rows in all but name, which the projection maps onto the School and Course spaces. */
 export const ImportResult = Schema.Struct({
   schoolYears: Schema.Array(ImportedSchoolYear),
@@ -200,6 +216,8 @@ export const ImportResult = Schema.Struct({
   links: Schema.Array(ProviderLink),
   /** Carried into the next run as the run left it. Checkpoints older than it had none. */
   unlisted: Schema.Array(UnlistedClass).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Carried into the next run as the run left it. Checkpoints older than it had none. */
+  filings: Schema.Array(Filing).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** This run's own, never carried into the next. */
   covers: Schema.Array(Coverage),
   /** This run's own, never carried into the next. */
@@ -224,6 +242,7 @@ export const empty: ImportResult = {
   weeks: [],
   links: [],
   unlisted: [],
+  filings: [],
   covers: [],
   unattributed: [],
   diagnostics: [],
@@ -239,8 +258,9 @@ export interface ImportInput {
   /** What the last run left, so ids stay stable. Covers and unattributed entries are empty. */
   readonly previous: Option.Option<ImportResult>;
   /**
-   * Whether this is the nightly run, which alone creates courses and offerings. A daytime run
-   * updates the lessons of courses `previous` knows and leaves any other entry unattributed.
+   * Whether this is the nightly run, which alone creates and offers the courses students choose. A
+   * daytime run updates the lessons of courses `previous` knows, creates events and outings, and
+   * leaves any other entry unattributed.
    */
   readonly nightly: boolean;
 }
@@ -321,7 +341,7 @@ export const widen = (
 
 /**
  * The state from `today` on: no lesson before it, and no course without a subject, an event or an
- * outing, with no lesson left. The next nightly run that reads an entry of such a course makes it
+ * outing, with no lesson left. The next run that reads an entry of such a course makes it
  * again under the same id, and one an older rule filed never reaches a first publish.
  */
 export const ahead = (state: ImportResult, today: string): ImportResult => {
@@ -401,6 +421,7 @@ export const apply = (state: ImportResult, result: ImportResult): ImportResult =
     weeks,
     links: byId(state.links, result.links).filter((link) => rowIds.has(link.id)),
     unlisted: result.unlisted,
+    filings: result.filings,
     covers: [],
     unattributed: [],
     diagnostics: result.diagnostics,

@@ -7,7 +7,7 @@
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
-import { AccountKey, type CryptoSuite, SpaceKey } from "@stu/e2ee";
+import { AccountKey, type CryptoSuite, SealedBlob, SpaceKey } from "@stu/e2ee";
 import { NobleCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
 import * as Clock from "effect/Clock";
@@ -31,6 +31,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { BlobCache } from "../client/BlobCache.ts";
 import { DeviceDatabase } from "../client/DeviceDatabase.ts";
 import { Devices } from "../client/fixture/Devices.ts";
 import { Keyring } from "../client/Keyring.ts";
@@ -39,8 +40,10 @@ import { Rejoin } from "../client/Rejoin.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Faults } from "../lab/Faults.ts";
 import { Protocol } from "../protocol/Protocol.ts";
+import { Blobs } from "../server/Blobs.ts";
 import type { Connections } from "../server/Connections.ts";
 import { Fixture } from "../testing/Fixture.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
 import { Pokes } from "../server/Pokes.ts";
@@ -102,7 +105,7 @@ export interface Device {
   readonly engine: <A, E>(
     effect: Effect.Effect<A, E, SyncClient.Service>,
   ) => Effect.Effect<Exit.Exit<A, E>>;
-  /** Whether the engine is online and has nothing to push, pull or wait for. */
+  /** Whether the engine is online, has nothing to push, pull or wait for, and holds every photo. */
   readonly idle: Effect.Effect<boolean>;
   /** Whether a round is pushing or pulling. */
   readonly syncing: Effect.Effect<boolean>;
@@ -195,6 +198,10 @@ const receiptOf = Effect.fnUntraced(function* (operation: typeof Operation.Type)
   return bytesToHex(hmac(sha256, receiptKey, new TextEncoder().encode(text)));
 }, Effect.orDie);
 
+const isQuotaFull = Schema.is(Blobs.QuotaFull);
+
+const isNotMember = Schema.is(Blobs.NotMember);
+
 /** How long the server keeps a renewal to hand out, and quarantines renewals after a restore. */
 const keepFor = Keyring.keepFor;
 
@@ -255,7 +262,6 @@ const resetServer = Effect.gen(function* () {
     yield* ServerDatabase.create;
   } else {
     yield* sql.unsafe(`truncate ${existing.join(", ")} cascade`);
-    yield* SyncEpoch.initialize;
   }
 
   yield* Model.install;
@@ -269,8 +275,12 @@ const resetServer = Effect.gen(function* () {
 
   yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
 
-  // `gen_random_uuid` wrote the id. A seeded run needs its own, because pulls carry it.
-  yield* sql`update sync_epoch set id = ${yield* uuid}`;
+  // `gen_random_uuid` would write the id. A seeded run needs its own, because pulls carry it. The
+  // start is recorded without a mark, as by a release before the mark, so it isn't a restore.
+  yield* sql`truncate sync_epoch, restore_start`;
+  yield* sql`insert into sync_epoch (id) values (${yield* uuid})`;
+  yield* sql`insert into restore_start (epoch) values (${yield* SyncEpoch.current})`;
+  yield* SyncEpoch.start(Option.none());
 });
 
 /** Copies every table of the server into `backupSchema` in one snapshot, replacing the last copy. */
@@ -291,13 +301,13 @@ const backupServer = Effect.gen(function* () {
 }).pipe(Effect.orDie);
 
 /**
- * Puts the last backup back in place of every table and writes a new restore epoch id, as the
- * restore procedure does (ADR 0021). The copy came from one snapshot, so its foreign keys hold.
+ * Puts the last backup back in place of every table, the restore epoch's id with them, as
+ * `pg_restore` does, and starts the server on it, as `prepare` does. The copy came from one
+ * snapshot, so its foreign keys hold.
  */
 const restoreServer = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* serverTables;
-  const id = yield* uuid;
 
   yield* sql
     .withTransaction(
@@ -308,8 +318,6 @@ const restoreServer = Effect.gen(function* () {
         for (const table of tables) {
           yield* sql.unsafe(`insert into public.${table} select * from ${backupSchema}.${table}`);
         }
-
-        yield* sql`update sync_epoch set id = ${id}`;
       }),
     )
     .pipe(
@@ -317,6 +325,7 @@ const restoreServer = Effect.gen(function* () {
       // needs and then wait for one it took. PostgreSQL ends the restore then, which starts over.
       Effect.retry({ times: 3, while: (error) => error.reason._tag === "DeadlockError" }),
     );
+  yield* SyncEpoch.start(Option.none());
 }).pipe(Effect.orDie);
 
 /** The school, its courses, the two notebooks and their owners, as admission would leave them. */
@@ -587,9 +596,13 @@ const makeDevice = Effect.fnUntraced(function* (
       return rows.map((row) => row.id);
     }).pipe(Effect.orDie),
     engine,
-    idle: Effect.map(
-      status,
-      (now) => now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0,
+    idle: Effect.flatMap(status, (now) =>
+      now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0
+        ? sql(BlobCache.wanted).pipe(
+            Effect.orDie,
+            Effect.map((wanted) => wanted.length === 0),
+          )
+        : Effect.succeed(false),
     ),
     syncing: Effect.map(status, (now) => now.pushing || now.pulling),
     online: Effect.map(status, (now) => now.connection === "online"),
@@ -747,6 +760,29 @@ export const make = Effect.gen(function* () {
   // When the server first started on its last restored backup, as `prepare` records it.
   let restoredAt = Option.none<number>();
 
+  // The account's lock, as the server's `AccountLock.hold` takes it: shared for a push, exclusive
+  // for a renewal. So a renewal sees every key epoch a push under way opens.
+  const hold = Effect.fnUntraced(function* (account: string, mode: "share" | "update") {
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* mode === "update"
+      ? sql`select pg_advisory_xact_lock(hashtextextended(${account}, 0))`
+      : sql`select pg_advisory_xact_lock_shared(hashtextextended(${account}, 0))`;
+  });
+
+  const database = yield* SqlClient.SqlClient;
+
+  const accounts = Layer.succeed(
+    Ports.Accounts,
+    Ports.Accounts.of({
+      hold: (account) =>
+        hold(account, "share").pipe(
+          Effect.as(true),
+          Effect.provideService(SqlClient.SqlClient, database),
+        ),
+    }),
+  );
+
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
     Ports.AccountKeys.of({
@@ -764,7 +800,8 @@ export const make = Effect.gen(function* () {
           Layer.succeed(Ports.SessionResolver)(sessions.resolver),
           Fixture.crypto,
           accountKeys,
-          Fixture.accounts,
+          accounts,
+          MemoryBucket.layer,
           NobleCrypto.layer("server"),
           Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),
@@ -906,17 +943,45 @@ export const make = Effect.gen(function* () {
     Option.exists(restoredAt, (at) => now - at < Duration.toMillis(keepFor)),
   );
 
+  /** The text of each photo by hash, as taken. */
+  const photos = new Map<string, string>();
+
   const closes: Array<string> = [];
+
+  const see = (frame: Network.Frame) =>
+    Effect.sync(() => {
+      frames.push(frame);
+    });
+
+  /** The blob routes, which answer every failure but a full quota with a status to try again on. */
+  const blobRoutes = ({ id, session }: Network.Device): ClientPorts.BlobRemote => {
+    const unreachable = () => ClientPorts.TransferFailed.make({ reason: "unreachable" });
+
+    return {
+      upload: (hash, ct, from) =>
+        see({ device: id, direction: "up", data: ct }).pipe(
+          Effect.andThen(Blobs.put(session.accountId, hash, ct, from)),
+          Effect.mapError((error) =>
+            isQuotaFull(error)
+              ? ClientPorts.TransferFailed.make({ reason: "quota-full" })
+              : isNotMember(error)
+                ? ClientPorts.TransferFailed.make({ reason: "not-member" })
+                : unreachable(),
+          ),
+          Effect.provide(server),
+        ),
+      download: (hash) =>
+        Blobs.get(session.accountId, hash).pipe(
+          Effect.mapError(unreachable),
+          Effect.provide(server),
+        ),
+    };
+  };
 
   const network = yield* Network.make(
     serve(server),
-    (frame) =>
-      Effect.andThen(
-        Effect.sync(() => {
-          frames.push(frame);
-        }),
-        sessions.observe(frame),
-      ),
+    blobRoutes,
+    (frame) => Effect.andThen(see(frame), sessions.observe(frame)),
     (device, code) =>
       Effect.sync(() => {
         closes.push(`${device} ${code}`);
@@ -932,7 +997,6 @@ export const make = Effect.gen(function* () {
   );
 
   const scope = yield* Effect.scope;
-  const database = yield* SqlClient.SqlClient;
   // PGlite delivers a commit's pokes with the commit.
   const concurrent = database.driver !== "pglite";
 
@@ -1015,6 +1079,28 @@ export const make = Effect.gen(function* () {
         Effect.forEach(deviceIds, (id) => network.sever(id), { concurrency: 1, discard: true }),
       ),
     ),
+    photos,
+    /** Seals a photo of `text`, as a device does before its command. */
+    photograph: Effect.fn("World.photograph")(function* (text: string) {
+      const sealed = yield* SealedBlob.seal(new TextEncoder().encode(text)).pipe(
+        Effect.orDie,
+        Effect.provide(verifier),
+      );
+
+      photos.set(sealed.hash, text);
+
+      return {
+        sealed,
+        ref: { blob: sealed.hash, key: sealed.key, type: "image/jpeg", width: 4, height: 3 },
+      } as const;
+    }),
+    /** What a photo's ciphertext opens to, or why it doesn't. */
+    develop: (key: string, ct: Uint8Array) =>
+      SealedBlob.open(key, ct).pipe(
+        Effect.map((bytes) => new TextDecoder().decode(bytes)),
+        Effect.catch(({ _tag }) => Effect.succeed(_tag)),
+        Effect.provide(verifier),
+      ),
     /** The server's `LISTEN` loses its connection. */
     loseListen: Effect.asVoid(PubSub.publish(losses, undefined)),
     sessions,
@@ -1061,10 +1147,16 @@ export const make = Effect.gen(function* () {
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
+              yield* hold(account, "update");
               const { epochs } = yield* Rekey.lock(account);
 
               if (!(yield* listsBasis(account, renewal.basis))) return false;
               yield* Rekey.open(account, epochs, renewal.boxes, next.record);
+              // Before the lock goes, as the server's own transaction writes them.
+              chains.set(account, [...(chains.get(account) ?? []), next.record]);
+
+              if (yield* belowKept(account)) due.add(account);
+              else due.delete(account);
 
               return true;
             }),
@@ -1074,12 +1166,8 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }), Effect.orDie);
 
       if (!took) return "stale" satisfies Renewed;
-      chains.set(account, [...(chains.get(account) ?? []), next.record]);
       keys.set(account, next.keys);
       made.set(madeId(next.record), next.keys);
-
-      if (yield* belowKept(account)) due.add(account);
-      else due.delete(account);
 
       return yield* keep(account, { record: next.record, ...renewal });
     }),
@@ -1110,12 +1198,13 @@ export const make = Effect.gen(function* () {
 
         const { operation, recordKeys } = judged;
         const { record } = operation;
-        const chain = chains.get(account) ?? [];
 
-        const left = yield* Effect.provide(
+        yield* Effect.provide(
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
+                yield* hold(account, "update");
+
                 const { epochs, unopened } = yield* Rekey.lock(
                   account,
                   operation.boxes.map((box) => box.space),
@@ -1143,20 +1232,20 @@ export const make = Effect.gen(function* () {
                 }
 
                 if (boxes.length > 0) yield* Rekey.open(account, opening, boxes, record);
+                chains.set(account, [...(chains.get(account) ?? []), record]);
 
-                return [...epochs.keys()].filter((space) => !opening.has(space)).length;
+                const left = [...epochs.keys()].some((space) => !opening.has(space));
+
+                if (left || (yield* belowKept(account))) due.add(account);
+                else due.delete(account);
               }),
             ),
           ),
           server,
         ).pipe(Effect.orDie);
 
-        chains.set(account, [...chain, record]);
         keys.set(account, recordKeys);
         yield* keep(account, operation);
-
-        if (left > 0 || (yield* belowKept(account))) due.add(account);
-        else due.delete(account);
 
         answers.push(due.has(account) ? "taken, a renewal is due" : "taken");
       }
@@ -1212,6 +1301,8 @@ export const make = Effect.gen(function* () {
         | SyncWriter.Service
         | SqlClient.SqlClient
         | Ports.Accounts
+        | Ports.BlobStore
+        | MemoryBucket.Service
         | CryptoSuite.Service
       >,
     ) => Effect.provide(effect, server),

@@ -1,6 +1,6 @@
 /**
- * `console sessions end`: an operator's lever in an incident (AVV § 7(2), GDPR Art. 32). It ends
- * the sessions of one account, of every account at one school, or of all accounts. Without
+ * `console sessions end`: an operator's lever in an incident (AVV Anlage 1 Nr. 11, GDPR Art. 32).
+ * It ends the sessions of one account, of every account at one school, or of all accounts. Without
  * `--confirm` it only counts them. It prints counts and the ids the operator named, nothing else.
  */
 import * as CliError from "effect/cli/CliError";

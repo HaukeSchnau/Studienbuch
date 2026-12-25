@@ -1,5 +1,5 @@
 import {
-  type CivilTime,
+  CivilTime,
   Course,
   Enrollment,
   Homework,
@@ -7,9 +7,10 @@ import {
   Studienbuch,
   Subject,
   Term,
+  Timetable,
 } from "@stu/core";
 import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
-import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Tx } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
@@ -17,6 +18,7 @@ import { and, eq, getTableName, inArray, sql } from "drizzle-orm";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -28,9 +30,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
+import { atKeyboard } from "../../infra/accessibility/keyboard.ts";
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 
 // The notebook's homework as atoms for the screens, on the account's engine: the rows with their
@@ -63,7 +70,21 @@ export interface Reading {
   readonly courses: ReadonlyMap<string, CourseChoice>;
 }
 
+/** Up to which of this device's own changes a read holds them. The engine numbers them per client. */
+export interface Mark {
+  readonly clientId: string;
+  readonly last: number;
+}
+
+/** A reading as it came from the database, before what was asked since (`withAsked`). */
+interface Held extends Reading {
+  readonly holds: Mark;
+}
+
 const decode = {
+  mark: Schema.decodeUnknownEffect(
+    Schema.Array(Schema.Struct({ client_id: Schema.String, last_mutation_id: Schema.Int })),
+  ),
   notebook: DeviceSchema.decodeView(Notebook.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
@@ -123,13 +144,26 @@ const stored = (
   return made;
 };
 
+const mark = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [meta] = yield* Effect.flatMap(
+    sql`select client_id, last_mutation_id from sync_meta where id = 1`,
+    decode.mark,
+  );
+
+  return meta === undefined
+    ? yield* Effect.die("The device's meta row is missing")
+    : ({ clientId: meta.client_id, last: meta.last_mutation_id } satisfies Mark);
+});
+
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const db = yield* DeviceDatabase.make;
   const [notebook] = yield* Effect.flatMap(db.select().from(Device.Notebook), decode.notebook);
 
-  if (notebook === undefined) return Option.none<Reading>();
+  if (notebook === undefined) return Option.none<Held>();
 
   const inSchool = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
     rows.filter((row) => row.space === notebook.schoolId);
@@ -185,7 +219,8 @@ const read = Effect.gen(function* () {
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("homework"));
 
-  return Option.some<Reading>({
+  return Option.some<Held>({
+    holds: yield* mark,
     notebook: Notebook.Id.make(notebook.id),
     homework,
     refusals,
@@ -200,6 +235,10 @@ const read = Effect.gen(function* () {
             course.name,
             Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
           ),
+          short: Option.match(Option.fromNullishOr(subjects.get(course.subjectId ?? "")), {
+            onNone: () => course.name,
+            onSome: SubjectMark.short,
+          }),
         },
       ]),
     ),
@@ -238,15 +277,123 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 ) {}
 
 /**
+ * The homework last marked done, for as long as "Rückgängig" offers to open it again: until the next
+ * change, and for a few seconds only, or half a minute with a screen reader or by keyboard, which take longer to
+ * get there. The undo is `setDone` without a day.
+ */
+export const undoable = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const last = get(lastDone(accountId));
+
+    if (Option.isSome(last) && !get(undoHeld(accountId))) {
+      const timer = setTimeout(
+        () => get.set(lastDone(accountId), Option.none()),
+        get(screenReaderOn) || atKeyboard() ? undoStays.slow : undoStays.eyes,
+      );
+
+      get.addFinalizer(() => clearTimeout(timer));
+    }
+
+    return last;
+  }),
+);
+
+/** Whether "Rückgängig" has the focus, which would be lost with it. */
+export const undoHeld = Atom.family((_accountId: string) => Atom.make(false));
+
+/** The last change to a homework's box, if it marked it done. */
+const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggle>()));
+
+/** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
+const undoStays = { eyes: 3600, slow: 30_000 };
+
+/**
+ * What the student last asked of a homework's box. While the device writes it, it counts whatever is
+ * read. Once `Written` as part of `change`, it counts until a read holds that change: one that began
+ * before may still land after it.
+ */
+export type Asked = Data.TaggedEnum<{
+  Writing: { readonly toggle: Toggle };
+  Written: { readonly toggle: Toggle; readonly change: Mark };
+}>;
+
+export const Asked = Data.taggedEnum<Asked>();
+
+const asked = Atom.family((_accountId: string) => Atom.make<ReadonlyMap<string, Asked>>(new Map()));
+
+/** The homework with what was asked of it, so a tick shows under the finger, not once it is read. */
+export const withAsked = (
+  homework: ReadonlyArray<Stored>,
+  changes: ReadonlyMap<string, Asked>,
+  holds: Mark,
+): ReadonlyArray<Stored> =>
+  changes.size === 0
+    ? homework
+    : homework.map((each) => {
+        const asked = changes.get(each.id);
+
+        return asked === undefined || (asked._tag === "Written" && isIn(holds, asked.change))
+          ? each
+          : { ...each, doneOn: asked.toggle.doneOn };
+      });
+
+/** The outbox gets a new client when the server no longer knows the old one, and numbers anew. */
+const isIn = (holds: Mark, change: Mark) =>
+  holds.clientId !== change.clientId || holds.last >= change.last;
+
+/**
  * Ticks a homework done or opens it again, on this device at once; the engine sends it later. The
  * card actions below run in the engine's scope, so a second tap or a screen that closes doesn't cut
  * the first one short.
  */
 export const setDone = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Toggle>()((toggle) => tick(toggle)),
+  runtime(accountId).fn<Toggle>()((toggle, { registry }) => {
+    const changes = asked(accountId);
+    const last = lastDone(accountId);
+    const writing = Asked.Writing({ toggle });
+
+    registry.update(changes, (all) => new Map([...all, [toggle.id, writing]]));
+    registry.set(last, toggle.doneOn === undefined ? Option.none() : Option.some(toggle));
+    // A pressed "Rückgängig" goes without telling that it lost the focus.
+    registry.set(undoHeld(accountId), false);
+
+    // Only while nothing newer was asked of the same box.
+    const settle = (then: Option.Option<Asked>) =>
+      registry.update(changes, (all) => {
+        if (all.get(toggle.id) !== writing) return all;
+
+        const others = [...all].filter(([id]) => id !== toggle.id);
+
+        return new Map([
+          ...others,
+          ...Option.toArray(Option.map(then, (change) => [toggle.id, change] as const)),
+        ]);
+      });
+
+    return write(toggle).pipe(
+      Effect.andThen(Effect.orDie(mark)),
+      Effect.tap((change) =>
+        Effect.sync(() => settle(Option.some(Asked.Written({ toggle, change })))),
+      ),
+      // Refused, or cut short: the box shows what the device holds again.
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(exit)) return;
+
+          settle(Option.none());
+          registry.update(
+            last,
+            Option.filter((each) => each !== toggle),
+          );
+        }),
+      ),
+      Effect.asVoid,
+      AccountEngine.inEngineScope,
+    );
+  }),
 );
 
-const tick = (toggle: Toggle) =>
+const write = (toggle: Toggle) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Homework.setDone, {
       notebook: toggle.notebook,
@@ -258,7 +405,6 @@ const tick = (toggle: Toggle) =>
       NotToggled.make({ id: toggle.id, done: toggle.doneOn !== undefined, reason: refused._tag }),
     ),
     holdRefusal("HomeworkState.NotToggled", toggle.id),
-    AccountEngine.inEngineScope,
   );
 
 /** A refused change to run again: one the server refused, or a tick or a delete this device did. */
@@ -297,7 +443,9 @@ export const retry = Atom.family(
 const retryLocal = Effect.fn("HomeworkState.retryLocal")(
   function* ({ refused, notebook, today }: Retry & { readonly _tag: "Local" }) {
     if (refused._tag === "HomeworkState.NotToggled") {
-      yield* tick({ notebook, id: refused.id, doneOn: refused.done ? today : undefined });
+      yield* AccountEngine.inEngineScope(
+        write({ notebook, id: refused.id, doneOn: refused.done ? today : undefined }),
+      );
     } else {
       yield* erase({ notebook, id: refused.id });
     }
@@ -342,14 +490,25 @@ const draftKey = (key: string) => `homework-touched-${key}`;
  */
 export const draft = Atom.family(
   ({ accountId, key }: { readonly accountId: string; readonly key: string }) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key: draftKey(key),
       schema: HomeworkInput.Draft,
-      defaultValue: () => ({}),
-      mode: "async",
+      empty: {},
     }),
 );
+
+/** What the student typed in the sheet since the press that submitted `submitted`. */
+const typedMeanwhile = (
+  accountId: string,
+  key: string,
+  submitted: HomeworkInput.Draft,
+  registry: AtomRegistry.AtomRegistry,
+): HomeworkInput.Draft =>
+  Option.match(AsyncResult.value(registry.get(draft({ accountId, key }))), {
+    onNone: () => ({}),
+    onSome: (now) => HomeworkInput.typedSince(submitted, now),
+  });
 
 /** A save from the sheet: a new homework, or the fields an edit changed. */
 export type Save = Data.TaggedEnum<{
@@ -399,6 +558,9 @@ export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly save: Save; readonly draft: string }>()(
     ({ save, draft: key }, { registry }) =>
       Effect.gen(function* () {
+        // "Rückgängig" stands for the last change, and this is a newer one.
+        registry.set(lastDone(accountId), Option.none());
+
         const sync = yield* SyncClient.Service;
 
         yield* Effect.mapError(
@@ -416,71 +578,65 @@ export const save = Atom.family((accountId: string) =>
           (refused) => Unsaved.make({ reason: refused._tag }),
         );
 
-        const typed = AsyncResult.value(registry.get(draft({ accountId, key }))).pipe(
-          Option.map((now) => HomeworkInput.typedSince(save.touched, now)),
-          Option.filter((fields) => Object.keys(fields).length > 0),
-        );
+        const typed = typedMeanwhile(accountId, key, save.touched, registry);
 
-        if (Option.isSome(typed)) {
+        if (Object.keys(typed).length > 0) {
           if (save._tag === "Update") {
             // Through the atom, as the sheet stays open: a store write would land after keys typed
             // meanwhile.
-            registry.set(draft({ accountId, key }), typed.value);
+            registry.set(draft({ accountId, key }), typed);
 
             return Saved.Kept();
           }
 
-          yield* moveDraft(accountId, key, save.id, typed.value, registry);
+          yield* moveDraft(accountId, key, save.id, save.touched, registry);
 
           return Saved.Moved({ id: save.id });
         }
 
-        yield* dropDraft(accountId, key, registry);
+        yield* draft({ accountId, key }).drop(registry);
 
         return Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
-/** "Abbrechen": drops the sheet's draft. */
+/** "Verwerfen", and an edit's "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
   ),
 );
 
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt. The homework is saved by then, so a store that
-// fails here leaves a stale draft rather than a save that looks refused.
-const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
-  );
+// The add sheet's draft goes only once the new homework's edit holds all of it, so neither a failed
+// write nor what is typed while it moves loses a word.
+const moveDraft = Effect.fnUntraced(
+  function* (
+    accountId: string,
+    from: string,
+    to: string,
+    submitted: HomeworkInput.Draft,
+    registry: AtomRegistry.AtomRegistry,
+  ) {
+    const typed = () => typedMeanwhile(accountId, from, submitted, registry);
+    let moved: HomeworkInput.Draft;
 
-// Through the store as well, for the same reason.
-const moveDraft = (
-  accountId: string,
-  from: string,
-  to: string,
-  value: HomeworkInput.Draft,
-  registry: AtomRegistry.AtomRegistry,
-) =>
-  moveStored(from, to, value).pipe(
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key: from }), {}))),
-    Effect.ignore,
-  );
+    do {
+      moved = typed();
+      yield* draft({ accountId, key: to }).put(registry, moved);
+    } while (!Equal.equals(typed(), moved));
 
-/**
- * Moves a draft to another key, as from the add sheet to the new homework's edit. `from` goes only
- * once `to` holds the draft, so a failed write keeps it where it was.
- */
-export const moveStored = (from: string, to: string, value: HomeworkInput.Draft) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-    KeyValueStore.toSchemaStore(store, HomeworkInput.Draft)
-      .set(draftKey(to), value)
-      .pipe(Effect.andThen(store.remove(draftKey(from)))),
-  );
+    // Not waited for: what is typed into the emptied sheet before it gives way goes nowhere.
+    yield* Effect.forkIn(
+      draft({ accountId, key: from }).drop(registry),
+      yield* EngineScope.Service,
+      {
+        startImmediately: true,
+      },
+    );
+  },
+  (moving) => Effect.ignore(moving),
+);
 
 /** The device itself refused a delete. `reason` is the refusal's tag. */
 export class NotDeleted extends Schema.TaggedError<NotDeleted, { readonly brand: unique symbol }>()(
@@ -494,7 +650,13 @@ interface Removal {
 }
 
 /** Deletes a homework on this device at once; the engine sends it later. */
-export const remove = Atom.family((accountId: string) => runtime(accountId).fn<Removal>()(erase));
+export const remove = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Removal>()((removal, get) => {
+    get.set(lastDone(accountId), Option.none());
+
+    return erase(removal);
+  }),
+);
 
 const erase = ({ notebook, id }: Removal) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
@@ -621,6 +783,13 @@ export interface Screen extends DeviceStatus.Status {
 }
 
 /**
+ * The homework a list shows, `undefined` while the device can't tell: before it has read the notebook
+ * and while it lacks the key. An empty list instead would say that there is none.
+ */
+export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
+  readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
+
+/**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused
  * changes: the device may hold them decrypted from before it locked. The waiting marker shows only
  * offline, as an online change settles within a second; changes held back online, as behind a key
@@ -639,9 +808,29 @@ export const shown = (
       }
     : { ...held, homework: [], refusals: [] };
 
+/** The homework with the time of the lesson it is due in, for what is due today ("heute, 11:40"). */
+export const withTimes = (
+  homework: ReadonlyArray<Stored>,
+  plan: Timetable.Plan<Timetable.Timed>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<Stored> => {
+  const lessons = Timetable.takingPlace(plan, { start: today, end: today });
+
+  return homework.map((each) => {
+    if (CivilTime.order(each.dueOn, today) !== 0) return each;
+
+    const starts = lessons.flatMap(({ courseId, start }) =>
+      courseId === each.courseId ? [start] : [],
+    );
+
+    return starts.length === 0 ? each : { ...each, dueAt: Math.min(...starts) };
+  });
+};
+
 /**
  * The device's status, today at the school (`DeviceStatus.today`) and what the screens show of the
- * notebook (`shown`). `None` until today is known. Compared by value, so the server confirming a
+ * notebook (`shown`), with the lesson's time where the timetable knows it. `None` until today is
+ * known. Compared by value, so the server confirming a
  * save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
@@ -653,11 +842,41 @@ export const screen = Atom.family((accountId: string) =>
     if (Option.isNone(today)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
+    const changes = get(asked(accountId));
+
+    const timetable = get(TimetableState.thisWeek(accountId, today.value)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+    );
+
+    const timed = (homework: ReadonlyArray<Stored>) =>
+      Option.match(timetable, {
+        onNone: () => homework,
+        onSome: ({ plan }) => withTimes(homework, plan, today.value),
+      });
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held, (value) =>
+        shown(
+          Struct.omit(
+            {
+              ...value,
+              homework: timed(withAsked(value.homework, changes, value.holds)),
+            },
+            ["holds"],
+          ),
+          device,
+        ),
+      ),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
+);
+
+/** Whether it is evening at the school (`HomeworkItem.isEvening`), which changes twice a day. */
+export const evening = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.exists(get(DeviceStatus.now(accountId)), ({ time }) => HomeworkItem.isEvening(time)),
+  ),
 );

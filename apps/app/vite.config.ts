@@ -1,3 +1,4 @@
+import * as NodeModule from "node:module";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 import type { BrowserCommand } from "vite-plus/test/node";
@@ -52,6 +53,20 @@ const metroForTheWeb: Plugin = {
     };
   },
 };
+
+// Metro's dev client opens `/hot` and `/message` on the server of the page. Vitest's never answers
+// them, and Firefox keeps an unanswered connection until it exits, six at most per page. After about
+// six test files that load `expo`, Vitest's own WebSocket got none and it gave up after 60 s.
+const withoutMetrosClient: Plugin = {
+  name: "studienbuch:without-metros-client",
+  load: {
+    filter: { id: /\/expo\/build\/async-require\/setup\.js$/u },
+    handler: () => "",
+  },
+};
+
+// Throws when Expo moves that module, because the filter would then match nothing.
+NodeModule.createRequire(import.meta.url).resolve("expo/build/async-require/setup");
 
 const firefox = playwright({
   launchOptions: {
@@ -112,6 +127,7 @@ export default defineConfig({
             "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
           ],
           rolldownOptions: {
+            plugins: [withoutMetrosClient],
             resolve: { alias: webAlias, extensions: webExtensions },
             transform: {
               define: {

@@ -21,12 +21,15 @@ const decodeArgs = Schema.decodeUnknownOption(
       id: Schema.optional(Schema.String),
       days: Schema.optional(CivilTime.DateRange),
       signer: Schema.optional(Absence.Signer),
+      settled: Schema.optional(Schema.Boolean),
     }),
   ),
 );
 
 const verbs: ReadonlyMap<string, string> = new Map([
   [Absence.record.name, "Neue Fehlzeit"],
+  [Absence.enter.name, "Neue Fehlzeit"],
+  [Absence.settleExam.name, "Klausur geklärt"],
   [Absence.delete.name, "Gelöscht"],
   [Absence.classTeacherSign.name, SignatureText.of("classTeacher")],
   [Absence.classTeacherUnsign.name, SignatureText.of("classTeacher")],
@@ -45,13 +48,16 @@ export const change = (
     id: undefined,
     days: undefined,
     signer: undefined,
+    settled: undefined,
   }));
 
   const absence = held.absences.find((each) => each.id === args.id);
 
   const verb =
     args.signer === undefined
-      ? verbs.get(rejected.name)
+      ? args.settled === false
+        ? "Doch noch offen"
+        : verbs.get(rejected.name)
       : SignatureText.of(AbsenceBook.whose(args.signer, absence?.courses ?? [], held));
 
   if (verb === undefined) return "Eine Änderung";
@@ -62,5 +68,7 @@ export const change = (
 
   const when = AbsenceText.days(days, today);
 
-  return rejected.name === Absence.record.name ? `${verb}: ${when}` : `${verb}: Fehlzeit ${when}`;
+  return rejected.name === Absence.record.name || rejected.name === Absence.enter.name
+    ? `${verb}: ${when}`
+    : `${verb}: Fehlzeit ${when}`;
 };

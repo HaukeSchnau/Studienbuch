@@ -6,6 +6,7 @@
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Data from "effect/Data";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { CivilDate } from "../civil-time/CivilDate.ts";
@@ -20,6 +21,10 @@ export interface Grade {
   readonly kind: GradeRules.Kind;
   readonly value: number;
   readonly date: CivilTime.PlainDate;
+  /** When the student entered it. Absent in rows of older apps, which count as entered earlier. */
+  readonly enteredAt?: CivilTime.Instant | undefined;
+  /** A Gesamtnote that is the term's Zeugnisnote. */
+  readonly endOfTerm?: boolean | undefined;
   /** It has every signature it needs. */
   readonly confirmed: boolean;
 }
@@ -47,17 +52,26 @@ export type Result = Data.TaggedEnum<{
 
 export const Result = Data.taggedEnum<Result>();
 
-/** Later dates last. On one date the greater id wins, so every device picks the same grade. */
-const byDate: Order.Order<Grade> = Order.combine(
-  Order.mapInput(CivilDate.order, (grade: Grade) => grade.date),
-  Order.mapInput(Order.String, (grade: Grade) => grade.id),
-);
+/**
+ * Later dates last. On one date the Zeugnisnote comes after a Zwischenstand, then the grade entered
+ * later. Between two of an older app, which have no time, the greater id wins, so every device picks
+ * the same one.
+ */
+export const byTime: Order.Order<Pick<Grade, "id" | "date" | "enteredAt" | "endOfTerm">> =
+  Order.combineAll([
+    Order.mapInput(CivilDate.order, (grade) => grade.date),
+    Order.mapInput(Order.Boolean, (grade) => grade.endOfTerm === true),
+    Order.mapInput(Option.makeOrder(DateTime.Order), (grade) =>
+      Option.fromUndefinedOr(grade.enteredAt),
+    ),
+    Order.mapInput(Order.String, (grade) => grade.id),
+  ]);
 
 const latest = (grades: ReadonlyArray<Grade>, kind: GradeRules.Kind): Option.Option<Grade> =>
   Arr.last(
     Arr.sort(
       grades.filter((grade) => grade.kind === kind),
-      byDate,
+      byTime,
     ),
   );
 

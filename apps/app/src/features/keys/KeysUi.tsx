@@ -25,7 +25,11 @@ export type Glyph = "passkey" | "code" | "device";
 
 /** What a new card is for, in words true of every account that makes one. */
 export const newCardLead =
-  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
+  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du dein Konto ohne E-Mail-Adresse angelegt, meldest du dich damit auch an.";
+
+/** What a card is for that signs in for sure. */
+export const signInCardLead =
+  "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein.";
 
 // A card with dots for a code, in the stroke of @stu/ui's glyphs. It moves into its Icon if another
 // screen needs it.
@@ -82,11 +86,12 @@ export function MethodRow({ glyph, title, detail, onPress, busy = false }: Metho
   return onPress === undefined ? (
     <View style={styles.row}>{content}</View>
   ) : (
-    // Named by its text, title and detail: react-native-web drops a hint, and a label alone would
-    // leave the web with only the title, such as seven rows "Chrome auf Linux" in Geräte.
+    // Title and detail: with the title alone, seven rows "Chrome auf Linux" in Geräte sound the same.
+    // Without a label, TalkBack reads nothing but "busy" while the action runs (Button.tsx).
     <Press
       accessibilityRole="button"
-      accessibilityState={{ busy }}
+      accessibilityLabel={`${title}, ${detail}`}
+      aria-busy={busy}
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: pressed || busy ? 0.6 : 1 }]}

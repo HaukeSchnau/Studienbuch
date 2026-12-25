@@ -1,26 +1,42 @@
-import { SubjectSticker } from "@stu/domain-ui/subject/SubjectSticker";
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { DoneList } from "@stu/domain-ui/absence/AbsenceBoard";
+import { AbsenceGlance } from "@stu/domain-ui/absence/AbsenceGlance";
+import { AbsenceSlip, type Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
+import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
+import { Subject } from "@stu/domain-ui/grade/SubjectScale";
+import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
+import type { DayLine } from "@stu/domain-ui/timetable/DayLine";
+import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
-import { Hero } from "@stu/ui/Hero";
+import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
+import { ProfileButton } from "@stu/ui/ProfileButton";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Segments } from "@stu/ui/Segments";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { WaveHero } from "@stu/ui/WaveHero";
+import * as Option from "effect/Option";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-
-import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-import { type Exam, GradesCard } from "#/domain-ui/app/GradesCard.tsx";
 
 import { Demo } from "./Demo.ts";
 
 // The app's screens as the landing page shows them: the components with demo data, laid out the
 // way variant B lays them out on a 390-point phone, under the status bar the phone frame draws.
 
+/** How wide the phones are, in points. */
+export const phone = 390;
+
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
-  return <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>;
+  return (
+    <ScreenWidth.Pictured value={phone}>
+      <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
+    </ScreenWidth.Pictured>
+  );
 }
 
 const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
@@ -29,65 +45,162 @@ const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
   </PhoneScreen>
 );
 
-/** Übersicht: the day, the absences, and a way into each course. */
-export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
+/**
+ * The Übersicht: the day on its wave, the open absence and the homework, as far as the phone reaches.
+ * The wave can be dragged and a lesson opens its course; the rest is for looking only.
+ */
+export function TodayScreen({ signed, onOpen }: { signed: number; onOpen: (id: string) => void }) {
+  const { color } = Theme.useTheme();
+  const board = Demo.board(signed);
+
   return (
     <PhoneScreen>
-      <Hero subtitle="Das steht heute an:" title={`Moin, ${Demo.student}!`} top={70}>
-        <AgendaCard items={Demo.today} onOpen={onOpen} />
-        <AbsenceCard entries={Demo.absences} />
-      </Hero>
+      <DayHero day={Demo.today} onOpen={onOpen}>
+        <View style={styles.still}>
+          <AbsenceGlance
+            board={board}
+            today={Demo.date}
+            // The stamp lands on the card further down the page, so here it lands no more.
+            visible={false}
+            reader={false}
+            landed={board.done.length}
+            onStamp={nothing}
+            onAdd={nothing}
+            onAll={nothing}
+            onOpen={nothing}
+            onSign={nothing}
+            onSettle={nothing}
+          />
+        </View>
+      </DayHero>
+      <View style={[styles.panel, styles.still, { backgroundColor: color.canvas }]}>
+        <HomeworkPanel
+          homework={Demo.homework}
+          today={Demo.date}
+          evening={false}
+          onToggle={nothing}
+          onFeel={nothing}
+          seen={seen}
+          onOpen={nothing}
+          onAll={nothing}
+          onAdd={nothing}
+          style={styles.grow}
+        />
+      </View>
     </PhoneScreen>
   );
 }
 
-/** A course page with its grades. With `onBack`, it was opened from the Übersicht and leads back. */
-export function CourseScreen({
-  course,
-  exams,
-  onSign,
-  onBack,
+/** The top of the Übersicht before school, with what changed today. */
+export const MorningScreen = () => (
+  <PhoneScreen>
+    <DayHero day={Demo.morning} onOpen={nothing} />
+  </PhoneScreen>
+);
+
+const DayHero = ({
+  day,
+  onOpen,
+  children,
 }: {
-  course: Demo.CourseId;
-  exams: ReadonlyArray<Exam>;
-  onSign?: (id: string) => void;
-  onBack?: () => void;
-}) {
-  const { color, elevation } = Theme.useTheme();
-  const { name, slot, teacher, term, oral } = Demo.courses[course];
+  day: DayLine.Day;
+  onOpen: (id: string) => void;
+  children?: ReactNode;
+}) => (
+  <WaveHero
+    title={`Moin, ${Demo.student}!`}
+    top={62}
+    aside={
+      <View style={styles.still}>
+        <ProfileButton initials={Demo.student.slice(0, 1)} onPress={nothing} />
+      </View>
+    }
+    wave={<DayWave day={day} onOpen={onOpen} />}
+  >
+    {children}
+  </WaveHero>
+);
+
+const nothing = () => undefined;
+
+/** A visitor with no screen reader in front of the phone: the page hides its phones from one. */
+const seen = { visible: true, reader: false };
+
+/** A course's page in Noten. With `onBack`, it was opened from the Übersicht and leads back. */
+export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
+  const { color } = Theme.useTheme();
+  const { name, mark, standing, parts, grades } = Demo.courses[course];
 
   return (
     <PhonePage
-      aside={
-        <View
-          style={[
-            styles.artTile,
-            {
-              backgroundColor: color.surface,
-              borderColor: color.cardEdge,
-              boxShadow: elevation.float,
-            },
-          ]}
-        >
-          <SubjectSticker art={Demo.art[course]} size={70} />
-        </View>
-      }
       back={
-        onBack === undefined ? undefined : <Pill icon="back" label="Übersicht" onPress={onBack} />
+        <PageBar
+          color={color.accent}
+          onBack={onBack ?? nothing}
+          action={{ label: "Note eintragen", icon: "plus", onPress: nothing }}
+        />
       }
-      subtitle={`${teacher}, ${term}`}
+      leading={<Subject mark={mark} size={76} />}
+      subtitle={Demo.term.name}
       title={name}
     >
-      <GradesCard
-        average={Demo.confirmedAverage(exams)}
-        exams={exams}
-        oral={oral}
-        slot={slot}
-        onSign={onSign}
-      />
+      <View style={styles.grades}>
+        <CourseFigures standing={standing} parts={parts} today={Demo.date} />
+        <GradeCurve
+          scale="Points"
+          grades={grades}
+          dates={Demo.term.dates}
+          slot={mark.slot}
+          width={phone - 2 * Tokens.layout.margin}
+        />
+        <GradeList grades={grades} today={Demo.date} />
+      </View>
     </PhonePage>
   );
 }
+
+/** The top of Fehlzeiten: an absence that everybody has signed, and the ones before it. */
+export function AbsencesScreen() {
+  const { color } = Theme.useTheme();
+  const [doctor, sick, stillSick] = Demo.absences;
+
+  return (
+    <PhonePage
+      back={
+        <PageBar
+          color={color.accent}
+          onBack={nothing}
+          action={{ label: "Fehlzeit eintragen", icon: "plus", onPress: nothing }}
+        />
+      }
+      title="Fehlzeiten"
+    >
+      <Segments
+        label="Ansicht"
+        options={[
+          { value: "open", label: "Offen" },
+          { value: "term", label: "Halbjahr" },
+        ]}
+        value={Option.some("open")}
+        onChange={nothing}
+        width={phone - 2 * Tokens.layout.margin}
+      />
+      <View>
+        <SignedSlip slip={stillSick} />
+        <DoneList
+          done={[sick, doctor].map((slip) => ({ kind: "absence", slip }))}
+          onOpen={nothing}
+          onSettle={nothing}
+        />
+      </View>
+    </PhonePage>
+  );
+}
+
+/** A slip that everybody has signed, with its stamp. It lies there and answers nothing. */
+export const SignedSlip = ({ slip }: { slip: Slip }) => (
+  <AbsenceSlip slip={slip} today={Demo.date} tilt={0.6} onSign={nothing} onStamp={nothing} />
+);
 
 /** Meine Woche, with the arrows between its three weeks. */
 export function WeekScreen({ week, onShow }: { week: number; onShow: (week: number) => void }) {
@@ -126,17 +239,14 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
 }
 
 // The 844-point phone without its status bar, the week's dates and its tab bar.
-const weekSize = { width: 390, height: 640 };
+const weekSize = { width: phone, height: 640 };
 
 const styles = StyleSheet.create({
-  screen: { width: 390, minHeight: "100%" },
+  screen: { width: phone, minHeight: "100%" },
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
-  artTile: {
-    width: 96,
-    height: 96,
-    borderRadius: Tokens.radius.tile + 4,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  grades: { gap: Tokens.space.xl },
+  still: { pointerEvents: "none" },
+  // Down to the phone's end, whose tab bar floats over it.
+  panel: { flexGrow: 1, marginTop: Tokens.space.lg },
+  grow: { flexGrow: 1 },
 });

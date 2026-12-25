@@ -37,11 +37,27 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
 const counter = (name: string) => bigint(name, { mode: "number" });
 
 /**
- * One row with a random id that `SyncEpoch.initialize` writes when `prepare` meets an empty
- * database. A backup restore rewrites it, so devices notice the rewind (ADR 0021).
+ * One row with a random id, which only `SyncEpoch.start` writes: a new one after each restore, so
+ * devices notice the rewind (ADR 0021). A migration that writes the row looks like a restore.
  */
 export const syncEpoch = pgTable("sync_epoch", {
   id: uuid("id").primaryKey(),
+});
+
+/**
+ * Each restore epoch the server started on, and when it first did (`SyncEpoch.start`). For 35 days
+ * after a start on a restored backup, automatic key renewals wait for a fresh sign-in.
+ */
+export const restoreStart = pgTable("restore_start", {
+  /** `SyncEpoch.current`. */
+  epoch: text("epoch").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  /** The mark of `sync_epoch` at that start. Null after a start by a release before the mark. */
+  mark: text("mark"),
+  /** After a restore, the last heartbeat in the backup: its data goes until then. */
+  dataUntil: timestamp("data_until", { withTimezone: true, mode: "date" }),
+  /** Null while the server stays closed after a restore (`SyncEpoch.open`). */
+  openedAt: timestamp("opened_at", { withTimezone: true, mode: "date" }),
 });
 
 /** A unit of sync: a set of rows that the same accounts read. */
@@ -159,6 +175,10 @@ export const syncRow = pgTable(
     index("sync_row_written_by")
       .on(table.writtenByClient, table.writtenByMutation)
       .where(sql`written_by_client is not null`),
+    // The rows that name a blob, for `Blobs.names`, whose condition repeats this one.
+    index("sync_row_blobs")
+      .using("gin", sql`(envelope -> 'blobs') jsonb_path_ops`)
+      .where(sql`envelope -> 'blobs' <> '[]'::jsonb`),
     // Tombstones a server before `deleted_on` wrote, which `Compaction` dates.
     index("sync_row_undated")
       .on(table.spaceId)
@@ -238,5 +258,46 @@ export const commandLog = pgTable(
   ],
 );
 
+/**
+ * The blobs in the bucket, one row per blob and account that uploaded it (`Blobs`). Which rows name
+ * a blob is in their envelopes only.
+ */
+export const blob = pgTable(
+  "blob",
+  {
+    hash: id("hash").notNull(),
+    /**
+     * Whose quota the blob counts against. `null` once that account, or its notebook that held the
+     * blob, was deleted, and for an object found in the bucket without a row.
+     */
+    accountId: id("account_id"),
+    bytes: integer("bytes").notNull(),
+    /**
+     * Since when no live row names the blob, by the clock of the device that removed it, `null`
+     * while one does. `Blobs.collect` deletes the blob `Blobs.keptDays` later.
+     */
+    unreferencedSince: timestamp("unreferenced_since", { withTimezone: true, mode: "date" }),
+    /** When the bucket last didn't confirm the object's deletion, which may still happen (`settled`). */
+    removeFailedAt: timestamp("remove_failed_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("blob_hash_account").on(table.hash, table.accountId),
+    index("blob_account").on(table.accountId),
+    index("blob_unreferenced_since")
+      .on(table.unreferencedSince)
+      .where(sql`unreferenced_since is not null`),
+  ],
+);
+
 /** Every table, in an order that creates referenced tables first. */
-export const all = { syncEpoch, space, spaceMember, syncClient, syncRow, syncReset, commandLog };
+export const all = {
+  syncEpoch,
+  restoreStart,
+  space,
+  spaceMember,
+  syncClient,
+  syncRow,
+  syncReset,
+  commandLog,
+  blob,
+};

@@ -50,7 +50,8 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
 
   // This school year's Halbjahr and last year's two, which Jahrgang 10 had courses in.
   await expect(pills(page)).toHaveCount(3);
-  const [first] = await pills(page).allInnerTexts();
+  // The part shows "10.1" and is named by the Halbjahr too, which the steps' heading takes.
+  const first = (await pills(page).first().getAttribute("aria-label"))?.split(", ")[1];
   await pills(page).first().click();
   await expect(page.getByText(missingText)).toBeVisible();
 
@@ -66,8 +67,8 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: "Note eintragen" }).click();
   await pick(page, "Art der Note", "Klausur");
-  await page.getByRole("radio", { name: "Note 2" }).click();
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("slider", { name: "Note" }).press("2");
+  await page.getByRole("button", { name: "Eintragen", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeVisible();
   await page.getByRole("button", { name: "Zurück" }).click();
 
@@ -86,8 +87,11 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
 
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: /^Klausur: 2,/ }).click();
-  await page.getByRole("button", { name: "Löschen" }).click();
-  await page.getByRole("button", { name: "Löschen" }).last().click();
+  await page.getByRole("button", { name: "Note löschen" }).click();
+  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  // The sheet goes with its grade, and doesn't stay to say that the grade is missing.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("Diese Note gibt es nicht mehr")).toBeHidden();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeHidden();
   await page.getByRole("button", { name: "Zurück" }).click();
 

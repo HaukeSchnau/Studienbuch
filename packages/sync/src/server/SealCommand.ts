@@ -1,10 +1,11 @@
 /**
  * An encrypted table's command on the server, which can't read its rows. It checks what it can
  * see in the order of encryption.md section 4 (`Sync.NotMember`, `Sync.NotAllowed`, `Stale` for
- * the key epoch and each base, `Sync.BadEnvelope` for a format, the signatures, `Sync.TooLarge`)
- * and stores what came.
+ * the key epoch and each base, `Sync.BadEnvelope` for a format, the signatures, `Sync.TooLarge`,
+ * `BlobsMissing` for a blob a row newly names) and stores what came.
  */
 import { CryptoSuite, SealedRow, SpaceKey } from "@stu/e2ee";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,6 +15,7 @@ import { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
+import { Blobs } from "./Blobs.ts";
 import { Decision } from "./Decision.ts";
 import { Ports } from "./Ports.ts";
 import { SyncSchema } from "./SyncSchema.ts";
@@ -39,6 +41,8 @@ interface Stored {
   readonly live: boolean;
   readonly writtenByClient: string | null;
   readonly writtenByMutation: number | null;
+  /** The blobs its envelope lists, `null` for a row without a list or without content. */
+  readonly blobs: ReadonlyArray<string> | null;
 }
 
 const matches = (base: Command.Base, stored: Stored | undefined, client: string) => {
@@ -136,6 +140,13 @@ export interface Put {
   readonly ct: Uint8Array | null;
 }
 
+/**
+ * The blobs a write leaves its row with. An envelope without a list keeps the row's, because an app
+ * from before blobs rewrites a row whose photos it can't see and keeps the field that names them.
+ */
+const listed = (write: Command.SealedWrite, before: ReadonlyArray<string>) =>
+  write.ct === null ? [] : (write.envelope.blobs ?? before);
+
 export const decide = Effect.fn("SealCommand.decide")(function* (
   account: string,
   client: string,
@@ -195,16 +206,35 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     epochs.set(space, next);
   }
 
+  /** The envelopes to store, each with its row's list, and the blobs that come and go with them. */
+  const envelopes: Array<SealedRow.Envelope> = [];
+  const added = new Set<string>();
+  const removed = new Set<string>();
+
   for (const write of writes) {
     if (epochs.get(write.space) !== write.envelope.keyEpoch) return Decision.Stale();
 
     const [stored] = yield* sql<Stored>`
       select version::float8 as version, ct is not null as live,
-        written_by_client as "writtenByClient", written_by_mutation::float8 as "writtenByMutation"
+        written_by_client as "writtenByClient", written_by_mutation::float8 as "writtenByMutation",
+        case when ct is not null then envelope -> 'blobs' end as blobs
       from sync_row where space_id = ${write.space} and tbl = ${sealedTable} and id = ${write.id}
     `;
 
     if (!matches(write.base, stored, client)) return Decision.Stale();
+
+    const before = stored?.blobs ?? [];
+    const after = listed(write, before);
+
+    envelopes.push(
+      write.envelope.blobs === undefined && after.length > 0
+        ? SealedRow.naming(write.envelope, after)
+        : write.envelope,
+    );
+
+    for (const hash of after) if (!before.includes(hash)) added.add(hash);
+
+    for (const hash of before) if (!after.includes(hash)) removed.add(hash);
   }
 
   // `Sync.Locked` checks a teacher's confirmation lock here, once confirmations exist.
@@ -236,6 +266,18 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     return yield* Decision.refuse(Refusal.TooLarge.make({ space: large.space, id: large.id }));
   }
 
+  yield* Blobs.lock([...added, ...removed]);
+
+  const missing = yield* Blobs.missing(account, [...added]).pipe(
+    Effect.asSome,
+    Effect.catchTags({ "BlobStore.BucketUnavailable": () => Effect.succeedNone }),
+  );
+
+  // The bucket didn't answer, so nothing says the command is wrong.
+  if (Option.isNone(missing)) return Decision.Retry();
+
+  if (missing.value.length > 0) return Decision.BlobsMissing({ hashes: missing.value });
+
   const puts = [...(yield* boxPuts(boxes))];
 
   for (const link of links) {
@@ -245,10 +287,10 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     puts.push({ space: link.space, tbl, id, data, envelope: null, ct: null });
   }
 
-  for (const write of writes) {
+  for (const [write, stored] of Arr.zip(writes, envelopes)) {
     const { space, id, ct } = write;
     // A tombstone keeps only its id: the device needs nothing else to delete the row.
-    const envelope = ct === null ? null : yield* Effect.orDie(encodeEnvelope(write.envelope));
+    const envelope = ct === null ? null : yield* Effect.orDie(encodeEnvelope(stored));
     puts.push({ space, tbl: sealedTable, id, data: null, envelope, ct });
   }
 
@@ -260,6 +302,9 @@ export const decide = Effect.fn("SealCommand.decide")(function* (
     puts,
     { client, mutationId: command.mutationId },
   );
+
+  yield* Blobs.named([...added]);
+  yield* Blobs.dropped([...removed], command.at);
 
   return Decision.Applied({ spaces: advanced, accounts: [] });
 });

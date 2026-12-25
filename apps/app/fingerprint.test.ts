@@ -100,8 +100,9 @@ const native = {
 } satisfies Record<string, Change>;
 
 // Resolved while the file loads, all at once, so no test waits on a resolve of its own.
-const [unchanged, released, ...changed] = await Promise.all([
+const [unchanged, production, released, ...changed] = await Promise.all([
   runtimes({}),
+  runtimes({ env: ["STUDIENBUCH_CHANNEL=production"] }),
   runtimes({
     files: (app) =>
       edit(
@@ -118,6 +119,11 @@ const [unchanged, released, ...changed] = await Promise.all([
 describe("the native fingerprint", () => {
   it("stays when the version and the build numbers move, as after every store release", () => {
     assert.deepStrictEqual(released, unchanged);
+  });
+
+  it("is another one in production, so no build there takes beta's updates", () => {
+    assert.notStrictEqual(production.ios, unchanged.ios);
+    assert.notStrictEqual(production.android, unchanged.android);
   });
 
   it.each(Object.keys(native).map((name, index) => ({ name, after: changed[index] })))(

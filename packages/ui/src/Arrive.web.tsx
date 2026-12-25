@@ -3,22 +3,6 @@ import { StyleSheet, View } from "react-native";
 import type { ArriveProps } from "./Arrive.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
-declare module "react-native" {
-  // React Native for the web's CSS animation props, which the `.web.tsx` motion
-  // pieces use. Keyframes take CSS values, transforms as strings.
-  interface ViewStyle {
-    readonly animationKeyframes?: ReadonlyArray<
-      Readonly<Record<string, Readonly<Record<string, string | number>>>>
-    >;
-    readonly animationDuration?: string;
-    readonly animationDelay?: string;
-    readonly animationTimingFunction?: string;
-    readonly animationFillMode?: "none" | "forwards" | "backwards" | "both";
-    readonly animationIterationCount?: number | "infinite";
-    readonly animationDirection?: "normal" | "reverse" | "alternate" | "alternate-reverse";
-  }
-}
-
 /**
  * Arrive.tsx on the web, as a CSS animation through React Native for the web, so the web loads no
  * Reanimated. React Native for the web compiles keyframes only from a style sheet.
@@ -50,6 +34,25 @@ export function Arrive({
 }
 
 const entrances = StyleSheet.create({
+  small: {
+    animationKeyframes: [
+      { from: { opacity: 0, transform: "scale(0.7)" }, to: { opacity: 1, transform: "scale(1)" } },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 1.5, 0.4, 1)",
+    animationFillMode: "both",
+  },
+  sheet: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(260px) scale(2.4) rotate(-24deg)" },
+        "20%": { opacity: 1 },
+        "70%": { transform: "translateY(-10px) scale(1.2) rotate(6deg)" },
+        to: { opacity: 1, transform: "translateY(0) scale(1) rotate(0deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   here: {
     animationKeyframes: [{ from: { opacity: 0 }, to: { opacity: 1 } }],
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
@@ -73,6 +76,17 @@ const entrances = StyleSheet.create({
       },
     ],
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
+  stamp: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "scale(2.4) rotate(-9deg)" },
+        "60%": { opacity: 1, transform: "scale(0.93)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.5, 0, 0.8, 0.6)",
     animationFillMode: "both",
   },
   above: {

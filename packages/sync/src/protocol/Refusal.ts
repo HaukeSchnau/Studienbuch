@@ -96,8 +96,23 @@ export class OutcomeUnknown extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("SyncClient.OutcomeUnknown", {}) {}
 
+/** The account's stored blobs fill its quota, so the server took no upload of the command's blob. */
+export class BlobQuotaFull extends Schema.TaggedError<
+  BlobQuotaFull,
+  { readonly brand: unique symbol }
+>()("SyncClient.BlobQuotaFull", {}) {}
+
+/**
+ * The server lacks a blob the command's row names, and the device doesn't hold it either, which
+ * only a bug causes: the device keeps a blob it made until its command is settled for good.
+ */
+export class BlobLost extends Schema.TaggedError<BlobLost, { readonly brand: unique symbol }>()(
+  "SyncClient.BlobLost",
+  {},
+) {}
+
 /** The refusals a device gives a command itself. The server never sends them. */
-export const Device = Schema.Union([Unreadable, IdTaken, OutcomeUnknown]);
+export const Device = Schema.Union([Unreadable, IdTaken, OutcomeUnknown, BlobQuotaFull, BlobLost]);
 
 export type Device = typeof Device.Type;
 

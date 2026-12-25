@@ -4,13 +4,15 @@
  * device's result is final, and the server checks the sealed rows without reading them (ADR 0023).
  *
  * ```ts
- * mutate(Absence.record, {
+ * mutate(Absence.enter, {
  *   notebook,
  *   id: Absence.Id.make(crypto.randomUUID()),
  *   termId,
  *   days: { start, end },
  *   reason,
- *   courses: Absence.missed(plan, { start, end }),
+ *   courses,
+ *   exams: [Absence.missedExam(exam)],
+ *   partDays: [],
  * })
  * ```
  */
@@ -30,7 +32,7 @@ import type { School } from "../school/School.ts";
 import { Term } from "../school/Term.ts";
 import { Signature } from "../signatures/Signature.ts";
 import { Text } from "../text/Text.ts";
-import { Timetable } from "../timetable/Timetable.ts";
+import type { Timetable } from "../timetable/Timetable.ts";
 
 export * as Absence from "./Absence.ts";
 
@@ -51,6 +53,16 @@ export const Reason = Text.NonBlank.check(Schema.isMaxLength(reasonMaxLength));
 export type Reason = typeof Reason.Type;
 
 /**
+ * What a row holds where the student gave no reason: the field is required, and an app before this
+ * shows it as it is. {@link statedReason} leaves it out.
+ */
+export const noReason = Reason.make("–");
+
+/** The reason the student gave, if any. */
+export const statedReason = (row: { readonly reason: Reason }): Reason | undefined =>
+  row.reason === noReason ? undefined : row.reason;
+
+/**
  * A course the absence missed, with the day of each of its lessons that took place, a day twice
  * for a double period. Sorted by day.
  */
@@ -60,6 +72,28 @@ export const Missed = Schema.Struct({
 });
 
 export type Missed = typeof Missed.Type;
+
+/**
+ * An exam of a missed course on a missed day, which the student was to write. The sheet notes it with
+ * the absence, because devices hold an exam only for a few weeks after it (D113).
+ */
+export const MissedExam = Schema.Struct({
+  courseId: Course.Id,
+  date: CivilTime.PlainDate,
+  /** The school's name for its kind, as in `Exam.Row`. */
+  kind: Schema.optionalKey(Schema.String),
+});
+
+export type MissedExam = typeof MissedExam.Type;
+
+/**
+ * {@link MissedExam} with whether the student has agreed with the teacher on what happens instead.
+ * Both stay a reminder for the student alone: that is the legal condition for keeping them, so
+ * nothing may pass them on to a teacher, a parent or the school.
+ */
+export const NotedExam = Schema.Struct({ ...MissedExam.fields, settled: Schema.Boolean });
+
+export type NotedExam = typeof NotedExam.Type;
 
 /**
  * In the notebook space, one row per noted absence, a single day or several in one term. The
@@ -81,6 +115,10 @@ export const Row = Sync.table("Absence", {
     teacherSignatures: Schema.optional(Schema.Record(Course.Id, Signature.Drawn)),
     /** The class teacher's, for every course at once, where the school has them sign. */
     classTeacherSignature: Schema.optional(Signature.Drawn),
+    /** At the top level, where an older app's change keeps them (ADR 0052). None says nothing. */
+    exams: Schema.optional(Schema.NonEmptyArray(NotedExam)),
+    /** The missed days on which the student had other lessons that no absence holds. */
+    partDays: Schema.optional(Schema.NonEmptyArray(CivilTime.PlainDate)),
   },
   indexes: ["termId"],
   writableBy: { notebook: ["owner"] },
@@ -132,47 +170,112 @@ export const holds = (
 
 const byCourse = Order.mapInput(Order.String, (missed: Missed) => missed.courseId);
 
-/** Notes an absence. Each course counts once, with the lessons given first for it, by day. */
+const Recorded = Schema.Struct({
+  notebook: Notebook.Id,
+  id: Id,
+  termId: Term.Id,
+  days: CivilTime.DateRange,
+  reason: Reason,
+  courses: Schema.NonEmptyArray(Missed),
+});
+
+const insert = Effect.fn("Absence.insert")(function* (
+  { notebook, id, courses, ...row }: typeof Recorded.Type,
+  notes: Pick<Row, "exams" | "partDays">,
+) {
+  const tx = yield* Tx.Service;
+  const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
+
+  const notChosen = courses.find(
+    ({ courseId }) => !Option.exists(enrollment, (each) => each.courseIds.includes(courseId)),
+  );
+
+  if (notChosen !== undefined) {
+    return yield* CourseNotChosen.make({ courseId: notChosen.courseId, termId: row.termId });
+  }
+
+  const ofTerm = yield* tx.list(Row, notebook, { index: "termId", equals: row.termId });
+  const held = ofTerm.map((entry) => entry.row);
+
+  const twice = courses.find(({ courseId, lessons }) =>
+    lessons.some((day) => holds(held, courseId, day)),
+  );
+
+  if (twice !== undefined) return yield* AlreadyRecorded.make({ courseId: twice.courseId });
+
+  const once = Arr.map(
+    Arr.dedupeWith(courses, (a, b) => a.courseId === b.courseId),
+    (each) => ({ ...each, lessons: Arr.sort(each.lessons, CivilTime.order) }),
+  );
+
+  yield* tx.insert(Row, notebook, id, { ...row, courses: Arr.sort(once, byCourse), ...notes });
+});
+
+/**
+ * {@link enter} as the app before it noted an absence. It stays for the commands that app queued
+ * offline, since a released mutator's arguments never change.
+ */
 export const record = Sync.mutator("absence.record", {
   version: 1,
+  args: Recorded,
+  error: Schema.Union([CourseNotChosen, AlreadyRecorded]),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: (args) => insert(args, {}),
+});
+
+/**
+ * Notes an absence with the exams it missed and the days it missed in part. Each course counts once,
+ * with the lessons given first for it, by day.
+ */
+export const enter = Sync.mutator("absence.enter", {
+  version: 1,
   args: Schema.Struct({
-    notebook: Notebook.Id,
-    id: Id,
-    termId: Term.Id,
-    days: CivilTime.DateRange,
-    reason: Reason,
-    courses: Schema.NonEmptyArray(Missed),
+    ...Recorded.fields,
+    exams: Schema.Array(MissedExam),
+    partDays: Schema.Array(CivilTime.PlainDate),
   }),
   error: Schema.Union([CourseNotChosen, AlreadyRecorded]),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: Effect.fn("Absence.record")(function* ({ notebook, id, courses, ...row }) {
+  run: ({ exams, partDays, ...args }) => {
+    const noted = exams.map((exam) => ({ ...exam, settled: false }));
+
+    // The codec refuses a field that is present but `undefined`.
+    return insert(args, {
+      ...(Arr.isReadonlyArrayNonEmpty(noted) && { exams: noted }),
+      ...(Arr.isReadonlyArrayNonEmpty(partDays) && { partDays }),
+    });
+  },
+});
+
+/**
+ * Marks a missed exam as sorted out, or as open again. It writes nothing for one that is so already, as
+ * after another device's, or that is gone with its absence.
+ */
+export const settleExam = Sync.mutator("absence.settleExam", {
+  version: 1,
+  args: Schema.Struct({
+    notebook: Notebook.Id,
+    id: Id,
+    courseId: Course.Id,
+    date: CivilTime.PlainDate,
+    settled: Schema.Boolean,
+  }),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Absence.settleExam")(function* ({ notebook, id, courseId, date, settled }) {
     const tx = yield* Tx.Service;
-    const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
+    const exams = Option.getOrUndefined(yield* tx.get(Row, notebook, id))?.exams;
 
-    const notChosen = courses.find(
-      ({ courseId }) => !Option.exists(enrollment, (each) => each.courseIds.includes(courseId)),
-    );
+    const meant = (exam: NotedExam) =>
+      exam.courseId === courseId && sameDay(exam.date, date) && exam.settled !== settled;
 
-    if (notChosen !== undefined) {
-      return yield* CourseNotChosen.make({ courseId: notChosen.courseId, termId: row.termId });
-    }
+    if (exams === undefined || !exams.some(meant)) return;
 
-    const ofTerm = yield* tx.list(Row, notebook, { index: "termId", equals: row.termId });
-    const held = ofTerm.map((entry) => entry.row);
-
-    const twice = courses.find(({ courseId, lessons }) =>
-      lessons.some((day) => holds(held, courseId, day)),
-    );
-
-    if (twice !== undefined) return yield* AlreadyRecorded.make({ courseId: twice.courseId });
-
-    const once = Arr.map(
-      Arr.dedupeWith(courses, (a, b) => a.courseId === b.courseId),
-      (each) => ({ ...each, lessons: Arr.sort(each.lessons, CivilTime.order) }),
-    );
-
-    yield* tx.insert(Row, notebook, id, { ...row, courses: Arr.sort(once, byCourse) });
+    yield* tx.patch(Row, notebook, id, {
+      exams: Arr.map(exams, (exam) => (meant(exam) ? { ...exam, settled } : exam)),
+    });
   }),
 });
 
@@ -418,10 +521,19 @@ export const due = (signing: Signing, all: ReadonlyArray<Signing>): boolean =>
  * signatures fit, whoever signs first. One share stays free for the class teacher, whom a school
  * may have sign in place of the courses' teachers.
  */
-export const strokesRoom = ({ courses }: Pick<Row, "courses">): number => {
-  // Bytes at most, as JSON: the id, days and reason; a course; a lesson's day; and all of a
-  // signature but its strokes.
-  const row = 1_600 + 110 * courses.length + 13 * lessons({ courses });
+export const strokesRoom = ({
+  courses,
+  exams,
+  partDays,
+}: Pick<Row, "courses" | "exams" | "partDays">): number => {
+  // Bytes at most, as JSON: the id, days and reason; a course; a lesson's day or one missed in part;
+  // an exam with its kind; and all of a signature but its strokes.
+  const row =
+    1_600 +
+    110 * courses.length +
+    13 * (lessons({ courses }) + (partDays?.length ?? 0)) +
+    (exams ?? []).reduce((sum, { kind = "" }) => sum + 150 + 6 * kind.length, 0);
+
   const share = (32_700 - row) / (courses.length + 2) - 200;
 
   return Math.min(Math.floor(share), Signature.maxLength);
@@ -445,38 +557,76 @@ const remove = Sync.mutator("absence.delete", {
 
 export { remove as delete };
 
-/**
- * What an absence on `days` misses of the lessons in `plan`: each course with a lesson that takes
- * place on them (`Timetable.takingPlace`), with the day of each, sorted by course.
- */
-export const missed = (
-  plan: Timetable.Plan<Timetable.Timed>,
-  days: CivilTime.DateRange,
-): ReadonlyArray<Missed> =>
-  Arr.sort(
-    Object.values(
-      Arr.groupBy(
-        Arr.sort(
-          Timetable.takingPlace(plan, days),
-          Order.mapInput(CivilTime.order, (lesson: Timetable.Timed) => lesson.date),
-        ),
-        (lesson) => lesson.courseId,
-      ),
-    ).map((ofCourse) => ({
-      courseId: ofCourse[0].courseId,
-      lessons: Arr.map(ofCourse, (lesson) => lesson.date),
-    })),
-    byCourse,
-  );
+/** What an absence keeps of an exam. */
+export const missedExam = ({ courseId, date, kind }: Timetable.Written): MissedExam =>
+  kind === undefined ? { courseId, date } : { courseId, date, kind };
 
 /** How many lessons an absence missed, over all its courses. */
 export const lessons = (row: Pick<Row, "courses">): number =>
   row.courses.reduce((sum, each) => sum + each.lessons.length, 0);
 
-/** On how many days the absences missed lessons, each day once, as legacy's "an 2 Tagen". */
+/** One day on which absences missed lessons. */
+export interface MissedDay<A> {
+  readonly date: CivilTime.PlainDate;
+  /** Those that missed lessons on it. */
+  readonly absences: Arr.NonEmptyReadonlyArray<A>;
+  readonly lessons: number;
+  /** The student had other lessons on it. An absence saved before `partDays` counts as whole. */
+  readonly inPart: boolean;
+}
+
+/** How many of the course's lessons the absence missed on `date`. */
+const lessonsOn = (
+  { courses }: Pick<Row, "courses">,
+  courseId: string,
+  date: CivilTime.PlainDate,
+) =>
+  courses
+    .filter((each) => each.courseId === courseId)
+    .flatMap(({ lessons: each }) => each.filter((day) => sameDay(day, date))).length;
+
+/**
+ * How many lessons the absences missed on `date`. Two that hold a course that day hold the same
+ * lessons, as when two devices noted it, so the course counts once, by the absence with the most.
+ */
+const missedOn = (absences: ReadonlyArray<Pick<Row, "courses">>, date: CivilTime.PlainDate) =>
+  Arr.dedupe(absences.flatMap(({ courses }) => courses.map(({ courseId }) => courseId))).reduce(
+    (sum, course) => sum + Math.max(...absences.map((each) => lessonsOn(each, course, date))),
+    0,
+  );
+
+/**
+ * The days on which the absences missed lessons, each day once, in order. A second absence on a day
+ * completes it: the sheet notes a day as missed in part only if no absence holds its other lessons.
+ */
+export const missedDays = <A extends Pick<Row, "courses" | "partDays">>(
+  absences: ReadonlyArray<A>,
+): ReadonlyArray<MissedDay<A>> => {
+  const dates = Arr.dedupeWith(
+    absences.flatMap(({ courses }) => courses.flatMap((each) => [...each.lessons])),
+    sameDay,
+  );
+
+  return Arr.sort(dates, CivilTime.order).flatMap((date) => {
+    const on = absences.filter((absence) => missedOn([absence], date) > 0);
+
+    return Arr.isReadonlyArrayNonEmpty(on)
+      ? [
+          {
+            date,
+            absences: on,
+            lessons: missedOn(on, date),
+            inPart: on.every(({ partDays = [] }) => partDays.some((day) => sameDay(day, date))),
+          },
+        ]
+      : [];
+  });
+};
+
+/** How many lessons the absences missed, over all their courses. */
+export const lessonsOf = (absences: ReadonlyArray<Pick<Row, "courses">>): number =>
+  missedDays(absences).reduce((sum, day) => sum + day.lessons, 0);
+
+/** On how many days the absences missed lessons, as legacy's "an 2 Tagen". */
 export const days = (absences: ReadonlyArray<Pick<Row, "courses">>): number =>
-  new Set(
-    absences.flatMap((absence) =>
-      absence.courses.flatMap((each) => each.lessons.map((day) => CivilTime.format(day))),
-    ),
-  ).size;
+  missedDays(absences).length;

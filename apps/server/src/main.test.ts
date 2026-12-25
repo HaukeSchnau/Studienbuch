@@ -10,7 +10,7 @@ import { Enrollment, School, Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command } from "@stu/sync";
 import { Listener, Push, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
 import * as Cause from "effect/Cause";
 import * as CliCommand from "effect/cli/Command";
@@ -104,6 +104,7 @@ const server = Layer.unwrap(
           Listener.layer(PgClient.PgClient, (notification) => notification.payload),
           Sync.accountKeys,
           Deletion.accounts,
+          MemoryBucket.layer,
           CryptoSuite.layer,
         ),
       ),

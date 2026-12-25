@@ -78,7 +78,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   }
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       {Option.match(steps, {
         onNone: () => <Waiting school={reading._tag === "Waiting" && reading.school} />,
         onSome: (ready) =>
@@ -207,6 +207,14 @@ export function Choices(props: StepsProps) {
   return step === "who" ? <WhoStep {...props} canChoose={canChoose} /> : <CoursesStep {...props} />;
 }
 
+/** Says when the device can't keep the answers. The steps still show them, but a reload loses them. */
+function Unkept({ flow, accountId }: Pick<StepsProps, "flow" | "accountId">) {
+  return Option.match(useAtomValue(OnboardingState.draftOf(flow.kind)(accountId).unkept), {
+    onNone: () => null,
+    onSome: (reason) => <ProblemBox>{RefusalText.sentence({ _tag: reason })}</ProblemBox>,
+  });
+}
+
 const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
 
 /** The answers: the draft's where the student gave one, otherwise what the notebook holds. */
@@ -290,6 +298,7 @@ function WhoStep(props: StepsProps & { readonly canChoose: boolean }) {
           value={Option.some(answers.adult)}
           onChange={(adult) => save({ ...draft, adult })}
         />
+        <Unkept flow={flow} accountId={accountId} />
         {canChoose ? (
           <Button
             kind="action"
@@ -443,6 +452,7 @@ function CoursesStep(props: StepsProps) {
                 </>
               ),
             })}
+            <Unkept flow={flow} accountId={accountId} />
             {flow.kind === "past" ? (
               <>
                 <SavePast

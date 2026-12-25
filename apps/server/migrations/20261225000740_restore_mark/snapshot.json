@@ -1,0 +1,89 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "8e154ff9-307d-4d45-8881-44cd9015c26e",
+  "prevIds": ["69cdb7d3-972f-4380-a995-25a2b7ec4237"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "restore_start", "mark"],
+      "writes": [
+        "s|col|public.restore_start.mark",
+        "n|col|public.restore_start.mark",
+        "e|col|public.restore_start.mark"
+      ],
+      "reads": ["n|tbl|public.restore_start", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "restore_start", "data_until"],
+      "writes": [
+        "s|col|public.restore_start.data_until",
+        "n|col|public.restore_start.data_until",
+        "e|col|public.restore_start.data_until"
+      ],
+      "reads": ["n|tbl|public.restore_start", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "restore_start", "opened_at"],
+      "writes": [
+        "s|col|public.restore_start.opened_at",
+        "n|col|public.restore_start.opened_at",
+        "e|col|public.restore_start.opened_at"
+      ],
+      "reads": ["n|tbl|public.restore_start", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "mark",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "data_until",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "restore_start",
+        "name": "opened_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

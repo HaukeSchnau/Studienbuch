@@ -114,6 +114,12 @@ export const disconnected = Layer.mergeAll(
   }),
 );
 
+/** The blob routes of a server that no test device calls. */
+export const noBlobs: Ports.BlobRemote = {
+  upload: () => Effect.die("A test device uploaded a blob"),
+  download: () => Effect.die("A test device downloaded a blob"),
+};
+
 /** A space the account reads, as a pull would list it. */
 export const space = Effect.fnUntraced(function* (id: string, kind: string, role: string) {
   const sql = yield* SqlClient.SqlClient;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AccountKey, CryptoSuite, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, SealedBlob, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -18,6 +19,7 @@ import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSqlite } from "../simulation/DeviceSqlite.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
@@ -148,6 +150,21 @@ const create = (id: string, title: string) =>
     sync.mutate(Notes.create, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
 
+/** Photographs a worksheet, which the device still has to upload, and answers the photo's hash. */
+const photograph = Effect.fnUntraced(function* (id: string) {
+  const sync = yield* SyncClient.Service;
+  const sealed = yield* Effect.orDie(SealedBlob.seal(bytes(4)));
+  const photo = { blob: sealed.hash, key: sealed.key, type: "image/jpeg", width: 4, height: 3 };
+
+  yield* sync.mutate(
+    Notes.photograph,
+    { notebook: "nb-lena", id: Notes.SheetId.make(id), title: "Tafel", photo },
+    { blobs: [sealed] },
+  );
+
+  return sealed.hash;
+});
+
 const rename = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Notes.rename, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
@@ -234,6 +251,8 @@ const staleFirst: Scripted.PushAnswer = (request) =>
       .map((command) => Protocol.Stale.make({ mutationId: command.mutationId })),
   });
 
+const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
+
 /**
  * Device A's suite, whose first `aead.seal` after `arm` waits for `release` and completes `reached`
  * when it starts waiting: a push held between reading the outbox and keeping what it sealed.
@@ -279,6 +298,20 @@ const stopFirst =
       outcomes: request.commands.slice(0, 1).map((command) => answer(command.mutationId)),
     });
 
+/** Her notebook's key box at epoch 0, and the one a renewal made that opened epoch 1. */
+const renewedBox = Effect.gen(function* () {
+  const keys = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+  const record = yield* AccountKey.record(keys, "first");
+  const old = { epoch: 0, key: yield* SpaceKey.generate };
+  const epoch1 = yield* SpaceKey.generate;
+
+  return {
+    epoch1,
+    before: yield* SpaceKey.box("nb-lena", [old], record, keys),
+    box: yield* SpaceKey.box("nb-lena", [{ epoch: 1, key: epoch1 }, old], record, keys),
+  };
+});
+
 /** Lena's generations 1 and 2, and device A's wrapper, which generation 2 sealed its key to. */
 const renewedAccount = Effect.gen(function* () {
   const wrapper = { id: "w-a", kind: "device", place: "", credentialId: "" } as const;
@@ -290,7 +323,7 @@ const renewedAccount = Effect.gen(function* () {
   const kept = yield* Wrapper.reendorse(statement, record1, keys2);
   const renewal = yield* Wrapper.seal(kept, keys2);
 
-  return { keys2, record2, own: { seal: renewal, records: [record1, record2] } };
+  return { keys2, record2, own: { seal: renewal, records: [record1, record2], kept: [] } };
 });
 
 /** Device A at generation 1, with its wrapper's seed, and its own seal as `served` returns it. */
@@ -433,14 +466,19 @@ describe("Seal", () => {
             b,
           );
 
+        const seen = Effect.all(
+          {
+            titles: Effect.map(notes, (rows) => rows.map((note) => note.title)),
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
+
         yield* pull([row], 1, true);
-        expect(yield* Effect.provide(notes, b), driver).toEqual([]);
+        expect(yield* seen, driver).toEqual({ titles: [], unopened: true });
 
         yield* pull([{ ...box, version: 2 }], 2, false);
-        expect(
-          (yield* Effect.provide(notes, b)).map((note) => note.title),
-          driver,
-        ).toEqual(["Geheimnis 4711"]);
+        expect(yield* seen, driver).toEqual({ titles: ["Geheimnis 4711"], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -479,15 +517,20 @@ describe("Seal", () => {
 
         expect(yield* Effect.provide(notes, b), driver).toEqual([]);
 
-        const parked = yield* Effect.provide(
-          Effect.flatMap(
-            SqlClient.SqlClient,
-            (sql) => sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
-          ),
-          b,
-        );
+        const parked = yield* Effect.all(
+          {
+            rows: Effect.flatMap(
+              SqlClient.SqlClient,
+              (sql) =>
+                sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
+            ),
+            // It waits for an update of the app, not for a key.
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
 
-        expect(parked, driver).toEqual([{ id: "n1" }]);
+        expect(parked, driver).toEqual({ rows: [{ id: "n1" }], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -679,7 +722,10 @@ describe("Seal", () => {
                 yield* replicate(server.remote);
 
                 // The rename waits, unsent: its rows are gone until a run gives them, and the
-                // other device's tick shows.
+                // other device's tick shows. The status says so, as every later command waits too.
+                expect((yield* (yield* SyncClient.Service).status.get).held, at).toEqual(
+                  Option.some("no-verdict"),
+                );
                 expect(
                   server.pushes.map((request) =>
                     Option.map(sealOf(request), (seal) => seal.writes.length),
@@ -735,6 +781,103 @@ describe("Seal", () => {
         }).pipe(Effect.provide(database)),
       { concurrency: 1, discard: true },
     ),
+  );
+
+  // The other device takes its tick back. With the space's key the rename goes out in that round. Under
+  // an epoch whose key hasn't arrived it waits for the key, which is no longer this build's doing.
+  it.effect.each([
+    {
+      what: "it goes out",
+      keyEpoch: 0,
+      pushes: 2,
+      answer: Scripted.applyAll,
+      waitsFor: Option.none(),
+    },
+    { what: "the connection drops", keyEpoch: 0, pushes: 2, answer: lost, waitsFor: Option.none() },
+    {
+      what: "it waits for a key",
+      keyEpoch: 1,
+      pushes: 1,
+      answer: lost,
+      waitsFor: Option.some("key-missing"),
+    },
+  ])(
+    "a stopped command that runs again on newer rows stops nothing: $what",
+    ({ keyEpoch, pushes, answer, waitsFor }) =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          yield* Effect.scoped(
+            Effect.provide(
+              established.pipe(Effect.andThen(rename("n1", "Mathe neu"))),
+              engine("a"),
+            ),
+          );
+
+          yield* Effect.scoped(
+            Effect.provide(
+              Effect.gen(function* () {
+                const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+                if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+                const page = Effect.fnUntraced(function* (
+                  json: string,
+                  version: number,
+                  epoch: number,
+                ) {
+                  const row = yield* SealedRow.seal(
+                    { space: "nb-lena", id: "n1", table: "Note", json },
+                    Devices.actor,
+                    0,
+                    key.value,
+                  );
+
+                  return Scripted.page({
+                    spaces: notebook(version, epoch),
+                    patches: [
+                      {
+                        space: "nb-lena",
+                        reset: false,
+                        to: version,
+                        ops: [yield* rowOp("n1", row, version)],
+                      },
+                    ],
+                    lastMutationId: 1,
+                  });
+                });
+
+                const held = Effect.map(
+                  Effect.flatMap(SyncClient.Service, (sync) => sync.status.get),
+                  (status) => status.held,
+                );
+
+                const ticked = yield* page('{"done":true,"title":"Mathe"}', 2, 0);
+                const open = yield* page('{"title":"Mathe"}', 3, keyEpoch);
+                const idle = Scripted.page({ spaces: notebook(4, keyEpoch), lastMutationId: 2 });
+
+                const server = Scripted.scripted({
+                  push: [staleFirst, answer],
+                  pull: [
+                    ticked,
+                    Scripted.page({ spaces: notebook(2, 0), lastMutationId: 1 }),
+                    open,
+                    idle,
+                    idle,
+                  ],
+                });
+
+                yield* replicate(server.remote);
+                expect(yield* held, driver).toEqual(Option.some("no-verdict"));
+
+                yield* Effect.ignore(replicate(server.remote));
+                expect(server.pushes, driver).toHaveLength(pushes);
+                expect(yield* held, driver).toEqual(waitsFor);
+              }),
+              buggyEngine(buggyRenames.run),
+            ),
+          );
+        }).pipe(Effect.provide(Devices.database(driver))),
+      ),
   );
 
   it.effect("pins whose ids another device's rows took go out without rows, refused", () =>
@@ -1193,7 +1336,11 @@ describe("Seal", () => {
                 driver,
               ).toHaveLength(1);
 
-              served = Option.some({ seal: renewal, records: [record1, record2] });
+              served = Option.some({
+                seal: renewal,
+                records: [record1, record2],
+                kept: [{ generation: 2, operation: { renewal: "to generation 2" } }],
+              });
 
               yield* replicate(
                 Scripted.scripted({ pull: [Scripted.page({ spaces: notebook(1, 1) })] }).remote,
@@ -1203,6 +1350,33 @@ describe("Seal", () => {
                 { space: "nb-lena", id: "n1", title: "Erneuert", done: null },
               ]);
               expect(yield* behind, driver).toBe(false);
+
+              // The renewal came with the seal. The next one the server hands out is asked for once,
+              // and again after a start the server didn't answer.
+              const sync = yield* SyncClient.Service;
+              const picked = yield* sync.toResend(1);
+
+              const serve = (generation: number) =>
+                Effect.sync(() => {
+                  served = Option.map(served, (own) => ({
+                    ...own,
+                    kept: [{ generation, operation: { renewal: `to generation ${generation}` } }],
+                  }));
+                });
+
+              const answer = served;
+              served = Option.none();
+              yield* sync.keepServed;
+              served = answer;
+              yield* serve(3);
+              yield* sync.keepServed;
+              yield* serve(4);
+              yield* sync.keepServed;
+
+              expect(
+                [picked, yield* sync.toResend(1)].map((all) => all.map((each) => each.generation)),
+                driver,
+              ).toEqual([[2], [2, 3]]);
             }),
             a,
           );
@@ -1340,8 +1514,6 @@ describe("Seal", () => {
             yield* Devices.space("nb-lena", "notebook", "owner");
             yield* create("n1", "Mathe");
 
-            const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
-
             const server = Scripted.scripted({
               push: [lost, Scripted.applyAll],
               pull: [Scripted.page({ spaces: notebook(1, 0), lastMutationId: 1 })],
@@ -1365,7 +1537,6 @@ describe("Seal", () => {
     onEachDriver((driver) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
         const server = Scripted.scripted({
           push: [lost, Scripted.applyAll],
@@ -1578,8 +1749,7 @@ describe("Seal", () => {
             expect(server.pushes, driver).toEqual([]);
             expect(yield* held, driver).toEqual(Option.some("old-epoch"));
 
-            // The round that brings epoch 1 back pushes before it pulls; the next one sends.
-            yield* replicate(server.remote);
+            // The round that brings epoch 1 back sends too.
             expect(yield* replicate(server.remote), driver).toBe("idle");
             expect(server.pushes, driver).toHaveLength(1);
 
@@ -1592,6 +1762,421 @@ describe("Seal", () => {
           a,
         );
       }).pipe(Effect.provide(TestCrypto.layer("old-epoch")), Effect.scoped),
+    ),
+  );
+
+  // A restore lists epoch 0 again, whose key a lost phone may hold. The app tells the student to
+  // open the other device then, so a photo that still uploads mustn't hide it, nor keep it up after.
+  it.effect.each(["photo", "key"] as const)(
+    "a photo uploads while its notebook's key is taken back, and the %s comes last",
+    (last) =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+          const { box, epoch1 } = yield* renewedBox;
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const sync = yield* SyncClient.Service;
+              const held = Effect.map(sync.status.get, (status) => status.held);
+              yield* Devices.space("nb-lena", "notebook", "owner");
+              const first = [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }];
+              let epoch = 1;
+
+              const listed: Scripted.PullAnswer = (request) =>
+                Scripted.page({
+                  spaces: notebook(1, epoch),
+                  lastMutationId: server.pushes.length === 0 ? 0 : 2,
+                })(request);
+
+              const server = Scripted.scripted({
+                push: [Scripted.applyAll],
+                pull: [
+                  Scripted.page({ spaces: notebook(1, 1), patches: first, lastMutationId: 0 }),
+                  ...Array.from({ length: 12 }, () => listed),
+                ],
+              });
+
+              const round = Effect.all([replicate(server.remote), held], { concurrency: 1 });
+
+              yield* replicate(server.remote);
+              const hash = yield* photograph("n1");
+              yield* create("n2", "Dahinter");
+
+              const uploaded = BlobCache.uploaded(hash);
+              const relisted = Effect.sync(() => void (epoch = 1));
+
+              // The pull of this very round takes the key back.
+              epoch = 0;
+              const takenBack = yield* round;
+              yield* last === "key" ? uploaded : relisted;
+              const halfway = yield* round;
+              const before = server.pushes.length;
+              yield* last === "key" ? relisted : uploaded;
+              const done = yield* round;
+              const commands = server.pushes[0]?.commands ?? [];
+
+              expect(
+                {
+                  takenBack,
+                  halfway,
+                  before,
+                  done,
+                  pushes: server.pushes.map(Scripted.ids),
+                  opens: [
+                    Option.isSome(yield* openPushed(commands, "n1", epoch1)),
+                    Option.isSome(yield* openPushed(commands, "n2", epoch1)),
+                  ],
+                },
+                driver,
+              ).toEqual({
+                takenBack: ["retry", Option.some("old-epoch")],
+                halfway:
+                  last === "key" ? ["retry", Option.some("old-epoch")] : ["idle", Option.none()],
+                before: 0,
+                done: ["idle", Option.none()],
+                pushes: [[1, 2]],
+                opens: [true, true],
+              });
+            }),
+            a,
+          );
+        }).pipe(Effect.provide(TestCrypto.layer("photo-old-epoch")), Effect.scoped),
+      ),
+  );
+
+  it.effect("a photo the server lacks goes up again, and its row goes under the renewed key", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const { before, box, epoch1 } = yield* renewedBox;
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+            yield* create("n2", "Dahinter");
+
+            const uploaded = Effect.orDie(
+              Effect.provideService(BlobCache.uploaded(hash), SqlClient.SqlClient, sql),
+            );
+
+            const listing = (each: SpaceKey.KeyBox, to: number, reset: boolean) =>
+              Effect.map(boxOp(each, to), (op) => [{ space: "nb-lena", reset, to, ops: [op] }]);
+
+            const server = Scripted.scripted({
+              push: [
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+                Scripted.applyAll,
+              ],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(1, 0),
+                  patches: yield* listing(before, 1, true),
+                  lastMutationId: 0,
+                }),
+                // Another device renews the key while the photo goes up again, and the connection
+                // drops after the page that says so.
+                Scripted.page({
+                  spaces: notebook(2, 1),
+                  patches: yield* listing(box, 2, false),
+                  more: true,
+                }),
+                () => Effect.fail(Replication.Disconnected.make()),
+                Scripted.page({ spaces: notebook(3, 1), lastMutationId: 2 }),
+              ],
+            });
+
+            // The first round only brings the key. In the second the device takes the photo for
+            // uploaded, as before a restore, and seals both rows under epoch 0.
+            const waiting = yield* replicate(server.remote);
+            yield* uploaded;
+            yield* Effect.flip(replicate(server.remote));
+            yield* uploaded;
+            const done = yield* replicate(server.remote);
+            const commands = server.pushes[1]?.commands ?? [];
+
+            expect(
+              {
+                waiting,
+                done,
+                pushes: server.pushes.map(Scripted.ids),
+                opens: [
+                  Option.isSome(yield* openPushed(commands, "n1", epoch1)),
+                  Option.isSome(yield* openPushed(commands, "n2", epoch1)),
+                ],
+              },
+              driver,
+            ).toEqual({
+              waiting: "idle",
+              done: "idle",
+              pushes: [
+                [1, 2],
+                [1, 2],
+              ],
+              opens: [true, true],
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-renewed")), Effect.scoped),
+    ),
+  );
+
+  it.effect("a photo that is up before its round ends goes in that round, under the new key", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const { box, epoch1 } = yield* renewedBox;
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+            const patches = [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }];
+
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                (request) =>
+                  BlobCache.uploaded(hash).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.orDie,
+                    Effect.andThen(
+                      Scripted.page({ spaces: notebook(1, 1), patches, lastMutationId: 0 })(
+                        request,
+                      ),
+                    ),
+                  ),
+                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
+              ],
+            });
+
+            const outcome = yield* replicate(server.remote);
+            const [push] = server.pushes;
+            const opened = yield* openPushed(push?.commands ?? [], "n1", epoch1);
+            expect([outcome, Option.isSome(opened)], driver).toEqual(["idle", true]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-same-round")), Effect.scoped),
+    ),
+  );
+
+  it.effect("a photo's entry that gets its verdict from the pull only waits for the upload", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const sql = yield* SqlClient.SqlClient;
+            const held = Effect.map(sync.status.get, (status) => status.held);
+            const listed = { spaces: notebook(1, null), lastMutationId: 0 };
+            const snapshot = [{ space: "nb-lena", reset: true, to: 1, ops: [] }];
+            yield* Devices.space("nb-lena", "notebook", "owner");
+
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                Scripted.page({ ...listed, patches: snapshot }),
+                Scripted.page(listed),
+                // The space comes whole again, which runs the entry.
+                Scripted.page({ ...listed, patches: snapshot }),
+                Scripted.page(listed),
+                Scripted.page({ spaces: notebook(2, null), lastMutationId: 1 }),
+              ],
+            });
+
+            const round = Effect.all([replicate(server.remote), held], { concurrency: 1 });
+
+            yield* replicate(server.remote);
+            const hash = yield* photograph("n1");
+            // As a build without drafts queued it.
+            yield* sql`update sync_outbox set writes = null`;
+            const without = yield* round;
+            const waiting = yield* round;
+            const before = server.pushes.length;
+            yield* BlobCache.uploaded(hash);
+
+            expect({ without, waiting, before, done: yield* round }, driver).toEqual({
+              without: ["retry", Option.some("no-verdict")],
+              waiting: ["idle", Option.none()],
+              before: 0,
+              done: ["idle", Option.none()],
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-verdict")), Effect.scoped),
+    ),
+  );
+
+  it.effect("a server restored while a photo uploads is pulled before the round ends", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+
+            const server = Scripted.scripted({
+              push: [
+                () => Protocol.EpochChanged.make({ syncEpoch: "restored", lastMutationId: 0 }),
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+              ],
+              pull: [
+                // The photo is up as this pull ends, and then the server is restored.
+                (request) =>
+                  BlobCache.uploaded(hash).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.orDie,
+                    Effect.andThen(
+                      Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 })(request),
+                    ),
+                  ),
+                Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 }),
+              ],
+            });
+
+            expect(
+              [yield* replicate(server.remote), server.pushes.length, server.pulls.length],
+              driver,
+            ).toEqual(["idle", 2, 2]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-restored")), Effect.scoped),
+    ),
+  );
+
+  it.effect("the entries behind a photo the server lacks run again on the newest rows", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* replicate(
+              Scripted.scripted({
+                pull: [
+                  Scripted.page({
+                    spaces: notebook(1, null),
+                    patches: [{ space: "nb-lena", reset: true, to: 1, ops: [] }],
+                    lastMutationId: 0,
+                  }),
+                ],
+              }).remote,
+            );
+            yield* Devices.baseRow("nb-lena", "Note", "n2", `{"title":"Alt"}`);
+            yield* sql`
+              insert into sync_sealed_row (space, id, version, tbl) values ('nb-lena', 'n2', 1, 'Note')
+            `;
+            const hash = yield* photograph("n1");
+            yield* rename("n2", "Neu");
+            yield* BlobCache.uploaded(hash);
+
+            const server = Scripted.scripted({
+              push: [
+                () => Effect.fail(Replication.Disconnected.make()),
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+              ],
+              pull: [Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 })],
+            });
+
+            // Both went out sealed. Then a pull that broke off brought n2 as another device left it,
+            // and its replay left alone what was sent.
+            yield* Effect.flip(replicate(server.remote));
+            yield* sql`update base_row set data = '{"done":true,"title":"Alt"}' where id = 'n2'`;
+            yield* sql`update sync_sealed_row set version = 2 where id = 'n2'`;
+
+            const outcome = yield* replicate(server.remote);
+            const [, behind] = yield* Outbox.pending;
+
+            expect(
+              [outcome, behind?.writes?.map(({ base, data }) => ({ base, data }))],
+              driver,
+            ).toEqual([
+              "idle",
+              [
+                {
+                  base: Command.AtVersion.make({ version: 2 }),
+                  data: '{"done":true,"title":"Neu"}',
+                },
+              ],
+            ]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-behind")), Effect.scoped),
+    ),
+  );
+
+  // A copy of the device's database sent two other commands under these ids, so the device compares
+  // the note again and again until its photo is up. Then both move to a client id of their own.
+  it.effect("a photo that uploads behind a command another copy sent ends the round", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* create("n1", "Davor");
+            const hash = yield* photograph("n2");
+            const { clientId } = yield* Outbox.meta;
+            const server = Scripted.logged();
+
+            for (const mutationId of [1, 2]) {
+              const at = DateTime.makeUnsafe(0);
+
+              server.hold(clientId, {
+                command: Command.Seal.make({ mutationId, at, writes: [], boxes: [], links: [] }),
+                outcome: Protocol.Applied.make({ mutationId }),
+              });
+            }
+
+            const waiting = yield* replicate(server.remote);
+            const compared = server.pushes.length;
+            yield* BlobCache.uploaded(hash);
+            const done = yield* replicate(server.remote);
+
+            expect(
+              {
+                waiting,
+                compared,
+                done,
+                moved: server.pushes.at(-1)?.clientId !== clientId,
+                ids: Scripted.ids(server.pushes.at(-1)),
+                pending: (yield* Outbox.pending).length,
+              },
+              driver,
+            ).toEqual({
+              waiting: "idle",
+              compared: 4,
+              done: "idle",
+              moved: true,
+              ids: [1, 2],
+              pending: 0,
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-copy")), Effect.scoped),
     ),
   );
 
@@ -1642,12 +2227,13 @@ describe("Seal", () => {
             yield* replicate(server.remote);
 
             // As `NotebookKeys.renew` does once the server took the renewal.
-            const boxes = yield* sync.rekey(keys1, record1);
+            const renewal = yield* sync.renewal(keys1, record1);
 
-            if (Option.isNone(boxes)) return yield* Effect.die("No boxes");
-            yield* sync.opened(boxes.value, keys1, record1);
+            if (Option.isNone(renewal)) return yield* Effect.die("No boxes");
+            const { boxes } = renewal.value;
+            yield* sync.opened(boxes, keys1, record1);
             yield* sync.unlock(keys1, [record0, record1]);
-            const [box1] = boxes.value;
+            const [box1] = boxes;
 
             if (box1 === undefined) return yield* Effect.die("No box");
             renewed = Option.some(box1);
@@ -1715,6 +2301,8 @@ describe("Seal", () => {
 
         yield* Effect.provide(
           Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
             yield* Devices.space("nb-lena", "notebook", "owner");
 
             const listing = (to: number, box: SpaceKey.KeyBox, reset: boolean) =>
@@ -1758,6 +2346,7 @@ describe("Seal", () => {
             yield* create("n2", "Danach");
             const afterCut = yield* replicate(server.remote);
             const pushedBefore = server.pushes.length;
+            const waitsFor = yield* held;
 
             // The server lists the device's box again, and n2 goes in the same round.
             const relisted = yield* replicate(server.remote);
@@ -1766,7 +2355,9 @@ describe("Seal", () => {
               {
                 afterCut,
                 pushedBefore,
+                waitsFor,
                 relisted,
+                waitsStill: yield* held,
                 pushes: server.pushes.length,
                 sealedUnder: Option.isSome(
                   yield* openPushed(server.pushes[1]?.commands ?? [], "n2", epoch1),
@@ -1776,7 +2367,9 @@ describe("Seal", () => {
             ).toEqual({
               afterCut: "retry",
               pushedBefore: 1,
+              waitsFor: Option.some("key-missing"),
               relisted: "idle",
+              waitsStill: Option.none(),
               pushes: 2,
               sealedUnder: true,
             });
@@ -1931,6 +2524,10 @@ describe("Seal", () => {
 
             // One round: the pull brings the snapshot the note waits for, and the push follows.
             yield* replicate(server.remote);
+            // Waiting for a snapshot is an ordinary round, so the student reads nothing.
+            expect((yield* (yield* SyncClient.Service).status.get).held, driver).toEqual(
+              Option.none(),
+            );
 
             expect(
               server.pushes.map((request) =>
@@ -2337,8 +2934,6 @@ describe("Seal", () => {
               yield* Devices.space("nb-lena", "notebook", "owner");
               yield* create("n1", "Mathe");
               yield* create("n2", "Deutsch");
-
-              const lost: Scripted.PushAnswer = () => Effect.fail(Replication.Disconnected.make());
 
               const restored: Scripted.PushAnswer = () =>
                 Effect.fail(

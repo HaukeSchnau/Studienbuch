@@ -800,14 +800,16 @@ const endedDevice = (name: string) =>
     Layer.provideMerge(AtomRegistry.layer),
   );
 
-// The start says why the device wiped Lena's copy. The server answers `accountDeleted` for "Konto
-// löschen" and for a school's end alike, so the device tells them apart by the end it holds: only
-// a day that has come counts, and a removal stays a removal.
+// The start says why the device wiped Lena's copy, as the server said it. Where the server didn't note
+// it, the device tells a school's end by the day it holds: only one that has come counts.
 it.effect.each([
-  { why: "accountDeleted", endsOn: "2020-07-31", wiped: "schoolEnded" },
-  { why: "accountDeleted", endsOn: "2099-07-31", wiped: "accountDeleted" },
-  { why: "accountDeleted", endsOn: undefined, wiped: "accountDeleted" },
+  { why: "schoolEnded", endsOn: undefined, wiped: "schoolEnded" },
+  { why: "perhapsSchoolEnded", endsOn: "2020-07-31", wiped: "schoolEnded" },
+  { why: "perhapsSchoolEnded", endsOn: "2099-07-31", wiped: "accountDeleted" },
+  { why: "perhapsSchoolEnded", endsOn: undefined, wiped: "accountDeleted" },
+  { why: "accountDeleted", endsOn: "2020-07-31", wiped: "accountDeleted" },
   { why: "deviceRemoved", endsOn: "2020-07-31", wiped: "deviceRemoved" },
+  { why: "deviceRemoved", endsOn: "unsent", wiped: "removedWithUnsent" },
 ] as const)("the start says why the account went: $why, the school ending $endsOn", (row) =>
   Effect.gen(function* () {
     const store = yield* SessionStore.Service;
@@ -832,7 +834,14 @@ it.effect.each([
         ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}')
     `;
 
-    if (row.endsOn !== undefined) {
+    if (row.endsOn === "unsent") {
+      // An entry written while the device was offline, which goes with the account.
+      yield* Context.get(engine, SyncClient.Service).mutate(NotebookProfile.set, {
+        notebook: Notebook.Id.make("nb-wiped-lena"),
+        displayName: NotebookProfile.DisplayName.make("Lena"),
+        adult: false,
+      });
+    } else if (row.endsOn !== undefined) {
       yield* sql`
         insert into base_row (space, tbl, id, version, data) values
           ('demo', 'SchoolEnd', 'demo', 1, ${`{"endsOn":"${row.endsOn}"}`})

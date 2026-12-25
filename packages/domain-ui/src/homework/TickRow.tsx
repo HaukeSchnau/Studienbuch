@@ -1,0 +1,224 @@
+import { Hop } from "@stu/ui/Hop";
+import { Icon } from "@stu/ui/Icon";
+import { Press } from "@stu/ui/Press";
+import { StruckText } from "@stu/ui/StruckText";
+import { SwipeRow } from "@stu/ui/SwipeRow";
+import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
+import { TickBox } from "@stu/ui/TickBox";
+import { Tokens } from "@stu/ui/Tokens";
+import { useChanged } from "@stu/ui/useChanged";
+import { useKeptFocus } from "@stu/ui/useKeptFocus";
+import type { CivilTime } from "@stu/core";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+
+import { StatusSticker } from "../status/StatusSticker.tsx";
+import { SubjectMarker } from "../subject/SubjectMarker.tsx";
+import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { Due } from "./Due.ts";
+import { HomeworkItem } from "./HomeworkItem.ts";
+import type { From } from "./useHomeworkList.tsx";
+
+export interface TickRowProps {
+  readonly source: HomeworkItem.Source;
+  readonly today: CivilTime.PlainDate;
+  /** The part of the page it stands in, which its heading names. */
+  readonly group: HomeworkItem.Group;
+  /** Whether that heading stands above it, as on homework's own page. */
+  readonly headed: boolean;
+  /** It just joined the list, and its sticker hops. */
+  readonly lands: boolean;
+  /** Its box was tapped, or the row swiped, with the box to throw confetti from. */
+  readonly onTick: (item: HomeworkItem.Item, from: From) => void;
+  /** A swipe passed the point that counts, or went back before it. */
+  readonly onPass: (past: boolean) => void;
+  /** Opens the homework's page. Absent where there is none, as on the landing page. */
+  readonly onOpen?: ((id: string) => void) | undefined;
+}
+
+/**
+ * One homework on the blue: the box, the sticker, what to do and when it is due. The box or a swipe
+ * to the right marks it done: the tick and the line draw themselves and the sticker hops. A tap on
+ * the rest opens the homework. The box of a done one opens it again.
+ */
+export function TickRow({
+  source,
+  today,
+  group,
+  headed,
+  lands,
+  onTick,
+  onPass,
+  onOpen,
+}: TickRowProps) {
+  const { color } = Theme.useTheme();
+  const { control, item: row } = useKeptFocus(source.id);
+
+  const { fontScale } = useWindowDimensions();
+  // By the text alone, as a narrow screen still has room beside the sticker.
+  const large = fontScale >= Tokens.layout.largeTextAtFontScale;
+  const item = HomeworkItem.make(source, today);
+  const hops = useChanged(item.done) && item.done;
+  const more = source.description !== undefined;
+  // A row that was just ticked keeps its words until it leaves.
+  const open = group !== "Erledigt" || source.doneOn === undefined;
+  const presses = open && Due.isPressing(source.dueOn, today);
+
+  const when =
+    open || source.doneOn === undefined
+      ? Due.brief(source, today, headed)
+      : Due.doneBrief(source.doneOn, today);
+
+  const tick = () => onTick(item, control.ref);
+
+  const sticker = (
+    <View style={item.done ? styles.dimmed : null}>
+      <Hop hops={hops || lands}>
+        {item.mark.art === undefined ? (
+          <SubjectMarker mark={item.mark} size={art} light />
+        ) : (
+          <SubjectSticker art={item.mark.art} size={art} />
+        )}
+      </Hop>
+    </View>
+  );
+
+  const words = (
+    <>
+      {large ? null : sticker}
+      <View style={large ? null : styles.text}>
+        <StruckText
+          struck={item.done}
+          pen={white}
+          variant="headline"
+          weight="heavy"
+          style={styles.white}
+        >
+          {item.title}
+        </StruckText>
+        <View style={styles.due}>
+          {presses ? <View style={[styles.dot, { backgroundColor: color.panelMark }]} /> : null}
+          <Text variant="subhead" weight={presses ? "heavy" : "bold"} style={styles.white}>
+            {when === undefined ? item.short : `${item.short}, ${when}`}
+          </Text>
+          {more ? <Icon name="lines" color={white} size={18} /> : null}
+          {item.waiting ? (
+            <View style={styles.waiting}>
+              <StatusSticker status="waiting" size={18} />
+              <Text variant="footnote" weight="bold" style={styles.white}>
+                Wartet auf Netz
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    </>
+  );
+
+  return (
+    <SwipeRow
+      disabled={item.done}
+      onPass={onPass}
+      onSwipe={tick}
+      under={
+        <View style={[styles.band, { backgroundColor: color.panelBand }]}>
+          <Text variant="callout" weight="heavy" style={styles.white}>
+            Erledigt
+          </Text>
+        </View>
+      }
+      style={{ backgroundColor: color.panel }}
+    >
+      <View ref={row} style={[styles.row, large ? styles.lines : null]}>
+        <View style={large ? styles.lead : styles.tall}>
+          <TickBox
+            checked={item.done}
+            onChange={tick}
+            label={`${item.subject}: ${item.title}`}
+            color={white}
+            size={box}
+            fills={!large}
+            kept={control}
+          />
+          {large ? sticker : null}
+        </View>
+        {onOpen === undefined ? (
+          <View style={[styles.open, large ? styles.stacked : null]}>{words}</View>
+        ) : (
+          <Press
+            accessibilityRole="button"
+            accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}`}
+            onPress={() => onOpen(item.id)}
+            style={[styles.open, styles.press, large ? styles.stacked : null]}
+          >
+            {words}
+          </Press>
+        )}
+      </View>
+    </SwipeRow>
+  );
+}
+
+// The blue is dark in both schemes, so its text is white.
+const white = "#FFFFFF";
+
+const dot = 9;
+
+const art = 40;
+
+const box = 34;
+
+/** The drawn box, not the square around it, stands on the margin. */
+const start = Tokens.layout.margin - Tokens.space.xs;
+
+const styles = StyleSheet.create({
+  band: { flex: 1, justifyContent: "center", paddingLeft: Tokens.layout.margin },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    minHeight: 66,
+    paddingLeft: start,
+    paddingRight: Tokens.layout.margin,
+  },
+  // At large text the sticker stands beside the box, and the words take the whole width below.
+  lines: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: Tokens.space.xs,
+    paddingVertical: Tokens.space.md,
+  },
+  // VoiceOver reads by where things start, so the box starts no lower than a title of two lines.
+  tall: { flexDirection: "row", alignSelf: "stretch" },
+  lead: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md, height: art },
+  open: {
+    flex: 1,
+    minHeight: Tokens.layout.minTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Tokens.space.md,
+    paddingVertical: Tokens.space.sm,
+    borderRadius: Tokens.radius.cell,
+  },
+  press: { cursor: "pointer" },
+  stacked: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: "auto",
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingVertical: 0,
+  },
+  text: { flex: 1, minWidth: 0 },
+  white: { color: white },
+  due: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: Tokens.space.sm,
+  },
+  dot: { width: dot, height: dot, borderRadius: dot / 2 },
+  waiting: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xxs },
+  // Only the art: opacity would take the text below 4.5:1.
+  dimmed: { opacity: 0.6 },
+});

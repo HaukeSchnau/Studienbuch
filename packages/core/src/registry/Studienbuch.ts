@@ -33,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 19;
+export const version = 21;
 
 export const tables = [
   School.Row,
@@ -71,6 +71,7 @@ export const mutators = [
   NotebookProfile.set,
   NotebookProfile.update,
   DeviceName.set,
+  Grade.add,
   Grade.record,
   Grade.update,
   Grade.delete,
@@ -80,6 +81,8 @@ export const mutators = [
   CourseHistory.record,
   CourseHistory.remove,
   Absence.record,
+  Absence.enter,
+  Absence.settleExam,
   Absence.sign,
   Absence.unsign,
   Absence.classTeacherSign,
@@ -106,6 +109,7 @@ const refusalAreas = {
   [DeviceName.set.name]: "homework",
   [CourseHistory.keep.name]: "homework",
   [Enrollment.set.name]: "courseChoice",
+  [Grade.add.name]: "grades",
   [Grade.record.name]: "grades",
   [Grade.update.name]: "grades",
   [Grade.delete.name]: "grades",
@@ -115,6 +119,8 @@ const refusalAreas = {
   [CourseHistory.record.name]: "grades",
   [CourseHistory.remove.name]: "grades",
   [Absence.record.name]: "absences",
+  [Absence.enter.name]: "absences",
+  [Absence.settleExam.name]: "absences",
   [Absence.sign.name]: "absences",
   [Absence.unsign.name]: "absences",
   [Absence.classTeacherSign.name]: "absences",

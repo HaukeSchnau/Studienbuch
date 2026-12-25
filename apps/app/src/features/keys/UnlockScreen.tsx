@@ -15,6 +15,7 @@ import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { NotebookKeys } from "./NotebookKeys.ts";
 import { ownDevice } from "./OwnDeviceScreen.tsx";
 
 /** "Notizbuch entsperren": the ways a signed-in device without the notebook's key gets it. */
@@ -33,7 +34,11 @@ function Unlock({ accountId }: { readonly accountId: string }) {
   const status = useAtomValue(KeysState.status(accountId));
   const signInProblem = useAtomValue(KeysState.signInProblem);
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId));
-  const current = status.pipe(AsyncResult.value, Option.getOrUndefined)?._tag;
+  const now = status.pipe(AsyncResult.value, Option.getOrUndefined);
+  const current = now?._tag;
+
+  const nothingOpens =
+    now?._tag === "Locked" && Option.exists(now.opens, ({ passkey: any, card }) => !any && !card);
 
   // A device whose key the account renewed elsewhere holds one, and unlocks again here.
   const behind = Option.contains(KeysState.useHeld(accountId), "keys-behind");
@@ -68,10 +73,15 @@ function Unlock({ accountId }: { readonly accountId: string }) {
           />
         </View>
         <ProblemText reason={Option.map(reasonOf(passkey), Account.withoutPasskey("unlock"))} />
-        <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
-        {current === "Offline" ? (
+        {/* What the last try ran into takes the place of the sign-in's reason. */}
+        {Option.isSome(reasonOf(passkey)) ? null : (
+          <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
+        )}
+        {now?._tag === "Unanswered" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
-            Zum Entsperren brauchst du einmal Internet.
+            {now.why === "offline"
+              ? "Zum Entsperren brauchst du einmal Internet."
+              : NotebookKeys.sentence[now.why]}
           </Text>
         ) : null}
         {current === "NotHere" ? (
@@ -84,6 +94,15 @@ function Unlock({ accountId }: { readonly accountId: string }) {
         Studienbuch selbst hat keinen Schlüssel zu deinem Notizbuch. Nur deine Geräte, dein Passkey
         und deine Notfallkarte können es öffnen.
       </Text>
+      {/* The rest of `NotebookKeys.lockedSentence`, which has no room above the tabs. Words approved
+          by the legal thread on 25.12.2026. */}
+      {nothingOpens ? (
+        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
+          Öffne Studienbuch auf einem Gerät, auf dem dein Notizbuch noch offen ist, und erstell dort
+          eine Notfallkarte. Damit entsperrst du es hier. Gibt es kein solches Gerät mehr, kann
+          niemand deine Einträge öffnen, auch Studienbuch nicht. Stundenplan und Kurse bleiben.
+        </Text>
+      ) : null}
       {/* Without a passkey or card the notebook stays shut, and the student needs a way out. */}
       <SignOutButton />
     </HeroScreen>

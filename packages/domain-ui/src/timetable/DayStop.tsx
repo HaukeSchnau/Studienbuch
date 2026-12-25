@@ -12,6 +12,8 @@ import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { AgendaItem } from "./AgendaItem.ts";
+import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
@@ -45,11 +47,24 @@ export interface Label {
   readonly exam: boolean;
 }
 
-/** How high the tallest of `labels` is, with a note's paper. */
+const onPaper = (kind: LabelLine["kind"]) => kind === "note" || kind === "exam";
+
+/** What a note or a pill needs beyond its line: the paper's edges, a note's tilt and its shadow. */
+const paperMore = 6;
+
+/** How high the tallest of `labels` is, papers included: an old Stand's line covers what is below. */
 export const heightOf = (labels: ReadonlyArray<Label>, look: Look, scale: number) => {
   const { name, line } = looks[look].leading;
 
-  return scale * Math.max(0, ...labels.map(({ lines }) => name + lines.length * line + 2));
+  return Math.max(
+    0,
+    ...labels.map(
+      ({ lines }) =>
+        scale * (name + lines.length * line) +
+        paperMore * lines.filter(({ kind }) => onPaper(kind)).length +
+        2,
+    ),
+  );
 };
 
 /** What stands under a stop: on a crowded day its name and time, else its room and changes too. */
@@ -57,11 +72,14 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
   const room = slot - 2;
   const sizes = looks[look];
 
-  const line = (kind: LabelLine["kind"], text: string): LabelLine => ({
+  const line = (
+    kind: LabelLine["kind"],
+    ...texts: readonly [string, ...ReadonlyArray<string>]
+  ): LabelLine => ({
     kind,
-    ...TextWidth.fit({ texts: [text] }, kind === "plain" ? "700" : "800", {
+    ...TextWidth.fit({ texts }, kind === "plain" ? "700" : "800", {
       size: (kind === "plain" ? sizes.line : sizes.note) * scale,
-      room: kind === "note" || kind === "exam" ? room - 2 * paper : room,
+      room: onPaper(kind) ? room - 2 * paper : room,
     }),
   });
 
@@ -98,6 +116,12 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
   const moved = place?.was !== undefined && place.now !== "";
   const taught = teacher?.was !== undefined && teacher.now !== "";
 
+  // A new teacher or room says the change by itself, but not that nobody takes the lesson over.
+  const word: ReadonlyArray<LabelLine> =
+    note === undefined || taught || (moved && !CellWords.isUntaught(stop))
+      ? []
+      : [line("note", note, AgendaItem.shortChange(note))];
+
   // The whole name while it stays about as large as its neighbours', else the short one.
   const fitted = TextWidth.fitting([stop.subject], "900", { size: sizes.name * scale, room });
   const whole = fitted !== undefined && fitted.size >= 14 * scale ? fitted : undefined;
@@ -119,7 +143,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
         line("plain", both),
         ...(taught ? [line("note", teacher.now)] : []),
         ...(moved ? [line("note", "neuer Raum")] : []),
-        ...(note === undefined || moved || taught ? [] : [line("note", note)]),
+        ...word,
         ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
       ],
     };
@@ -137,7 +161,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
               ? []
               : [line(moved ? "note" : "plain", place.now)]),
             ...(taught ? [line("note", teacher.now)] : []),
-            ...(note === undefined || moved || taught ? [] : [line("note", note)]),
+            ...word,
             ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
           ]
         : [line("off", off)]),

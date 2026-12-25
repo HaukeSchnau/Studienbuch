@@ -1,12 +1,12 @@
 /**
  * "Konto löschen" on the server (Art. 17 DSGVO), and a school's part of an account (`atSchool`).
  * The account, its ways in, keys, notebooks, school access and devices' sync state go in one
- * transaction, and its sessions end. What stays: ids in logs until they rotate out, and backups
- * until they expire, whose ciphertext no key opens once the key records are gone.
+ * transaction, and its sessions end. What stays: ids in logs until they rotate out, and ciphertext no
+ * key opens: photos without their account until `BlobJob` deletes them, and backups.
  */
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import type { School } from "@stu/core";
-import { Pokes, Ports } from "@stu/sync/server";
+import { Blobs, Pokes, Ports } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -47,13 +47,15 @@ export const ended = Layer.effect(Ended)(PubSub.unbounded<string>());
 
 /**
  * Deletes the account's sessions, or only those `only` names, in the caller's transaction, and
- * leaves each token's hash with `ending`, so its device wipes itself when it comes back. Answers
- * the ids of the sessions that ended, which the caller tells the resolver after the commit.
+ * leaves each token's hash with `ending`, so its device wipes itself when it comes back, and with
+ * `schoolEnded` for a school's exit. Answers the ids of the sessions that ended, which the caller
+ * tells the resolver after the commit.
  */
 export const endSessions = Effect.fn("Deletion.endSessions")(function* (
   account: string,
   ending: AccountDeletion.Ending,
   only: Option.Option<ReadonlyArray<string>>,
+  schoolEnded = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const ids = Option.getOrNull(only);
@@ -64,8 +66,8 @@ export const endSessions = Effect.fn("Deletion.endSessions")(function* (
       where "userId" = ${account} and (${ids}::text[] is null or id = any(${ids}::text[]))
       returning id, token
     ), kept as (
-      insert into deleted_session (token_hash, reason)
-      select encode(sha256(convert_to(token, 'UTF8')), 'hex'), ${ending} from ended
+      insert into deleted_session (token_hash, reason, school_ended)
+      select encode(sha256(convert_to(token, 'UTF8')), 'hex'), ${ending}, ${schoolEnded} from ended
       on conflict do nothing
     )
     select id from ended
@@ -77,11 +79,13 @@ export const endSessions = Effect.fn("Deletion.endSessions")(function* (
 /**
  * Deletes the account's rows in the caller's transaction once `guard` passed, and answers the ids
  * of the sessions that ended. Each session leaves a `deleted_session` row, so its device wipes
- * itself when it comes back. An account that is gone already deletes nothing.
+ * itself when it comes back. An account that is gone already deletes nothing. Its photos' time runs
+ * from `on` (`Blobs.leave`).
  */
 const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   account: string,
   guard: Effect.Effect<void, E, R>,
+  { on, schoolEnded }: { readonly on: DateTime.Utc; readonly schoolEnded: boolean },
 ) {
   const sql = yield* SqlClient.SqlClient;
   // It locks the account's spaces, the school's among them, which a publish holds for its run.
@@ -119,14 +123,14 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
         for no key update
       `;
 
-  const sessions = yield* endSessions(account, "accountDeleted", Option.none());
+  const sessions = yield* endSessions(account, "accountDeleted", Option.none(), schoolEnded);
 
   // The sessions the console ended before, as a lock does (`Containment`), whose devices kept
   // their copy while the account stood. Now they wipe themselves too.
   yield* sql`
     with ended as (delete from ended_session where account_id = ${account} returning token_hash)
-    insert into deleted_session (token_hash, reason)
-    select token_hash, ${"accountDeleted" satisfies AccountDeletion.Ending} from ended
+    insert into deleted_session (token_hash, reason, school_ended)
+    select token_hash, ${"accountDeleted" satisfies AccountDeletion.Ending}, ${schoolEnded} from ended
     on conflict do nothing
   `;
 
@@ -136,8 +140,14 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
   yield* sql`delete from sync_reset where account_id = ${account}`;
   // Its memberships, the course spaces its enrollments granted among them.
   yield* sql`delete from space_member where account_id = ${account}`;
-  // Access names the notebook, which goes with its rows and key boxes.
+  // Access names the notebook, which goes with its rows and key boxes. Its photos lose their account
+  // now, and the bucket's copies go within the 35 days of the notice (`Blobs.collect`).
   yield* sql`delete from school_access where account_id = ${account}`;
+  yield* Blobs.leave(
+    notebooks.map((row) => row.id),
+    on,
+  );
+  yield* Blobs.forget(account);
   yield* sql`delete from space where id = any(${notebooks.map((row) => row.id)})`;
   // The code's use stays spent, and names the account no more.
   yield* sql`
@@ -159,14 +169,17 @@ const deleteRows = Effect.fn("Deletion.deleteRows")(function* <E, R>(
 /**
  * Deletes the account and everything the server keeps of it in one transaction, after `guard`
  * passed inside it under the account's lock, then ends its sessions for this process's resolver
- * (`Ended`), so no caller can delete without closing the account's connections.
+ * (`Ended`), so no caller can delete without closing the account's connections. `schoolEnded` for
+ * a school's exit, whose devices then offer the entries before they wipe themselves.
  */
 export const run = Effect.fn("Deletion.run")(function* <E = never, R = never>(
   account: string,
   guard: Effect.Effect<void, E, R> = Effect.void,
+  schoolEnded = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const sessions = yield* sql.withTransaction(deleteRows(account, guard));
+  const on = yield* DateTime.now;
+  const sessions = yield* sql.withTransaction(deleteRows(account, guard, { on, schoolEnded }));
 
   yield* Effect.flatMap(Ended, (pubsub) => PubSub.publishAll(pubsub, sessions));
 });
@@ -231,7 +244,11 @@ export const keepsArguments = (sql: SqlClient.SqlClient, school: School.Id) => s
  * memberships there, its access, and its notebook with the notebook's rows and key boxes. Its
  * devices drop them at their next pull, which the poke brings on at once for those connected.
  */
-const leave = Effect.fn("Deletion.leave")(function* (account: string, school: School.Id) {
+const leave = Effect.fn("Deletion.leave")(function* (
+  account: string,
+  school: School.Id,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const ofSchool = sql`code_id in (select id from access_code where school_id = ${school})`;
@@ -293,23 +310,38 @@ const leave = Effect.fn("Deletion.leave")(function* (account: string, school: Sc
     returning notebook_id as notebook
   `;
 
-  // Its rows, key boxes and resets cascade.
+  // Its rows, key boxes and resets cascade. Its photos lose their account now, with the ones the
+  // student removed before.
+  yield* Blobs.leave(
+    access.map(({ notebook }) => notebook),
+    on,
+  );
+  yield* Blobs.forgetUnnamed(account);
   yield* sql`delete from space where id = any(${access.map(({ notebook }) => notebook)})`;
   yield* Pokes.notify({ spaces: [], accounts: [account] });
 });
 
 /**
- * The account's part at the school, in one transaction under its lock, as the school's exit and its
- * instruction delete it (the Urbs legal thread, 12.12.): with no other school, the whole account as
- * `run` deletes it, ending its sessions; else its part there ({@link leave}). `also` runs in that
- * transaction once the account is found at the school. Answers which, or none once it's gone.
+ * The account's part at the school, in one transaction under its lock, as an exit or an instruction
+ * deletes it (legal, 12.12.): with no other school, the whole account (`run`); else {@link leave},
+ * which ends no session. `also` runs in it once the account is found there, and its photos' time
+ * runs from `on`, or now. Answers which, or none once it's gone.
  */
 export const atSchool = Effect.fn("Deletion.atSchool")(function* <E = never, R = never>(
   account: string,
   school: School.Id,
-  also: Effect.Effect<void, E, R> = Effect.void,
+  {
+    also = Effect.void,
+    on: day,
+    schoolEnded = false,
+  }: {
+    readonly also?: Effect.Effect<void, E, R>;
+    readonly on?: DateTime.Utc;
+    readonly schoolEnded?: boolean;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const on = day ?? (yield* DateTime.now);
 
   const outcome = yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -329,10 +361,13 @@ export const atSchool = Effect.fn("Deletion.atSchool")(function* <E = never, R =
       yield* also;
 
       if (schools.length === 1) {
-        return Option.some({ deleted: true, sessions: yield* deleteRows(account, Effect.void) });
+        return Option.some({
+          deleted: true,
+          sessions: yield* deleteRows(account, Effect.void, { on, schoolEnded }),
+        });
       }
 
-      yield* leave(account, school);
+      yield* leave(account, school, on);
 
       return Option.some({ deleted: false, sessions: [] });
     }),
@@ -449,22 +484,29 @@ const signedToken = Effect.fn("Deletion.signedToken")(function* (
   return Option.as(signer, token);
 });
 
-const decodeEnding = Schema.decodeUnknownEffect(AccountDeletion.Ending);
+const decodeWhy = Schema.decodeUnknownEffect(AccountDeletion.WhyEnded);
 
 /** Why the token's session ended, if a deletion or a removal ended it (`endSessions`). */
-export const endedBy = Effect.fn("Deletion.endedBy")(function* (token: string) {
+export const whyEnded = Effect.fn("Deletion.whyEnded")(function* (token: string) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql<{ readonly reason: string }>`
-    select reason from deleted_session
+  const [found] = yield* sql`
+    select reason as ending, school_ended as "schoolEnded" from deleted_session
     where token_hash = encode(sha256(convert_to(${token}, 'UTF8')), 'hex')
   `;
 
   // Only `endSessions` writes the reason, so one that doesn't decode is a defect.
   return found === undefined
-    ? Option.none<AccountDeletion.Ending>()
-    : Option.some(yield* Effect.orDie(decodeEnding(found.reason)));
+    ? Option.none<typeof AccountDeletion.WhyEnded.Type>()
+    : Option.some(yield* Effect.orDie(decodeWhy(found)));
 });
+
+/** `whyEnded`'s ending alone, as `AccountDeletion.endedBy` answers it. */
+export const endedBy = (token: string) =>
+  Effect.map(
+    whyEnded(token),
+    Option.map(({ ending }) => ending),
+  );
 
 /**
  * Deletes the token hashes whose time is over at `now`: an `ended_session` row 90 days after its
@@ -499,14 +541,16 @@ export const forgetSessions = Effect.fn("Deletion.forgetSessions")(function* (no
   return counts;
 });
 
-/** `endedBy` for the request's signed bearer token: none for a token the server didn't sign. */
+/** `whyEnded` for the request's signed bearer token: none for a token the server didn't sign. */
 const endedFor = Effect.fn("Deletion.endedFor")(function* (
   headers: Headers.Headers,
   secrets: ReadonlyArray<Redacted.Redacted>,
 ) {
   const token = yield* signedToken(headers, secrets);
 
-  return Option.isNone(token) ? Option.none<AccountDeletion.Ending>() : yield* endedBy(token.value);
+  return Option.isNone(token)
+    ? Option.none<typeof AccountDeletion.WhyEnded.Type>()
+    : yield* whyEnded(token.value);
 });
 
 /** A failing database answers `Unavailable`: the device asks again until it gets an answer. */
@@ -540,7 +584,7 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
       ),
     );
 
-    // A failing database fails "delete" as a defect, without a reason the device could act on.
+    // A failing database fails "delete" as a defect. `routes/Busy.ts` answers one that may go again.
     return AccountDeletion.Rpcs.of({
       "AccountDeletion.delete": Effect.fn("Deletion.delete")(
         function* (_, { headers }) {
@@ -575,6 +619,11 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
         return Option.isSome(yield* endedFor(headers, yield* signers));
       }, unanswered),
       "AccountDeletion.endedBy": Effect.fn("Deletion.endedBy")(function* (_, { headers }) {
+        const found = yield* endedFor(headers, yield* signers);
+
+        return Option.getOrNull(Option.map(found, ({ ending }) => ending));
+      }, unanswered),
+      "AccountDeletion.whyEnded": Effect.fn("Deletion.whyEnded")(function* (_, { headers }) {
         return Option.getOrNull(yield* endedFor(headers, yield* signers));
       }, unanswered),
     });

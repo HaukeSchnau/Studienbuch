@@ -5,6 +5,7 @@ import { Access } from "@stu/api/Access";
 import { DateText, School, Studienbuch } from "@stu/core";
 import { Ports, type Spaces, SyncServer, type SyncWriter } from "@stu/sync/server";
 import { System } from "@stu/api/System";
+import type { GenericEndpointContext } from "better-auth";
 import { type AuthContext, type BetterAuthOptions, betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP } from "better-auth/plugins";
@@ -49,6 +50,7 @@ import { AccountAddress } from "./AccountAddress.ts";
 import { EmailCodes } from "./EmailCodes.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { PasswordNotice } from "./PasswordNotice.ts";
 import { Requests } from "./Requests.ts";
 import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -79,7 +81,9 @@ export type Proven = "proven" | "other password" | "gone";
 /** How Better Auth hashes a password and checks one against a stored hash. */
 export type Hasher = Pick<AuthContext["password"], "hash" | "verify">;
 
-type KeyStep = (account: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+type KeyStep<A = void> = (
+  account: string,
+) => Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>;
 
 /** A key step that also hears the SHA-256 of each ended session's token. */
 type EndedStep = (
@@ -88,14 +92,25 @@ type EndedStep = (
 ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
- * What a change to the account's ways in does to its keys, as `KeyStore` names it. Keys may import
- * auth but not the reverse, so `main.ts` hands them in.
+ * What a change to the account's ways in does to its keys or asks of them, as `KeyStore` names it.
+ * Keys may import auth but not the reverse, so `main.ts` hands them in.
  */
 export interface KeySteps {
   /** Devices that ended may hold the root key, so a renewal is due, which keeps their token hashes. */
   readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
+  /** What opens the notebook besides the account's devices, once it `started` a key. */
+  readonly openedBy: KeyStep<{
+    readonly started: boolean;
+    readonly card: boolean;
+    readonly passkey: boolean;
+  }>;
+  /** A device replaced its session `from` with `to`, both live, and keeps the links it made. */
+  readonly sessionReplaced: (
+    account: string,
+    sessions: { readonly from: string; readonly to: string },
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 }
 
 export interface Callbacks {
@@ -142,7 +157,9 @@ export interface Callbacks {
     session: { readonly userId: string; readonly token: string },
     way: Lockouts.Way,
   ) => Promise<void>;
-  /** A new password ended the account's other sessions (`KeySteps.removed`). */
+  /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
+  readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
+  /** A new password ended the account's other sessions (`KeySteps.removed`), and its address hears so. */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
@@ -220,9 +237,37 @@ const wayOf = (
   }
 };
 
+/** What `auth_session.way` keeps of it (`FreshSignIn.isFresh`). */
+const wayName = Lockouts.Way.$match({
+  Password: () => "password",
+  NewPassword: () => "password",
+  Card: () => "card",
+  Passkey: () => "passkey",
+  Other: () => "other",
+});
+
+/** A column of ours that no request sets and no answer carries. */
+const serverOnly = <const Type extends "string" | "date" | "boolean">(type: Type) => ({
+  type,
+  required: false,
+  input: false,
+  returned: false,
+});
+
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
-export const options = (settings: Settings, callbacks: Callbacks) =>
-  ({
+export const options = (settings: Settings, callbacks: Callbacks) => {
+  // Through Better Auth's own adapter, so it joins the transaction that sets the password. A second
+  // connection could wait for a lock that transaction's sessions hold, which PostgreSQL can't see.
+  const noteReset = (context: GenericEndpointContext | null) =>
+    context?.path === "/email-otp/reset-password"
+      ? context.context.internalAdapter
+          .updateUserByEmail(emailIn(context.body).toLowerCase(), {
+            passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()),
+          })
+          .then(() => undefined)
+      : Promise.resolve();
+
+  return {
     appName: "Studienbuch",
     baseURL: settings.publicUrl,
     basePath: Accounts.path,
@@ -246,7 +291,10 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       // account's sessions must all reach the resolver when it signs out everywhere.
       database: { defaultFindManyLimit: 100_000 },
     },
-    user: { modelName: "auth_user" },
+    user: {
+      modelName: "auth_user",
+      additionalFields: { passwordResetAt: serverOnly("date") },
+    },
     // A session lasts 90 days and renews with use, at most once a day (D27). Adding a passkey
     // needs a sign-in as recent as adding a key wrapper does (ADR 0025).
     session: {
@@ -254,8 +302,9 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       expiresIn: 90 * day,
       updateAge: day,
       freshAge: Keys.freshSignInMinutes * 60,
+      additionalFields: { way: serverOnly("string") },
     },
-    account: { modelName: "auth_account" },
+    account: { modelName: "auth_account", additionalFields: { used: serverOnly("boolean") } },
     verification: { modelName: "auth_verification" },
     emailAndPassword: {
       enabled: true,
@@ -304,6 +353,17 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         if (closedRoutes.has(context.path)) {
           // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
           return Promise.reject(new APIError("NOT_FOUND"));
+        }
+
+        // Before Better Auth deletes the session, whose links the replacing one takes over.
+        if (context.path === "/sign-out") {
+          const { replacedBy } = Option.getOrElse(decodeSignOut(context.body), () => ({
+            replacedBy: undefined,
+          }));
+
+          return replacedBy === undefined
+            ? Promise.resolve()
+            : callbacks.signingOut(context.headers, replacedBy);
         }
 
         // Every tester and App Review share a demo account, so none of them may change its
@@ -425,12 +485,18 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           before: (_, context) => Promise.resolve(context?.path !== Accounts.confirmAddressPath),
         },
       },
+      // Before the new password itself, so no sign-in with it comes first.
+      account: {
+        create: { before: (_, context) => noteReset(context) },
+        update: { before: (_, context) => noteReset(context) },
+      },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
         // Every way in makes its session here. A lock is checked once the session exists, so a
         // sign-in racing the lock either finds it or has its session ended by it.
         create: {
-          before: () => Promise.resolve({ data: { ipAddress: null } }),
+          before: (_, context) =>
+            Promise.resolve({ data: { ipAddress: null, way: wayName(wayOf(context)) } }),
           after: (session, context) => callbacks.sessionCreated(session, wayOf(context)),
         },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
@@ -496,7 +562,8 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       WithoutAddress.plugin(callbacks.withoutAddress),
       callbacks.accountAddress.plugin,
     ],
-  }) satisfies BetterAuthOptions;
+  } satisfies BetterAuthOptions;
+};
 
 const alreadyConfirmed = { code: "EMAIL_ALREADY_VERIFIED", message: "Email already verified" };
 
@@ -533,13 +600,36 @@ export class ForeignRpId extends Schema.TaggedError<
 >()("Auth.ForeignRpId", { rpId: Schema.String, host: Schema.String }) {}
 
 /**
- * A session check got no answer from Better Auth within its deadline, such as behind a lock on the
- * session table. A defect, as Better Auth's rejected promise is.
+ * A session check got no answer from Better Auth: its deadline passed, or its database gave none,
+ * such as behind a lock on the session table or while both connections of its pool wait. A defect,
+ * as Better Auth's rejected promise is, which a call answers with `Busy.TryAgain`.
  */
 export class SessionCheckTimedOut extends Schema.TaggedError<
   SessionCheckTimedOut,
   { readonly brand: unique symbol }
 >()("Auth.SessionCheckTimedOut", {}) {}
+
+/** Better Auth's database gave up on a lock, a statement or a deadlock. */
+const gaveUp = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({ code: Schema.Literals(["55P03", "57014", "40P01"]) }),
+  }),
+);
+
+/** No connection of Better Auth's pool came free in time, in `pg-pool`'s own words. */
+const noConnection = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({
+      message: Schema.Literals([
+        "timeout exceeded when trying to connect",
+        "Connection terminated due to connection timeout",
+      ]),
+    }),
+  }),
+);
+
+/** Better Auth renewed the session just as something else deleted it. */
+const isGone = Schema.is(Schema.Struct({ statusCode: Schema.Literal(401) }));
 
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
@@ -575,6 +665,7 @@ const codeMail = (to: string, code: string): Mail.Message => ({
 const Address = Schema.Struct({ email: Accounts.Address });
 
 const decodeAddress = Schema.decodeUnknownOption(Address);
+const decodeSignOut = Schema.decodeUnknownOption(Accounts.SignOut);
 
 const text = new TextEncoder();
 
@@ -1146,6 +1237,17 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const sessionOf: Requests.Session = (headers) => auth.api.getSession({ headers });
 
   // Reads the session without renewing it, which only the device's own requests may.
+  // Typed by hand: `signingOut` below reads it, which would make the type of `auth` circular.
+  /** The session of the bearer token in `headers`, while it lives. */
+  const liveSession = (
+    headers: Headers | undefined,
+  ): Promise<{ readonly id: string; readonly userId: string } | null> =>
+    headers === undefined
+      ? Promise.resolve(null)
+      : auth.api
+          .getSession({ headers, query: { disableRefresh: true } })
+          .then((found) => found?.session ?? null);
+
   const demoSession: Callbacks["isDemo"] = (headers) =>
     headers === undefined
       ? Promise.resolve(false)
@@ -1220,7 +1322,30 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
               ),
         ),
-      passwordChanged: (account) => run(keys.removed(account)),
+      signingOut: (headers, replacedBy) =>
+        Promise.all([
+          liveSession(headers),
+          liveSession(new globalThis.Headers({ authorization: `Bearer ${replacedBy}` })),
+        ]).then(([old, next]) =>
+          old === null || next === null || old.userId !== next.userId || old.id === next.id
+            ? undefined
+            : run(
+                keys
+                  .sessionReplaced(old.userId, { from: old.id, to: next.id })
+                  // The sign-out fails with it, so the old session lives on and keeps its links.
+                  .pipe(
+                    Effect.tapCause((cause) =>
+                      Effect.logWarning("A replaced session's links didn't move", cause),
+                    ),
+                  ),
+              ),
+        ),
+      passwordChanged: (account) => {
+        // Whatever becomes of the rest, the password has changed. No request waits for the mailer.
+        background(provided(PasswordNotice.send(account)));
+
+        return run(keys.removed(account));
+      },
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
@@ -1235,6 +1360,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
           },
         },
         impressum: `${settings.publicUrl}/impressum`,
+        openedBy: keys.openedBy,
       }),
       // Better Auth formats its messages itself, and they can quote a request's values, such as a
       // callback URL with an address in it. Only that it logged reaches the logs.
@@ -1260,8 +1386,16 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const lookUp = Effect.fn("Auth.resolve")(
     function* (headers: Headers.Headers, query?: { readonly disableRefresh: true }) {
       const found = Option.fromNullishOr(
-        yield* Effect.promise(() =>
+        yield* Effect.tryPromise(() =>
           auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+        ).pipe(
+          Effect.catch(({ cause }) =>
+            isGone(cause)
+              ? Effect.succeed(null)
+              : Effect.die(
+                  gaveUp(cause) || noConnection(cause) ? SessionCheckTimedOut.make({}) : cause,
+                ),
+          ),
         ),
       );
 

@@ -1,6 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Busy } from "./Busy.ts";
 import { Devices } from "./Devices.ts";
 import { Keys } from "./Keys.ts";
 
@@ -57,7 +58,7 @@ export class List extends Schema.Class<List, { readonly brand: unique symbol }>(
   card: Schema.NullOr(Card),
   added: Schema.Array(Added),
   keys: Keys.State,
-  /** The asking session signed in at most `Keys.freshSignInMinutes` ago, as `remove` needs. */
+  /** The asking session may remove a way in: a fresh sign-in, not by a new password (`Keys.State`). */
   fresh: Schema.Boolean,
 }) {}
 
@@ -81,7 +82,10 @@ const removal = {
   sessions: Schema.Array(Schema.String),
   /** By `Passkey.id`. */
   passkeys: Schema.Array(Schema.String),
+  /** Every Notfallkarte, also one the student hasn't confirmed. */
   card: Schema.Boolean,
+  /** Only the ones the student hasn't confirmed (`Keys.Listed.confirmed`). */
+  unconfirmed: Schema.optional(Schema.Boolean),
   rotation: Schema.optional(Keys.Rotation),
 };
 
@@ -113,4 +117,4 @@ export const Rpcs = RpcGroup.make(
     success: Schema.NullOr(Keys.Kept),
     error: removalErrors,
   }),
-);
+).middleware(Busy.Answer);
