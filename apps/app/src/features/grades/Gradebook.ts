@@ -36,6 +36,8 @@ export interface Stored {
   readonly note: string | undefined;
   /** An `Overall` that is the term's Zeugnisnote. */
   readonly endOfTerm: boolean;
+  /** Absent in rows from before grades kept it (`Standing.byTime`). */
+  readonly enteredAt: CivilTime.Instant | undefined;
   /** Absent in rows from before grades kept their scale (`Grade.scaleOf`). */
   readonly scale: GradeRules.Graded | undefined;
   /** This device hasn't sent it yet. */
@@ -124,12 +126,8 @@ export interface TermBook {
   readonly examSubjects: boolean;
 }
 
-const newestFirst: Order.Order<Stored> = Order.flip(
-  Order.combine(
-    Order.mapInput(CivilTime.order, (grade: Stored) => grade.date),
-    Order.mapInput(Order.String, (grade: Stored) => grade.id),
-  ),
-);
+/** The later grade first, as the Stand reads them, so of one day's grades the one that counts leads. */
+const newestFirst: Order.Order<Stored> = Order.flip(Standing.byTime);
 
 /** The share a course's estimate mixes by: the school's for its subject, else the state's. */
 const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course: Course) =>

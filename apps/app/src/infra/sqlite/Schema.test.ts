@@ -119,6 +119,7 @@ const released = {
     note: "text",
     endOfTerm: "boolean",
     scale: "text",
+    enteredAt: "text",
   },
   ExamSubjects: {
     p1: "text",

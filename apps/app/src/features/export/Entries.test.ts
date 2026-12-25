@@ -48,6 +48,7 @@ const grade = (id: string, courseId: string, termId: string, value: number, on: 
   date: date(on),
   note: undefined,
   endOfTerm: false,
+  enteredAt: undefined,
   scale: undefined,
   waiting: false,
 });

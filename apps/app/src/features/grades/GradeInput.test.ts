@@ -130,6 +130,47 @@ describe("GradeInput.changes", () => {
   });
 });
 
+describe("GradeInput.sameDay", () => {
+  const day = date("2026-11-16");
+  const mark = { kind: "Oral", value: 7, date: day, note: undefined, endOfTerm: false } as const;
+
+  const entries = [
+    { ...mark, id: "oral", otherScale: undefined },
+    { ...mark, id: "day-before", date: date("2026-11-15"), otherScale: undefined },
+    { ...mark, id: "other-scale", otherScale: "Marks" as const },
+    { ...mark, id: "klausur", kind: "Written" as const, otherScale: undefined },
+    { ...mark, id: "zwischenstand", kind: "Overall" as const, otherScale: undefined },
+    { ...mark, id: "zeugnis", kind: "Overall" as const, endOfTerm: true, otherScale: undefined },
+  ];
+
+  it.each([
+    [{ kind: "Oral" as const, endOfTerm: false }, ["oral"]],
+    // The mark stays in a draft whose kind changed since, and says nothing about a Mitarbeit.
+    [{ kind: "Oral" as const, endOfTerm: true }, ["oral"]],
+    [{ kind: "Written" as const, endOfTerm: false }, ["klausur"]],
+    [{ kind: "Overall" as const, endOfTerm: false }, ["zwischenstand"]],
+    [{ kind: "Overall" as const, endOfTerm: true }, ["zeugnis"]],
+    [{ kind: null, endOfTerm: false }, []],
+  ])("finds for %j the grades %j", (values, ids) => {
+    expect(GradeInput.sameDay({ ...values, date: day }, entries).map(({ id }) => id)).toEqual(ids);
+  });
+
+  it.each([
+    [{}, ["a"], false],
+    [{ replaces: ["a"] }, ["a"], true],
+    // The student moved on to a day without one, or another device added a second.
+    [{ replaces: ["a"] }, [], false],
+    [{ replaces: ["a"] }, ["a", "b"], false],
+  ])("a draft %j over the grades %j replaces them: %s", (draft, ids, replacing) => {
+    expect(
+      GradeInput.isReplacing(
+        draft,
+        ids.map((id) => ({ id })),
+      ),
+    ).toBe(replacing);
+  });
+});
+
 // "So lassen" beside a newer note changes only what the draft compares with.
 it("counts a draft as unchanged since its save when only its base moved", () => {
   const submitted = { note: "neu", base: { note: "alt" } };

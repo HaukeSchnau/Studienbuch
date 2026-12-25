@@ -1,5 +1,5 @@
 /** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
-import { GradeRules, Standing } from "@stu/core";
+import { type CivilTime, DateText, GradeRules, Standing } from "@stu/core";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 
@@ -59,6 +59,38 @@ export const said = (scale: GradeRules.Graded, entered: number) =>
         `${value(entered)} ${entered === 1 ? "Punkt" : "Punkte"}`,
         ...Option.toArray(Option.map(mark(entered), (each) => `Note ${each}`)),
       ].join(", ");
+
+/** A longer topic ends in "…" inside a sentence. The list shows it whole. */
+const topicMax = 40;
+
+const topic = (note: string) =>
+  note.length > topicMax ? `${note.slice(0, topicMax - 1).trimEnd()}…` : note;
+
+/** "a", "a und b", "a, b und c" */
+const listed = (items: ReadonlyArray<string>) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} und ${items.at(-1) ?? ""}`;
+
+/**
+ * "Am 25.12. stehen schon 7 Punkte (Referat Oktober) und 9 Punkte.": the grades a new one shares its
+ * day and kind with.
+ */
+export const sameDay = (
+  scale: GradeRules.Graded,
+  date: CivilTime.PlainDate,
+  today: CivilTime.PlainDate,
+  grades: ReadonlyArray<{ readonly value: number; readonly note: string | undefined }>,
+) => {
+  const named = grades.map(({ value: entered, note }) => {
+    const unit = scale === "Marks" ? "" : entered === 1 ? " Punkt" : " Punkte";
+
+    return `${value(entered)}${unit}${note === undefined ? "" : ` (${topic(note)})`}`;
+  });
+
+  const one = grades.length === 1 && (scale === "Marks" || grades[0]?.value === 1);
+  const what = scale === "Points" ? "" : one ? "die Note " : "die Noten ";
+
+  return `Am ${DateText.dayMonth(date, today)} ${one ? "steht" : "stehen"} schon ${what}${listed(named)}.`;
+};
 
 /** A course's Stand as its row and tile show it: the Gesamtnote as entered, or the estimate. */
 export interface Stand {

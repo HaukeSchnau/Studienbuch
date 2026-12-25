@@ -12,6 +12,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import { WritingField } from "@stu/ui/WritingField";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
@@ -66,6 +67,8 @@ export interface GradeFormProps {
   readonly form: ReturnType<typeof useGradeForm>["form"];
   /** "Löschen", in an edit. */
   readonly onDelete?: (() => void) | undefined;
+  /** Below the day, such as `SameDayChoice` where the sheet's foot has no room for it. */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -88,6 +91,7 @@ export function GradeForm({
   onKeep,
   form,
   onDelete,
+  children,
 }: GradeFormProps) {
   const { color } = Theme.useTheme();
   const title = useFocusOnMount();
@@ -164,6 +168,7 @@ export function GradeForm({
           days={days}
           today={today}
         />
+        {children}
         {onDelete === undefined ? null : (
           <View style={styles.delete}>
             <Link tone="danger" icon="delete" label="Note löschen" onPress={onDelete} />

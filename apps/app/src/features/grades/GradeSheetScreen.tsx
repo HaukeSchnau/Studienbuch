@@ -2,6 +2,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CivilTime, Term } from "@stu/core";
 import { GradeForm } from "@stu/domain-ui/grade/GradeForm";
 import type { Graded } from "@stu/domain-ui/grade/GradeOverview";
+import { SameDayChoice } from "@stu/domain-ui/grade/SameDayChoice";
 import { useGradeForm } from "@stu/domain-ui/grade/useGradeForm";
 import { FormProblem } from "@stu/domain-ui/refusal/FormProblem";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
@@ -21,7 +22,9 @@ import { DraftBase } from "../../ui/DraftBase.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useClearRefusal } from "../../ui/useClearRefusal.ts";
+import { useHeld } from "../../ui/useHeld.ts";
 import { useKept } from "../../ui/useKept.ts";
+import { useRoomToPin } from "../../ui/useRoomToPin.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
@@ -260,6 +263,11 @@ function Entry({
     firstDay: Gradebook.firstDay(term, today),
   });
 
+  // A correction keeps the day's other grades anyway, so only a new grade asks.
+  const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
+  const replacing = GradeInput.isReplacing(touched, sameDay.value);
+  const pinned = useRoomToPin();
+
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
     Option.orElse(() => AsyncResult.error(removed)),
@@ -280,6 +288,7 @@ function Entry({
 
   const submit = async (valid: GradeInput.Valid) => {
     send(touched);
+    sameDay.hold();
 
     const exit = await save({
       draft: draftKey,
@@ -290,12 +299,14 @@ function Entry({
             courseId: course.id,
             termId: term.id,
             valid,
+            replaces: replacing ? sameDay.value.map((each) => each.id) : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
     });
 
     if (!Exit.isSuccess(exit)) {
+      sameDay.release();
       send(undefined);
 
       return;
@@ -350,6 +361,23 @@ function Entry({
 
   const said = Option.getOrElse(problem, () => missing);
 
+  const question =
+    sameDay.value.length === 0 || values.date === null ? null : (
+      <SameDayChoice
+        scale={scale}
+        date={values.date}
+        today={today}
+        grades={sameDay.value}
+        replacing={replacing}
+        onChange={(replace) => {
+          if (busy() || closing) return;
+
+          haptic("tick");
+          setDraft({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+        }}
+      />
+    );
+
   return (
     <Sheet
       label={label}
@@ -357,6 +385,7 @@ function Entry({
       closing={closing}
       footer={
         <View style={styles.foot}>
+          {pinned ? question : null}
           {said === undefined ? null : <FormProblem problem={said} />}
           <Button block large label={isNew ? "Eintragen" : "Speichern"} onPress={press} />
         </View>
@@ -390,7 +419,9 @@ function Entry({
         today={today}
         form={form}
         onDelete={isNew ? undefined : () => void askToDelete(current.id)}
-      />
+      >
+        {pinned ? null : question}
+      </GradeForm>
       {confirm.dialog}
     </Sheet>
   );

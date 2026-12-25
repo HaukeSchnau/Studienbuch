@@ -1,11 +1,9 @@
 import { type CivilTime, DateText } from "@stu/core";
-import { Checkable } from "@stu/ui/Checkable";
+import { Chip, chipRow, Chips, type ChipsProps } from "@stu/ui/Chips";
 import { Press } from "@stu/ui/Press";
-import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useRefocus } from "@stu/ui/useRefocus";
-import { Keyboard, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 
 import { useCalendarOpen } from "./DateChoice.tsx";
 
@@ -13,11 +11,7 @@ export interface DateChipsProps {
   /** What the date is, for screen readers, such as "Abgabe". */
   readonly label: string;
   /** The days with a word of their own, such as "Morgen". */
-  readonly choices: ReadonlyArray<{
-    readonly label: string;
-    readonly chosen: boolean;
-    readonly onPress: () => void;
-  }>;
+  readonly choices: ChipsProps["choices"];
   /** The day from the calendar, once it is none of `choices`. */
   readonly picked: CivilTime.PlainDate | undefined;
   readonly calendar: Calendar;
@@ -44,23 +38,18 @@ export function DateChips({ label, choices, picked, calendar }: DateChipsProps) 
       : `${DateText.shortWeekday(picked)} ${DateText.dayMonth(picked, picked)}`;
 
   return (
-    <View style={styles.row}>
+    <View style={chipRow}>
       {choices.length === 0 ? null : (
-        <View accessibilityRole="radiogroup" aria-label={label} style={styles.row}>
-          {choices.map(({ label: word, chosen, onPress }) => (
-            <Checkable
-              key={word}
-              kind="radio"
-              checked={chosen}
-              onPress={() => {
-                calendar.close();
-                onPress();
-              }}
-            >
-              <Pill chosen={chosen}>{word}</Pill>
-            </Checkable>
-          ))}
-        </View>
+        <Chips
+          label={label}
+          choices={choices.map(({ onPress, ...choice }) => ({
+            ...choice,
+            onPress: () => {
+              calendar.close();
+              onPress();
+            },
+          }))}
+        />
       )}
       <Press
         ref={calendar.button}
@@ -75,48 +64,12 @@ export function DateChips({ label, choices, picked, calendar }: DateChipsProps) 
         }}
         style={styles.date}
       >
-        <Pill chosen={picked !== undefined}>{shown}</Pill>
+        <Chip chosen={picked !== undefined}>{shown}</Chip>
       </Press>
     </View>
   );
 }
 
-function Pill({ chosen, children }: { readonly chosen: boolean; readonly children: string }) {
-  const { color } = Theme.useTheme();
-  const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
-
-  return (
-    <View
-      style={[
-        styles.pill,
-        narrow ? styles.narrow : null,
-        { backgroundColor: chosen ? color.chosen : color.sheetField },
-      ]}
-    >
-      <Text
-        variant="subhead"
-        weight="heavy"
-        style={[styles.label, narrow ? styles.smaller : null, chosen ? styles.white : null]}
-      >
-        {children}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.xs + Tokens.space.xxs },
   date: { minHeight: Tokens.layout.minTarget, cursor: "pointer" },
-  pill: {
-    flexGrow: 1,
-    minHeight: Tokens.layout.minTarget,
-    justifyContent: "center",
-    paddingHorizontal: Tokens.space.md,
-    borderRadius: Tokens.radius.pill,
-  },
-  // So all three stand in one row on a phone of 360 points.
-  narrow: { paddingHorizontal: Tokens.space.sm },
-  label: { fontSize: 14.5 },
-  smaller: { fontSize: 13.5 },
-  white: { color: "#FFFFFF" },
 });

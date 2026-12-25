@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { CivilTime, type GradeRules, SchoolYear, type Subject, Term } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as BigDecimal from "effect/BigDecimal";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -54,6 +55,7 @@ const grade = (
   date: date(on),
   note: undefined,
   endOfTerm: false,
+  enteredAt: undefined,
   scale: undefined,
   waiting: false,
 });
@@ -356,6 +358,47 @@ describe("Gradebook.abitur", () => {
         { examSubject: 5, subject: "ge" },
       ]),
     );
+  });
+
+  it.each([
+    ["before", "2027-01-22T15:00:00.000Z"],
+    ["after", "2027-01-22T17:00:00.000Z"],
+  ])("counts the Zeugnisnote, not a Zwischenstand entered %s it on the same day", (_, time) => {
+    const subjects = ["ma", "de", "en", "bi", "ge", "ku"];
+    const courses = new Map(subjects.map((id) => [id, course(id, id, id.toUpperCase())] as const));
+
+    const reports = subjects.map((id) => ({
+      ...grade(`report-${id}`, id, "Overall", 11, "2027-01-22"),
+      endOfTerm: true,
+      enteredAt: DateTime.makeUnsafe("2027-01-22T16:00:00.000Z"),
+    }));
+
+    const projection = (zwischenstand: ReadonlyArray<Gradebook.Stored>) =>
+      Gradebook.abitur(
+        Gradebook.terms({
+          ...source,
+          enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: subjects }],
+          courses,
+          grades: [...zwischenstand, ...reports],
+        }),
+        { courses, examSubjects: marks, examResults: new Map() },
+      );
+
+    const alone = projection([]);
+
+    expect(Option.map(alone, (each) => each._tag)).toEqual(Option.some("Projected"));
+
+    // Ids are random, so one sorts before the Zeugnisnote's and one after.
+    for (const id of ["a", "z"]) {
+      expect(
+        projection([
+          {
+            ...grade(id, "ma", "Overall", 4.5, "2027-01-22"),
+            enteredAt: DateTime.makeUnsafe(time),
+          },
+        ]),
+      ).toEqual(alone);
+    }
   });
 
   it("counts the Halbjahre a Jahrgang 13 student recorded in Block I", () => {
