@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AccountKey, CryptoSuite, SealedBlob, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1753,9 +1754,14 @@ describe("Seal", () => {
 
         yield* Effect.provide(
           Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
             yield* Devices.space("nb-lena", "notebook", "owner");
             const hash = yield* photograph("n1");
             yield* create("n2", "Dahinter");
+
+            const uploaded = Effect.orDie(
+              Effect.provideService(BlobCache.uploaded(hash), SqlClient.SqlClient, sql),
+            );
 
             const listing = (each: SpaceKey.KeyBox, to: number, reset: boolean) =>
               Effect.map(boxOp(each, to), (op) => [{ space: "nb-lena", reset, to, ops: [op] }]);
@@ -1773,22 +1779,24 @@ describe("Seal", () => {
                   patches: yield* listing(before, 1, true),
                   lastMutationId: 0,
                 }),
-                // Another device renews the key while the photo goes up again.
+                // Another device renews the key while the photo goes up again, and the connection
+                // drops after the page that says so.
                 Scripted.page({
                   spaces: notebook(2, 1),
                   patches: yield* listing(box, 2, false),
-                  lastMutationId: 0,
+                  more: true,
                 }),
+                () => Effect.fail(Replication.Disconnected.make()),
                 Scripted.page({ spaces: notebook(3, 1), lastMutationId: 2 }),
               ],
             });
 
             // The first round only brings the key. In the second the device takes the photo for
             // uploaded, as before a restore, and seals both rows under epoch 0.
-            yield* replicate(server.remote);
-            yield* BlobCache.uploaded(hash);
             const waiting = yield* replicate(server.remote);
-            yield* BlobCache.uploaded(hash);
+            yield* uploaded;
+            yield* Effect.flip(replicate(server.remote));
+            yield* uploaded;
             const done = yield* replicate(server.remote);
             const commands = server.pushes[1]?.commands ?? [];
 
@@ -1816,6 +1824,101 @@ describe("Seal", () => {
           a,
         );
       }).pipe(Effect.provide(TestCrypto.layer("photo-renewed")), Effect.scoped),
+    ),
+  );
+
+  it.effect("a photo that is up before its round ends goes in that round, under the new key", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const { box, epoch1 } = yield* renewedBox;
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+            const patches = [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }];
+
+            const server = Scripted.scripted({
+              push: [Scripted.applyAll],
+              pull: [
+                (request) =>
+                  BlobCache.uploaded(hash).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.orDie,
+                    Effect.andThen(
+                      Scripted.page({ spaces: notebook(1, 1), patches, lastMutationId: 0 })(
+                        request,
+                      ),
+                    ),
+                  ),
+                Scripted.page({ spaces: notebook(2, 1), lastMutationId: 1 }),
+              ],
+            });
+
+            const outcome = yield* replicate(server.remote);
+            const [push] = server.pushes;
+            const opened = yield* openPushed(push?.commands ?? [], "n1", epoch1);
+            expect([outcome, Option.isSome(opened)], driver).toEqual(["idle", true]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-same-round")), Effect.scoped),
+    ),
+  );
+
+  // A copy of the device's database sent two other commands under these ids, so the device compares
+  // the note again and again until its photo is up. Then both move to a client id of their own.
+  it.effect("a photo that uploads behind a command another copy sent ends the round", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* create("n1", "Davor");
+            const hash = yield* photograph("n2");
+            const { clientId } = yield* Outbox.meta;
+            const server = Scripted.logged();
+
+            for (const mutationId of [1, 2]) {
+              const at = DateTime.makeUnsafe(0);
+
+              server.hold(clientId, {
+                command: Command.Seal.make({ mutationId, at, writes: [], boxes: [], links: [] }),
+                outcome: Protocol.Applied.make({ mutationId }),
+              });
+            }
+
+            const waiting = yield* replicate(server.remote);
+            const compared = server.pushes.length;
+            yield* BlobCache.uploaded(hash);
+            const done = yield* replicate(server.remote);
+
+            expect(
+              {
+                waiting,
+                compared,
+                done,
+                moved: server.pushes.at(-1)?.clientId !== clientId,
+                ids: Scripted.ids(server.pushes.at(-1)),
+                pending: (yield* Outbox.pending).length,
+              },
+              driver,
+            ).toEqual({
+              waiting: "idle",
+              compared: 4,
+              done: "idle",
+              moved: true,
+              ids: [1, 2],
+              pending: 0,
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-copy")), Effect.scoped),
     ),
   );
 

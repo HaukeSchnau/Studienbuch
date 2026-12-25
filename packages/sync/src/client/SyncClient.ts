@@ -1031,12 +1031,12 @@ export const make = Effect.fnUntraced(function* (
       Effect.andThen(renew),
       Effect.andThen(Effect.provideService(BlobCache.sweep, SqlClient.SqlClient, sql)),
     ),
-    blobsMissing: Effect.fnUntraced(function* (hashes) {
-      const lost = yield* Effect.provideService(
-        BlobCache.missing(hashes),
-        SqlClient.SqlClient,
-        sql,
-      );
+    blobsMissing: Effect.fnUntraced(function* ({ mutationId, hashes }) {
+      const lost = yield* sql
+        .withTransaction(
+          Effect.andThen(Outbox.forgetSealedAfter(mutationId - 1), BlobCache.missing(hashes)),
+        )
+        .pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
       for (const hash of lost) yield* refuseBlob(hash, Refusal.BlobLost.make());
 

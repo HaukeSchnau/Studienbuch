@@ -1861,7 +1861,10 @@ export const run = (workload: Workload) =>
               }),
             ),
             Effect.catchTags({
-              "BlobStore.BucketUnavailable": () => Effect.succeed("the bucket doesn't answer"),
+              "BlobStore.BucketUnavailable": (error) =>
+                Effect.flatMap(world.server(MemoryBucket.Service), ({ down }) =>
+                  down ? Effect.succeed("the bucket doesn't answer") : Effect.die(error),
+                ),
             }),
             Effect.orDie,
           );

@@ -220,7 +220,7 @@ removing the lost device doesn't bring its key back. What is left is a new accou
 typed in from the PDF.
 
 **Deletions after a restore** (until the server repeats them itself): a restore also takes back what was
-deleted after the backup. Before reopening, in this order:
+deleted after the backup. Before reopening ([restore.md](restore.md), step 9), in this order:
 
 1. Delete the schools again that ended since the backup, with their original days ([A restore within 35
    days](school-exit.md)). It comes first, because step 2 dates an account's photos to today.

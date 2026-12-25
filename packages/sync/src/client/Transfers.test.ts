@@ -6,6 +6,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { BlobCache } from "./BlobCache.ts";
@@ -194,6 +195,38 @@ describe("Transfers", () => {
       yield* TestClock.adjust(0);
       assert.isFalse(yield* waits);
     }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  // The longest wait after a failure is 5 minutes.
+  it.effect(
+    "a photo goes up within 5 minutes once the server takes it, however long it failed",
+    () =>
+      Effect.gen(function* () {
+        const { hash, ct } = yield* photo("board");
+        const log: Array<string> = [];
+        const { remote, fail } = server(new Map(), log);
+        yield* BlobCache.keep({ hash, ct }, "made");
+        yield* queued(hash);
+        const failures = 20;
+        fail(failures);
+
+        const transfers = yield* Transfers.make(device());
+        yield* start(transfers.run(remote));
+        yield* transfers.wake;
+
+        while (log.length < failures) yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("5 minutes");
+        assert.strictEqual(log.length, failures + 1);
+        assert.isTrue(Option.isNone(yield* BlobCache.nextUpload));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(provided),
+        // Every wait is the longest.
+        Effect.provideService(Random.Random, {
+          nextDoubleUnsafe: () => 1,
+          nextIntUnsafe: () => Number.MAX_SAFE_INTEGER,
+        }),
+      ),
   );
 
   it.effect("on a public computer brings only the blobs a screen opens", () =>

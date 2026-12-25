@@ -93,10 +93,11 @@ export const make = Effect.fnUntraced(function* (device: Device) {
     const before = sent.get(hash) ?? 0;
 
     if (before > 0) yield* Effect.flatMap(Supervisor.backoff(before), Effect.sleep);
-    sent.set(hash, before + 1);
 
+    // Only one the server took counts, because `run` waits after a failure itself.
     yield* remote.upload(hash, ct, from).pipe(
-      Effect.flatMap(() => device.uploaded(hash)),
+      Effect.andThen(Effect.sync(() => sent.set(hash, before + 1))),
+      Effect.andThen(device.uploaded(hash)),
       Effect.catchTags({
         "Transport.TransferFailed": (error) => {
           if (error.reason === "quota-full") return device.quotaFull(hash);
