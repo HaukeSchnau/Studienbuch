@@ -511,12 +511,11 @@ export const review = (
 };
 
 /**
- * How an account's email address goes, by what then signs in and what opens the notebook besides the
- * devices: a card that signs in stays (`card`), or a passkey that opens it (`passkey`). Else a card
- * comes first, in place of one that only opens (`new-card`) or as the only one (`first-card`).
- * `none` for an account without a key yet and without either.
+ * How an account's email address goes: by what stays, a card that signs in (`card`) or a passkey that
+ * opens the notebook. Else a card comes first, in place of one that only opens (`new-card`) or as the
+ * only one, or `later`, while a due renewal keeps the server from taking one. `none`: nothing stays.
  */
-export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "none";
+export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "later" | "none";
 
 /** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
 export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
@@ -532,9 +531,11 @@ export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddre
 
   const signsIn = card?.signsIn === true;
 
-  if (opens.card && !signsIn) return "new-card";
+  if (opens.card && !signsIn) return keys.renewal ? "later" : "new-card";
 
-  if (keys.records.length > 0 && !opens.card && !opens.passkey) return "first-card";
+  if (keys.records.length > 0 && !opens.card && !opens.passkey) {
+    return keys.renewal ? "later" : "first-card";
+  }
 
   return signsIn ? "card" : passkeys.length > 0 ? "passkey" : "none";
 };

@@ -487,6 +487,7 @@ describe("WaysIn", () => {
     const without = (
       left: Partial<Pick<Api.List, "card" | "passkeys">>,
       records: ReadonlyArray<AccountKey.Record> = [record],
+      renewal = false,
     ) => {
       // A restore can take a card's wrapper and leave its login.
       const code = left.card === null || left.card === cardLoginOnly;
@@ -496,7 +497,7 @@ describe("WaysIn", () => {
         wrappers: list.keys.wrappers.filter(
           ({ statement }) => !(code && statement.kind === Wrapper.kindByte.code),
         ),
-        renewal: false,
+        renewal,
         staged: [],
         droppedCard: false,
         restoredTo: null,
@@ -516,6 +517,14 @@ describe("WaysIn", () => {
       devicesOnly: without({ card: null, passkeys: [] }),
       noNotebookYet: without({ card: null, passkeys: signInOnly }, []),
       nothing: without({ card: null, passkeys: [] }, []),
+      // The server takes no new card before the renewal.
+      cardThatOpensInRenewal: without({}, [record], true),
+      cardThatSignsInInRenewal: without(
+        { card: Api.Card.make({ signsIn: true, lastUsed: null }) },
+        [record],
+        true,
+      ),
+      devicesOnlyInRenewal: without({ card: null, passkeys: [] }, [record], true),
     }).toEqual({
       cardThatOpens: "new-card",
       cardThatSignsIn: "card",
@@ -525,6 +534,9 @@ describe("WaysIn", () => {
       devicesOnly: "first-card",
       noNotebookYet: "passkey",
       nothing: "none",
+      cardThatOpensInRenewal: "later",
+      cardThatSignsInInRenewal: "card",
+      devicesOnlyInRenewal: "later",
     });
   });
 
