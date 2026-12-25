@@ -279,26 +279,27 @@ export const past = Atom.family(
  * then drops the draft. A refusal stays in the step.
  */
 export const record = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Option.Option<typeof CourseHistory.record.args.Type>>()((choice, get) =>
-    Effect.gen(function* () {
-      const sync = yield* SyncClient.Service;
+  runtime(accountId).fn<Option.Option<typeof CourseHistory.record.args.Type>>()(
+    (choice, { registry }) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
 
-      if (Option.isSome(choice)) yield* sync.mutate(CourseHistory.record, choice.value);
+        if (Option.isSome(choice)) yield* sync.mutate(CourseHistory.record, choice.value);
 
-      get.set(pastDraft(accountId), emptyDraft);
-    }),
+        registry.set(pastDraft(accountId), emptyDraft);
+      }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** "Halbjahr entfernen": takes a recorded term's courses back on this device, and the draft. */
 export const removePast = Atom.family((accountId: string) =>
-  runtime(accountId).fn<typeof CourseHistory.remove.args.Type>()((args, get) =>
+  runtime(accountId).fn<typeof CourseHistory.remove.args.Type>()((args, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
       yield* sync.mutate(CourseHistory.remove, args);
-      get.set(pastDraft(accountId), emptyDraft);
-    }),
+      registry.set(pastDraft(accountId), emptyDraft);
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
@@ -337,11 +338,11 @@ const write = Effect.fn("OnboardingState.write")(function* (answers: Answers) {
  * and its draft goes.
  */
 export const edit = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Answers>()((answers, get) =>
+  runtime(accountId).fn<Answers>()((answers, { registry }) =>
     Effect.gen(function* () {
       yield* write(answers);
-      get.set(editDraft(accountId), emptyDraft);
-    }),
+      registry.set(editDraft(accountId), emptyDraft);
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 

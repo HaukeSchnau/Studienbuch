@@ -41,7 +41,7 @@ export function useSwipeRow({
     });
   };
 
-  const handlers = useSideDrag({
+  const { handlers } = useSideDrag({
     onTake: (dx) => {
       past.current = false;
 

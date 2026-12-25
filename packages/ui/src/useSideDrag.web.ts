@@ -2,8 +2,7 @@
 import { useRef } from "react";
 import type { PointerEvent } from "react-native";
 
-/** The finger goes this far sideways before it takes hold, so a click or a scroll never does. */
-const grip = 8;
+import { grip } from "./paging.ts";
 
 /** A finger that rests this long before it lifts has no speed left, in ms. */
 const rests = 80;
@@ -18,6 +17,8 @@ interface Drag {
 }
 
 export interface SideDrag {
+  /** The finger went down, before anyone knows where it goes. */
+  readonly onTouch?: () => void;
   /**
    * The finger went `dx` sideways, far enough to take hold. Answers the element that then gets its
    * events and the click after, or nothing to leave this drag alone.
@@ -35,9 +36,10 @@ export interface SideDrag {
 
 /**
  * A drag sideways on the web, for what follows the finger, such as a pager's pages: the handlers for
- * the view it starts on. Up and down stay with the browser, so give that view `touchAction: "pan-y"`.
+ * the view it starts on, and `drop`, which leaves the rest of a drag alone. Up and down stay with the
+ * browser, so give that view `touchAction: "pan-y"`.
  */
-export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
+export function useSideDrag({ onTouch, onTake, onMove, onRelease }: SideDrag) {
   const drag = useRef<Drag>(undefined);
 
   const release = ({ nativeEvent, timeStamp }: PointerEvent, cancelled: boolean) => {
@@ -56,10 +58,11 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
     });
   };
 
-  return {
+  const handlers = {
     onPointerDown: ({ nativeEvent: event, timeStamp }: PointerEvent) => {
       if (event.button !== 0 || drag.current?.held === true) return;
 
+      onTouch?.();
       drag.current = {
         pointer: event.pointerId,
         x: event.clientX,
@@ -112,4 +115,10 @@ export function useSideDrag({ onTake, onMove, onRelease }: SideDrag) {
     onPointerUp: (event: PointerEvent) => release(event, false),
     onPointerCancel: (event: PointerEvent) => release(event, true),
   };
+
+  const drop = () => {
+    drag.current = undefined;
+  };
+
+  return { handlers, drop };
 }

@@ -16,6 +16,7 @@ import { StyleSheet, View } from "react-native";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
@@ -56,12 +57,15 @@ function AccountSheet({
   const status = useAtomValue(HomeworkState.screen(accountId));
   const [draft, setDraft] = useAtom(HomeworkState.draft({ accountId, key }));
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
+  const running = useRunning(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });
 
   // An edit ends on the homework's page, also when the sheet was opened by its address.
   const close = () => {
-    reset(Atom.Reset);
+    // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
+    // the closing sheet save again.
+    if (!running()) reset(Atom.Reset);
 
     if (id === undefined) Navigate.back(router, HomeworkRoutes.list);
     else router.dismissTo(HomeworkRoutes.detail(id));
@@ -166,11 +170,10 @@ function AccountSheet({
         today={today}
         canSave={Option.isSome(valid)}
         problem={Option.getOrUndefined(problem)}
-        // A second press while the first save runs would interrupt it, and once that one had
-        // written, save the homework again under a new id. Not `canSave`: a disabled button
-        // loses the focus.
+        // A second press while the first save runs would save the homework again under a new id.
+        // Not `canSave`: a disabled button loses the focus.
         onSave={() => {
-          if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
+          if (!running()) Option.map(valid, (ready) => void submit(ready));
         }}
         onCancel={() => void discard(key).then(close)}
       />

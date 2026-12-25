@@ -26,6 +26,8 @@ export const springs = {
   land: { stiffness: 420, damping: 19 },
   /** The day marker returns to now. */
   marker: { stiffness: 120, damping: 17 },
+  /** The day marker follows the mouse. */
+  mouse: { stiffness: 300, damping: 32 },
   /** A row closes, such as a homework that is done. */
   rowClose: { stiffness: 260, damping: 28 },
   /** A row that was swiped springs back. */

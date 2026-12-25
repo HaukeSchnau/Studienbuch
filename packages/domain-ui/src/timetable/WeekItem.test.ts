@@ -6,6 +6,7 @@ import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
 import type { AgendaItem } from "./AgendaItem.ts";
 import { WeekItem } from "./WeekItem.ts";
+import { WeekLayout } from "./WeekLayout.ts";
 
 const date = (iso: string) => PlainDateFns.fromString(iso, Calendar.getISO);
 
@@ -151,6 +152,52 @@ describe("WeekItem.week", () => {
     ).toEqual(line);
   });
 
+  it.each([
+    { time: "09:49", shades: ["off later", "new later", "art later", "alone later"] },
+    { time: "09:50", shades: ["off later", "new 27 of 27", "art 27 of 27", "alone later"] },
+    { time: "11:19", shades: ["off later", "new 27 of 27", "art 27 of 27", "alone later"] },
+    { time: "11:20", shades: ["off past", "new past", "art past", "alone later"] },
+    { time: "12:00", shades: ["off past", "new past", "art past", "alone 20 of 87 to now"] },
+  ])(
+    "shades lessons at one time whole while they run, and one alone up to now, at $time",
+    (row) => {
+      const now = moment("2026-11-18", row.time);
+      const times = "2026-11-18 09:50-11:20";
+
+      const lessons = [
+        lesson(times, { id: "off", status: "Cancelled" }),
+        lesson(times, { id: "new" }),
+        lesson(times, { id: "art" }),
+        lesson("2026-11-18 11:40-13:10", { id: "alone" }),
+      ];
+
+      const { cells, hours } = WeekItem.week(
+        Timetable.week(plan({ lessons }), monday, now.date),
+        names,
+        now,
+        [],
+      );
+
+      // A point a minute, on a day wide enough for all three.
+      const { y, slots } = WeekLayout.of({ hours: hours ?? WeekLayout.span([]), cells }, 1).place(
+        300,
+        () => true,
+      );
+
+      expect(
+        slots.map((slot) => {
+          if (slot.kind === "more") return "more";
+
+          const shade = WeekLayout.shade(slot, y(now.time));
+
+          return shade === undefined
+            ? `${slot.cell.id} ${slot.cell.phase}`
+            : `${slot.cell.id} ${shade.height.toFixed(0)} of ${slot.height.toFixed(0)}${shade.toNow ? " to now" : ""}`;
+        }),
+      ).toEqual(row.shades);
+    },
+  );
+
   it("writes a cell's subject short, or the course's name without a subject", () => {
     const shown = WeekItem.week(
       Timetable.week(
@@ -193,7 +240,7 @@ describe("WeekItem.week", () => {
 
 describe("WeekItem words", () => {
   it.each([
-    { label: "A", name: "KW 47, A-Woche" },
+    { label: "A", name: "KW 47, A-\u2060Woche" },
     { label: "Woche 2", name: "KW 47, Woche 2" },
     { label: undefined, name: "KW 47" },
   ])("names the week with the label $label", ({ label, name }) => {

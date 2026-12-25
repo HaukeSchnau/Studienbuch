@@ -142,14 +142,18 @@ export const passkey = (id: string, credentialId: string, fill: number, keys: Ac
 
 /**
  * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
- * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at its
- * next epoch with a new key and its older ones, newest first.
+ * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at the
+ * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`.
  */
 export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
   keys: AccountKey.Keys,
   record: AccountKey.Record,
   listed: ReadonlyArray<Keys.Listed>,
-  notebooks: ReadonlyArray<{ readonly space: string; readonly key: Redacted.Redacted<Uint8Array> }>,
+  notebooks: ReadonlyArray<{
+    readonly space: string;
+    readonly key: Redacted.Redacted<Uint8Array>;
+    readonly epoch?: number;
+  }>,
   staged: ReadonlyArray<Wrapper.Statement> = [],
 ) {
   const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
@@ -171,13 +175,13 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
 
   const boxes = yield* Effect.forEach(
     notebooks,
-    ({ space, key }) =>
+    ({ space, key, epoch = 0 }) =>
       Effect.flatMap(SpaceKey.generate, (fresh) =>
         SpaceKey.box(
           space,
           [
-            { epoch: 1, key: fresh },
-            { epoch: 0, key },
+            { epoch: epoch + 1, key: fresh },
+            { epoch, key },
           ],
           nextRecord,
           next,

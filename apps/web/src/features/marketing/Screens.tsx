@@ -120,7 +120,7 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
       subtitle={`KW ${String(shown.number)}, ${shown.kind}`}
       title={shown.dates}
     >
-      <WeekGrid size={weekSize} week={shown.grid} />
+      <WeekGrid page={week} size={weekSize} week={() => shown.grid} />
     </PhonePage>
   );
 }

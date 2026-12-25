@@ -24,11 +24,11 @@ export const app: ReadonlyArray<Boundary> = [
       "The app's infra/ adapters own the device's database, keychain, passkeys and haptics. Feature code gets them through a service, haptics through `useHaptics`.",
   },
   {
-    // Still to come: the week grid and the absence list, which other open work changes.
+    // Still to come: the absence list, which other open work changes.
     files: [
       "apps/{app,web}/src/{ui,domain-ui}/**",
       "apps/app/src/features/!(sync-lab)/**",
-      "packages/domain-ui/src/!(absence|timetable)/**",
+      "packages/domain-ui/src/!(absence)/**",
     ],
     forbidden: ["react-native"],
     names: ["Pressable"],

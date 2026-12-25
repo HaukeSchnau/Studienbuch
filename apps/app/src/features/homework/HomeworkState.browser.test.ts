@@ -468,6 +468,50 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
   }),
 );
 
+// The sheet can be swiped away right after the press. Saved without its draft going, the homework would
+// stand in the next sheet again.
+it.effect("a save whose sheet closes at once still saves, and its draft goes", () =>
+  Effect.gen(function* () {
+    const accountId = "save-closed";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const save = HomeworkState.save(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const reading = HomeworkState.reading(accountId);
+    const sheet = [registry.mount(save), registry.mount(adding)];
+    const list = registry.mount(reading);
+
+    yield* result(adding);
+
+    const touched = { courseId: "c-1", title: "Gedicht lernen", dueOn };
+    registry.set(adding, touched);
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched }),
+    });
+    registry.set(save, Atom.Reset);
+
+    for (const leave of sheet) leave();
+
+    const saved = yield* AtomRegistry.toStreamResult(registry, reading).pipe(
+      Stream.filter(Option.exists(({ homework }) => homework.length > 0)),
+      Stream.runHead,
+    );
+
+    assert.isTrue(Option.isSome(saved));
+
+    const again = registry.mount(adding);
+
+    const emptied = yield* AtomRegistry.toStreamResult(registry, adding).pipe(
+      Stream.filter((draft) => Object.keys(draft).length === 0),
+      Stream.runHead,
+    );
+
+    assert.isTrue(Option.isSome(emptied));
+    again();
+    list();
+  }),
+);
+
 const encodeUpdate = Schema.encodeSync(Homework.update.args);
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeBadEnvelope = Schema.encodeSync(Refusal.BadEnvelope);

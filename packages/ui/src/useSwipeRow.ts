@@ -2,12 +2,10 @@ import { usePanGesture } from "react-native-gesture-handler";
 import { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { grip } from "./paging.ts";
 import type { SwipeRowProps } from "./SwipeRow.tsx";
 import { passed, pull } from "./swiping.ts";
 import { useSpring } from "./useSpring.ts";
-
-/** The finger goes this far sideways before it takes the row, so a tap or a scroll never does. */
-const grip = 8;
 
 /** Moves `SwipeRow`: the gesture, the moving row's style and the band's below it. */
 export function useSwipeRow({

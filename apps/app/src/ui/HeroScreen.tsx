@@ -1,9 +1,9 @@
 import { Press } from "@stu/ui/Press";
-import { Hero } from "@stu/ui/Hero";
 import { Icon } from "@stu/ui/Icon";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
+import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
 import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
@@ -26,10 +26,17 @@ import { TopStatusBar } from "./TopStatusBar.tsx";
 export interface HeroScreenProps {
   readonly title: string;
   /**
-   * The green hero with the wave, and the hand-drawn line under the title. Only the Übersicht has
-   * it; every other screen's title stands on the canvas.
+   * The day on the green hero's wave, in place of the subtitle. Only the Übersicht has it; every other
+   * screen's title stands on the canvas.
    */
-  readonly wave?: boolean;
+  readonly day?: ReactNode;
+  /** Behind the day on the green, such as the holidays' snow. */
+  readonly sky?: ReactNode;
+  /**
+   * On a tablet and a wide page: the footer and the children side by side under the day, each as tall
+   * as its content.
+   */
+  readonly columns?: boolean;
   /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
   readonly dates?: boolean;
   /**
@@ -73,7 +80,9 @@ export interface HeroScreenProps {
  */
 export function HeroScreen({
   title,
-  wave = false,
+  day,
+  sky,
+  columns = false,
   dates = false,
   fill = false,
   subtitle,
@@ -88,6 +97,7 @@ export function HeroScreen({
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
+  const wave = day !== undefined;
   const router = useRouter();
   const navigation = useNavigation();
   const route = useRoute();
@@ -98,8 +108,8 @@ export function HeroScreen({
   // A banner above the tabs makes the screen lower than the window.
   const frame = useLayout();
   // On a phone the dates stand close under the status bar, so the week gets the room.
-  const close = dates && window.width < Tokens.layout.wideBreakpoint;
-  const top = heroTop(insets.top, close ? Tokens.space.sm : Tokens.space.lg);
+  const wide = window.width >= Tokens.layout.wideBreakpoint;
+  const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
@@ -126,7 +136,7 @@ export function HeroScreen({
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}
-      {footer === undefined ? null : (
+      {footer === undefined || columns ? null : (
         <View style={[styles.underscroll, { backgroundColor: footer.color }]} />
       )}
       <ScrollView
@@ -159,22 +169,25 @@ export function HeroScreen({
         }
       >
         {wave ? (
-          <Hero
+          <WaveHero
             title={title}
-            underline
-            subtitle={subtitle}
+            wide={columns}
             status={status}
             aside={aside}
             top={top}
             onColourEnd={cover.onHeroEnd}
+            wave={day}
+            sky={sky}
           >
-            {children}
-          </Hero>
+            {columns ? null : children}
+          </WaveHero>
         ) : (
           <PageHeader
             title={title}
             dates={
-              dates ? { room: datesRoom(window.width), fontScale: window.fontScale } : undefined
+              dates
+                ? { room: datesRoom(window.width), fontScale: window.fontScale, wide }
+                : undefined
             }
             fill={fill}
             subtitle={subtitle}
@@ -193,7 +206,12 @@ export function HeroScreen({
             {children}
           </PageHeader>
         )}
-        {footer === undefined ? (
+        {columns ? (
+          <View style={styles.columns}>
+            <View style={styles.main}>{footer?.children}</View>
+            <View style={styles.side}>{children}</View>
+          </View>
+        ) : footer === undefined ? (
           <View style={fill ? styles.endOfFill : styles.end} />
         ) : (
           <View style={[styles.footer, { backgroundColor: color.canvas }]}>{footer.children}</View>
@@ -248,6 +266,17 @@ const styles = StyleSheet.create({
   overscroll: { position: "absolute", top: 0, left: 0, right: 0, height: "50%" },
   underscroll: { position: "absolute", bottom: 0, left: 0, right: 0, height: "50%" },
   footer: { flexGrow: 1, marginTop: Tokens.space.lg },
+  columns: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Tokens.layout.wideMargin,
+    paddingHorizontal: Tokens.layout.wideMargin,
+    paddingTop: Tokens.space.xl,
+    paddingBottom: Tokens.space.xxl,
+  },
+  // The prototype's 1.5 to 1.
+  main: { flex: 3, borderRadius: Tokens.radius.panel, overflow: "hidden" },
+  side: { flex: 2 },
   end: { height: Tokens.space.xxl },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
