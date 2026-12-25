@@ -266,6 +266,45 @@ describe("NaiveImport", () => {
     }),
   );
 
+  // `ZZ` is a teacher the directory lacks, whose name the import drops.
+  it.effect.each([
+    { name: "somebody takes over", now: "LB", text: "", kind: "Substitution", teachers: 1 },
+    { name: "a stranger takes over", now: "ZZ", text: "", kind: "Substitution", teachers: 0 },
+    { name: "nobody takes over", now: undefined, text: "", kind: "Other", teachers: 0 },
+    { name: "the class works alone", now: undefined, text: "EVA", kind: "Other", teachers: 0 },
+    { name: "is free", now: undefined, text: "Freisetzung", kind: "Released", teachers: 0 },
+  ])("a lesson whose teacher is gone and $name is $kind", ({ now, text, kind, teachers }) =>
+    Effect.gen(function* () {
+      const { result } = yield* ImportTesting.naive(
+        planted(TinySchool.corpus, entriesOf(112), (body) => {
+          const entry = object(list(dayOf(body, "2026-11-02").gridEntries)[0]);
+          const position = object(list(entry.position1)[0]);
+          const planned = object(position.current);
+
+          entry.status = "CHANGED";
+          entry.substitutionText = text;
+          position.removed = planned;
+          position.current =
+            now === undefined ? null : { ...planned, shortName: now, status: "ADDED" };
+        }),
+      );
+
+      const lesson = result.lessons.find(
+        ({ courseId, date, start }) =>
+          courseId === course("MA-E/12") && date === "2026-11-02" && start === maEStart,
+      );
+
+      assert.deepStrictEqual(
+        [
+          lesson?.change?.kind,
+          lesson?.teacherIds.length,
+          lesson?.change?.previousTeacherIds.length,
+        ],
+        [kind, teachers, 1],
+      );
+    }),
+  );
+
   // A course its students choose is offered as a choice of its own, one their classes join as
   // required: IGS's events, entries without a subject under no teacher or several. An outing, under
   // one teacher, is a lesson of that teacher's course.

@@ -130,6 +130,8 @@ describe("Timetable.phase", () => {
 });
 
 describe("Timetable.change", () => {
+  const bra = Teacher.Id.make("bra");
+
   const changed = (kind: Lesson.ChangeKind, text?: string) => {
     const change = { kind, previousTeacherIds: [], previousRoomIds: [] };
 
@@ -171,8 +173,27 @@ describe("Timetable.change", () => {
       shown: "Note Other Klausuraufsicht",
     },
     { name: "another change", status: "Changed", change: changed("Other"), shown: "Note Other" },
+    {
+      name: "a teacher who is gone, and nobody instead",
+      status: "Changed",
+      change: { ...changed("Other"), previousTeacherIds: [bra] },
+      shown: "Note Unfilled",
+    },
+    {
+      name: "the same with the school's phrase",
+      status: "Changed",
+      change: { ...changed("Other", "EVA"), previousTeacherIds: [bra] },
+      shown: "Note Unfilled EVA",
+    },
+    {
+      name: "a substitute whom the school's list lacks",
+      status: "Changed",
+      change: { ...changed("Substitution"), previousTeacherIds: [bra] },
+      shown: "Note Substitution",
+    },
   ] as const)("names $name: $shown", ({ status, change, shown: named }) => {
-    const shown = Timetable.change(change === undefined ? { status } : { status, change });
+    const lesson = { status, teacherIds: [] };
+    const shown = Timetable.change(change === undefined ? lesson : { ...lesson, change });
 
     expect(
       Option.match(shown, {

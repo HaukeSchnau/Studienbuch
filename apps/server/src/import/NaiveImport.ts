@@ -92,10 +92,26 @@ const idsFor = (
     return id === undefined ? [] : [toId(id)];
   });
 
-const changeKind = (entry: TimetableEntry, status: Lesson.Status) => {
+/**
+ * What changed about a lesson. A teacher who is gone makes a substitution only when somebody takes
+ * over. Only the entry can tell: a lesson drops a substitute whom the directory lacks.
+ */
+const changeKind = (
+  profile: SchoolProfile.SchoolProfile,
+  entry: TimetableEntry,
+  status: Lesson.Status,
+): Lesson.ChangeKind => {
   if (status === "Cancelled") return "Cancelled";
 
-  if (WebUntisEntry.names(entry, "TEACHER").removed.length > 0) return "Substitution";
+  const teachers = WebUntisEntry.names(entry, "TEACHER");
+
+  if (teachers.removed.length > 0) {
+    if (teachers.current.length > 0) return "Substitution";
+
+    const phrase = SchoolProfile.stockPhrase(profile, entry.substitutionText ?? "");
+
+    return Option.contains(phrase, "Freisetzung") ? "Released" : "Other";
+  }
 
   return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
 };
@@ -447,7 +463,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
               status === "Regular"
                 ? undefined
                 : {
-                    kind: changeKind(entry, status),
+                    kind: changeKind(profile, entry, status),
                     previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                     previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
                     text,
