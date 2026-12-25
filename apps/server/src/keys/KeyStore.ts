@@ -1174,13 +1174,15 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
   );
 });
 
+/** How many months the server keeps a seal fetch, as the privacy notice promises. */
+export const fetchMonths = 12;
+
 /**
- * Deletes the seal fetches recorded more than 12 months before `now`, as the privacy notice
- * promises. The daily limit counts only the last 24 hours of them.
+ * Deletes the seal fetches recorded more than `fetchMonths` before `now`. The daily limit counts only the last 24 hours of them.
  */
 export const sweepFetches = Effect.fn("KeyStore.sweepFetches")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
-  const before = DateTime.toDateUtc(DateTime.subtract(now, { months: 12 }));
+  const before = DateTime.toDateUtc(DateTime.subtract(now, { months: fetchMonths }));
 
   yield* sql`delete from recovery_event where at < ${before}`;
 });

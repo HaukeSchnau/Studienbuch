@@ -790,7 +790,7 @@ const agreeing = (count: number, one: string, many: string) => (count === 1 ? on
  * How long copies outside the database last after the deletion day, in days (Anlage 1). Traces
  * say 8: ClickHouse drops a Berlin day by a four-hourly TTL merge, so day 7's spans last 4 h more.
  */
-const lasting = { traces: 8, logs: 10, backups: 35 } as const;
+export const lasting = { traces: 8, logs: 10, backups: 35 } as const;
 
 /** How many years after the end of its year the record stays, as the letter's copy (§ 257 HGB). */
 export const recordYears = 6;

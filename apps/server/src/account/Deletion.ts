@@ -570,10 +570,14 @@ export const endedBy = (token: string) =>
     Option.map(({ ending }) => ending),
   );
 
+/** How long an `ended_session` row stays after its session ended (ADR 0049). */
+export const endedDays = 90;
+
+/** How long a `deleted_session` row stays after it was written (ADR 0049). */
+export const deletedMonths = 13;
+
 /**
- * Deletes the token hashes whose time is over at `now`: an `ended_session` row 90 days after its
- * session ended, a `deleted_session` row 13 months after it was written (the Urbs legal thread,
- * 12.12.). A device that comes back later keeps its copy. Answers how many rows went.
+ * Deletes the token hashes whose time is over at `now` (`endedDays`, `deletedMonths`). A device that comes back later keeps its copy. Answers how many rows went.
  */
 export const forgetSessions = Effect.fn("Deletion.forgetSessions")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
@@ -582,13 +586,13 @@ export const forgetSessions = Effect.fn("Deletion.forgetSessions")(function* (no
 
   const ended = yield* sql`
     delete from ended_session
-    where (ended_at at time zone 'UTC') + interval '90 days' <= ${utcNow}
+    where (ended_at at time zone 'UTC') + make_interval(days => ${endedDays}) <= ${utcNow}
     returning 1
   `;
 
   const deleted = yield* sql`
     delete from deleted_session
-    where (deleted_at at time zone 'UTC') + interval '13 months' <= ${utcNow}
+    where (deleted_at at time zone 'UTC') + make_interval(months => ${deletedMonths}) <= ${utcNow}
     returning 1
   `;
 
