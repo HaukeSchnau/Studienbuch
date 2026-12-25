@@ -43,22 +43,15 @@ export const ask = (teacher: string | undefined) =>
 /** Below a list that calls absences "entschuldigt". The legal thread's wording (D139). */
 export const schoolDecides = "Ob das als Entschuldigung genügt, entscheidet deine Schule.";
 
-/** Whose signature an absence still lacks, by {@link SignatureText.short} or a teacher's own name. */
-export const missing = (
-  signers: ReadonlyArray<{
-    readonly whose: SignatureText.Whose;
-    readonly teacher?: string | undefined;
-  }>,
-) => {
+/** Whose signature an absence still lacks. */
+export const missing = (signers: ReadonlyArray<{ readonly whose: SignatureText.Whose }>) => {
   const [only, ...more] = signers;
 
   return only === undefined
     ? "Entschuldigt."
     : more.length > 0
       ? `${String(signers.length)} Unterschriften fehlen.`
-      : only.teacher === undefined
-        ? `${SignatureText.of(only.whose)} fehlt.`
-        : `Unterschrift von ${only.teacher} fehlt.`;
+      : `${SignatureText.of(only.whose)} fehlt.`;
 };
 
 /** "1 Stunde", "3 Stunden". */

@@ -15,10 +15,10 @@ import type { AbsenceLine, SignerLine } from "./AbsenceFacts.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
 import { Stamp, type StampProps } from "./Stamp.tsx";
 
-/** A signer with what stands under their line: "Eltern", or a teacher as the timetable names them. */
+/** A signer with what stands under their line: "Eltern", or a teacher's course, such as "Deutsch". */
 export interface NamedSigner extends SignerLine {
   readonly name: string;
-  /** The teacher's own name, while the timetable gives one. */
+  /** The teacher's own name, while the timetable gives one. Only read out, and only until they signed. */
   readonly teacher?: string | undefined;
 }
 
@@ -137,7 +137,7 @@ function SignatureLine({
   return due ? (
     <Press
       accessibilityRole="button"
-      // With the name that stands there, so a voice command that reads it finds it.
+      // With the teacher's name, which helps to find the right one.
       accessibilityLabel={`Unterschreiben lassen: ${teacher === undefined ? "" : `${teacher}, `}${SignatureText.short(whose)}`}
       onPress={onSign}
       style={[styles.signer, styles.pressable, { width }]}

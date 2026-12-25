@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { CivilTime, Timetable } from "@stu/core";
 import { AbsenceCalendar } from "@stu/domain-ui/absence/AbsenceCalendar";
 import { NothingOpen } from "@stu/domain-ui/absence/AbsenceBoard";
@@ -18,18 +17,16 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
-import { AbsencesState } from "./AbsencesState.ts";
+import type { AbsencesState } from "./AbsencesState.ts";
 
 /** "Halbjahr": one term's absences as numbers and one square per school day. */
 export function AbsenceTermView({
-  accountId,
   reading,
   books,
   term,
   plan,
   today,
 }: {
-  readonly accountId: string;
   readonly reading: AbsencesState.Reading;
   readonly books: ReadonlyArray<AbsenceBook.TermAbsences>;
   readonly term: AbsenceBook.TermAbsences;
@@ -37,13 +34,12 @@ export function AbsenceTermView({
   readonly today: CivilTime.PlainDate;
 }) {
   const router = useRouter();
-  const teachers = useAtomValue(AbsencesState.teachers(accountId));
   const picked = usePickedDay(term.id);
   const { days, lessons, open } = term.counted;
 
   const weeks = AbsenceBook.calendar(
     term,
-    { ...reading, teachers },
+    reading,
     Option.match(plan, { onNone: () => [], onSome: ({ closures }) => closures }),
     today,
   );
