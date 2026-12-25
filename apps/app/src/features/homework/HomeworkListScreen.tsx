@@ -13,10 +13,9 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { FlatList, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { heroTop } from "../../ui/HeroScreen.tsx";
+import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -62,7 +61,7 @@ function Page({
 }) {
   const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const top = useHeroTop(Tokens.space.lg);
   const { width } = Frame.useFrame();
   const onFeel = useHaptics();
   const seen = useSeen();
@@ -90,10 +89,7 @@ function Page({
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: heroTop(insets.top, Tokens.space.lg) },
-        ]}
+        contentContainerStyle={[styles.content, { paddingTop: top }]}
         ListHeaderComponent={
           <View style={styles.column}>
             <View style={styles.bar}>

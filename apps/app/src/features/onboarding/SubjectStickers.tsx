@@ -244,7 +244,7 @@ function Stickers({ subjects, place, opened, closing, open, close, ...props }: S
           chosen={chosen}
           missing={missing}
           onPaper={onPaper}
-          barred={isBarred(choices, subject, chosen)}
+          barred={SubjectChoice.isBarred(choices, chosen, subject)}
           width={share}
           open={opened?.key === keyOf(subject)}
           returned={focus?.to === "sticker" && focus.key === keyOf(subject)}
@@ -256,25 +256,6 @@ function Stickers({ subjects, place, opened, closing, open, close, ...props }: S
     </View>
   );
 }
-
-/**
- * Whether a subject with one course can't be taken, as beside a chosen Prüfungsfach of its group. One
- * that is taken and can't be left stays a button, so that the press that took it keeps the focus.
- */
-const isBarred = (
-  choices: SubjectChoice.Choices,
-  subject: SubjectChoice.Subject,
-  chosen: Chosen,
-) => {
-  const [only, ...more] = subject.courses;
-
-  return (
-    only !== undefined &&
-    more.length === 0 &&
-    !chosen.has(only.courseId) &&
-    Option.isNone(SubjectChoice.take(choices, chosen, subject, only))
-  );
-};
 
 /** A subject: its sticker, its name, and what the student takes of it or could. */
 function Sticker({
@@ -293,7 +274,7 @@ function Sticker({
   readonly chosen: Chosen;
   readonly missing: ReadonlySet<number>;
   readonly onPaper: boolean;
-  /** It can't be taken (`isBarred`). */
+  /** None of its courses can be taken (`SubjectChoice.isBarred`). */
   readonly barred: boolean;
   readonly open: boolean;
   /** Its choice just closed, so it takes the focus back. */
@@ -476,6 +457,8 @@ function Courses({
         {subject.courses.map((course) => {
           const taken = chosen.has(course.courseId);
           const ink = taken ? color.onAccent : color.ink;
+          const soft = taken ? color.onAccent : color.inkSoft;
+          const own = Option.toArray(SubjectChoice.ownSubject(subject, course));
 
           const next = two
             ? SubjectChoice.toggle(choices, chosen, subject, course)
@@ -486,7 +469,7 @@ function Courses({
               key={course.courseId}
               kind={two ? "checkbox" : "radio"}
               checked={taken}
-              label={spoken(course)}
+              label={[spoken(course), ...own].join(", ")}
               disabled={Option.isNone(next)}
               onPress={() => onTake(course)}
               style={() => [
@@ -498,21 +481,24 @@ function Courses({
               <Text variant="headline" weight="black" style={{ color: ink }}>
                 {course.course}
               </Text>
-              {course.teachers.length === 0 ? null : (
-                <Text
-                  variant="footnote"
-                  weight="bold"
-                  style={{ color: taken ? color.onAccent : color.inkSoft }}
-                >
-                  {course.teachers.join(", ")}
-                </Text>
+              {[...own, course.teachers.join(", ")].map((line, index) =>
+                line === "" ? null : (
+                  <Text
+                    key={index < own.length ? "subject" : "teachers"}
+                    variant="footnote"
+                    weight="bold"
+                    style={{ color: soft }}
+                  >
+                    {line}
+                  </Text>
+                ),
               )}
             </Checkable>
           );
         })}
         {subject.courses.length % 2 === 1 && !large ? <View style={styles.half} /> : null}
       </View>
-      {two || !offersMore ? null : (
+      {two || !offersMore || !(leaves || SubjectChoice.holdsTwo(subject)) ? null : (
         <View style={styles.links}>
           {leaves ? (
             <Link variant="subhead" tone={tone} label="Nicht belegt" onPress={onLeave} />

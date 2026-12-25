@@ -58,7 +58,7 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
 
     Keyboard.dismiss();
 
-    if (Exit.isSuccess(await open(code))) router.replace("/");
+    if (Exit.isSuccess(await open(code))) router.dismissTo("/");
   };
 
   return (
@@ -89,7 +89,7 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
           readOnly={opened.waiting}
           invalid={Option.isSome(reason)}
         />
-        <FetchFromPasswordManager onCard={setCode} disabled={opened.waiting} />
+        <FetchFromPasswordManager onSky onCard={setCode} disabled={opened.waiting} />
         <SkyWay label="Zurück" href="/notizbuch-entsperren" back />
       </SceneBody>
     </Scene>

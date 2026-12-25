@@ -88,6 +88,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
       title="Konto löschen"
       subtitle="Das lässt sich nicht rückgängig machen."
       back="/profil"
+      field
     >
       <Card padded>
         <Text>

@@ -247,7 +247,7 @@ function useCardWay(): Shown {
           readOnly={attempting}
           invalid={Option.isSome(keyReason) || Option.isSome(reason)}
         />
-        <FetchFromPasswordManager onCard={setCode} disabled={attempting} />
+        <FetchFromPasswordManager onSky onCard={setCode} disabled={attempting} />
       </>
     ),
     problem: (

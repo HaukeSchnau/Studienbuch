@@ -69,3 +69,22 @@ it("a scene above the open tabs doesn't count as the way in, and one after them 
   await expect.element(view.getByText("Willkommen zurück!")).toBeVisible();
   await expect.element(view.getByText("auf dem Weg")).toBeVisible();
 });
+
+// As a new password on a signed-in device: nobody is on the way in there.
+it("a scene off the way shows none of it and leaves it as it was", async () => {
+  const Off = () => {
+    const { from, to } = Walk.useStretch(undefined, false);
+
+    return <Text>{`von ${String(from)} bis ${String(to)}`}</Text>;
+  };
+
+  await using view = await render(
+    <RegistryContext.Provider value={AtomRegistry.make()}>
+      <Where />
+      <Off />
+    </RegistryContext.Provider>,
+  );
+
+  await expect.element(view.getByText("von 0 bis 0")).toBeVisible();
+  await expect.element(view.getByText("in der App")).toBeVisible();
+});

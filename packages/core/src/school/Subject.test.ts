@@ -11,7 +11,7 @@ describe("Subject.letters", () => {
       rows: ["MA1", "MA23", "MA"],
     },
     { name: "are the same in either case, as IGS writes eA and gA courses", rows: ["BI1", "bi2"] },
-    { name: "leave out a space before the number", rows: ["ma 1", " MA2 "] },
+    { name: "leave out what stands before the number", rows: ["ma 1", " MA2 ", "MA-3", "MA_4"] },
   ])("$name", ({ rows }) => {
     assert.strictEqual(new Set(rows.map((each) => Subject.letters(subject(each)))).size, 1);
   });
@@ -32,6 +32,7 @@ describe("Subject.sharedName", () => {
   it.each([
     { rows: ["Mathematik"], shown: "Mathematik" },
     { rows: ["Mathematik 23", "Mathematik 1"], shown: "Mathematik" },
+    { rows: ["Mathematik - 1", "Mathematik"], shown: "Mathematik" },
     { rows: ["Mathematik erhöht", "Mathematik"], shown: "Mathematik" },
     { rows: ["Mathematik", "Mathe"], shown: "Mathe" },
     { rows: ["Seminarfach Klima", "Seminarfach Film"], shown: "Seminarfach" },

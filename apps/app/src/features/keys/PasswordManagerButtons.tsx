@@ -215,6 +215,8 @@ const fetchProblem = (why: Why, tellsOutcome: boolean): Option.Option<string> =>
 interface FetchProps {
   readonly onCard: (text: string) => void;
   readonly disabled: boolean;
+  /** On the way in's green, where it stays light in the dark, as the paper it belongs to. */
+  readonly onSky?: boolean;
 }
 
 /**
@@ -231,6 +233,7 @@ export function FetchFromPasswordManager(props: FetchProps) {
 function Fetch({
   onCard,
   disabled,
+  onSky = false,
   tellsOutcome,
 }: FetchProps & { readonly tellsOutcome: boolean }) {
   const [fetched, fetch] = useAtom(KeysState.fetchCard, { mode: "promiseExit" });
@@ -245,9 +248,10 @@ function Fetch({
     ? fetchProblem(whyOf(fetched.cause), tellsOutcome)
     : Option.none<string>();
 
-  // Light on the green too, as the paper it belongs to.
+  const Around = onSky ? OnPaper : View;
+
   return (
-    <OnPaper style={styles.fetch}>
+    <Around style={styles.fetch}>
       <Button
         kind="secondary"
         label="Aus dem Passwortmanager holen"
@@ -260,7 +264,7 @@ function Fetch({
         onNone: () => null,
         onSome: (said) => <ProblemBox>{said}</ProblemBox>,
       })}
-    </OnPaper>
+    </Around>
   );
 }
 

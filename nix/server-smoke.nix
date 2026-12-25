@@ -59,6 +59,8 @@ pkgs.runCommand "studienbuch-server-smoke"
     while read -r path file; do
       get -f -H 'accept: text/html' "$origin$path" -o page.html || fail "GET $path failed"
       cmp -s page.html ${bundle}/$file || fail "GET $path did not answer $file"
+      # A screen reader takes its voice from it.
+      grep -qE '<html[^>]* lang="de"' page.html || fail "GET $path isn't marked as German"
     done <<'PAGES'
     / web/index.html
     /impressum web/impressum/index.html
