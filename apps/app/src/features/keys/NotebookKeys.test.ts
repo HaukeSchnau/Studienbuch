@@ -3,6 +3,7 @@ import { Keys } from "@stu/api/Keys";
 import { AccountKey, CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
 import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -2689,11 +2690,11 @@ it.effect.each([
 // After a rollback the server reads no new link of a renewal. A device with a key of its own renews
 // and links the passkey after it, and a public computer waits, as the release before does there.
 it.effect.each([
-  { publicComputer: false, due: false, links: 1 },
-  { publicComputer: true, due: true, links: 0 },
+  { publicComputer: false, stands: "current", due: false, links: 1 },
+  { publicComputer: true, stands: "unconfirmed", due: true, links: 0 },
 ] as const)(
   "a server one release back leaves the new link out, on a public computer: $publicComputer",
-  ({ publicComputer, due, links }) =>
+  ({ publicComputer, ...expected }) =>
     Effect.gen(function* () {
       const server = yield* fakeServer;
       const phone = yield* device(server);
@@ -2717,9 +2718,52 @@ it.effect.each([
           due: state.renewal,
           links: state.wrappers.filter(({ statement }) => statement.credentialId !== "").length,
         },
-        { stands: "current", due, links },
+        expected,
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+it.effect("each round that waits for the student says until when, as the server says it then", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
+    const computer = yield* device(server, { publicComputer: true });
+    yield* computer.run(NotebookKeys.usePasskey("cred-1", prf));
+    const [phoneKey] = (yield* Ref.get(server.stored)).wrappers;
+    yield* Ref.set(server.unbound, [phoneKey?.statement.id ?? ""]);
+    yield* Ref.set(server.olderServer, true);
+    yield* Ref.set(server.due, true);
+    const heard = yield* Ref.make<ReadonlyArray<string>>([]);
+    const say = (what: string) => Ref.update(heard, (all) => [...all, what]);
+
+    const round = NotebookKeys.upkeep(
+      say,
+      () => Effect.void,
+      (until) => say(Option.match(until, { onNone: () => "none", onSome: DateTime.formatIso })),
+    );
+
+    // A second reset moves the end, and an operator's lock has none.
+    for (const until of [
+      Option.some(DateTime.makeUnsafe("2026-12-26T08:00:00Z")),
+      Option.some(DateTime.makeUnsafe("2026-12-26T19:00:00Z")),
+      Option.none(),
+    ]) {
+      yield* Ref.set(server.waitsUntil, until);
+      yield* computer.run(round);
+    }
+
+    assert.deepStrictEqual(yield* Ref.get(heard), [
+      "2026-12-26T08:00:00.000Z",
+      "unconfirmed",
+      "2026-12-26T19:00:00.000Z",
+      "unconfirmed",
+      "none",
+      "unconfirmed",
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
 
 it.effect.each([

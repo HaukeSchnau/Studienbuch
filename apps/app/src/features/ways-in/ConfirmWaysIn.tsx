@@ -26,10 +26,9 @@ export function useConfirmWaysIn() {
 }
 
 /**
- * After a restore of the server, a renewal of the key waits until the student saw every way in
- * (ADR 0046), because the restore may have signed a removed phone in again. Around the list in
- * `children`: first "Kurz bestätigen", then "Ja, das gehört alles mir", which renews to exactly that list.
- * Removing a device from the list renews too and ends it as well.
+ * "Kurz bestätigen" around the list in `children`, while a renewal of the key waits for it. After a
+ * restore of the server, which may have signed a removed phone in again (ADR 0046), "Ja, das gehört
+ * alles mir" follows and renews to exactly that list, as removing a device from it does.
  */
 export function ConfirmWaysIn({
   accountId,
@@ -45,6 +44,28 @@ export function ConfirmWaysIn({
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const state = useConfirmWaysIn();
   useAtomMount(KeysState.checkedHere(accountId));
+  const unconfirmed = useAtomValue(WaysInState.unconfirmed(accountId));
+  // `KeyUpkeep` mounts it, so a refresh runs it again.
+  const renewAgain = useAtomRefresh(KeysState.reconciled(accountId));
+
+  if (Option.isSome(unconfirmed)) {
+    const { why: waits, byPasskey } = unconfirmed.value;
+
+    return (
+      <>
+        <ConfirmSignIn
+          accountId={accountId}
+          purpose={byPasskey ? "renews" : "signs-in"}
+          why={waits}
+          onConfirmed={() => {
+            renewAgain();
+            readAgain();
+          }}
+        />
+        {children}
+      </>
+    );
+  }
 
   if (!unreviewed || !AsyncResult.isSuccess(shown) || shown.value.devicesOnly) {
     return children;

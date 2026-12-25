@@ -15,10 +15,13 @@ import * as Schema from "effect/Schema";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NewPasswordWait } from "../keys/NewPasswordWait.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
@@ -196,13 +199,41 @@ export const usePutAway = (accountId: string) => {
 };
 
 /**
+ * Why new entries wait for "Kurz bestätigen" here (`NewPasswordWait.renewal`), and whether only the
+ * passkey helps, as a public computer has no key a new session could add. `None` while nothing waits
+ * and until the device knows what to say.
+ */
+export const unconfirmed = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    if (get(KeysState.stands) !== "unconfirmed") return Option.none();
+    const until = get(KeysState.renewalWaitsUntil);
+    const publicComputer = get(AccountState.keepsNothing);
+
+    const storage = AsyncResult.flatMap(publicComputer, (each) =>
+      get(StoragePersistence.state(each)),
+    );
+
+    return Option.map(
+      Option.all([AsyncResult.value(storage), get(DeviceStatus.today(accountId))]),
+      ([state, today]) => ({
+        why: NewPasswordWait.renewal({ until, today, keeps: state !== "memory only" }),
+        byPasskey: Option.isSome(until) || Option.contains(AsyncResult.value(publicComputer), true),
+      }),
+    );
+  }),
+);
+
+/** Where "Kurz bestätigen" comes first, and the page says so itself (`ConfirmWaysIn`). */
+const confirmsFirst = new Set<NotebookKeys.Reconciled>(["unreviewed", "unconfirmed"]);
+
+/**
  * Whether the screens offer a new card or passkey: not before the review after a restore, nor while
  * another renewal is due (`WaysIn.Listed.takesNew`). A list that didn't load hides nothing.
  */
 export const takesNew = Atom.family((accountId: string) =>
   Atom.make(
     (get) =>
-      get(KeysState.stands) !== "unreviewed" &&
+      !confirmsFirst.has(get(KeysState.stands)) &&
       Option.match(AsyncResult.value(get(shown(accountId))), {
         onNone: () => true,
         onSome: (listed) => listed.takesNew,
@@ -219,7 +250,7 @@ export const whyNotNew = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const stands = get(KeysState.stands);
 
-    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
+    if (get(takesNew(accountId)) || confirmsFirst.has(stands)) return Option.none();
     const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
 
     return Option.some(

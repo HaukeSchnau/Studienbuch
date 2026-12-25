@@ -82,6 +82,8 @@ export const make = Effect.gen(function* () {
   const unbound = yield* Ref.make<ReadonlyArray<string>>([]);
   // A removal made the root key due for renewal.
   const due = yield* Ref.make(false);
+  // Until when that renewal waits for the student (`Keys.State.renewalWaitsUntil`).
+  const waitsUntil = yield* Ref.make(Option.none<DateTime.Utc>());
   // The renewals the server keeps, which `ownSeal` hands out (`Keys.Kept`).
   const kept = yield* Ref.make<ReadonlyArray<Keys.Kept>>([]);
   // The next automatic renewal is lost on the way and never reaches the server.
@@ -335,6 +337,7 @@ export const make = Effect.gen(function* () {
           Ref.get(droppedCard),
           Ref.get(unconfirmed),
           Ref.get(droppedLinks),
+          Ref.get(waitsUntil),
         ],
         { concurrency: 1 },
       ),
@@ -350,6 +353,7 @@ export const make = Effect.gen(function* () {
         dropped,
         unsaid,
         leftOut,
+        until,
       ]) => {
         if (away) return Effect.fail(KeyServer.Unreachable.make());
 
@@ -373,6 +377,7 @@ export const make = Effect.gen(function* () {
             untilRenewal: listed.filter(({ statement }) => renewal && !carries(statement)),
             droppedLink: [...leftOut].some((credential) => !linked.has(credential)),
             renewal,
+            renewalWaitsUntil: Option.getOrNull(until),
             newPasswordUntil: null,
             droppedCard: dropped,
             restoredTo: null,
@@ -541,6 +546,7 @@ export const make = Effect.gen(function* () {
     unconfirmed,
     unbound,
     due,
+    waitsUntil,
     olderServer,
     rotations,
     kept,

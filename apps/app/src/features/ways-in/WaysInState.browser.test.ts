@@ -110,6 +110,7 @@ it("a new card or passkey is offered only while the server takes one", () => {
       keysMissing: offered("keys-missing", Option.some(false)),
       review: offered("unreviewed", Option.none()),
       reviewOnPublicComputer: offered("unreviewed", Option.some(false), true),
+      waitsForSignIn: offered("unconfirmed", Option.some(false)),
       noAnswer: offered("current", Option.none()),
     },
     {
@@ -119,6 +120,7 @@ it("a new card or passkey is offered only while the server takes one", () => {
       keysMissing: "elsewhere",
       review: "review",
       reviewOnPublicComputer: "review",
+      waitsForSignIn: "review",
       noAnswer: "offered",
     },
   );

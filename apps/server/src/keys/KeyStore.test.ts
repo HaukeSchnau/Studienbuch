@@ -1552,6 +1552,81 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
+    // A renewal leaves the passkey's link out. While that passkey is all the student has, a sign-in
+    // by a reset's password mustn't bring one about before they had a day to notice.
+    it.effect.each([
+      { who: "a sign-in by the new password", account: "waits-ruth", waits: true },
+      {
+        who: "a sign-in by the passkey",
+        account: "waits-rosa",
+        way: "passkey" as const,
+        waits: false,
+      },
+      { who: "the new password a day later", account: "waits-rena", hours: 25, waits: false },
+      {
+        who: "a student with a Notfallkarte",
+        account: "waits-rike",
+        card: "confirmed",
+        waits: false,
+      },
+      {
+        who: "a student with a card nobody confirmed",
+        account: "waits-runa",
+        card: "waits",
+        waits: true,
+      },
+      { who: "a passkey that only signs in", account: "waits-romy", linked: false, waits: false },
+    ])(
+      "after a reset the renewal waits for $who: $waits",
+      ({ account, way, hours = 1, card, linked = true, waits }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account(account);
+          const first = yield* firstDevice(account, 60);
+          const phone = yield* signedIn(account, 1);
+          const publish = Option.some({ wrapper: first.device, session: phone });
+          yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
+          yield* passkeyRow(account, `${account}-pk`, `${account}-cred`);
+
+          const add = (session: string, wrapper: Keys.Sealed) =>
+            KeyStore.addWrapper(account, session, wrapper, Option.none());
+
+          if (linked) {
+            yield* add(phone, yield* passkey("link", `${account}-cred`, 62, first.keys));
+          }
+
+          if (card !== undefined) yield* add(phone, yield* cardFrom("card", 63, first.keys));
+
+          if (card === "waits") {
+            yield* sql`
+              update key_wrapper set unconfirmed_login = 'login'
+              where account_id = ${account} and id = 'card'
+            `;
+          }
+
+          const { hashes } = yield* Sessions.end(Sessions.Scope.Account({ account }));
+          yield* KeyStore.removed(account, hashes);
+          yield* sql`
+            update auth_user set "passwordResetAt" = now() - make_interval(hours => ${hours})
+            where id = ${account}
+          `;
+          const session = yield* KeyStoreTesting.signsIn(account, "computer", way);
+          yield* add(session, yield* device("computer", 64, first.keys));
+          const before = yield* KeyStore.state(account, Option.some(session));
+          const { rotation } = yield* renewal(first.keys, first.record, before.wrappers, []);
+
+          const answer = yield* KeyStore.rotateKept(account, session, rotation).pipe(
+            Effect.as("renewed"),
+            Effect.catch((error) => Effect.succeed(error._tag)),
+          );
+
+          expect({ says: before.renewalWaitsUntil !== null, answer }).toEqual({
+            says: waits,
+            answer: waits ? "Keys.Stale" : "renewed",
+          });
+        }),
+    );
+
     // The server can't tell which passkey a link's key came from, so none gets the new key unseen.
     it.effect.each([
       { step: "the console's end of its sessions", account: "vera", fill: 240, keeps: false },

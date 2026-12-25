@@ -677,6 +677,9 @@ export const state = Effect.fn("KeyStore.state")(function* (
     untilRenewal: renewal ? all.filter(({ statement }) => !carries(statement)) : [],
     droppedLink: (yield* droppedLinks(account)).size > 0,
     renewal,
+    renewalWaitsUntil: Option.isSome(session)
+      ? Option.getOrNull(yield* renewalWaitsUntil(account, session.value))
+      : null,
     newPasswordUntil: Option.getOrNull(yield* FreshSignIn.newPasswordUntil(account)),
     droppedCard: yield* droppedCard(account),
     restoredTo: Option.getOrNull(Option.flatMap(yield* recentRestore, (each) => each.dataUntil)),
@@ -747,14 +750,13 @@ const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account
 
 /**
  * What opens the account's notebook besides its devices: a Notfallkarte the student confirmed, or a
- * passkey it still has. Nobody may have the code of a card that waits.
- * An account that hasn't `started` a key has nothing to open yet.
+ * passkey it still has, `untilRenewal` where one is due. Nobody may have the code of a card that
+ * waits. An account that hasn't `started` a key has nothing to open yet.
  */
 const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const due = yield* renewalDue(account);
-  // A renewal due leaves every passkey link out, so none counts until the passkey is used after it.
-  const wrappers = (yield* listed(account)).filter(({ statement }) => !due || carries(statement));
+  const wrappers = yield* listed(account);
   const [key] = yield* sql`select 1 from account_key where account_id = ${account} limit 1`;
 
   const passkeys = yield* sql<{ readonly credentialId: string }>`
@@ -763,16 +765,36 @@ const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
 
   const has = new Set(passkeys.map(({ credentialId }) => credentialId));
 
+  const linked = wrappers.some(
+    ({ statement }) => statement.kind === Wrapper.kindByte.prf && has.has(statement.credentialId),
+  );
+
   return {
     started: key !== undefined,
     card: wrappers.some(
       ({ statement, confirmed }) => confirmed && statement.kind === Wrapper.kindByte.code,
     ),
-    passkey: wrappers.some(
-      ({ statement }) => statement.kind === Wrapper.kindByte.prf && has.has(statement.credentialId),
-    ),
+    // A renewal due leaves every passkey link out, so none counts until the passkey is used after it.
+    passkey: linked && !due,
+    untilRenewal: linked && due,
   };
 }, Effect.provide(CryptoSuite.layer));
+
+/**
+ * Until when `session` renews nothing (ADR 0056). A reset signs every device out, and whoever holds
+ * an unlocked phone can pass it. A renewal from there would take the notebook from a student who
+ * opens it with a passkey only, so it waits for the passkey, or for the day the password waits too.
+ */
+const renewalWaitsUntil = Effect.fn("KeyStore.renewalWaitsUntil")(function* (
+  account: string,
+  session: string,
+) {
+  const { untilRenewal, card } = yield* openedBy(account);
+
+  return untilRenewal && !card
+    ? yield* FreshSignIn.unprovenUntil(account, session)
+    : Option.none<DateTime.Utc>();
+});
 
 /**
  * Moves the passkey links and card the device added under its session `from` to `to`, which
@@ -1716,6 +1738,11 @@ export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
 
       // Whatever the sign-in's age: a student who signs in for another reason saw no ways in.
       if (yield* quarantined) return yield* Keys.NotFresh.make();
+
+      // The device read `renewalWaitsUntil`. The app one release back tries again until it is over.
+      if (Option.isSome(yield* renewalWaitsUntil(account, session))) {
+        return yield* Keys.Stale.make();
+      }
 
       return yield* renew(
         account,

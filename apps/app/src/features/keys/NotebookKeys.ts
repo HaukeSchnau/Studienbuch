@@ -679,6 +679,7 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     return Option.none<AccountKey.Keys>();
   }
 
+  if (state.renewalWaitsUntil !== null) return yield* problem("elsewhere");
   const built = yield* nextKey(keys, state, new Set());
 
   const kept = yield* server.rotate(built.rotation).pipe(
@@ -788,7 +789,7 @@ export const removeRenewing = <E, R>(
     }),
   );
 
-/** Hears the key state `reconcile` read, unless the step may still change what opens the notebook. */
+/** Hears the key state `reconcile` read before it renewed. */
 const Read = Context.Reference<(state: Keys.State) => Effect.Effect<void>>(
   "@stu/app/features/keys/NotebookKeys/Read",
   { defaultValue: () => () => Effect.void },
@@ -823,6 +824,11 @@ export type Reconciled =
   | "current"
   /** A due renewal waits for the student's review of the ways in. */
   | "unreviewed"
+  /**
+   * A due renewal waits for the student's sign-in here: after a reset by the passkey, or by the clock
+   * (`Keys.State.renewalWaitsUntil`), and for a new one where this session's device isn't listed.
+   */
+  | "unconfirmed"
   /** A due renewal waits for another device, which holds a notebook key this one lacks. */
   | "keys-missing"
   /** A renewal sent again dropped the Notfallkarte, and the student makes a new one. */
@@ -848,8 +854,7 @@ export const reconcile = guarded(
     const found = yield* ask;
     const state = (yield* resend(found)) ? yield* ask : found;
 
-    // A renewal may.
-    if (!state.renewal) yield* (yield* Read)(state);
+    yield* (yield* Read)(state);
 
     if (state.records.length === 0) {
       if (Option.isNone(seed)) return "current" satisfies Reconciled;
@@ -897,6 +902,14 @@ export const reconcile = guarded(
                 if (refused.reason === "not-fresh") return "unreviewed" as const;
 
                 if (refused.reason === "keys-missing") return "keys-missing" as const;
+
+                // A public computer has no key of its own, so only the passkey helps there.
+                if (
+                  refused.reason === "elsewhere" &&
+                  (state.untilRenewal.length > 0 || !(yield* Device.PublicComputer))
+                ) {
+                  return "unconfirmed" as const;
+                }
 
                 // Another device renewed first, and its key is here for this one.
                 if (refused.reason === "stale")
@@ -1498,7 +1511,7 @@ const relink = (stands: Reconciled) =>
 export const relinkAtHand = relink("current");
 
 /** Where a device waits for what only another step, or the student, brings. */
-const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
+const waiting = new Set<Reconciled>(["unreviewed", "unconfirmed", "keys-missing"]);
 
 /**
  * One round of a device's key upkeep: `reconcile`, whose answer `report` hears, then what follows
@@ -1511,12 +1524,21 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   count: (
     state: Keys.State,
   ) => Effect.Effect<void, never, CryptoSuite.Service | Ports.DeviceSecrets> = () => Effect.void,
+  /** Hears `Keys.State.renewalWaitsUntil` in every round that leaves the device `unconfirmed`. */
+  waits: (until: Option.Option<DateTime.Utc>) => Effect.Effect<void> = () => Effect.void,
 ) {
   const read = yield* Ref.make(Option.none<Keys.State>());
 
   const stands = yield* reconcile.pipe(
     Effect.provideService(Read, (state) => Ref.set(read, Option.some(state))),
   );
+
+  const before = yield* Ref.get(read);
+
+  // First, so no screen says that entries wait without knowing until when.
+  if (stands === "unconfirmed") {
+    yield* waits(Option.flatMap(before, (state) => Option.fromNullOr(state.renewalWaitsUntil)));
+  }
 
   yield* report(stands);
   yield* keepServed(stands);
@@ -1532,9 +1554,11 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   // Until a due renewal is through, the server leaves out links that still open the notebook.
   if (waiting.has(stands)) return true;
 
-  // A link or a card sent since counts only in a state read after it.
+  // What this round renewed, linked or sent counts only in a state read after it.
   const last =
-    link === "linked" || Option.isSome(word) ? Option.none<Keys.State>() : yield* Ref.get(read);
+    link === "linked" || Option.isSome(word)
+      ? Option.none<Keys.State>()
+      : Option.filter(before, (state) => !state.renewal);
 
   const state = Option.isSome(last)
     ? last.value

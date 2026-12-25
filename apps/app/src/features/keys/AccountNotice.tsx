@@ -156,6 +156,13 @@ function Notice({
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const stands = useAtomValue(KeysState.stands);
 
+  const unconfirmed = useAtomValue(WaysInState.unconfirmed(accountId));
+
+  const confirms =
+    stands === "unreviewed"
+      ? "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören."
+      : Option.getOrUndefined(unconfirmed)?.why;
+
   const restoredTo = Option.flatten(
     AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
   );
@@ -210,9 +217,9 @@ function Notice({
                   <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                 ),
               }
-            : stands === "unreviewed"
+            : confirms !== undefined
               ? {
-                  text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                  text: confirms,
                   action: (
                     <Link
                       label="Kurz bestätigen"

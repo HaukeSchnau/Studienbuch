@@ -70,6 +70,7 @@ const device = (
           wrappers: [],
           renewal: false,
           staged: [],
+          renewalWaitsUntil: null,
           newPasswordUntil: null,
           droppedCard: false,
           untilRenewal: [],

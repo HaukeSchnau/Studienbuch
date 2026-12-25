@@ -5,9 +5,12 @@ import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Wrapper } from "@stu/e2ee";
 import { AuthTesting } from "@stu/server/src/auth/AuthTesting.ts";
+import { ImportTesting } from "@stu/server/src/import/ImportTesting.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
 import { SyncClient } from "@stu/sync/client";
 import { Postgres18 } from "@stu/sync/testing";
+import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -156,6 +159,15 @@ const resetPassword = Effect.fnUntraced(function* (account: string) {
   const password = "ein-neues-passwort";
   const { status } = yield* post("/email-otp/reset-password", { email, otp, password });
   expect(status).toBe(200);
+});
+
+/** Moves the account's last reset to `hours` ago. */
+const resetEarlier = Effect.fnUntraced(function* (account: string, hours: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    update auth_user set "passwordResetAt" = now() - make_interval(hours => ${hours})
+    where id = ${account}
+  `;
 });
 
 const ChangedPassword = Schema.Struct({ token: Schema.String });
@@ -322,6 +334,174 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
             next: { said: "opened", homework: ["In der Bibliothek", "Seite 42"] },
           });
         }),
+    );
+
+    // A renewal from there would leave the passkey out, the only way back this student has.
+    it.effect.each([
+      { until: "the passkey confirms it", account: "gia" },
+      { until: "the day is over", account: "ida" },
+    ] as const)(
+      "after a reset entries wait on each device signed in with the password until $until",
+      ({ until, account }) =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone(account, ["own"]);
+          const laptop = yield* signedIn(account, 0);
+          yield* laptop.passkey("own");
+          yield* laptop.settled;
+          yield* resetPassword(account);
+          yield* phone.signInAgain(yield* KeyStoreTesting.signsIn(account, "phone"));
+          yield* laptop.signInAgain(yield* KeyStoreTesting.signsIn(account, "laptop"));
+
+          const ids = ["3f0f1f0e", "4f0f1f0e"].map(
+            (start) => `${start}-5f0a-4d3c-8b1a-2f6d1c9e4a55`,
+          );
+
+          yield* phone.write(yield* phone.homeworkOf(ids[0] ?? "", "Vom Handy"));
+          yield* laptop.write(yield* phone.homeworkOf(ids[1] ?? "", "Vom Laptop"));
+
+          const look = Effect.forEach(
+            [phone, laptop],
+            Effect.fnUntraced(function* (device) {
+              const stands = yield* device.settled;
+              const homework = (yield* device.homework).toSorted();
+
+              return { stands, waiting: yield* device.waiting, homework };
+            }),
+            { concurrency: 1 },
+          );
+
+          const before = yield* look;
+
+          if (until === "the passkey confirms it") {
+            yield* phone.passkey("own");
+          } else {
+            yield* resetEarlier(account, 25);
+          }
+
+          yield* phone.settled;
+          // The phone reads what the laptop sent after it.
+          yield* look;
+          const waits = { stands: "unconfirmed", waiting: 1 };
+          const homework = ["Seite 42", "Vom Handy", "Vom Laptop"];
+          const done = { stands: "current", waiting: 0, homework };
+
+          expect({ before, after: yield* look }).toEqual({
+            before: [
+              { ...waits, homework: ["Seite 42", "Vom Handy"] },
+              { ...waits, homework: ["Seite 42", "Vom Laptop"] },
+            ],
+            after: [done, done],
+          });
+        }),
+    );
+
+    // The server measures the day, and the phone only asks it.
+    it.effect.each([
+      { when: "its clock is two days ahead", account: "mia", days: 2 },
+      { when: "its clock is two days behind", account: "nia", days: -2 },
+      { when: "it is offline until the day is over", account: "ole", days: 0 },
+    ] as const)(
+      "a phone waits for the day after a reset and then renews by itself: $when",
+      ({ account, days }) =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone(account, ["own"]);
+          yield* resetPassword(account);
+          yield* phone.signInAgain(yield* KeyStoreTesting.signsIn(account, "phone"));
+          const id = "3f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+          yield* phone.write(yield* phone.homeworkOf(id, "Vom Handy"));
+
+          const look = Effect.gen(function* () {
+            const stands = yield* phone.settled;
+
+            return { stands, waiting: yield* phone.waiting };
+          }).pipe(ImportTesting.at(DateTime.addDuration(yield* DateTime.now, Duration.days(days))));
+
+          const before = yield* look;
+
+          if (days === 0) yield* phone.latch(true);
+          yield* resetEarlier(account, 25);
+
+          if (days === 0) yield* phone.latch(false);
+
+          expect({ before, after: yield* look }).toEqual({
+            before: { stands: "unconfirmed", waiting: 1 },
+            after: { stands: "current", waiting: 0 },
+          });
+        }),
+    );
+
+    it.effect("a second reset starts the day again, and the passkey still ends it at once", () =>
+      Effect.gen(function* () {
+        const phone = yield* withPhone("pia", ["own"]);
+
+        /** Signs in after a reset: how the phone stands, and for how many hours it would wait. */
+        const signsIn = Effect.fnUntraced(function* (id: string) {
+          yield* phone.signInAgain(yield* KeyStoreTesting.signsIn("pia", id));
+          const stands = yield* phone.settled;
+
+          const { renewalWaitsUntil: until } = yield* phone.run(
+            Effect.flatMap(KeyServer.Service, (server) => server.state),
+          );
+
+          const now = yield* DateTime.now;
+
+          return {
+            stands,
+            hours: until === null ? 0 : Math.round(Duration.toHours(DateTime.distance(now, until))),
+          };
+        });
+
+        // Entered here, as the server mails an address one code a minute.
+        yield* changePassword("pia-5");
+        yield* resetEarlier("pia", 23);
+        const first = yield* signsIn("first");
+        yield* resetPassword("pia");
+        const second = yield* signsIn("second");
+        yield* phone.passkey("own");
+        const confirmed = yield* phone.settled;
+
+        expect({ first, second, confirmed, next: yield* onANewDevice("pia", 1, "own") }).toEqual({
+          first: { stands: "unconfirmed", hours: 1 },
+          second: { stands: "unconfirmed", hours: 24 },
+          confirmed: "current",
+          next: opened,
+        });
+      }),
+    );
+
+    // It used the passkey without a connection, and the phone went before it was back online. Its
+    // session is older than the renewal due, and too old for a new link.
+    it.effect("a device that was offline while a key became due renews once it is confirmed", () =>
+      Effect.gen(function* () {
+        const phone = yield* withPhone("hal", ["own"]);
+
+        const laptop = yield* AppServerTesting.device(
+          "hal",
+          yield* KeyStoreTesting.signedIn("hal", 11),
+        );
+
+        yield* laptop.online;
+        yield* laptop.run(NotebookKeys.keepPasskey("hal-cred-own", Option.some(outputs.own)));
+        const tablet = yield* signedIn("hal", 0);
+
+        yield* tablet.run(
+          Effect.flatMap(WaysInServer.Service, (ways) =>
+            ways.remove({ sessions: ["hal-5"], passkeys: [], card: false }),
+          ),
+        );
+
+        yield* laptop.run(NotebookKeys.settle);
+        const id = "1f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+        yield* laptop.write(yield* phone.homeworkOf(id, "Unterwegs"));
+        const before = { stands: yield* laptop.settled, waiting: yield* laptop.waiting };
+        yield* laptop.confirm(yield* KeyStoreTesting.signsIn("hal", "confirmed"));
+        const after = { stands: yield* laptop.settled, waiting: yield* laptop.waiting };
+
+        expect({ before, after }).toEqual({
+          before: { stands: "unconfirmed", waiting: 1 },
+          after: { stands: "current", waiting: 0 },
+        });
+      }),
     );
 
     it.effect("a second passkey opens it again once it is used where the notebook is open", () =>

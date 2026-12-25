@@ -61,6 +61,14 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**
+   * Until when the due renewal waits for the student, because the asking session signed in with the
+   * password of a reset and a passkey is the only other way into the notebook. The renewal goes
+   * through at once from a sign-in by that passkey.
+   */
+  renewalWaitsUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
+  /**
    * The new cards that wait for their read-back (`newCard`) under the newest generation, which a
    * renewal seals to as well.
    */
