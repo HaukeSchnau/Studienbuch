@@ -178,6 +178,21 @@ it.each([
       document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 9 })),
   },
   {
+    case: "a finger beside it whose moves the browser still sends to the button",
+    end: (button: Element) => {
+      const { left, bottom } = button.getBoundingClientRect();
+
+      button.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          buttons: 1,
+          clientX: left + 20,
+          clientY: bottom + 40,
+        }),
+      );
+    },
+  },
+  {
     case: "a release the page didn't hear",
     end: (button: Element) =>
       button.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, buttons: 0 })),
