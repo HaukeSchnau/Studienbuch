@@ -74,6 +74,7 @@ export const signingIn = <A, E, R>(
  * `signingIn` for somebody who types the card. It notes first that the card was used, whether or not
  * their app then confirms it, so `replace` ends their session. The note is a statement of its own
  * that holds nothing while it waits, since two sign-ins that share the login couldn't both write it.
+ * Without a note nobody signs in: a login that is added just then is known at the next try.
  */
 export const signInWith = Effect.fn("CardLogins.signInWith")(function* <A, E, R>(
   login: string,
@@ -81,13 +82,25 @@ export const signInWith = Effect.fn("CardLogins.signInWith")(function* <A, E, R>
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
+  const noted = yield* sql`
     update auth_account set used = true
     where "providerId" = ${provider} and "accountId" = ${yield* digest(login)}
-      and used is not true
+    returning 1
   `;
 
-  return yield* signingIn(login, signIn);
+  return noted.length === 0 ? Option.none<A>() : yield* signingIn(login, signIn);
+});
+
+/**
+ * Notes that somebody opens the notebook with one of the account's cards, which may be on a session
+ * they had before. In the caller's transaction, which holds the account for update (`AccountLock`).
+ */
+export const opening = Effect.fn("CardLogins.opening")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update auth_account set used = true where "userId" = ${account} and "providerId" = ${provider}
+  `;
 });
 
 /**
@@ -174,7 +187,7 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
     returning "accountId" as login, used
   `;
 
-  // Nobody has the code of a card that never counted and never signed in, as far as anyone knows.
+  // As far as anyone knows, nobody has the code of a card that never counted and was never used.
   if (retired.every(({ login: old, used }) => unconfirmed.includes(old) && used !== true)) {
     return Option.some<ReadonlyArray<Ended>>([]);
   }

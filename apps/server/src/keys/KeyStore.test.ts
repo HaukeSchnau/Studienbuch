@@ -895,11 +895,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
       "of two new cards the first confirmed stays, with an address: $address, confirmed $order",
       ({ account, fill, address, order }) =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           const student = yield* started(account, fill, address);
           const laptop = yield* signedIn(account, 1);
           const [a, b] = [fill + 2, fill + 3];
           const made = [yield* student.make(student.session, a), yield* student.make(laptop, b)];
           const before = yield* KeyStoreTesting.cardsOf(account, [a, b]);
+          // That look opened the notebook with both, which nobody did here.
+          yield* sql`update auth_account set used = null where "userId" = ${account}`;
 
           const confirmA = student.confirm(student.session, a);
           const confirmB = student.confirm(laptop, b);
@@ -944,41 +947,58 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
-    // Ilse's account has no address, so her first card signs in before she says that she has it.
-    // Whoever photographed it signs in with a client that never confirms it, as only the app does.
-    it.effect("a second card signs out whoever signed in with a first one nobody confirmed", () =>
-      Effect.gen(function* () {
-        const ilse = yield* started("ilse", 85, false);
-        yield* signedIn("ilse", 1);
-        yield* ilse.make(ilse.session, 87);
+    // An account without an address, whose first card signs in before the student says that they have
+    // it. Whoever photographed it uses a client that never confirms it, as only the app does.
+    it.effect.each([
+      { account: "ilse", fill: 85, used: "by nobody", ended: false },
+      { account: "imke", fill: 90, used: "to sign in", ended: true },
+      { account: "inga", fill: 95, used: "to open the notebook", ended: true },
+    ])(
+      "a second card after a first one used $used signs the other devices out: $ended",
+      ({ account, fill, used, ended }) =>
+        Effect.gen(function* () {
+          const student = yield* started(account, fill, false);
+          const [first, second] = [fill + 2, fill + 3];
+          yield* student.make(student.session, first);
 
-        const stranger = yield* CardLogins.signInWith(loginOf(87), () => signedIn("ilse", 2));
+          const other =
+            used === "to sign in"
+              ? Option.getOrThrow(
+                  yield* CardLogins.signInWith(loginOf(first), () => signedIn(account, 1)),
+                )
+              : yield* signedIn(account, 1);
 
-        yield* KeyStore.addWrapper(
-          "ilse",
-          Option.getOrThrow(stranger),
-          yield* KeyStoreTesting.device("ilse-stranger", 89, ilse.keys),
-          Option.none(),
-        );
-        yield* ilse.make(ilse.session, 88);
+          if (used === "to open the notebook") {
+            yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+          }
 
-        expect({
-          said: yield* ilse.confirm(ilse.session, 88),
-          cards: (yield* KeyStoreTesting.cardsOf("ilse", [87, 88])).cards,
-          sessions: yield* KeyStoreTesting.sessions("ilse"),
-          due: yield* KeyStore.renewalDue("ilse"),
-          // What the renewal seals to.
-          listed: (yield* KeyStore.state("ilse", Option.some(ilse.session))).wrappers.map(
-            ({ statement }) => statement.id,
-          ),
-        }).toEqual({
-          said: "confirmed",
-          cards: ["gone", "counts"],
-          sessions: [ilse.session],
-          due: true,
-          listed: ["ilse-device", "ilse-card-88"],
-        });
-      }),
+          yield* KeyStore.addWrapper(
+            account,
+            other,
+            yield* KeyStoreTesting.device(`${account}-other`, fill + 4, student.keys),
+            Option.none(),
+          );
+          yield* student.make(student.session, second);
+          const said = yield* student.confirm(student.session, second);
+          const { wrappers } = yield* KeyStore.state(account, Option.some(student.session));
+
+          expect({
+            said,
+            sessions: yield* KeyStoreTesting.sessions(account),
+            due: yield* KeyStore.renewalDue(account),
+            // What the renewal seals to.
+            listed: wrappers.map(({ statement }) => statement.id),
+          }).toEqual({
+            said: "confirmed",
+            sessions: ended ? [student.session] : [student.session, other],
+            due: true,
+            listed: [
+              `${account}-device`,
+              ...(ended ? [] : [`${account}-other`]),
+              `${account}-card-${second}`,
+            ],
+          });
+        }),
     );
 
     it.effect(

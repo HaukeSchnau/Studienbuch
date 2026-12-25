@@ -1190,7 +1190,12 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* AccountLock.hold(account, "share"))) return yield* Keys.SignedOut.make();
+      const isCard = kind === "code";
+
+      // For update, so no card is made between its note and its seal.
+      if (!(yield* AccountLock.hold(account, isCard ? "update" : "share"))) {
+        return yield* Keys.SignedOut.make();
+      }
 
       const newest = yield* lockNewest(account);
 
@@ -1216,6 +1221,8 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
           and w.credential_id = ${credential}
         order by w.created_at, w.id
       `;
+
+      if (isCard) yield* CardLogins.opening(account);
 
       if (rows.length > 0) {
         yield* sql`
