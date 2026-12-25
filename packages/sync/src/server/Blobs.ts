@@ -31,7 +31,7 @@ export const keptDays = 32;
  */
 export const adoptedDays = 2;
 
-/** How much one account may store: about 2,500 photos, to stop abuse and no student. */
+/** How much an account with photos may store: about 2,500 of them, to stop abuse and no student. */
 export const quotaBytes = 1024 * 1024 * 1024;
 
 /** How long a deletion the bucket didn't confirm may still take the object. */
@@ -46,7 +46,7 @@ export class NotTheBlob extends Schema.TaggedError<NotTheBlob, { readonly brand:
   {},
 ) {}
 
-/** The account's blobs would pass `quotaBytes`. */
+/** The account's blobs would pass what `Ports.BlobQuota` lets it store. */
 export class QuotaFull extends Schema.TaggedError<QuotaFull, { readonly brand: unique symbol }>()(
   "Blobs.QuotaFull",
   {},
@@ -134,8 +134,7 @@ export const put = Effect.fn("Blobs.put")(function* (
   const sql = yield* SqlClient.SqlClient;
   const store = yield* Ports.BlobStore;
   const accounts = yield* Ports.Accounts;
-
-  if (Option.isNone(store)) return yield* Ports.BucketUnavailable.make();
+  const quota = (yield* Ports.BlobQuota).bytesOf(account);
 
   if (!SealedBlob.isSealedLength(ct.length) || (yield* SealedBlob.hashOf(ct)) !== hash) {
     return yield* NotTheBlob.make();
@@ -150,6 +149,11 @@ export const put = Effect.fn("Blobs.put")(function* (
       `;
 
       if (member.length === 0) return yield* NotMember.make();
+
+      // Before the bucket: a device tries again while that is unavailable, and sends nothing else.
+      if (ct.length > quota) return yield* QuotaFull.make();
+
+      if (Option.isNone(store)) return yield* Ports.BucketUnavailable.make();
       yield* lock([hash]);
       yield* settled([hash]);
 
@@ -158,7 +162,7 @@ export const put = Effect.fn("Blobs.put")(function* (
         where account_id = ${account} and hash <> ${hash}
       `;
 
-      if ((stored?.bytes ?? 0) + ct.length > quotaBytes) return yield* QuotaFull.make();
+      if ((stored?.bytes ?? 0) + ct.length > quota) return yield* QuotaFull.make();
       yield* store.value.put(hash, ct);
 
       yield* sql`

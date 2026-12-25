@@ -36,6 +36,7 @@ import { KeyCalls } from "@stu/server/src/keys/KeyCalls.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { SchoolTesting } from "@stu/server/src/school/SchoolTesting.ts";
 import { Notebooks } from "@stu/server/src/sync/Notebooks.ts";
+import { PhotoAccounts } from "@stu/server/src/sync/PhotoAccounts.ts";
 import { Sync } from "@stu/server/src/sync/Sync.ts";
 import { Busy } from "@stu/server/src/routes/Busy.ts";
 import { DeviceDatabase, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
@@ -74,6 +75,7 @@ const env = (database: string) => ({
   PASSKEY_RP_ID: "localhost",
   MAIL_URL: "capture:",
   MAIL_FROM: "Studienbuch <studienbuch@localhost>",
+  PHOTO_ACCOUNTS: "*",
 });
 
 const calls = RpcServer.layerHttp({
@@ -96,6 +98,7 @@ export const server = Layer.unwrap(
           Sync.accountKeys,
           Deletion.accounts,
           MemoryBucket.layer,
+          PhotoAccounts.layer,
           CryptoSuite.layer,
         ),
       ),

@@ -99,6 +99,7 @@ in
     DELETIONS_S3_ACCESS_KEY_ID = deletionsKey.id;
     DELETIONS_S3_SECRET_ACCESS_KEY = deletionsKey.secret;
     DELETIONS_ENCRYPTION_KEY = deletionsKey.encryption;
+    PHOTO_ACCOUNTS = "*";
     MAIL_URL = "capture:";
     MAIL_FROM = "Studienbuch <studienbuch@localhost>";
     STUDIENBUCH_DEMO_SCHOOL = "seed";

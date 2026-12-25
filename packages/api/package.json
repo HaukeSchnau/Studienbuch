@@ -18,6 +18,7 @@
     "./Dev": "./src/Dev.ts",
     "./Mail": "./src/Mail.ts",
     "./Keys": "./src/Keys.ts",
+    "./Photos": "./src/Photos.ts",
     "./WaysIn": "./src/WaysIn.ts"
   },
   "dependencies": {

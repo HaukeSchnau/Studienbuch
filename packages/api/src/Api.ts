@@ -7,6 +7,7 @@ import { Devices } from "./Devices.ts";
 import { Dev } from "./Dev.ts";
 import { Keys } from "./Keys.ts";
 import { Mail } from "./Mail.ts";
+import { Photos } from "./Photos.ts";
 import { System } from "./System.ts";
 import { WaysIn } from "./WaysIn.ts";
 
@@ -24,6 +25,7 @@ export const Rpcs = System.Rpcs.merge(
   Devices.Rpcs,
   WaysIn.Rpcs,
   Crash.Rpcs,
+  Photos.Rpcs,
 );
 
 /** The wire format of `path`. Client and server provide this same layer. */
