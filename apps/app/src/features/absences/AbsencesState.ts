@@ -294,11 +294,10 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
 const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-    store.remove(AbsenceInput.draftKey(termId)),
-  ).pipe(
+  Effect.sync(() => registry.set(draft({ accountId, termId }), {})).pipe(
+    Effect.andThen(KeyValueStore.KeyValueStore),
+    Effect.flatMap((store) => store.remove(AbsenceInput.draftKey(termId))),
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, termId }), {}))),
   );
 
 /**

@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
@@ -521,5 +521,72 @@ it.effect("quick typing ends in the last text, and a dropped draft stays dropped
 
     assert.include(last, "!".repeat(30));
     assert.notInclude((yield* stored) ?? "", "Weg damit");
+  }),
+);
+
+// The list shows the homework once it is saved, while the store still drops the draft. What the
+// student types from then on is a new draft, not the one that goes.
+it.effect("text typed while a save drops its draft stays", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-while-dropped";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const reading = HomeworkState.reading(accountId);
+    const save = HomeworkState.save(accountId);
+    const touched = { title: "Gedicht lernen" };
+    const later = { title: "Gedicht lernen, Strophe 2" };
+
+    registry.mount(reading);
+    registry.mount(adding);
+    registry.mount(save);
+    yield* result(adding);
+    // A stream that keeps reading, so its first value is enough.
+    yield* AtomRegistry.getResult(registry, reading);
+    registry.set(adding, touched);
+
+    let typed = false;
+
+    registry.subscribe(reading, (now) => {
+      const saved = AsyncResult.value(now).pipe(
+        Option.flatten,
+        Option.exists((held) => held.homework.some((each) => each.id === homeworkA)),
+      );
+
+      if (typed || !saved) return;
+      typed = true;
+      registry.set(adding, later);
+    });
+
+    registry.set(save, {
+      draft: "new",
+      save: HomeworkState.Save.Create({
+        notebook,
+        id: homeworkA,
+        valid: {
+          courseId: Course.Id.make("c-1"),
+          title: Homework.Title.make("Gedicht lernen"),
+          description: undefined,
+          dueOn,
+        },
+        touched,
+      }),
+    });
+    yield* result(save);
+
+    assert.isTrue(typed);
+    assert.deepStrictEqual(yield* result(adding), later);
+
+    // And on the disk, for after a restart.
+    const store = Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    );
+
+    const stored = yield* result(
+      store.atom(
+        Effect.flatMap(KeyValueStore.KeyValueStore, (each) => each.get("homework-touched-new")),
+      ),
+    );
+
+    assert.include(stored, later.title);
   }),
 );

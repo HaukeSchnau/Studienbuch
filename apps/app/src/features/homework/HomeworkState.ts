@@ -453,9 +453,11 @@ export const discard = Atom.family((accountId: string) =>
 // the sheet closing right after would interrupt. The homework is saved by then, so a store that
 // fails here leaves a stale draft rather than a save that looks refused.
 const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
+  // The sheet empties first, so what the student types while the store drops the draft stays.
+  Effect.sync(() => registry.set(draft({ accountId, key }), {})).pipe(
+    Effect.andThen(KeyValueStore.KeyValueStore),
+    Effect.flatMap((store) => store.remove(draftKey(key))),
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
   );
 
 // Through the store as well, for the same reason.
