@@ -39,6 +39,7 @@ import { useInPlaceOfTabs } from "./InPlaceOfTabs.tsx";
 import { KeyboardRoom, useFieldInView, useRoomHeight } from "./KeyboardRoom.tsx";
 import { Links } from "./Links.ts";
 import { Scroll } from "./scroll-around.ts";
+import { useClearTop } from "./useClearTop.ts";
 import { Walk } from "./Walk.ts";
 
 export interface SceneProps {
@@ -94,6 +95,7 @@ export function Scene({
   const { color } = Theme.useTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const top = useClearTop();
   const router = useRouter();
   const placed = useInPlaceOfTabs();
   const back = useCanGoBack() && Platform.OS === "ios" && !placed;
@@ -119,11 +121,11 @@ export function Scene({
     <KeyboardRoom style={[styles.scene, { backgroundColor: color.hero }]}>
       <StatusBar style="light" />
       {corner === undefined ? null : (
-        <View style={[styles.column, styles.corner, { marginTop: insets.top + Tokens.space.xs }]}>
+        <View style={[styles.column, styles.corner, { marginTop: top + Tokens.space.xs }]}>
           {corner}
         </View>
       )}
-      <View style={[styles.edge, { marginTop: corner === undefined ? insets.top : 0 }]}>
+      <View style={[styles.edge, { marginTop: corner === undefined ? top : 0 }]}>
         <SkyFade edge="top" />
       </View>
       {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the way in has no header or tab bar to scroll under. */}
