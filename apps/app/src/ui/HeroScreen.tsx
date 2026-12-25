@@ -41,6 +41,9 @@ import { useClearTop } from "./useClearTop.ts";
 export interface Scroller {
   /** Scrolls until `view` is in view, and not at all if it is. */
   readonly reveal: (view: ComponentRef<typeof View>) => void;
+  /** How far it is scrolled, and the way there at once. */
+  readonly place: () => number;
+  readonly go: (place: number) => void;
 }
 
 export interface HeroScreenProps {
@@ -273,6 +276,11 @@ export function useScroller(
   useImperativeHandle(
     scroller,
     () => ({
+      place: () => offset.current,
+      go: (y) => {
+        offset.current = y;
+        scroll.current?.scrollTo({ y, animated: false });
+      },
       reveal: (view) => {
         const room = page.current?.getBoundingClientRect();
         const part = view.getBoundingClientRect();

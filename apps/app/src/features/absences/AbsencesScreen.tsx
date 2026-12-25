@@ -1,5 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Absence, type CivilTime, Term } from "@stu/core";
+import { Absence, CivilTime, Term } from "@stu/core";
 import { AbsenceBoard, type AbsenceBoardProps } from "@stu/domain-ui/absence/AbsenceBoard";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
@@ -16,7 +16,7 @@ import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen, type Scroller } from "../../ui/HeroScreen.tsx";
 import { locked, Notice } from "../../ui/Notice.tsx";
-import { SecondPage, TwoPages, usePages } from "../../ui/TwoPages.tsx";
+import { SecondPage, TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -78,20 +78,22 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
     plan: Option.flatMap(lessons, ({ plan }) => plan),
   });
 
+  const arrangement = Option.isSome(content) ? pages : "One";
+  const both = arrangement !== "One";
+  const view = inTerm ? AbsencesRoutes.termView : "offen";
+
+  usePlaces(scroller, { view: both ? "offen" : view, arrangement });
+
   if (Option.isNone(status)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
   const { today, offline, reading, readable } = status.value;
-  const arrangement = Option.isSome(content) ? pages : "One";
-  const both = arrangement !== "One";
 
   const reach = Option.all({ term, lessons }).pipe(
     Option.filter(() => readable),
     Option.map(({ term: shown, lessons: { days: taught } }) => AbsenceInput.reach(shown, taught)),
   );
-
-  const view = inTerm ? AbsencesRoutes.termView : "offen";
 
   const show = (next: string) => {
     if (next !== view) {
@@ -103,18 +105,34 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   const mark = (id: string) => {
     const of = books.find(({ absences }) => absences.some((absence) => absence.id === id));
     const absence = of?.absences.find((each) => each.id === id);
-    const day = absence === undefined ? undefined : Absence.missedDays([absence])[0]?.date;
+    const missed = absence === undefined ? [] : Absence.missedDays([absence]);
+    // The calendar has no weekend.
+    const day = missed.find(({ date }) => CivilTime.dayOfWeek(date) <= 5)?.date;
 
-    if (of === undefined || day === undefined) return;
+    if (of === undefined || day === undefined) {
+      router.push(AbsencesRoutes.signatures(id));
 
-    days.choose(day, of.id);
-    router.setParams({ halbjahr: of.id });
+      return;
+    }
+
+    days.mark(day, of.id);
+    router.setParams({ halbjahr: of.id, ansicht: undefined });
   };
 
   const termView = Option.match(content, {
     onNone: () => null,
     onSome: ({ term: shown }) => (
-      <AbsenceTermView books={books} term={shown} days={days} arrangement={arrangement} />
+      <AbsenceTermView
+        books={books}
+        term={shown}
+        days={days}
+        arrangement={arrangement}
+        onChoose={(day) => {
+          days.choose(day);
+          // TalkBack's double tap comes without a touch, which `TwoPages` would hear.
+          show(AbsencesRoutes.termView);
+        }}
+      />
     ),
   });
 
@@ -174,6 +192,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
                   value={Option.some(view)}
                   onChange={(next) => {
                     haptic("tick");
+                    days.forget();
                     show(next);
                   }}
                 />
@@ -190,9 +209,8 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
                       ? {
                           marked: days.marked,
                           // The page opens at its top, whatever day the calendar starts with.
-                          onMarked: days.tapped
-                            ? (slip) => scroller.current?.reveal(slip)
-                            : undefined,
+                          asked: days.asked,
+                          onMarked: (slip) => scroller.current?.reveal(slip),
                           onOpen: mark,
                         }
                       : undefined
@@ -234,7 +252,7 @@ function OpenAbsences({
   readonly today: CivilTime.PlainDate;
   /** The calendar stands beside: what it marks here, and a slip pressed marks its day there. */
   readonly beside:
-    | (Pick<AbsenceBoardProps, "marked" | "onMarked"> & {
+    | (Pick<AbsenceBoardProps, "marked" | "asked" | "onMarked"> & {
         readonly onOpen: (id: string) => void;
       })
     | undefined;
@@ -259,6 +277,7 @@ function OpenAbsences({
       }}
       onOpen={beside?.onOpen ?? ((id) => router.push(AbsencesRoutes.signatures(id)))}
       marked={beside?.marked}
+      asked={beside?.asked}
       onMarked={beside?.onMarked}
       inLine={inLine}
       onSign={(id, signer) => router.push(AbsencesRoutes.sign(id, signer))}

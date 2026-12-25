@@ -3,11 +3,11 @@ import { Pages } from "@stu/ui/Pages";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
-import type { ReactNode } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useHeroTop } from "./HeroScreen.tsx";
+import { type Scroller, useHeroTop } from "./HeroScreen.tsx";
 
 export interface TwoPagesProps {
   /** `Pages.usePages`, or "One" while there is no second page. */
@@ -28,6 +28,9 @@ export function TwoPages({ arrangement, first, second, onTouch }: TwoPagesProps)
   const frame = Frame.useFrame();
   const halves = arrangement === "One" ? undefined : Pages.split(frame, arrangement);
   const beside = arrangement === "Beside";
+  const { color } = Theme.useTheme();
+  // `PageFrame` took them off the frame, such as the rail of iPhone Duo.
+  const { left, right } = useSafeAreaInsets();
 
   /** Phones send a touch, browsers a pointer, and the keyboard a focus. */
   const touched = (page: "First" | "Second") => {
@@ -37,7 +40,15 @@ export function TwoPages({ arrangement, first, second, onTouch }: TwoPagesProps)
   };
 
   return (
-    <View style={[styles.both, beside ? styles.beside : null]}>
+    <View
+      style={[
+        styles.both,
+        beside ? styles.beside : null,
+        halves === undefined
+          ? null
+          : { paddingLeft: left, paddingRight: right, backgroundColor: color.canvas },
+      ]}
+    >
       <View
         {...(halves === undefined ? null : touched("First"))}
         style={
@@ -61,6 +72,31 @@ export function TwoPages({ arrangement, first, second, onTouch }: TwoPagesProps)
 
 /** How many pages the frame around shows now. Large text keeps it at one. */
 export const usePages = () => Pages.arrange(Frame.useFrame(), useLargeText());
+
+/**
+ * Gives each view its own place in the first page, whose scroll view shows another one as a phone folds:
+ * closing on the second page's view starts it at its top, and unfolding finds the first where it was.
+ * Between folds the views share the place, as behind a phone's switch.
+ */
+export function usePlaces(
+  scroller: RefObject<Scroller | null>,
+  { view, arrangement }: Pick<TwoPagesProps, "arrangement"> & { readonly view: string },
+) {
+  const places = useRef(new Map<string, number>());
+  const last = useRef({ view, arrangement });
+
+  // Before the browser paints, and before a scroll view whose content changed tells its new place.
+  useLayoutEffect(() => {
+    const before = last.current;
+
+    last.current = { view, arrangement };
+
+    if (before.arrangement === arrangement || before.view === view) return;
+
+    places.current.set(before.view, scroller.current?.place() ?? 0);
+    scroller.current?.go(places.current.get(view) ?? 0);
+  }, [scroller, view, arrangement]);
+}
 
 /** The second page's own scroll view. It has no title: the first page has the way back and names both. */
 export function SecondPage({

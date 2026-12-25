@@ -131,7 +131,8 @@ const useLineRoom = (signers: number, inLine: boolean): `${number}%` => {
   const narrow = useLargeText();
   const large = useLargeFont();
 
-  if (inLine && signers > 0) return `${(100 - 4 * (across(signers) - 1)) / across(signers)}%`;
+  // A little less than the whole, which rounding could make too wide for its row.
+  if (inLine && signers > 0) return `${(99.5 - 4 * (across(signers) - 1)) / across(signers)}%`;
 
   return large ? "100%" : narrow || signers < 3 || signers === 4 ? "47%" : "30%";
 };

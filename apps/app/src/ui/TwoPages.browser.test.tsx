@@ -1,10 +1,12 @@
 import { assert, expect, it } from "@effect/vitest";
 import { page } from "vite-plus/test/browser";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { useRef } from "react";
+import { Text, TextInput, View } from "react-native";
 
 import { render } from "../infra/testing/render.tsx";
-import { TwoPages, usePages } from "./TwoPages.tsx";
+import { HeroScreen, type Scroller } from "./HeroScreen.tsx";
+import { SecondPage, TwoPages, usePages, usePlaces } from "./TwoPages.tsx";
 
 const folded = [466, 678] as const;
 const open = [852, 883] as const;
@@ -21,8 +23,17 @@ const resizable = () => {
 function Pages() {
   const arrangement = usePages();
   const router = useRouter();
+  const scroller = useRef<Scroller>(null);
   const { ansicht: touched } = useLocalSearchParams<{ ansicht?: string }>();
-  const opened = <Text>Das Halbjahr</Text>;
+  const second = arrangement === "One" && touched === "Second";
+
+  const opened = (
+    <View style={{ height: 1500 }}>
+      <Text>Das Halbjahr</Text>
+    </View>
+  );
+
+  usePlaces(scroller, { view: second ? "Halbjahr" : "Liste", arrangement });
 
   return (
     <View style={{ position: "absolute", inset: 0 }}>
@@ -30,56 +41,67 @@ function Pages() {
         arrangement={arrangement}
         onTouch={(ansicht) => router.setParams({ ansicht })}
         first={
-          <ScrollView testID="list" contentInsetAdjustmentBehavior="automatic">
-            {arrangement === "One" && touched === "Second" ? opened : <Text>Die Liste</Text>}
+          <HeroScreen title="Zwei Seiten" scroller={scroller}>
             <TextInput aria-label="Notiz" />
-            <View style={{ height: 3000 }} />
-          </ScrollView>
+            {second ? opened : <View testID="liste" style={{ height: 3000 }} />}
+          </HeroScreen>
         }
-        second={opened}
+        second={<SecondPage arrangement={arrangement}>{opened}</SecondPage>}
       />
     </View>
   );
 }
 
-it("unfolding, turning and closing keep the text and the place, and closing the page touched last", async () => {
+it("folding keeps the text, each view's place and the page touched last", async () => {
   await using _window = resizable();
 
   await page.viewport(...folded);
   await using view = await render(<Pages />);
 
-  const list = view.getByTestId("list");
+  const note = view.getByRole("textbox", { name: "Notiz" });
+  const opened = view.getByText("Das Halbjahr");
 
-  await view.getByRole("textbox", { name: "Notiz" }).fill("Seite 42");
-  list.element().scrollTop = 240;
+  /** The scroll view around the first page. */
+  const list = () => {
+    let at = note.element().parentElement;
 
-  const kept = async () => {
-    await expect.element(view.getByRole("textbox", { name: "Notiz" })).toHaveValue("Seite 42");
-    assert.strictEqual(list.element().scrollTop, 240);
+    while (at !== null && getComputedStyle(at).overflowY !== "auto") at = at.parentElement;
+
+    assert.isNotNull(at);
+
+    return at;
   };
 
-  const boxes = () => ({
-    list: list.element().getBoundingClientRect(),
-    opened: view.getByText("Das Halbjahr").element().getBoundingClientRect(),
-  });
+  const place = () => list().scrollTop;
+  const box = () => list().getBoundingClientRect();
+
+  await note.fill("Seite 42");
+  list().scrollTop = 900;
+  await expect.poll(place).toBe(900);
 
   // One page becomes two, side by side, with the gap at the middle.
   await page.viewport(...open);
-  await expect.element(view.getByText("Das Halbjahr")).toBeVisible();
-  await kept();
-  assert.strictEqual(boxes().list.width, 426);
-  assert.strictEqual(boxes().opened.left, 426);
+  await expect.element(opened).toBeVisible();
+  assert.strictEqual(box().width, 426);
+  assert.strictEqual(place(), 900);
 
   // Side by side becomes one above the other.
   await page.viewport(...upright);
-  await expect.poll(() => boxes().list.width).toBe(669);
-  await kept();
-  assert.strictEqual(boxes().opened.top, boxes().list.bottom);
+  await expect.poll(() => box().width).toBe(669);
+  assert.strictEqual(box().height, 475.5);
+  assert.strictEqual(place(), 900);
 
-  // Two become one: the page touched last.
-  await view.getByText("Das Halbjahr").click();
+  // Two become one: the page touched last, from its top.
+  // Not a click: this window is taller than the test's, whose browser scales it and would miss.
+  opened.element().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   await page.viewport(...folded);
-  await expect.element(view.getByText("Die Liste")).not.toBeInTheDocument();
-  await expect.element(view.getByText("Das Halbjahr")).toBeVisible();
-  await kept();
+  await expect.element(view.getByTestId("liste")).not.toBeInTheDocument();
+  await expect.element(opened).toBeVisible();
+  await expect.poll(place).toBe(0);
+
+  // Unfolded again, the list stands where it was left, with its text.
+  await page.viewport(...open);
+  await expect.element(view.getByTestId("liste")).toBeInTheDocument();
+  await expect.poll(place).toBe(900);
+  await expect.element(note).toHaveValue("Seite 42");
 });

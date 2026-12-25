@@ -31,7 +31,9 @@ export interface PaperworkProps {
   readonly onClosed: (paper: string) => void;
   /** The absences on the day the calendar beside has chosen. `undefined` where there is none. */
   readonly marked?: ReadonlySet<string> | undefined;
-  /** A slip got its mark from the calendar, and may lie out of view. */
+  /** What chose the marked day in the calendar, a new object each time. `undefined` while nothing did. */
+  readonly asked?: object | undefined;
+  /** The first marked slip, which may lie out of view, for each `asked`. */
   readonly onMarked?: ((slip: ComponentRef<typeof View>) => void) | undefined;
   /** `AbsenceSlipProps.inLine` */
   readonly inLine?: boolean | undefined;
@@ -58,12 +60,15 @@ export function Paperwork({
   onStamp,
   onClosed,
   marked,
+  asked,
   onMarked,
   inLine,
 }: PaperworkProps) {
   const { burst, layer } = useConfetti();
   const joined = useJoined([...exams.map(examKey), ...slips.map(({ id }) => id)]);
   const desk = useRefocus();
+  // Two absences can share a day.
+  const first = slips.find(({ id }) => marked?.has(id))?.id;
 
   const land = (from: Landed) => {
     onStamp();
@@ -94,7 +99,7 @@ export function Paperwork({
         <Lying
           key={slip.id}
           {...lying(slip.id, slip.excused, rest.slip)}
-          marked={marked?.has(slip.id)}
+          asked={slip.id === first ? asked : undefined}
           onMarked={onMarked}
         >
           <AbsenceSlip
@@ -121,7 +126,7 @@ function Lying({
   rests,
   onFocusLost,
   onClosed,
-  marked = false,
+  asked,
   onMarked,
   children,
 }: {
@@ -132,12 +137,12 @@ function Lying({
   /** It closes with the keyboard's focus in it. */
   readonly onFocusLost: () => void;
   readonly onClosed: () => void;
-  readonly marked?: boolean | undefined;
+  readonly asked?: PaperworkProps["asked"];
   readonly onMarked?: PaperworkProps["onMarked"];
   readonly children: ReactNode;
 }) {
   const focused = useRef(false);
-  const paper = useMarked(marked, onMarked);
+  const paper = useAsked(asked, onMarked);
 
   // Not `Fold`'s own `closesAfter`, which clips at once, and so the stamp as it falls.
   const rested = useRested(done, rests, {
@@ -165,20 +170,17 @@ function Lying({
   );
 }
 
-/** The ref of a paper that says when it gets its mark. */
-export function useMarked(marked: boolean, onMarked: PaperworkProps["onMarked"]) {
+/** The ref of a paper that is to come into view, once for each thing that `asked` for it. */
+export function useAsked(asked: PaperworkProps["asked"], onMarked: PaperworkProps["onMarked"]) {
   const paper = useRef<ComponentRef<typeof View>>(null);
 
   const tell = useStableCallback(() => {
     if (paper.current !== null) onMarked?.(paper.current);
   });
 
-  // The calendar starts with a day marked, and tells once the student has touched one.
-  const tells = marked && onMarked !== undefined;
-
   useEffect(() => {
-    if (tells) tell();
-  }, [tells, tell]);
+    if (asked !== undefined) tell();
+  }, [asked, tell]);
 
   return paper;
 }

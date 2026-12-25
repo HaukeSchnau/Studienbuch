@@ -30,7 +30,10 @@ export interface Board {
   readonly done: ReadonlyArray<Done>;
 }
 
-export interface AbsenceBoardProps extends Pick<PaperworkProps, "marked" | "onMarked" | "inLine"> {
+export interface AbsenceBoardProps extends Pick<
+  PaperworkProps,
+  "marked" | "asked" | "onMarked" | "inLine"
+> {
   readonly board: Board;
   readonly today: CivilTime.PlainDate;
   /** No other page covers the board, so a stamp may land (`useStamped`). */
@@ -60,6 +63,7 @@ export function AbsenceBoard({
   onSign,
   onSettle,
   marked,
+  asked,
   onMarked,
   inLine,
 }: AbsenceBoardProps) {
@@ -80,6 +84,7 @@ export function AbsenceBoard({
         onStamp={onStamp}
         onClosed={release}
         marked={marked}
+        asked={asked}
         onMarked={onMarked}
         inLine={inLine}
       />

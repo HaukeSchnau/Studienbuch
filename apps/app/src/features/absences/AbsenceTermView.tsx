@@ -33,7 +33,12 @@ export function useTermDays({
   readonly plan: Option.Option<Timetable.Plan<Timetable.Timed>>;
 }) {
   const [picked, setPicked] = useState<
-    { readonly term: string; readonly day: CivilTime.PlainDate } | undefined
+    | {
+        readonly term: string;
+        readonly day: CivilTime.PlainDate;
+        readonly by: "calendar" | "slip";
+      }
+    | undefined
   >(undefined);
 
   const haptic = useHaptics();
@@ -65,11 +70,20 @@ export function useTermDays({
     tapped: tapped !== undefined,
     /** The absences on the chosen day, whose slips are marked beside the calendar. */
     marked: new Set(on?.missed?.absences.map(({ absence }) => absence)),
-    choose: (day: CivilTime.PlainDate, of = shown?.id) => {
+    /** Each choice in the calendar is a new one, also of the same day: it brings the day's slip into view. */
+    asked: tapped !== undefined && picked?.by === "calendar" ? picked : undefined,
+    choose: (day: CivilTime.PlainDate) => {
       haptic("tick");
 
-      if (of !== undefined) setPicked({ term: of, day });
+      if (shown !== undefined) setPicked({ term: shown.id, day, by: "calendar" });
     },
+    /** By its slip, which may lie in another term than the shown one. */
+    mark: (day: CivilTime.PlainDate, term: string) => {
+      haptic("tick");
+      setPicked({ term, day, by: "slip" });
+    },
+    /** Back to the day the calendar starts with. */
+    forget: () => setPicked(undefined),
   };
 }
 
@@ -79,10 +93,17 @@ export interface AbsenceTermViewProps {
   readonly days: ReturnType<typeof useTermDays>;
   /** Alone under the switch, or as a page of its own beside or below "Offen". */
   readonly arrangement: Pages.Arrangement;
+  readonly onChoose: (day: CivilTime.PlainDate) => void;
 }
 
 /** "Halbjahr": one term's absences as numbers and one square per school day. */
-export function AbsenceTermView({ books, term, days, arrangement }: AbsenceTermViewProps) {
+export function AbsenceTermView({
+  books,
+  term,
+  days,
+  arrangement,
+  onChoose,
+}: AbsenceTermViewProps) {
   const router = useRouter();
   const { days: missed, lessons, open } = term.counted;
 
@@ -115,7 +136,7 @@ export function AbsenceTermView({ books, term, days, arrangement }: AbsenceTermV
         weeks={days.weeks}
         chosen={days.chosen}
         tapped={days.tapped}
-        onChoose={(day) => days.choose(day)}
+        onChoose={onChoose}
         onOpen={(id) => router.push(AbsencesRoutes.signatures(id))}
         grows={arrangement !== "One"}
         aside={below ? top : undefined}
