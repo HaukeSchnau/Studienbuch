@@ -254,9 +254,16 @@ export function useHeroCover(statusBar: number) {
   };
 }
 
-// iOS insets the scroll view below the status bar itself.
-const heroTop = (statusBar: number, space: number) =>
+/** The space above a screen's title. iOS insets the scroll view below the status bar itself. */
+export const heroTop = (statusBar: number, space: number) =>
   Platform.select({ android: statusBar + space, default: space });
+
+/**
+ * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its
+ * tab bar over the screen, and counts it into the safe area's `inset`.
+ */
+export const floatingBottom = (inset: number) =>
+  Platform.select({ ios: inset + Tokens.space.md, default: Tokens.space.lg });
 
 /** The dates' line beside the two arrows, which end at the week's grid. */
 const datesRoom = (width: number) =>

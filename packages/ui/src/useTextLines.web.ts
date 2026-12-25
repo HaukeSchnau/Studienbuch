@@ -2,18 +2,18 @@
 import { useRef, useState, type ComponentRef } from "react";
 import type { View } from "react-native";
 
-import type { LastLine, Line } from "./useLastLine.ts";
+import type { Line, TextLines } from "./useTextLines.ts";
 
 /**
- * useLastLine.ts on the web, where text reports no lines: the DOM gives the boxes of the lines of
+ * useTextLines.ts on the web, where text reports no lines: the DOM gives the boxes of the lines of
  * the text inside the view, measured again whenever the view's size changes.
  */
-export function useLastLine(): LastLine {
-  const [line, setLine] = useState<Line | undefined>(undefined);
+export function useTextLines(): TextLines {
+  const [lines, setLines] = useState<ReadonlyArray<Line> | undefined>(undefined);
   const node = useRef<unknown>(null);
 
   return {
-    line,
+    lines,
     container: {
       ref: (view: ComponentRef<typeof View> | null) => {
         node.current = view;
@@ -32,18 +32,21 @@ export function useLastLine(): LastLine {
 
         range.selectNodeContents(text);
 
-        const lines = range.getClientRects();
-        const last = lines[lines.length - 1];
         const box = element.getBoundingClientRect();
 
-        if (last !== undefined) {
-          setLine({
-            x: last.left - box.left,
-            y: last.top - box.top,
-            width: last.width,
-            height: last.height,
-          });
-        }
+        const boxes = Array.from(range.getClientRects());
+
+        setLines(
+          boxes
+            // The space a line breaks at has a box of its own behind the words.
+            .filter(({ top }, index) => boxes.findIndex((each) => each.top === top) === index)
+            .map(({ left, top, width, height }) => ({
+              x: left - box.left,
+              y: top - box.top,
+              width,
+              height,
+            })),
+        );
       },
     },
     text: {},

@@ -1,12 +1,10 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
-import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
 import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
-import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -15,9 +13,9 @@ import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
+import { HomeworkOverview } from "../homework/HomeworkOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
-import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
-import { HomeworkState } from "../homework/HomeworkState.ts";
+import { HomeworkUndo } from "../homework/HomeworkUndo.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
@@ -55,23 +53,13 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const wide = useWidePage() && !listed;
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
-  const toggle = useAtomSet(HomeworkState.setDone(accountId));
-
-  // One identity, so a card renders again only when its homework changed.
-  const setDone = useStableCallback((id: string, done: boolean) => {
-    if (Option.isNone(overview)) return;
-
-    const { panel, today } = overview.value;
-
-    Option.map(panel, ({ notebook }) => toggle({ notebook, id, doneOn: done ? today : undefined }));
-  });
 
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, locked, readable, offline, reading, panel, ending } = overview.value;
+  const { name, today, readable, offline, reading, ending } = overview.value;
 
   const notice = Option.map(ending, (end) => ({
     text: endingText(end),
@@ -93,18 +81,10 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
         }
         footer={{
-          color: color.panelFold,
+          color: color.panel,
           children: (
             <Arrive delay={220} style={styles.grow}>
-              <HomeworkPanel
-                items={Option.getOrUndefined(panel)?.items}
-                locked={locked}
-                onToggle={setDone}
-                onOpen={(id) => router.push(HomeworkRoutes.detail(id))}
-                onAll={() => router.push(HomeworkRoutes.list)}
-                onAdd={readable ? () => router.push(HomeworkRoutes.add) : undefined}
-                style={styles.grow}
-              />
+              <HomeworkOverview accountId={accountId} style={styles.grow} />
             </Arrive>
           ),
         }}
@@ -125,6 +105,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           <AbsenceOverview accountId={accountId} />
         </Arrive>
       </HeroScreen>
+      <HomeworkUndo accountId={accountId} />
     </Banner>
   );
 }

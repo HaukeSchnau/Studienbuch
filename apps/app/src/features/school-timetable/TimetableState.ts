@@ -27,8 +27,8 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 
-// The school's timetable as the device holds it, for the Übersicht's card, Meine Woche and the
-// lesson sheet: the student's lessons from a date on with their courses and exams, and the school's
+// The school's timetable as the device holds it, for the Übersicht's card, Meine Woche, the lesson
+// sheet, homework and Fehlzeiten: the student's lessons from a date on with their courses and exams, and the school's
 // teachers, rooms, closures, week labels and Stand. Today and now at the school come from
 // `DeviceStatus.now`.
 
@@ -181,6 +181,16 @@ export const reading = Atom.family(
   ({ accountId, from }: { readonly accountId: string; readonly from: string }) =>
     SyncQuery.family(runtime(accountId), query)(from),
 );
+
+/**
+ * The account's timetable from the Monday of `today`'s week on: one read for the Übersicht, whose free
+ * periods need the whole week, and for homework.
+ */
+export const thisWeek = (accountId: string, today: CivilTime.PlainDate) =>
+  reading({
+    accountId,
+    from: CivilTime.format(CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today))),
+  });
 
 /** One lesson the device holds, with the timetable from its day on. */
 export interface Held {

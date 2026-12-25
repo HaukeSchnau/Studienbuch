@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import type { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { CourseHistoryState } from "./CourseHistoryState.ts";
 
@@ -80,11 +81,7 @@ it.effect("writes each Kurswahl's copy once, and a refused copy not again", () =
     registry.mount(runtime);
 
     const onEngine = <A, E>(
-      effect: Effect.Effect<
-        A,
-        E,
-        SyncClient.Service | SqlClient.SqlClient | AccountEngine.EngineScope
-      >,
+      effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient | EngineScope.Service>,
     ) => AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
 
     yield* onEngine(seed);

@@ -28,11 +28,23 @@
       "default": "./src/Fall.web.tsx"
     },
     "./Field": "./src/Field.tsx",
+    "./Fold": {
+      "react-native": "./src/Fold.tsx",
+      "default": "./src/Fold.web.tsx"
+    },
     "./Glide": {
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
     },
+    "./HeadingPress": {
+      "react-native": "./src/HeadingPress.tsx",
+      "default": "./src/HeadingPress.web.tsx"
+    },
     "./Hero": "./src/Hero.tsx",
+    "./Hop": {
+      "react-native": "./src/Hop.tsx",
+      "default": "./src/Hop.web.tsx"
+    },
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
@@ -41,7 +53,6 @@
       "react-native": "./src/Pager.tsx",
       "default": "./src/Pager.web.tsx"
     },
-    "./PanelWave": "./src/PanelWave.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
     "./Press": {
@@ -50,15 +61,28 @@
     },
     "./RevisionCard": "./src/RevisionCard.tsx",
     "./Segments": "./src/Segments.tsx",
+    "./Shake": {
+      "react-native": "./src/Shake.tsx",
+      "default": "./src/Shake.web.tsx"
+    },
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
+    "./StandOut": {
+      "react-native": "./src/StandOut.tsx",
+      "default": "./src/StandOut.web.tsx"
+    },
     "./Sticker": "./src/Sticker.ts",
     "./Stretch": {
       "react-native": "./src/Stretch.tsx",
       "default": "./src/Stretch.web.tsx"
     },
+    "./StruckText": "./src/StruckText.tsx",
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
+    "./SwipeRow": {
+      "react-native": "./src/SwipeRow.tsx",
+      "default": "./src/SwipeRow.web.tsx"
+    },
     "./Text": "./src/Text.tsx",
     "./TextWidth": "./src/TextWidth.ts",
     "./Theme": "./src/Theme.ts",
@@ -70,6 +94,10 @@
       "default": "./src/Trail.web.tsx"
     },
     "./useAnnounce": "./src/useAnnounce.ts",
+    "./useChanged": "./src/useChanged.ts",
+    "./useConfetti": "./src/useConfetti.tsx",
+    "./useArrived": "./src/useArrived.web.ts",
+    "./useDrag": "./src/useDrag.web.ts",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
@@ -97,9 +125,11 @@
       "react-native": "./src/useRefocus.ts",
       "default": "./src/useRefocus.web.ts"
     },
+    "./useRowsInSteps": "./src/useRowsInSteps.ts",
     "./useSpring": "./src/useSpring.ts",
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./WritingField": "./src/WritingField.tsx",
     "./memo-by-value": "./src/memo-by-value.ts",
     "./Veil": "./src/Veil.tsx",
     "./wave": "./src/wave.ts",

@@ -27,10 +27,16 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       ) : (
         <Stack.Screen name="index" options={{ title: "Übersicht", headerShown: false }} />
       )}
-      {/* Homework's pages draw Flutter's blue header with its own way back. */}
+      {/* Homework's pages draw their own way back. */}
       <Stack.Screen
         name="hausaufgaben/index"
-        options={{ title: "Hausaufgaben", headerShown: false }}
+        options={{
+          title: "Hausaufgaben",
+          headerShown: false,
+          // From iOS 26 on, a swipe back starts anywhere on a page. Here a row takes it, so the way
+          // back starts at the left edge alone.
+          fullScreenGestureEnabled: false,
+        }}
       />
       <Stack.Screen
         name="hausaufgaben/[id]/index"
@@ -45,8 +51,11 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         options={{ title: "Unterschriften", ...StackOptions.overHero }}
       />
       <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
-      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen")} />
-      <Stack.Screen name="hausaufgaben/[id]/bearbeiten" options={sheet("Hausaufgabe bearbeiten")} />
+      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen", true)} />
+      <Stack.Screen
+        name="hausaufgaben/[id]/bearbeiten"
+        options={sheet("Hausaufgabe bearbeiten", true)}
+      />
       <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
     </AppStack>
   );
