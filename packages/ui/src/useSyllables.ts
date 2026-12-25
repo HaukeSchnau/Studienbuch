@@ -1,5 +1,6 @@
 import * as Predicate from "effect/Predicate";
-import { Platform, type TextProps } from "react-native";
+import { use } from "react";
+import { Platform, type TextProps, unstable_TextAncestorContext } from "react-native";
 
 import { Syllables } from "./Syllables.ts";
 import { useLargeFont } from "./useLargeText.ts";
@@ -7,9 +8,9 @@ import { useLargeFont } from "./useLargeText.ts";
 const isWords = Predicate.or(Predicate.isString, Predicate.isNumber);
 
 /**
- * The props that let long words break at their syllables at large text on iOS, where React Native
- * offers no hyphenation and a word wider than its line breaks at any letter. Text to select stays as
- * written, because a copy would carry the soft hyphens along.
+ * Lets long words break at their syllables at large text on iOS, where React Native would break them at
+ * any letter. Text to select stays as written, because a copy would carry the soft hyphens along, and
+ * so does text inside another one, whose label VoiceOver never reads.
  */
 export function useSyllables({
   children,
@@ -17,8 +18,9 @@ export function useSyllables({
   accessibilityLabel,
 }: TextProps): Pick<TextProps, "children" | "accessibilityLabel"> {
   const large = useLargeFont();
+  const inside = use(unstable_TextAncestorContext);
 
-  if (Platform.OS !== "ios" || !large || selectable === true) return {};
+  if (Platform.OS !== "ios" || !large || inside || selectable === true) return {};
 
   const parts = [children].flat();
 

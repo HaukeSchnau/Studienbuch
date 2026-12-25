@@ -19,7 +19,7 @@ export interface Frame {
 }
 
 export interface Fitted {
-  /** The heading, with soft hyphens only in a word that is too long at the smallest size. */
+  /** The heading, with soft hyphens only in a word that is too long at the smallest size, never in a code. */
   readonly text: string;
   readonly hyphenated: boolean;
   /** `undefined` where the heading fits as large as the reader wants it. */
@@ -58,17 +58,19 @@ export const fit = (
   const widest = Math.max(...wordsOf(text).map((word) => TextWidth.width(word, weight)));
   // Whole points, because Android rounds a font's size up to the next pixel.
   const points = Math.min(wanted, Math.max(smallest, Math.floor(room / widest)));
-  const hyphenated = widest * points > room;
 
-  return {
-    text: hyphenated
+  const broken =
+    widest * points > room
       ? written.replace(/[^ \n-]+/gu, (word) => {
           const plain = Syllables.whole(word);
 
           return TextWidth.width(plain, weight) * points <= room ? plain : Syllables.ofWord(word);
         })
-      : text,
-    hyphenated,
+      : text;
+
+  return {
+    text: broken,
+    hyphenated: broken.includes(Syllables.softHyphen),
     size: points < wanted ? { points, line: (line * points) / size } : undefined,
   };
 };

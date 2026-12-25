@@ -1,6 +1,9 @@
 /** Where a German word may break, for text that no platform hyphenates by itself. */
 export * as Syllables from "./Syllables.ts";
 
+import * as Predicate from "effect/Predicate";
+import type { ReactNode } from "react";
+
 /** Drawn as a hyphen where a line ends at it, and not at all elsewhere. */
 export const softHyphen = "\u00AD";
 
@@ -11,7 +14,7 @@ export const whole = (text: string) => text.replaceAll(softHyphen, "");
 const vowel = "[aeiouyà-æè-ïò-öø-ýąęěőůűıаеёиоуыэюяіїє]";
 
 /** Consonants that begin a syllable together: "Be-schreibung", and behind another one "Wiesen-grund". */
-const together = `sch[lr]|(?<!${vowel})(?:pf[lr]|[bdfgpt]r|[bfgp]l|(?<!c)k[lr])`;
+const together = `sch[lmnrw]|(?<!${vowel})(?:pf[lr]|[bdfgpt]r|[bfgp]l|(?<!c)k[lr])`;
 
 /** Between a vowel and the last consonant before the next one, as German breaks: "Wirt-schaft". */
 const syllable = new RegExp(
@@ -19,8 +22,9 @@ const syllable = new RegExp(
   "giu",
 );
 
-/** The one word joined at a vowel that students read every day, which would be "Hau-saufgaben". */
-const homework = /haus(?=auf)/giu;
+/** Joints the letters don't show: "Ein-stellung" beside "Diens-tag", and "Haus-aufgaben". */
+const joint =
+  /(?<=^\P{L}*(?:ab|an|auf|aus|be|bildschirm|durch|ein|ent|er|frei|ge|her|hin|mit|um|unter|ver|vor|wiederher|zu|über))(?=s[pt])|(?<=haus)(?=auf)/giu;
 
 /** An address, a link or a code, which a hyphen would change. */
 const literal = /[@/_\d]|\.\p{L}/u;
@@ -29,7 +33,11 @@ const literal = /[@/_\d]|\.\p{L}/u;
 export const ofWord = (word: string) =>
   word.includes(softHyphen) || literal.test(word)
     ? word
-    : word.replace(homework, `$&${softHyphen}`).replace(syllable, `$1${softHyphen}$2`);
+    : word.replace(joint, softHyphen).replace(syllable, `$1${softHyphen}$2`);
 
 /** A text whose long words may break at their syllables. Shorter ones fit every line. */
 export const ofText = (text: string) => text.replace(/\S*\p{L}{8}\S*/gu, ofWord);
+
+/** Whether words show an email address, which someone may copy by eye, so no hyphen may join it. */
+export const haveAddress = (children: ReactNode) =>
+  [children].flat().some((part) => Predicate.isString(part) && part.includes("@"));

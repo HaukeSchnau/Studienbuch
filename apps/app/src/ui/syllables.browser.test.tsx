@@ -33,7 +33,7 @@ const lines = (element: Element) => {
   return [...parts.values()];
 };
 
-it("a long word breaks at a syllable in a narrow window, and a code keeps its letters", async () => {
+it("a long word breaks at a syllable in a narrow window, and a code or address keeps its letters", async () => {
   // Expo's page says so in the app (public/index.html), the test's page doesn't.
   document.documentElement.lang = "de";
   await page.viewport(Tokens.layout.reflowWidth - 1, 700);
@@ -46,10 +46,12 @@ it("a long word breaks at a syllable in a narrow window, and a code keeps its le
         <Text testID="code" android_hyphenationFrequency="none">
           Angemeldet
         </Text>
+        <Text testID="address">magdalena@beispielschule.example</Text>
       </View>
     </>,
   );
 
   await expect.poll(() => lines(view.getByTestId("word").element())).toEqual(["Ange", "meldet"]);
   expect(lines(view.getByTestId("code").element())).not.toEqual(["Ange", "meldet"]);
+  expect(getComputedStyle(view.getByTestId("address").element()).hyphens).toBe("manual");
 });

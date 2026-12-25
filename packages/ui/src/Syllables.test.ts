@@ -11,6 +11,10 @@ describe("Syllables", () => {
     { name: "a word before pl", text: "Vertretungsplan", broken: "Ver|tre|tungs|plan" },
     { name: "a word behind ck", text: "Entwicklung", broken: "Ent|wick|lung" },
     { name: "a word with a hyphen", text: "Mathematik-Heft", broken: "Ma|the|ma|tik-Heft" },
+    { name: "a word before schn", text: "Durchschnitt", broken: "Durch|schnitt" },
+    { name: "a prefix before st", text: "Einstellungen", broken: "Ein|stel|lun|gen" },
+    { name: "a prefix before sp", text: "Bildschirmsperre", broken: "Bild|schirm|sper|re" },
+    { name: "st without a prefix", text: "Dienstagabend", broken: "Diens|ta|ga|bend" },
     { name: "homework", text: "Hausaufgaben", broken: "Haus|auf|ga|ben" },
     { name: "a long word", text: "Angemeldet am 3.12.", broken: "An|ge|mel|det am 3.12." },
     { name: "words in quotes, before a stop", text: "„Mathematik“.", broken: "„Ma|the|ma|tik“." },
@@ -32,5 +36,17 @@ describe("Syllables", () => {
     { name: "a code", text: "Konto demolena-abcdefghij_klmnopqr" },
   ])("leaves $name as written", ({ text }) => {
     expect(Syllables.ofText(text)).toBe(text);
+  });
+
+  it.each([
+    { name: "an address alone", words: "lena@beispielschule.example", has: true },
+    {
+      name: "an address in a sentence",
+      words: ["Mail an ", "lena@schule.example", "."],
+      has: true,
+    },
+    { name: "no address", words: ["Noch ", 3, " Tage"], has: false },
+  ])("tells $name", ({ words, has }) => {
+    expect(Syllables.haveAddress(words)).toBe(has);
   });
 });

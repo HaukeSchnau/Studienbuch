@@ -773,6 +773,7 @@ summary,
   .public-page::after,
   .blob,
   .site-header,
+  .motion-switch,
   .site-footer nav[aria-label="Fußzeile"] {
     display: none !important;
   }

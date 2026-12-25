@@ -6,6 +6,7 @@ import {
   type TextProps as NativeTextProps,
 } from "react-native";
 
+import { Syllables } from "./Syllables.ts";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 import { useSyllables } from "./useSyllables.ts";
@@ -39,24 +40,25 @@ export interface TextProps extends NativeTextProps {
 /**
  * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
  * style, as Android scales `sp` by itself. A long word breaks at a syllable, by the platform or by
- * useSyllables; `android_hyphenationFrequency="none"` rules that out everywhere, as for a code.
+ * useSyllables. An address never does, nor a code with `android_hyphenationFrequency="none"`.
  */
 export function Text({
   variant = "body",
   weight,
   style,
-  android_hyphenationFrequency = "normal",
+  android_hyphenationFrequency: wanted,
   ...props
 }: TextProps) {
   const { color } = Theme.useTheme();
   const syllables = useSyllables(props);
-  const breaks = android_hyphenationFrequency !== "none";
+  const frequency = wanted ?? (Syllables.haveAddress(props.children) ? "none" : "normal");
+  const breaks = frequency !== "none";
   const token: (typeof Tokens.type)[Variant] = Tokens.type[variant];
 
   return (
     <NativeText
       dynamicTypeRamp={token.ios}
-      android_hyphenationFrequency={android_hyphenationFrequency}
+      android_hyphenationFrequency={frequency}
       maxFontSizeMultiplier={"maxScale" in token ? token.maxScale : undefined}
       style={[
         styles[variant],
