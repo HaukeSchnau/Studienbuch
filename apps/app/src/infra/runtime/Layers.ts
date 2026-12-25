@@ -5,7 +5,7 @@ import * as Socket from "effect/socket/Socket";
 import { ApiProtocol } from "../api/ApiProtocol.ts";
 import { ServerOrigin } from "../api/ServerOrigin.ts";
 import { Device } from "../device/Device.ts";
-import { clearUrlCache } from "../device/files.ts";
+import { clearPrintCopies, clearUrlCache } from "../device/files.ts";
 import { VirtualDevice } from "../device/VirtualDevice.ts";
 import { DeviceSessions } from "../keychain/DeviceSessions.ts";
 import { Keychain } from "../keychain/Keychain.ts";
@@ -27,10 +27,17 @@ const remove = (accountId: string) =>
   Effect.andThen(AccountDatabase.remove(accountId), clearUrlCache);
 
 // Before anyone signs in: finish the sign-outs an earlier run left, drop a sign-up's card an older
-// build staged, delete what M0 builds kept, and empty the URL cache. Every screen shares the
-// device's one build, so a step that fails leaves its work to a later start instead of failing it.
+// build staged, delete what M0 builds kept and the PDFs a print sheet left, and empty the URL cache.
+// Every screen shares the device's one build, so a step that fails leaves its work to a later start
+// instead of failing it.
 const start = Effect.all(
-  [Forgetting.resume(remove), DeviceSessions.tidy, removeLeftovers, clearUrlCache],
+  [
+    Forgetting.resume(remove),
+    DeviceSessions.tidy,
+    removeLeftovers,
+    clearPrintCopies,
+    clearUrlCache,
+  ],
   { concurrency: 1 },
 );
 
