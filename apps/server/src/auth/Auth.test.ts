@@ -610,6 +610,30 @@ const holdsKey = Effect.fnUntraced(function* (email: string) {
   return account;
 });
 
+/** The SHA-256 of each of the account's session tokens, as a renewal keeps those that ended. */
+const sessionHashes = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly hash: string }>`
+    select encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
+    where "userId" = ${account} order by hash
+  `;
+
+  return rows.map(({ hash }) => hash);
+});
+
+/** The ended sessions the account's renewal due ends again after a restore of the server. */
+const endedByRenewal = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly hash: string }>`
+    select unnest(ended_sessions) as hash from key_renewal where account_id = ${account}
+    order by hash
+  `;
+
+  return rows.map(({ hash }) => hash);
+});
+
 /** Signs up without an address with the card `fill` makes, as a device without passkeys does. */
 const cardSignUp = Effect.fnUntraced(function* (fill: number) {
   const code = yield* freshCode;
@@ -1552,6 +1576,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           const other = yield* resolver.resolve(bearer(second.token ?? ""));
           const account = yield* holdsKey("lena.password@example.org");
+          const before = yield* sessionHashes(account);
+          const newEmail = "lena.password.new@example.org";
+          assert.strictEqual((yield* requestAddress(first, newEmail)).status, 200);
           const revoked = yield* revocations(2);
 
           const changed = yield* call("POST", "/change-password", {
@@ -1562,6 +1589,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.strictEqual(changed.status, 200);
           // Whoever held the old password may hold the notebook's key on a device it ended.
           assert.isTrue(yield* KeyStore.renewalDue(account));
+          assert.deepStrictEqual(yield* endedByRenewal(account), before);
+          // A change of address asked for before it ended with it.
+          assert.strictEqual((yield* confirmAddress(changed.token ?? "", newEmail)).status, 400);
           assert.includeMembers(
             [...(yield* Fiber.join(revoked))],
             Option.toArray(Option.map(other, (found) => found.sessionId)),
@@ -1587,6 +1617,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             ];
 
             const account = yield* holdsKey(email);
+            const before = yield* sessionHashes(account);
+            const newEmail = "lena.forgot.new@example.org";
+            assert.strictEqual((yield* requestAddress(first, newEmail)).status, 200);
             const revoked = yield* revocations(2);
 
             const requested = yield* call("POST", "/email-otp/request-password-reset", {
@@ -1618,6 +1651,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             ];
 
             assert.deepStrictEqual([old.status, renewed.status], [401, 200]);
+            assert.deepStrictEqual(yield* endedByRenewal(account), before);
+            // A change of address asked for before the reset ended with it.
+            assert.strictEqual((yield* confirmAddress(renewed.token ?? "", newEmail)).status, 400);
           }),
       );
 
