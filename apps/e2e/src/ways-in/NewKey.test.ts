@@ -11,9 +11,11 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
 
@@ -23,6 +25,13 @@ const prf = (fill: number) => Redacted.make(new Uint8Array(32).fill(fill));
 const outputs = { own: prf(7), second: prf(8) };
 
 type Passkey = keyof typeof outputs;
+
+/** "Mit Passkey" on a device that is signed in already, and why it opened nothing. */
+const use = (account: string, which: Passkey) =>
+  NotebookKeys.usePasskey(`${account}-cred-${which}`, Option.some(outputs[which])).pipe(
+    Effect.as<NotebookKeys.Reason | "opened">("opened"),
+    Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
+  );
 
 /**
  * The `count`th device of `account`, online, which signs in now with the password. `passkey` is
@@ -45,14 +54,7 @@ const signedIn = Effect.fnUntraced(function* (
     const session = yield* KeyStoreTesting.signsIn(account, `${count}-${which}`, "passkey");
     yield* device.confirm(session);
 
-    return yield* NotebookKeys.usePasskey(
-      `${account}-cred-${which}`,
-      Option.some(outputs[which]),
-    ).pipe(
-      Effect.as<NotebookKeys.Reason | "opened">("opened"),
-      Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
-      device.run,
-    );
+    return yield* device.run(use(account, which));
   });
 
   return { ...device, passkey };
@@ -74,11 +76,13 @@ const onANewDevice = Effect.fnUntraced(function* (
 
 const opened = { said: "opened", homework: ["Seite 42"] };
 
+const oldPassword = "das-alte-passwort";
+
 /** A phone with homework in the notebook, whose student has `passkeys` and signs in by password. */
 const withPhone = Effect.fnUntraced(function* (account: string, passkeys: ReadonlyArray<Passkey>) {
   const sql = yield* SqlClient.SqlClient;
   const notebook = yield* AppServerTesting.student(account);
-  const hash = yield* Effect.promise(() => AuthTesting.password.hash("das-alte-passwort"));
+  const hash = yield* Effect.promise(() => AuthTesting.password.hash(oldPassword));
   yield* sql`
     insert into auth_account (id, "accountId", "providerId", "userId", password)
     values (${`${account}-password`}, ${account}, 'credential', ${account}, ${hash})
@@ -105,12 +109,37 @@ const withPhone = Effect.fnUntraced(function* (account: string, passkeys: Readon
   return { ...phone, homeworkOf };
 });
 
-const post = Effect.fnUntraced(function* (path: string, body: Readonly<Record<string, string>>) {
+/** A Notfallkarte made on `phone`, by its code. */
+const cardFrom = (phone: Effect.Success<ReturnType<typeof withPhone>>) =>
+  phone.run(
+    NotebookKeys.replaceCard.pipe(
+      Effect.andThen(NotebookKeys.pendingCard),
+      Effect.map((card) => Redacted.value(Option.getOrThrow(card).text)),
+    ),
+  );
+
+/** Removes `sessions`, or only renews the key, on a device where the notebook is open. */
+const renewing = (sessions: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const ways = yield* WaysInServer.Service;
+    const { keys } = yield* ways.list;
+
+    yield* NotebookKeys.removeRenewing(keys, new Set(), (rotation) =>
+      ways.removeRenewing({ sessions, passkeys: [], card: false }, rotation),
+    );
+  });
+
+const post = Effect.fnUntraced(function* (
+  path: string,
+  body: Readonly<Record<string, string>>,
+  token = "",
+) {
   const request = HttpClientRequest.post(`${Accounts.path}${path}`).pipe(
+    HttpClientRequest.bearerToken(token),
     HttpClientRequest.bodyJsonUnsafe(body),
   );
 
-  return (yield* (yield* HttpClient.HttpClient).execute(request)).status;
+  return yield* (yield* HttpClient.HttpClient).execute(request);
 });
 
 /** "Passwort vergessen?" with the code from the mail, which signs out every device. */
@@ -125,7 +154,21 @@ const resetPassword = Effect.fnUntraced(function* (account: string) {
 
   const otp = /\b\d{6}\b/u.exec(text)?.[0] ?? "no code";
   const password = "ein-neues-passwort";
-  expect(yield* post("/email-otp/reset-password", { email, otp, password })).toBe(200);
+  const { status } = yield* post("/email-otp/reset-password", { email, otp, password });
+  expect(status).toBe(200);
+});
+
+const ChangedPassword = Schema.Struct({ token: Schema.String });
+
+/** Changes the password from `session`, which signs out every device, and answers the new token. */
+const changePassword = Effect.fnUntraced(function* (session: string) {
+  const answer = yield* post(
+    "/change-password",
+    { currentPassword: oldPassword, newPassword: "ein-neues-passwort" },
+    yield* AppServerTesting.tokenOf(session),
+  );
+
+  return (yield* HttpClientResponse.schemaBodyJson(ChangedPassword)(answer)).token;
 });
 
 describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key", () => {
@@ -136,12 +179,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
         const laptop = yield* signedIn("cid", 0);
         yield* phone.confirm(yield* KeyStoreTesting.signsIn("cid", "phone"));
 
-        const code = yield* phone.run(
-          NotebookKeys.replaceCard.pipe(
-            Effect.andThen(NotebookKeys.pendingCard),
-            Effect.map((card) => Redacted.value(Option.getOrThrow(card).text)),
-          ),
-        );
+        const code = yield* cardFrom(phone);
 
         yield* laptop.run(
           Effect.flatMap(WaysInServer.Service, (ways) =>
@@ -168,6 +206,68 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
           own: 1,
         });
       }),
+    );
+
+    // The session a password change begins is a moment older than the renewal the change makes due.
+    // Were it turned away like one from before, no device could renew for a student without a card.
+    it.effect(
+      "the device that changed the password stays the student's own and renews the key",
+      () =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone("dov", []);
+          yield* phone.confirm(yield* changePassword("dov-5"));
+          const stands = yield* phone.settled;
+          const id = "2f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+          yield* phone.write(yield* phone.homeworkOf(id, "Danach"));
+          yield* phone.settled;
+
+          const { renewal, records, wrappers } = yield* phone.run(
+            Effect.flatMap(KeyServer.Service, (server) => server.state),
+          );
+
+          expect({
+            stands,
+            renewal,
+            generations: records.length,
+            own: wrappers.map(({ own }) => own),
+            waiting: yield* phone.waiting,
+          }).toEqual({
+            stands: "current",
+            renewal: false,
+            generations: 2,
+            own: [true],
+            waiting: 0,
+          });
+        }),
+    );
+
+    it.effect(
+      "the Notfallkarte opens the new key on a third device, without waiting for anything",
+      () =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone("eda", ["own"]);
+          const code = yield* cardFrom(phone);
+          yield* phone.run(NotebookKeys.cardSaved);
+          yield* resetPassword("eda");
+          const computer = yield* signedIn("eda", 0);
+          yield* computer.run(NotebookKeys.unlockWithCode(code));
+          yield* computer.settled;
+          const third = yield* signedIn("eda", 1);
+          yield* third.run(NotebookKeys.unlockWithCode(code));
+          yield* third.settled;
+
+          const { renewal, records } = yield* third.run(
+            Effect.flatMap(KeyServer.Service, (server) => server.state),
+          );
+
+          expect({ homework: yield* third.homework, renewal, generations: records.length }).toEqual(
+            {
+              homework: ["Seite 42"],
+              renewal: false,
+              generations: 2,
+            },
+          );
+        }),
     );
 
     it.effect(
@@ -245,6 +345,62 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
           used: opened,
         });
       }),
+    );
+
+    it.effect.each([
+      { by: "the phone", account: "kai" },
+      { by: "the locked device", account: "lea" },
+    ] as const)(
+      "a device that is signed in but locked stays locked after a renewal: a device removed by $by",
+      ({ by, account }) =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone(account, ["second", "own"]);
+          yield* phone.run(renewing([]));
+          const tablet = yield* signedIn(account, 0);
+          const before = yield* tablet.passkey("second");
+          yield* tablet.settled;
+          const lost = yield* KeyStoreTesting.signsIn(account, "lost");
+
+          if (by === "the phone") {
+            yield* phone.run(renewing([lost]));
+          } else {
+            yield* tablet.run(
+              Effect.flatMap(WaysInServer.Service, (ways) =>
+                ways.remove({ sessions: [lost], passkeys: [], card: false }),
+              ),
+            );
+          }
+
+          yield* phone.settled;
+          const id = "5f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+          yield* phone.write(yield* phone.homeworkOf(id, "Danach"));
+          yield* phone.settled;
+          yield* tablet.settled;
+          const after = yield* tablet.run(use(account, "second"));
+          yield* tablet.settled;
+
+          const { renewal, records, wrappers } = yield* tablet.run(
+            Effect.flatMap(KeyServer.Service, (server) => server.state),
+          );
+
+          expect({
+            before,
+            after,
+            renewal,
+            generations: records.length,
+            own: wrappers.filter(({ own }) => own).length,
+            locked: yield* tablet.homework,
+            open: (yield* phone.homework).toSorted(),
+          }).toEqual({
+            before: "passkey-no-match",
+            after: "passkey-no-match",
+            renewal: false,
+            generations: 3,
+            own: 0,
+            locked: [],
+            open: ["Danach", "Seite 42"],
+          });
+        }),
     );
   });
 });
