@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
@@ -116,11 +117,13 @@ export function HeroScreen({
   const cover = useHeroCover(insets.top);
   const scroll = useTabScroll();
   const overCanvas = !wave || cover.overCanvas;
-  const window = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const room = Frame.useFrame();
   // A banner above the tabs makes the screen lower than the window.
   const frame = useLayout();
-  // On a phone the dates stand close under the status bar, so the week gets the room.
-  const wide = window.width >= Tokens.layout.wideBreakpoint;
+  // Only Meine Woche has dates. On a phone they stand close under the status bar, so the week gets
+  // the room.
+  const wide = room.width >= Tokens.layout.wideWeek;
   const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   return (
@@ -139,7 +142,7 @@ export function HeroScreen({
         contentContainerStyle={[
           fill && Platform.OS === "ios"
             ? {
-                minHeight: (frame.layout?.height ?? window.height) - insets.top - insets.bottom,
+                minHeight: (frame.layout?.height ?? room.height) - insets.top - insets.bottom,
               }
             : styles.grow,
           { backgroundColor: color.canvas },
@@ -179,11 +182,7 @@ export function HeroScreen({
         ) : (
           <PageHeader
             title={title}
-            dates={
-              dates
-                ? { room: datesRoom(window.width), fontScale: window.fontScale, wide }
-                : undefined
-            }
+            dates={dates ? { room: datesRoom(room.width), fontScale, wide } : undefined}
             fill={fill}
             subtitle={subtitle}
             action={action}

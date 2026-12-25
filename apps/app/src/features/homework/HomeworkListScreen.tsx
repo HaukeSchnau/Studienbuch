@@ -4,6 +4,7 @@ import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
 import { HomeworkTitle } from "@stu/domain-ui/homework/HomeworkTitle";
 import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
+import { Frame } from "@stu/ui/Frame";
 import { PageBar } from "@stu/ui/PageBar";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -11,7 +12,7 @@ import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
-import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
@@ -62,7 +63,7 @@ function Page({
   const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const onFeel = useHaptics();
   const seen = useSeen();
   const evening = useAtomValue(HomeworkState.evening(accountId));

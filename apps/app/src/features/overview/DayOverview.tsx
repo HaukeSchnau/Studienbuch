@@ -3,8 +3,9 @@ import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { HolidaySky } from "@stu/domain-ui/timetable/HolidaySky";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
+import { Frame } from "@stu/ui/Frame";
+import { Pages } from "@stu/ui/Pages";
 import { PerchesContext } from "@stu/ui/usePerch";
-import { Tokens } from "@stu/ui/Tokens";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
 import { useEffect } from "react";
@@ -127,9 +128,9 @@ export function DayListOverview({ accountId }: { readonly accountId: string }) {
  * text needs more of it.
  */
 export const useWidePage = () => {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
 
-  return width >= Tokens.layout.wideBreakpoint * Math.max(1, fontScale);
+  return Pages.listsBeside(Frame.useFrame(), fontScale);
 };
 
 /** Whose day the list shows when it isn't today's: "Das steht morgen an:". */

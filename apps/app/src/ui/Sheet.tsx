@@ -6,6 +6,7 @@ import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-
 
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { SheetFrame } from "./SheetFrame.tsx";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useNaturalHeight } from "./useNaturalHeight.ts";
 import { useWhen } from "./useWhen.ts";
@@ -35,12 +36,16 @@ export interface SheetProps {
  * draws the frame and closes on a swipe down; `Sheet.web.tsx` draws its own on the web.
  */
 export function Sheet({ footer, children, ...sheet }: SheetProps) {
-  return footer === undefined ? (
-    <Full>{children}</Full>
-  ) : (
-    <Fitted footer={footer} {...sheet}>
-      {children}
-    </Fitted>
+  return (
+    <SheetFrame>
+      {footer === undefined ? (
+        <Full>{children}</Full>
+      ) : (
+        <Fitted footer={footer} {...sheet}>
+          {children}
+        </Fitted>
+      )}
+    </SheetFrame>
   );
 }
 

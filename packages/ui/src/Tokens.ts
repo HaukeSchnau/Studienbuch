@@ -365,9 +365,19 @@ export const layout = {
   sheetHead: { size: 100, left: space.lg + space.xxs, over: space.xl + space.md },
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
+  // The least page that holds two phones' pages side by side (Pages.ts). Pages ask their own frame
+  // (Frame.useFrame).
+  widePage: 642,
+  // The least page on which Meine Woche's wide grid writes "Werte und Normen" in full.
+  wideWeek: 647,
+  // The window from which the web has its rail, and sheets lie in its middle.
   wideBreakpoint: 768,
+  // A sheet in the window's middle is this wide at most.
+  dialogWidth: 560,
   // From here on the web's tabs show their names beside the icons (useArrangement).
   sidebarBreakpoint: 1100,
+  railWidth: 96,
+  sidebarWidth: 216,
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,

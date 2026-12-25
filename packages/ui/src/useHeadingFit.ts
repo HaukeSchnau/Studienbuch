@@ -1,7 +1,7 @@
 import { Platform, useWindowDimensions, type TextProps } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { HeadingFit } from "./HeadingFit.ts";
-import { ScreenWidth } from "./ScreenWidth.ts";
 import type { TextWidth } from "./TextWidth.ts";
 import { Tokens } from "./Tokens.ts";
 import { useLayout } from "./useLayout.ts";
@@ -25,14 +25,14 @@ export function useHeadingFit(
   room?: number,
 ) {
   const { fontScale } = useWindowDimensions();
-  // A page prerendered without a screen shows the usual size.
-  const screen = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  // A page prerendered without a window shows the usual size.
+  const { width } = Frame.useFrame();
   const { layout, onLayout } = useLayout();
 
   const fitted = HeadingFit.fit(text, weight, {
     size,
     line,
-    room: room ?? layout?.width ?? screen - 2 * Tokens.layout.margin,
+    room: room ?? layout?.width ?? width - 2 * Tokens.layout.margin,
     fontScale: Math.min(fontScale, maxScale),
   });
 

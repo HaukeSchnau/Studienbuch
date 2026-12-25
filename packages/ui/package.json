@@ -46,6 +46,7 @@
       "react-native": "./src/Fold.tsx",
       "default": "./src/Fold.web.tsx"
     },
+    "./Frame": "./src/Frame.ts",
     "./fonts.css": "./src/fonts.css",
     "./Glide": {
       "react-native": "./src/Glide.tsx",
@@ -74,6 +75,7 @@
       "react-native": "./src/OnPaper.tsx",
       "default": "./src/OnPaper.web.tsx"
     },
+    "./Pages": "./src/Pages.ts",
     "./Paper": "./src/Paper.tsx",
     "./Perch": "./src/Perch.tsx",
     "./Pill": "./src/Pill.tsx",
@@ -95,7 +97,6 @@
     },
     "./SheetHeading": "./src/SheetHeading.tsx",
     "./Springs": "./src/Springs.ts",
-    "./ScreenWidth": "./src/ScreenWidth.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./StandOut": {
       "react-native": "./src/StandOut.tsx",

@@ -1,6 +1,6 @@
 import { useWindowDimensions } from "react-native";
 
-import { ScreenWidth } from "./ScreenWidth.ts";
+import { Frame } from "./Frame.ts";
 import { Tokens } from "./Tokens.ts";
 
 /**
@@ -11,7 +11,7 @@ import { Tokens } from "./Tokens.ts";
  */
 export function useLargeText() {
   const { fontScale } = useWindowDimensions();
-  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const { width } = Frame.useFrame();
 
   return fontScale >= Tokens.layout.largeTextAtFontScale || width <= Tokens.layout.reflowWidth;
 }

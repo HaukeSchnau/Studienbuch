@@ -27,6 +27,7 @@ import Svg, { Path } from "react-native-svg";
 
 import appIcon from "../../../assets/icon.png";
 import type { AppTabsProps } from "./AppTabs.tsx";
+import { PageFrame } from "./PageFrame.tsx";
 import { SheetRoom } from "./SheetRoom.ts";
 import { type Arrangement, useArrangement } from "./useArrangement.ts";
 import { useCurrentTab, usePlaces } from "./useCurrentTab.ts";
@@ -162,7 +163,11 @@ export function BarTabs({ student }: AppTabsProps) {
       {bar ? null : list}
       <View role="main" onLayout={onLayout} style={styles.screen}>
         <SheetRoom.Provider value={layout?.height}>
-          <TabSlot renderFn={Platform.OS === "web" ? defaultTabsSlotRender : builtAhead} />
+          <PageFrame
+            beside={bar ? 0 : beside ? Tokens.layout.sidebarWidth : Tokens.layout.railWidth}
+          >
+            <TabSlot renderFn={Platform.OS === "web" ? defaultTabsSlotRender : builtAhead} />
+          </PageFrame>
         </SheetRoom.Provider>
       </View>
       {bar ? list : null}
@@ -261,14 +266,14 @@ const styles = StyleSheet.create({
     paddingTop: Tokens.space.sm,
     paddingHorizontal: ringRoom,
   },
-  rail: { width: 96, flexGrow: 0, flexShrink: 0 },
+  rail: { width: Tokens.layout.railWidth, flexGrow: 0, flexShrink: 0 },
   railContent: {
     flexGrow: 1,
     alignItems: "center",
     gap: Tokens.space.md,
     paddingVertical: Tokens.space.xl,
   },
-  sidebar: { width: 216 },
+  sidebar: { width: Tokens.layout.sidebarWidth },
   sidebarContent: { alignItems: "stretch", gap: 0, paddingHorizontal: Tokens.space.md },
   icon: {
     width: 48,
@@ -306,7 +311,11 @@ const items = StyleSheet.create({
     gap: Tokens.space.xs,
     paddingBottom: Tokens.space.sm - ringRoom,
   },
-  rail: { minWidth: 96 - 2 * ringRoom, gap: Tokens.space.xs, paddingBottom: Tokens.space.sm },
+  rail: {
+    minWidth: Tokens.layout.railWidth - 2 * ringRoom,
+    gap: Tokens.space.xs,
+    paddingBottom: Tokens.space.sm,
+  },
   sidebar: {
     borderRadius: Tokens.radius.pill,
     flexDirection: "row",

@@ -1,6 +1,7 @@
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { SubjectSticker } from "@stu/domain-ui/subject/SubjectSticker";
+import { Frame } from "@stu/ui/Frame";
 import { Checkable } from "@stu/ui/Checkable";
 import { Fold } from "@stu/ui/Fold";
 import { Icon } from "@stu/ui/Icon";
@@ -128,7 +129,8 @@ type StickersProps = SubjectStickersProps &
 /** The subjects in rows, each row with the choice of one of them unfolded below. */
 function Stickers({ subjects, place, opened, closing, open, close, ...props }: StickersProps) {
   const { choices, chosen, missing, focus, onChange, onPaper } = props;
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const { layout, onLayout } = useLayout();
   const haptic = useHaptics();
 

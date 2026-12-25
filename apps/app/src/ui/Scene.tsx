@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Heading } from "@stu/ui/Heading";
@@ -92,7 +93,7 @@ export function Scene({
   extra,
 }: SceneProps) {
   const { color } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const placed = useInPlaceOfTabs();
@@ -268,7 +269,7 @@ export function SkyText({ style, ...props }: Omit<React.ComponentProps<typeof Te
 /** The step's title takes the focus as it arrives, so a screen reader announces the step. */
 function Title({ children }: { readonly children: string }) {
   const focus = useFocusOnMount();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
 
   return (
     <View
