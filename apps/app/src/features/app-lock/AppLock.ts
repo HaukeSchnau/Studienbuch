@@ -71,3 +71,13 @@ export const view = (on: Option.Option<boolean>, lock: Lock): View =>
     onNone: () => "loading",
     onSome: (isOn) => (isOn && lock.locked ? "locked" : "open"),
   });
+
+/**
+ * Whether the app switcher's picture of the app has to show nothing: while the lock is on, and while a
+ * secret stands on the screen, whatever the lock says. `None` as long as the lock's setting is unread and
+ * nothing secret shows, so the cover stays as it is.
+ */
+export const covered = (
+  lockIsOn: Option.Option<boolean>,
+  secretShown: boolean,
+): Option.Option<boolean> => (secretShown ? Option.some(true) : lockIsOn);

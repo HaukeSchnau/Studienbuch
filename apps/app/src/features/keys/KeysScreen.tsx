@@ -113,6 +113,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
       <SaveCardScreen
         accountId={accountId}
         card={replaced.value}
+        passed={false}
         onLeft={() => screen.setCard(Option.none())}
       />
     );

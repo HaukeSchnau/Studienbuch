@@ -1,6 +1,5 @@
 import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
-import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
 import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
@@ -138,22 +137,6 @@ export function SkyWay({ question, label, href, back = false, onPress }: SkyWayP
   );
 }
 
-/** A sentence about passkeys, with the passkey icon in its green tile. */
-export function PasskeyLead({ children }: { readonly children: string }) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View style={styles.passkey}>
-      <View style={[styles.passkeyTile, { backgroundColor: color.accentTint }]}>
-        <Icon name="passkey" color={color.accent} size={26} />
-      </View>
-      <Text variant="callout" style={styles.grow}>
-        {children}
-      </Text>
-    </View>
-  );
-}
-
 /**
  * Why the last run of an account action failed, if it did and it says. "signed-out" only reaches a
  * run a sign-out took over from, which no screen waits for, so it never shows.
@@ -220,13 +203,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: Tokens.space.sm,
   },
-  passkey: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
-  passkeyTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  grow: { flex: 1 },
 });

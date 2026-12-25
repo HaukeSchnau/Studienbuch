@@ -82,21 +82,49 @@ export function useGot(step: Step | undefined) {
   return drops && !still ? Option.map(getting, (each) => each.art) : Option.none<string>();
 }
 
-/** Whether a scene of the way in has shown and the app hasn't opened since. */
-export const useUnderway = () => Option.isSome(useAtomValue(reached));
+/** How long what comes out of the backpack waits for what drops into it as its scene begins, in ms. */
+export function useTurn() {
+  const registry = use(RegistryContext);
+  const [wait] = useState(() => (Option.isSome(registry.get(got)) ? packs : 0));
+
+  return wait;
+}
+
+const open = Atom.make(false).pipe(Atom.keepAlive);
 
 /**
- * The way ends as the app opens, and again each time the student comes back to it, as from signing in
- * once more over the open tabs: a later wait belongs to the app.
+ * Whether a scene of the way in has shown and the app hasn't opened since. A scene above the open app,
+ * as "Noch verschlossen" after "Entsperren", belongs to the app: the gate below keeps the tabs.
+ */
+export const useUnderway = () => {
+  const shown = Option.isSome(useAtomValue(reached));
+
+  return !useAtomValue(open) && shown;
+};
+
+/**
+ * The way ends as the app opens, and again each time the student comes back to it, so a later way in
+ * starts at its beginning.
  */
 export function useArrived() {
   const registry = use(RegistryContext);
 
-  useFocusEffect(
-    useStableCallback(() => {
-      registry.set(reached, Option.none());
-      // What no scene showed any more would drop into the backpack of a later one.
-      registry.set(got, Option.none());
-    }),
-  );
+  useEffect(() => {
+    registry.set(open, true);
+
+    return () => registry.set(open, false);
+  }, [registry]);
+
+  useFocusEffect(useStableCallback(useArrive()));
+}
+
+/** Ends the way where a student leaves it for the app before its last step. */
+export function useArrive() {
+  const registry = use(RegistryContext);
+
+  return () => {
+    registry.set(reached, Option.none());
+    // What no scene showed any more would drop into the backpack of a later one.
+    registry.set(got, Option.none());
+  };
 }

@@ -17,7 +17,7 @@ import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
-import { ProblemText, reasonOf } from "./AccountForm.tsx";
+import { ProblemText, reasonOf, SkyLink } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /** The pages that show their area's refused changes at the top. */
@@ -35,16 +35,19 @@ const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
  * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
  * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
- * `plain` is words without a pill, for a row of them on the canvas, where a problem takes a line of its own.
  */
 export function SignOutButton({
   offerCard = true,
   offerRefusals = false,
   plain = false,
+  link = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
+  /** Words without a pill, for a row of them on the canvas, where a problem takes a line of its own. */
   readonly plain?: boolean;
+  /** For the green, such as a scene's corner. A failure shows below it, so the link stays put. */
+  readonly link?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -59,6 +62,7 @@ export function SignOutButton({
         offerCard={offerCard}
         offerRefusals={offerRefusals}
         plain={plain}
+        link={link}
       />
     ),
   });
@@ -69,11 +73,13 @@ function SignOut({
   offerCard,
   offerRefusals,
   plain,
+  link,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
   readonly plain: boolean;
+  readonly link: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -148,8 +154,13 @@ function SignOut({
 
   return (
     <>
-      {plain ? <View style={styles.line}>{problem}</View> : problem}
-      {plain ? (
+      {link ? null : plain ? <View style={styles.line}>{problem}</View> : problem}
+      {link ? (
+        <>
+          <SkyLink label="Abmelden" onPress={start} />
+          {problem}
+        </>
+      ) : plain ? (
         <Link tone="accent" label="Abmelden" onPress={start} />
       ) : (
         <Button kind="quiet" label="Abmelden" onPress={start} />

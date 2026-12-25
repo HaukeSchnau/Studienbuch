@@ -15,8 +15,10 @@ import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
   type ComponentRef,
+  createContext,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -33,6 +35,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
+import { useInPlaceOfTabs } from "./InPlaceOfTabs.tsx";
 import { KeyboardRoom, useFieldInView, useRoomHeight } from "./KeyboardRoom.tsx";
 import { Links } from "./Links.ts";
 import { Walk } from "./Walk.ts";
@@ -57,6 +60,11 @@ export interface SceneProps {
    */
   readonly problem?: ReactNode;
   readonly children?: ReactNode;
+  /**
+   * The way out at the top right, such as "Abmelden". It stands there on every step and never scrolls,
+   * so a step that changes can't move it under a press.
+   */
+  readonly corner?: ReactNode;
   /** Below everything else, such as the test accounts of a preview. The wave makes no room for it. */
   readonly extra?: ReactNode;
 }
@@ -77,13 +85,15 @@ export function Scene({
   action,
   problem,
   children,
+  corner,
   extra,
 }: SceneProps) {
   const { color } = Theme.useTheme();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const back = useCanGoBack() && Platform.OS === "ios";
+  const placed = useInPlaceOfTabs();
+  const back = useCanGoBack() && Platform.OS === "ios" && !placed;
   const stretch = Walk.useStretch(step);
   const got = Walk.useGot(step);
   const content = useLayout();
@@ -105,7 +115,12 @@ export function Scene({
   return (
     <KeyboardRoom style={[styles.scene, { backgroundColor: color.hero }]}>
       <StatusBar style="light" />
-      <View style={[styles.edge, { marginTop: insets.top }]}>
+      {corner === undefined ? null : (
+        <View style={[styles.column, styles.corner, { marginTop: insets.top + Tokens.space.xs }]}>
+          {corner}
+        </View>
+      )}
+      <View style={[styles.edge, { marginTop: corner === undefined ? insets.top : 0 }]}>
         <SkyFade edge="top" />
       </View>
       {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the way in has no header or tab bar to scroll under. */}
@@ -117,7 +132,7 @@ export function Scene({
             ? null
             : { height: content.layout.y + content.layout.height },
         ]}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={corner === undefined ? styles.content : styles.belowCorner}
         keyboardShouldPersistTaps="handled"
       >
         <View role={inMain ? undefined : "main"} onLayout={content.onLayout} style={styles.column}>
@@ -125,7 +140,7 @@ export function Scene({
           {named ? <Named /> : null}
           {title === undefined ? null : <Title>{title}</Title>}
           {lead === undefined ? null : <SkyText style={styles.lead}>{lead}</SkyText>}
-          {children}
+          <Scroll value={typing.ref}>{children}</Scroll>
           {large ? (
             <View
               onLayout={said.onFoot}
@@ -192,21 +207,40 @@ export function useProblemInView(scroll: RefObject<ComponentRef<typeof ScrollVie
   };
 }
 
+const Scroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null>>({ current: null });
+
+/**
+ * What a choice opens at the end of a step. The step scrolls on to it: on a short phone it opens behind
+ * the button, and a student who picked "PDF" would never see where to get it.
+ */
+export function Opened({ children }: { readonly children: ReactNode }) {
+  const scroll = useContext(Scroll);
+  const still = useReducedMotion();
+
+  return <View onLayout={() => scroll.current?.scrollToEnd({ animated: !still })}>{children}</View>;
+}
+
 /** Whether the screen is short, as a small phone's is or any phone's above its keyboard. */
 export const useShort = () => useRoomHeight() < shortBelow;
+
+/**
+ * Whether the screen is so short that a drawing goes, as on a small phone with its display zoomed, 320 by
+ * 568 points. What the student has to press would otherwise start below the edge.
+ */
+export const useVeryShort = () => useRoomHeight() < 600;
 
 /** How long a wait shows only the way, in ms. Most end sooner. */
 const patience = 400;
 
-/** Whether a wait has lasted long enough to say so. */
-export function useSaidWait() {
+/** Whether a wait has lasted long enough to say so, `after` ms. */
+export function useSaidWait(after = patience) {
   const [said, say] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => say(true), patience);
+    const timer = setTimeout(() => say(true), after);
 
     return () => clearTimeout(timer);
-  }, []);
+  }, [after]);
 
   return said;
 }
@@ -327,6 +361,9 @@ const styles = StyleSheet.create({
   // As tall as its content where there is room, and it scrolls once the wave gave all it can.
   sky: { flexGrow: 1, flexShrink: 1, flexBasis: "auto" },
   content: { paddingTop: Tokens.space.lg },
+  // The room `SkyFade` needs, or it would lie over the title before anything scrolled.
+  belowCorner: { paddingTop: Tokens.space.md },
+  corner: { alignItems: "flex-end" },
   // Over the scroll view's top. What scrolls away ends there, below the status bar's white signs.
   edge: { height: 0, zIndex: 1, pointerEvents: "none" },
   column: {

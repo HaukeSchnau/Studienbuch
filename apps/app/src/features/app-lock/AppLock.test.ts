@@ -64,4 +64,20 @@ describe("AppLock", () => {
 
     assert.strictEqual(AppLock.view(on, lock), "locked");
   });
+
+  // Without the lock, the app switcher showed a Notfallkarte's code to whoever held the phone.
+  it.each([
+    { lock: Option.some(false), secret: false, covered: Option.some(false) },
+    { lock: Option.some(false), secret: true, covered: Option.some(true) },
+    { lock: on, secret: false, covered: on },
+    { lock: on, secret: true, covered: on },
+    // While the setting is read, a secret covers at once, and nothing else changes the cover.
+    { lock: Option.none<boolean>(), secret: true, covered: Option.some(true) },
+    { lock: Option.none<boolean>(), secret: false, covered: Option.none<boolean>() },
+  ])(
+    "covers the app switcher's picture for the lock or a secret on screen (%#)",
+    ({ lock, secret, covered }) => {
+      assert.deepStrictEqual(AppLock.covered(lock, secret), covered);
+    },
+  );
 });

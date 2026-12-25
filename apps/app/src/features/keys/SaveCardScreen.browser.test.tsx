@@ -24,6 +24,7 @@ it("the page of a card that no longer counts names its code", async () => {
     <RegistryContext value={registry}>
       <SaveCardScreen
         accountId="lena"
+        passed={false}
         card={{ code, text, endsAtSaved: true, unsaved: true, replacing: false, replaced: true }}
       />
     </RegistryContext>,
@@ -35,5 +36,4 @@ it("the page of a card that no longer counts names its code", async () => {
   await expect
     .element(view.getByText(/Wirf nur den Zettel mit diesem Code weg\.$/u))
     .toBeInTheDocument();
-  registry.dispose();
 });

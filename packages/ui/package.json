@@ -128,6 +128,10 @@
       "react-native": "./src/Trail.tsx",
       "default": "./src/Trail.web.tsx"
     },
+    "./Turn": {
+      "react-native": "./src/Turn.tsx",
+      "default": "./src/Turn.web.tsx"
+    },
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",

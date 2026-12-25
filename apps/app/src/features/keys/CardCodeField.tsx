@@ -2,6 +2,7 @@ import { Field, type FieldProps } from "@stu/ui/Field";
 import { Theme } from "@stu/ui/Theme";
 import { StyleSheet } from "react-native";
 
+import { ShownSecret } from "../../infra/device/ShownSecret.ts";
 import { FetchFromPasswordManager } from "./PasswordManagerButtons.tsx";
 
 /**
@@ -16,6 +17,8 @@ export function CardCodeField(
     readonly readOnly: boolean;
   },
 ) {
+  ShownSecret.useShownSecret();
+
   return (
     <>
       <Field

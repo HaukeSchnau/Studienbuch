@@ -11,7 +11,6 @@ import {
   type Term,
 } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
-import { AuthBackdrop } from "@stu/ui/AuthBackdrop";
 import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
@@ -22,11 +21,11 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
+import { Scene } from "../../ui/Scene.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
@@ -70,30 +69,48 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   const waitedLong = useWaitedLong(waiting);
 
   if (waiting && !waitedLong) {
-    return (
-      <AuthBackdrop>
-        <StatusBar style="auto" />
-      </AuthBackdrop>
-    );
+    return <Scene />;
   }
 
+  return Option.match(steps, {
+    onNone: () => <WaitingScene school={reading._tag === "Waiting" && reading.school} />,
+    onSome: (ready) =>
+      !asksForCard ? (
+        <Framed>
+          <Choices flow={firstStart} accountId={accountId} {...ready} />
+        </Framed>
+      ) : AsyncResult.isInitial(summary) ? (
+        <WaitingScene school={false} />
+      ) : (
+        <CardFirst accountId={accountId} summary={summary} {...ready} />
+      ),
+  });
+}
+
+/** The choices' frame, with the way out below. */
+function Framed({ children }: { readonly children: ReactNode }) {
   return (
     <AuthShell overTabs>
-      {Option.match(steps, {
-        onNone: () => <Waiting school={reading._tag === "Waiting" && reading.school} />,
-        onSome: (ready) =>
-          !asksForCard ? (
-            <Choices flow={firstStart} accountId={accountId} {...ready} />
-          ) : AsyncResult.isInitial(summary) ? (
-            <Waiting school={false} />
-          ) : (
-            <CardFirst accountId={accountId} summary={summary} {...ready} />
-          ),
-      })}
+      {children}
       <View style={styles.signOut}>
         <SignOutButton />
       </View>
     </AuthShell>
+  );
+}
+
+/** A long wait of the first start, on the way. */
+function WaitingScene({ school }: { readonly school: boolean }) {
+  return (
+    <Scene
+      title="Einen Moment …"
+      lead={
+        school
+          ? "Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet."
+          : undefined
+      }
+      action={<SignOutButton />}
+    />
   );
 }
 
@@ -182,7 +199,9 @@ function CardFirst({
   const save = useAtomSet(OnboardingState.draft(props.accountId));
 
   return Option.exists(AsyncResult.value(summary), NotebookKeys.holdsCard) ? (
-    <Choices flow={firstStart} {...props} />
+    <Framed>
+      <Choices flow={firstStart} {...props} />
+    </Framed>
   ) : (
     <CardStep
       accountId={props.accountId}
