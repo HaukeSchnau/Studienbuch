@@ -15,6 +15,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
@@ -119,6 +120,7 @@ function AccountSheet({
 
   const current: HomeworkInput.Current | undefined = stored;
   const touched = draft.value;
+  const texts = HomeworkInput.texts(current);
   const choices = HomeworkState.choices(reading.value, today, current?.courseId);
   const offered = choices.map((choice) => choice.id);
 
@@ -164,7 +166,10 @@ function AccountSheet({
       <HomeworkForm
         heading={heading}
         values={values}
-        onChange={(changes) => setDraft({ ...touched, ...changes })}
+        onChange={(changes) => setDraft(DraftBase.touch(touched, changes, texts))}
+        newer={DraftBase.newer(touched, texts)}
+        onTake={(field) => setDraft(DraftBase.take(touched, field))}
+        onKeep={(field) => setDraft(DraftBase.keep(touched, field, texts))}
         choices={choices}
         days={HomeworkInput.dueDays(today, current)}
         today={today}
