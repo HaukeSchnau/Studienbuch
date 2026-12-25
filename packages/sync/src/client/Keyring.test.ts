@@ -187,14 +187,29 @@ it.effect(
       const all = yield* Keyring.toResend(0);
       const pastOne = yield* Keyring.toResend(1);
       yield* Keyring.keep([operation(1)], 36 * day);
+      // The server's renewal of another chain, after a restore and a fork.
+      yield* Keyring.keep([{ generation: 3, operation: { fork: true } }], 36 * day);
+      const still = (yield* Keyring.toResend(2)).map((each) => each.operation);
+      const later = (yield* Keyring.toResend(0)).map((each) => each.generation);
+
+      // A device that keeps no further renewal forgets the ones it has all the same.
+      yield* Keyring.forgetExpired(56 * day);
 
       assert.deepStrictEqual(
         {
           all: all.map((each) => each.generation),
           pastOne: pastOne.map((each) => each.operation),
-          later: (yield* Keyring.toResend(0)).map((each) => each.generation),
+          later,
+          still,
+          last: (yield* Keyring.toResend(0)).map((each) => each.generation),
         },
-        { all: [1, 2, 3], pastOne: [{ generation: 2 }, { generation: 3 }], later: [3] },
+        {
+          all: [1, 2, 3],
+          pastOne: [{ generation: 2 }, { generation: 3 }],
+          later: [3],
+          still: [{ generation: 3 }],
+          last: [],
+        },
       );
     }).pipe(Effect.provide(services)),
 );
