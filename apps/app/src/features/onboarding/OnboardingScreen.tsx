@@ -21,6 +21,7 @@ import { Link } from "@stu/ui/Link";
 import { Paper } from "@stu/ui/Paper";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
@@ -40,10 +41,12 @@ import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { CardStep, type CardStepProps } from "./CardStep.tsx";
-import { CourseTiles, LeftOutNotes } from "./Choices.tsx";
+import { LeftOutNotes } from "./Choices.tsx";
 import { around, useEnding } from "./EndScene.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
+import { SubjectChoice } from "./SubjectChoice.ts";
+import { Progress, SubjectStickers } from "./SubjectStickers.tsx";
 
 export interface OnboardingScreenProps {
   readonly accountId: string;
@@ -526,17 +529,37 @@ const coursesHeading = (flow: Flow, change: boolean, classes: boolean) => {
 
   if (change) return newTerm;
 
-  if (flow.kind === "start") return "Was hast du gewählt?";
+  if (flow.kind === "start") return "Deine Fächer";
 
   return classes ? "Klassen und Kurse" : "Kurse";
 };
 
 /** What the course step asks for, and at a term's change where its answers come from. */
-const coursesLead = (flow: Flow, change: boolean, classes: boolean) => {
+const coursesLead = (
+  flow: Flow,
+  {
+    change,
+    classes,
+    offers,
+    rest,
+  }: {
+    readonly change: boolean;
+    readonly classes: boolean;
+    /** There is a subject to take or leave. */
+    readonly offers: boolean;
+    /** The plan has subjects that nobody has to choose. */
+    readonly rest: boolean;
+  },
+) => {
   if (flow.kind === "past") return "Welche Kurse hattest du damals?";
 
   if (!change) {
-    if (flow.kind === "start" && !classes) return "Der Rest steht schon im Plan.";
+    if (flow.kind === "start" && !classes) {
+      return [
+        ...(offers ? ["Tipp an, was du hast."] : []),
+        ...(rest ? ["Der Rest steht schon im Plan."] : []),
+      ].join(" ");
+    }
 
     return classes
       ? "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."
@@ -553,6 +576,9 @@ const adultAnswers = [
   { value: true, label: "Ja" },
   { value: false, label: "Nein" },
 ];
+
+/** What is on offer before the Jahrgang is known. */
+const nothing = SubjectChoice.of([]);
 
 function CoursesStep(props: StepsProps) {
   const { flow, accountId, snapshot, draft } = props;
@@ -575,7 +601,7 @@ function CoursesStep(props: StepsProps) {
           classes,
           chooser,
           chosen,
-          groups: Onboarding.electiveGroups(term, chooser),
+          subjects: SubjectChoice.of(Onboarding.electiveGroups(term, chooser)),
           // Until the class is answered, a course its class offers may still come along.
           leftOut: Onboarding.classAnswered(term, chooser)
             ? Onboarding.leftOut(term, chooser, chosen)
@@ -600,7 +626,10 @@ function CoursesStep(props: StepsProps) {
         }),
       );
 
-      const ready = Option.exists(level, (each) => each.ready);
+      const rest = Option.exists(
+        level,
+        ({ chooser }) => Onboarding.planSubjects(term, chooser, new Set()).length > 0,
+      );
 
       const start = flow.kind === "start";
 
@@ -620,7 +649,7 @@ function CoursesStep(props: StepsProps) {
 
       const choices = Option.match(level, {
         onNone: () => null,
-        onSome: ({ classes, chooser, chosen, groups, leftOut }) => (
+        onSome: ({ classes, chooser, chosen, subjects, leftOut }) => (
           <>
             {asksForClass ? (
               <Laid on={start}>
@@ -634,17 +663,15 @@ function CoursesStep(props: StepsProps) {
                 />
               </Laid>
             ) : null}
-            {groups.length === 0 ? null : (
-              <CourseTiles
-                onPaper={start}
-                groups={groups}
-                chosen={chosen}
-                missing={new Set(leftOut.map((each) => each.examSubject))}
-                onPress={(group, elective) =>
-                  save({ ...draft, chosen: [...Onboarding.choose(chosen, group, elective)] })
-                }
-              />
-            )}
+            <SubjectStickers
+              // Another Jahrgang or Klasse has other courses, so nothing stays open.
+              key={`${String(chooser.gradeLevel)} ${chooser.classId ?? ""}`}
+              onPaper={start}
+              choices={subjects}
+              chosen={chosen}
+              missing={new Set(leftOut.map((each) => each.examSubject))}
+              onChange={(next) => save({ ...draft, chosen: [...next] })}
+            />
             {leftOut.length === 0 ? null : (
               <Laid on={start}>
                 <LeftOutNotes
@@ -657,13 +684,38 @@ function CoursesStep(props: StepsProps) {
         ),
       });
 
+      const offered = Option.filter(
+        level,
+        ({ subjects }) => subjects.own.length + subjects.groups.length > 0,
+      );
+
+      // What the button waits for, in the order it stands on the page.
+      const progress = Option.match(level, {
+        onNone: () =>
+          SubjectChoice.progress(nothing, new Set(), { before: ["Jahrgang"], rest: false }),
+        onSome: ({ chooser, subjects, chosen }) =>
+          SubjectChoice.progress(subjects, chosen, {
+            before: Onboarding.classAnswered(term, chooser) ? [] : ["Klasse"],
+            rest,
+          }),
+      });
+
+      const ready = progress.waitsFor === undefined && Option.exists(level, (each) => each.ready);
+
+      const lead = coursesLead(flow, {
+        change: answers.change,
+        classes: asksForClass,
+        offers: Option.isSome(offered),
+        rest,
+      });
+
       return flow.kind === "past" ? (
         <StepFrame
           flow={flow}
           accountId={accountId}
           step="choices"
           title={coursesHeading(flow, answers.change, asksForClass)}
-          lead={coursesLead(flow, answers.change, asksForClass)}
+          lead={lead}
           problem={null}
           action={
             <>
@@ -673,6 +725,7 @@ function CoursesStep(props: StepsProps) {
                 saved={flow.saved}
                 isOpen={flow.isOpen}
                 disabled={!ready}
+                progress={progress}
                 choice={choice}
               />
               {flow.removable ? (
@@ -694,8 +747,9 @@ function CoursesStep(props: StepsProps) {
         <FinishFrame
           {...props}
           title={coursesHeading(flow, answers.change, asksForClass)}
-          lead={coursesLead(flow, answers.change, asksForClass)}
+          lead={lead}
           disabled={!ready}
+          progress={progress}
           choice={choice}
           onBack={() => save({ ...draft, step: "who" })}
           stickers={Option.match(level, {
@@ -721,6 +775,7 @@ function SavePast({
   saved,
   isOpen,
   disabled,
+  progress,
   choice,
 }: {
   readonly accountId: string;
@@ -728,6 +783,7 @@ function SavePast({
   readonly saved: () => void;
   readonly isOpen: () => boolean;
   readonly disabled: boolean;
+  readonly progress: SubjectChoice.Progress;
   readonly choice: Option.Option<Omit<typeof CourseHistory.record.args.Type, "notebook">>;
 }) {
   const [result, record] = useAtom(OnboardingState.record(accountId), { mode: "promiseExit" });
@@ -747,16 +803,19 @@ function SavePast({
         onNone: () => null,
         onSome: (error) => <ProblemBox>{RefusalText.sentence(error)}</ProblemBox>,
       })}
-      <Button
-        kind="action"
-        label="Speichern"
-        block
-        disabled={disabled}
-        busy={result.waiting}
-        onPress={() => {
-          void press();
-        }}
-      />
+      <Progress beside={progress.beside}>
+        <Button
+          kind="action"
+          label="Speichern"
+          note={progress.waitsFor}
+          block
+          disabled={disabled}
+          busy={result.waiting}
+          onPress={() => {
+            void press();
+          }}
+        />
+      </Progress>
     </>
   );
 }
@@ -818,7 +877,13 @@ const removeQuestion: Question = {
 
 /** On a sheet of paper where the step stands on the green; a card is paper already. */
 function Laid({ on, children }: { readonly on: boolean; readonly children: ReactNode }) {
-  return on ? <Paper style={styles.laid}>{children}</Paper> : children;
+  const { color } = Theme.useTheme();
+
+  return on ? (
+    <Paper style={[styles.laid, { backgroundColor: color.paper }]}>{children}</Paper>
+  ) : (
+    children
+  );
 }
 
 /** The stickers of the plan's subjects for the end of the first start, as many as fit round the backpack. */
@@ -838,6 +903,7 @@ function FinishFrame({
   title,
   lead,
   disabled,
+  progress,
   choice,
   stickers,
   onBack,
@@ -847,6 +913,7 @@ function FinishFrame({
   readonly title: string;
   readonly lead: string;
   readonly disabled: boolean;
+  readonly progress: SubjectChoice.Progress;
   readonly choice: Choice;
   readonly stickers: ReadonlyArray<string>;
   readonly onBack: () => void;
@@ -865,15 +932,18 @@ function FinishFrame({
       problem={finish.problem}
       action={
         <>
-          <Button
-            kind={start ? "filled" : "action"}
-            large={start}
-            label="Fertig"
-            block
-            disabled={disabled}
-            busy={finish.busy}
-            onPress={finish.press}
-          />
+          <Progress beside={progress.beside}>
+            <Button
+              kind={start ? "filled" : "action"}
+              large={start}
+              label="Fertig"
+              note={progress.waitsFor}
+              block
+              disabled={disabled}
+              busy={finish.busy}
+              onPress={finish.press}
+            />
+          </Progress>
           {start ? null : (
             <View style={styles.center}>
               <Link variant="subhead" label="Zurück" onPress={onBack} />

@@ -48,6 +48,7 @@ const released = {
     classIds: "json",
     groupKey: "text",
     choiceRequired: "boolean",
+    teacherIds: "json",
   },
   Teacher: {
     shortName: "text",

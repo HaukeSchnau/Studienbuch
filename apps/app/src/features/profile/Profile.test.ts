@@ -22,6 +22,7 @@ const choices = (classId?: string): Onboarding.TermChoices => ({
   offerings: [],
   courses: new Map(),
   subjects: new Map(),
+  teachers: new Map(),
   settings: {},
   examSubjects: new Map(),
   enrollment: Option.some({

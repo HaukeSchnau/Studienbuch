@@ -23,7 +23,7 @@ And no tab is reachable
 
 | Outcome                              | Executable evidence                                              |
 | ------------------------------------ | ---------------------------------------------------------------- |
-| An unfinished first start isn't done | After the restart, "Was hast du gewählt?" shows, not the tabs    |
+| An unfinished first start isn't done | After the restart, "Deine Fächer" shows, not the tabs            |
 | The answers survive the restart      | The two picked courses are still picked; "Zurück" shows the name |
 | Nothing partial reaches the app      | "Übersicht" and "Moin, <name>!" are absent                       |
 

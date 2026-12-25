@@ -8,8 +8,9 @@ Confidence: established
 
 When a Jahrgang has only one class, setup selects it automatically and shows no "Klasse" choice, in
 the first start and in "Profil und Kurse". The step then asks for the courses
-alone, as at a Jahrgang without classes: "Was hast du gewählt?" says "Der Rest steht schon im Plan.",
-and the edit is headed "Kurse". Its required courses come with it.
+alone, as at a Jahrgang without classes: "Deine Fächer" says "Der Rest steht schon im Plan.", after
+"Tipp an, was du hast." where there is something to choose, and the edit is headed "Kurse". Its
+required courses come with it.
 
 ## Example
 
