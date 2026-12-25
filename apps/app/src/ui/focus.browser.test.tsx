@@ -13,6 +13,7 @@ import { View } from "react-native";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../infra/testing/render.tsx";
+import { SettingsSwitch } from "./SettingsRow.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { useConfirm } from "./useConfirm.tsx";
 
@@ -212,4 +213,26 @@ it("a sheet keeps the focus when its content replaces what had it", async () => 
   await expect.element(page.getByText("Hausaufgabe eintragen")).toBeVisible();
   await expect.poll(() => document.activeElement?.textContent).toBe("Hausaufgabe eintragen");
   expect(ringed()).toBe(true);
+});
+
+it("a switch in the settings is one stop for the keyboard", async () => {
+  await using view = await render(
+    <>
+      <SettingsSwitch
+        icon="alert"
+        tint="red"
+        seed={1}
+        title="Absturzberichte senden"
+        value
+        onChange={() => undefined}
+      />
+      <Button label="Weiter" onPress={() => undefined} />
+    </>,
+  );
+
+  await expect.element(view.getByText("Absturzberichte senden")).toBeVisible();
+  await userEvent.tab();
+  expect(document.activeElement?.textContent).toContain("Absturzberichte senden");
+  await userEvent.tab();
+  expect(document.activeElement?.textContent).toBe("Weiter");
 });

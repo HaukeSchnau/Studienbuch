@@ -10,6 +10,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, Switch, View } from "react-native";
 
+import { ForShow } from "./ForShow.tsx";
 import type { Links } from "./Links.ts";
 
 export interface SettingsGroupProps {
@@ -143,15 +144,14 @@ export function SettingsSwitch({
       <StackingRow
         lead={<Glyph icon={icon} tint={tint} seed={seed} attention={false} />}
         trail={
-          // The row takes the press and speaks for it.
-          <View pointerEvents="none" aria-hidden>
+          <ForShow>
             <Switch
               value={value}
               disabled={disabled}
               trackColor={{ true: color.accent }}
               focusable={false}
             />
-          </View>
+          </ForShow>
         }
       >
         <Lines title={title} detail={detail} attention={false} />
