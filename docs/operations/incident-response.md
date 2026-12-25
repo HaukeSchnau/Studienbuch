@@ -472,7 +472,7 @@ fleet's alert `StudienbuchJournalShort` says so. The AVV lets Urbs keep logs lon
 investigate a concrete incident (Anlage 1). So export what the incident needs before then:
 
 ```sh
-ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json \
+ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json --all \
   | sudo -n tee /root/incidents/<incident id>/journal.json >/dev/null"
 ```
 
