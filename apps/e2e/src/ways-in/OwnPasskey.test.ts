@@ -26,7 +26,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
         { account: "cem", remove: "card", by: "password" },
         { account: "dea", remove: "card", by: "passkey" },
       ] as const)(
-        "the student's own passkey still opens the notebook on a new device: $remove removed, confirmed by $by",
+        "the student's own passkey opens the notebook on a new device, at once or after one use here: $remove removed, confirmed by $by",
         ({ account, remove, by }) =>
           Effect.gen(function* () {
             const notebook = yield* AppServerTesting.student(account);
@@ -133,11 +133,20 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
             const { rows } = yield* laptop.run(shown);
             const after = yield* elsewhere(3);
+            yield* laptop.run(NotebookKeys.usePasskey(own, Option.some(prf(7))));
+            const opened = { problem: "opened", homework: ["Seite 42"] };
+            const atOnce = by === "passkey";
 
-            expect({ before, says: rows.passkeys.map((row) => row.detail), after }).toEqual({
-              before: { problem: "opened", homework: ["Seite 42"] },
-              says: [expect.stringContaining("öffnet dein Notizbuch")],
-              after: { problem: "opened", homework: ["Seite 42"] },
+            expect({
+              before,
+              opens: rows.passkeys.map((row) => row.wrappers.length > 0),
+              after,
+              used: yield* elsewhere(4),
+            }).toEqual({
+              before: opened,
+              opens: [atOnce],
+              after: atOnce ? opened : { problem: "passkey-no-match", homework: [] },
+              used: opened,
             });
           }),
       );

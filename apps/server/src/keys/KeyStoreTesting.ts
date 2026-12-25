@@ -158,7 +158,8 @@ export const passkey = (id: string, credentialId: string, fill: number, keys: Ac
 /**
  * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
  * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at the
- * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`.
+ * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`. `links` are the passkeys
+ * at hand there, by the id of each new link, which the app one release back sends none of.
  */
 export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
   keys: AccountKey.Keys,
@@ -170,6 +171,11 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
     readonly epoch?: number;
   }>,
   staged: ReadonlyArray<Wrapper.Statement> = [],
+  links: ReadonlyArray<{
+    readonly id: string;
+    readonly credentialId: string;
+    readonly fill: number;
+  }> = [],
 ) {
   const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
   const nextRecord = yield* AccountKey.record(next, { keys, record });
@@ -205,15 +211,18 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
     { concurrency: 1 },
   );
 
+  const renewed = { record: nextRecord, wrappers, boxes, staged: yield* sealTo(staged) };
+
+  const made = yield* Effect.forEach(
+    links,
+    ({ id, credentialId, fill }) => passkey(id, credentialId, fill, next),
+    { concurrency: 1 },
+  );
+
   return {
     next,
     record: nextRecord,
-    rotation: Keys.Rotation.make({
-      record: nextRecord,
-      wrappers,
-      boxes,
-      staged: yield* sealTo(staged),
-    }),
+    rotation: Keys.Rotation.make(links.length === 0 ? renewed : { ...renewed, links: made }),
   };
 });
 
@@ -269,15 +278,15 @@ export const signedIn = (account: string, minutes: number) =>
     );
   });
 
-/** A session of the account that signs in now, on the device `name`. */
-export const signsIn = (account: string, name: string) =>
+/** A session of the account that signs in now, on the device `name`, by `way` (`auth_session.way`). */
+export const signsIn = (account: string, name: string, way: "password" | "passkey" = "password") =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => {
     const id = `${account}-${name}`;
 
     return Effect.as(
       sql`
-        insert into auth_session (id, "expiresAt", token, "userId")
-        values (${id}, now() + interval '90 days', ${id}, ${account})
+        insert into auth_session (id, "expiresAt", token, "userId", way)
+        values (${id}, now() + interval '90 days', ${id}, ${account}, ${way})
       `,
       id,
     );

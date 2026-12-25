@@ -128,12 +128,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
       }),
     );
 
-    it.effect("opens a public computer, which can't renew, then two new devices", () =>
+    it.effect("opens a public computer, which renews with it, then two new devices", () =>
       Effect.gen(function* () {
         yield* lockedOut("mio");
         const library = yield* signedIn("mio", 0, { publicComputer: true });
         const said = yield* library.run(unlock("mio"));
-        // The list leaves the link out until a renewal, which only another device makes.
+        // It has no key of its own, so the renewal there carries the new link alone.
         const counts = yield* library.run(counted);
         yield* library.settled;
 
@@ -145,8 +145,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
           second: yield* onANewDevice("mio", 2),
         }).toEqual({
           said: "opened",
-          counts: [],
-          renewalDue: true,
+          counts: [true],
+          renewalDue: false,
           first: opened,
           second: opened,
         });

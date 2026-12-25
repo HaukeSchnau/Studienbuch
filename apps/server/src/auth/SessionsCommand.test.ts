@@ -44,9 +44,8 @@ const due = Effect.flatMap(
   (sql) => sql<{
     readonly account: string;
     readonly ended: ReadonlyArray<string>;
-    readonly drop: boolean;
   }>`
-    select account_id as account, ended_sessions as ended, drop_ended_links as drop
+    select account_id as account, ended_sessions as ended
     from key_renewal order by account_id
   `,
 ).pipe(Effect.map((rows) => rows.map((row) => ({ ...row, ended: row.ended.toSorted() }))));
@@ -188,15 +187,11 @@ describe.skipIf(Postgres18.socket === null)("SessionsCommand on PostgreSQL 18", 
             accountCounted: "SessionsCommand.NotConfirmed",
             account: "ok",
             afterAccount: ["ben-phone", "lena-tablet"],
-            dueAfterAccount: [
-              { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
-            ],
+            dueAfterAccount: [{ account: "mia", ended: [yield* tokenHash("token-mia-phone")] }],
             keyless: "ok",
             all: "ok",
             afterAll: ["lena-tablet"],
-            dueAfterAll: [
-              { account: "mia", ended: [yield* tokenHash("token-mia-phone")], drop: true },
-            ],
+            dueAfterAll: [{ account: "mia", ended: [yield* tokenHash("token-mia-phone")] }],
             told: ["ben-phone", "kai-phone", "lena-laptop", "lena-phone", "mia-phone", "tom-phone"],
             // No session ended this way tells its device to wipe itself.
             wipes: [],

@@ -247,8 +247,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   change.
 - **Before `accounts remove`, `accounts lock` and `sessions end --account`, count the students without
   a Notfallkarte.** Each of the three can close such a student's notebook for good: the key renewal
-  that follows cuts off every passkey that an ended session linked to it, the student's own included
-  (ADR 0047).
+  that follows leaves out every passkey, and each opens the notebook again once it is used on a
+  device that opens it (ADR 0043).
   - **Count first.** Run `accounts show --account <id>` for each account you mean to contain, count
     those that print "card none", and give the Geschäftsführer that number with the request for their
     go. No command counts them across accounts yet.
@@ -287,8 +287,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
     connects again within 13 months, and says it was removed from the account, as after a removal under "Geräte und
-    Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
-    (ADR 0047); the first of the student's other devices with the key renews it.
+    Schlüssel". The key renewal becomes due, and the first of the student's other devices with the
+    key renews it. No passkey opens the new key until it is used again there (ADR 0043).
   - It removes sessions only. Passkeys and the Notfallkarte stay, and the student removes them in
     the app (ADR 0043).
   - A lock or `sessions end --account` ends every session, and an ended device can't be removed
@@ -303,11 +303,10 @@ Each lever writes to production and needs the Geschäftsführer's go.
     down.
   - `--account` also makes the account's key renewal due, since an ended device may hold the key
     (ADR 0047). The first of its devices that signs in again and holds the key renews it. That
-    renewal leaves out the ended devices and every passkey link made by a session that has ended,
-    the student's own included: each passkey links itself again at its next use on a device with
-    the key. Until the renewal the account's encrypted changes wait. Afterwards each other device
+    renewal leaves out the ended devices and every passkey: each passkey links itself again at its
+    next use on a device with the key. Until the renewal the account's encrypted changes wait. Afterwards each other device
     unlocks once with the Notfallkarte, or with a passkey once it linked again. `accounts show`
-    prints "renewal due (drops ended links)" until it ran.
+    prints "renewal due (drops passkey links)" until it ran.
   - An account without a Notfallkarte then has only the renewing device as its way back. The warning
     above says how to count these accounts first, and what saves the notebook.
   - `--school` and `--all` leave keys alone: a leaked token carries no key.
@@ -347,8 +346,7 @@ Each lever writes to production and needs the Geschäftsführer's go.
 
     The command refuses a way the account can't sign in with. The student's device signs in that
     way, sends its key again and renews it, leaving out the removed and ended devices and every
-    passkey link, since the lock ended every session; each of the student's passkeys links itself
-    again at its next use. A new password set from that session keeps it signed in. `accounts
+    passkey link; each of the student's passkeys links itself again at its next use. A new password set from that session keeps it signed in. `accounts
     show` and `accounts locked` print "only <way>" on the lock. Once the student has checked
     "Geräte und Schlüssel" and `accounts show` prints a higher generation and no renewal due,
     `accounts unlock --account <id> --confirm` lets every way back. `accounts lock` again refuses

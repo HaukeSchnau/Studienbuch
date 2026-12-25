@@ -24,23 +24,39 @@ const outputs = { own: prf(7), second: prf(8) };
 
 type Passkey = keyof typeof outputs;
 
-/** The `count`th device of `account`, which signs in now, online. */
-const signedIn = Effect.fnUntraced(function* (account: string, count: number) {
+/**
+ * The `count`th device of `account`, online, which signs in now with the password. `passkey` is
+ * "Mit Passkey" there, which signs in anew with the passkey before its output goes to work.
+ */
+const signedIn = Effect.fnUntraced(function* (
+  account: string,
+  count: number,
+  options: AppServerTesting.Options = {},
+) {
   const device = yield* AppServerTesting.device(
     account,
     yield* KeyStoreTesting.signsIn(account, `${count}`),
+    options,
   );
 
   yield* device.online;
 
-  return device;
-});
+  const passkey = Effect.fnUntraced(function* (which: Passkey) {
+    const session = yield* KeyStoreTesting.signsIn(account, `${count}-${which}`, "passkey");
+    yield* device.confirm(session);
 
-const use = (account: string, passkey: Passkey) =>
-  NotebookKeys.usePasskey(`${account}-cred-${passkey}`, Option.some(outputs[passkey])).pipe(
-    Effect.as<NotebookKeys.Reason | "opened">("opened"),
-    Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
-  );
+    return yield* NotebookKeys.usePasskey(
+      `${account}-cred-${which}`,
+      Option.some(outputs[which]),
+    ).pipe(
+      Effect.as<NotebookKeys.Reason | "opened">("opened"),
+      Effect.catchTags({ "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason) }),
+      device.run,
+    );
+  });
+
+  return { ...device, passkey };
+});
 
 /** What the passkey does on another new device, and the homework it shows there. */
 const onANewDevice = Effect.fnUntraced(function* (
@@ -49,7 +65,7 @@ const onANewDevice = Effect.fnUntraced(function* (
   passkey: Passkey,
 ) {
   const device = yield* signedIn(account, count);
-  const said = yield* device.run(use(account, passkey));
+  const said = yield* device.passkey(passkey);
 
   if (said === "opened") yield* device.settled;
 
@@ -79,18 +95,14 @@ const withPhone = Effect.fnUntraced(function* (account: string, passkeys: Readon
     );
   }
 
-  yield* phone.write(
-    yield* AppServerTesting.decodeHomework({
-      notebook,
-      id: "7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55",
-      courseId: "MA23",
-      title: "Seite 42",
-      dueOn: "2027-01-11",
-    }),
-  );
+  /** Homework for the student's notebook, for any device of theirs to write. */
+  const homeworkOf = (id: string, title: string) =>
+    AppServerTesting.decodeHomework({ notebook, id, courseId: "MA23", title, dueOn: "2027-01-11" });
+
+  yield* phone.write(yield* homeworkOf("7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55", "Seite 42"));
   yield* phone.settled;
 
-  return phone;
+  return { ...phone, homeworkOf };
 });
 
 const post = Effect.fnUntraced(function* (path: string, body: Readonly<Record<string, string>>) {
@@ -165,34 +177,73 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
           yield* withPhone("ada", ["own"]);
           yield* resetPassword("ada");
           const computer = yield* signedIn("ada", 1);
-          const said = yield* computer.run(use("ada", "own"));
+          const locked = yield* computer.run(NotebookKeys.status);
+          const said = yield* computer.passkey("own");
           yield* computer.settled;
 
           expect({
+            locked,
             said,
             homework: yield* computer.homework,
             next: yield* onANewDevice("ada", 0, "own"),
-          }).toEqual({ ...opened, next: opened });
+          }).toEqual({
+            // "Notizbuch entsperren" offers what this names, and says so where nothing opens it.
+            locked: NotebookKeys.Status.Locked({
+              opens: Option.some({ passkey: true, card: false }),
+            }),
+            ...opened,
+            next: opened,
+          });
         }),
     );
 
-    it.effect("a second passkey opens it on a new device after a forgotten password", () =>
+    // It keeps no key of its own, and nothing else is left to seal the new key to.
+    it.effect(
+      "a public computer renews with the passkey alone and sends what is written there",
+      () =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone("fay", ["own"]);
+          yield* resetPassword("fay");
+          const library = yield* signedIn("fay", 1, { publicComputer: true });
+          const said = yield* library.passkey("own");
+          yield* library.settled;
+          const id = "1f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
+          yield* library.write(yield* phone.homeworkOf(id, "In der Bibliothek"));
+          yield* library.settled;
+          const next = yield* onANewDevice("fay", 2, "own");
+
+          expect({
+            said,
+            waiting: yield* library.waiting,
+            next: { said: next.said, homework: next.homework.toSorted() },
+          }).toEqual({
+            said: "opened",
+            waiting: 0,
+            next: { said: "opened", homework: ["In der Bibliothek", "Seite 42"] },
+          });
+        }),
+    );
+
+    it.effect("a second passkey opens it again once it is used where the notebook is open", () =>
       Effect.gen(function* () {
         yield* withPhone("bea", ["own", "second"]);
         yield* resetPassword("bea");
         const computer = yield* signedIn("bea", 2);
-        yield* computer.run(use("bea", "own"));
+        yield* computer.passkey("own");
         yield* computer.settled;
 
         const unused = yield* onANewDevice("bea", 1, "second");
-        yield* computer.confirm(yield* KeyStoreTesting.signedIn("bea", 0));
-        yield* computer.run(use("bea", "second"));
+        yield* computer.passkey("second");
 
         expect({
           own: yield* onANewDevice("bea", 3, "own"),
           unused,
           used: yield* onANewDevice("bea", 4, "second"),
-        }).toEqual({ own: opened, unused: opened, used: opened });
+        }).toEqual({
+          own: opened,
+          unused: { said: "passkey-no-match", homework: [] },
+          used: opened,
+        });
       }),
     );
   });

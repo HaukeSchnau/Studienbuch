@@ -270,7 +270,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const last = yield* phone.run(NotebookKeys.replaceCard);
 
         if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
-        else yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+        else yield* sql.withTransaction(KeyStore.retireCards(account, "unconfirmed"));
 
         yield* phone.run(NotebookKeys.settle);
         const next = yield* phone.run(NotebookKeys.replaceCard);

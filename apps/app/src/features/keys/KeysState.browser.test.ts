@@ -71,6 +71,7 @@ const device = (
           staged: [],
           newPasswordUntil: null,
           droppedCard: false,
+          untilRenewal: [],
           restoredTo: null,
         });
 

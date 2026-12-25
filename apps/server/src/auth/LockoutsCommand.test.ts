@@ -40,9 +40,8 @@ const due = Effect.flatMap(
   (sql) => sql<{
     readonly account: string;
     readonly ended: ReadonlyArray<string>;
-    readonly drop: boolean;
   }>`
-    select account_id as account, ended_sessions as ended, drop_ended_links as drop
+    select account_id as account, ended_sessions as ended
     from key_renewal order by account_id
   `,
 ).pipe(Effect.map((rows) => rows.map((row) => ({ ...row, ended: row.ended.toSorted() }))));
@@ -178,12 +177,12 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
             locked: "ok",
             lockedAgain: "ok",
             // The second run ended nothing, and the first run's renewal stays due.
-            dueAfterLock: [{ account: "lena", ended: lenaTokens, drop: true }],
+            dueAfterLock: [{ account: "lena", ended: lenaTokens }],
             olesLock: "ok",
             // Locking again makes the renewal due that the release before's lock didn't.
             dueAfterOle: [
-              { account: "lena", ended: lenaTokens, drop: true },
-              { account: "ole", ended: [], drop: true },
+              { account: "lena", ended: lenaTokens },
+              { account: "ole", ended: [] },
             ],
             unlockOle: "ok",
             listed: "ok",

@@ -31,8 +31,8 @@ export const removeDevices = Effect.fn("Containment.removeDevices")(function* (
 
 /**
  * Ends the account's sessions and makes its key renewal due, under the account's lock, so a push
- * or a renewal under way finishes first. That renewal drops the passkey links of sessions that
- * ended. It makes it due with no session left too; `due` says whether one is (`KeyStore.removed`).
+ * or a renewal under way finishes first. It makes it due with no session left too; `due` says
+ * whether one is (`KeyStore.removed`).
  * Each token's hash stays with the account 90 days, so a deletion in that time wipes its device.
  */
 export const endSessions = Effect.fn("Containment.endSessions")(function* (account: string) {
@@ -42,7 +42,7 @@ export const endSessions = Effect.fn("Containment.endSessions")(function* (accou
     Effect.gen(function* () {
       yield* AccountLock.hold(account, "update");
       const ended = yield* Sessions.end(Sessions.Scope.Account({ account }));
-      yield* KeyStore.removed(account, ended.hashes, true);
+      yield* KeyStore.removed(account, ended.hashes);
 
       yield* sql`
         insert into ended_session (token_hash, account_id)

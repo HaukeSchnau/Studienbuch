@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { AccountLock } from "../account/AccountLock.ts";
@@ -483,43 +484,21 @@ export const newest = Effect.fn("KeyStore.newest")(function* (account: string) {
   return Option.isNone(stored) ? Option.none() : Option.some(yield* decodeRecord(stored.value));
 });
 
-/** Whether the renewal due drops the passkey links of sessions that ended (ADR 0047). */
-export const dropsEndedLinks = Effect.fn("KeyStore.dropsEndedLinks")(function* (account: string) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const [due] = yield* sql`
-    select 1 from key_renewal where account_id = ${account} and drop_ended_links
-  `;
-
-  return due !== undefined;
-});
-
 /**
- * The account's passkey links (`prf` wrappers), as `w`, whose passkey is gone or whose adding
- * session no longer lives. The server can't tell whose such a link is, and a thief can plant one
- * under the student's credential (ADR 0043).
+ * Whether a renewal seals its new key to the wrapper: to a device's own and to the Notfallkarte,
+ * which the student sees in "Geräte und Schlüssel". Never to a passkey link: the server can't tell
+ * which passkey a link's key came from, so a passkey links itself again once it is used after the
+ * renewal (ADR 0043).
  */
-const endedLink = (sql: SqlClient.SqlClient, account: string) => sql`
-  w.kind = ${Wrapper.kindByte.prf} and (
-    not exists (
-      select 1 from auth_passkey p
-      where p."userId" = ${account} and p."credentialID" = w.credential_id
-    )
-    or not exists (
-      select 1 from auth_session s
-      where s.id = w.created_by_session and s."expiresAt" > now()
-    )
-  )
-`;
+const carries = ({ kind }: Wrapper.Statement) => kind !== Wrapper.kindByte.prf;
 
 /**
- * The wrappers a renewal seals to, oldest first: a device's only while its session lasts, since
+ * The wrappers that open the notebook, oldest first: a device's only while its session lasts, since
  * "Geräte" can't remove an unlisted one. Not a passkey wrapper an empty PRF output made, whose seals
- * the server opens (`scanEmptyPrf`), nor, while `dropsEndedLinks`, an `endedLink`.
+ * the server opens (`scanEmptyPrf`).
  */
 const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
-  const dropping = yield* dropsEndedLinks(account);
 
   const rows = yield* sql<{
     readonly statement: typeof statementJson.Encoded;
@@ -534,7 +513,6 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
       and (w.kind <> ${Wrapper.kindByte.device} or w.created_by_session is null or exists (
         select 1 from auth_session s where s.id = w.created_by_session and s."expiresAt" > now()
       ))
-      and not (${dropping}::boolean and ${endedLink(sql, account)})
     order by w.created_at, w.id
   `;
 
@@ -633,8 +611,9 @@ const droppedCard = Effect.fn("KeyStore.droppedCard")(function* (account: string
 
 /**
  * What `Keys.state` answers `session`: the chain, the wrappers and staged cards a renewal seals to,
- * and whether one is due. A card a renewal by an older server left under an older generation
- * doesn't wait any more (`confirmCard`). The console asks without a session, so nothing is `own`.
+ * and whether one is due, with the passkey links that open the notebook only until then. A card a
+ * renewal by an older server left under an older generation doesn't wait any more (`confirmCard`).
+ * The console asks without a session, so nothing is `own`.
  */
 export const state = Effect.fn("KeyStore.state")(function* (
   account: string,
@@ -642,22 +621,26 @@ export const state = Effect.fn("KeyStore.state")(function* (
 ) {
   const chain = yield* records(account);
   const newest = chain.at(-1)?.generation;
+  const renewal = yield* renewalDue(account);
+
+  const all = (yield* listed(account)).map(
+    ({ statement, createdAt, session: boundTo, confirmed }) =>
+      Keys.Listed.make({
+        statement,
+        createdAt,
+        confirmed,
+        own:
+          statement.kind === Wrapper.kindByte.device &&
+          boundTo !== null &&
+          Option.contains(session, boundTo),
+      }),
+  );
 
   return Keys.State.make({
     records: chain,
-    wrappers: (yield* listed(account)).map(
-      ({ statement, createdAt, session: boundTo, confirmed }) =>
-        Keys.Listed.make({
-          statement,
-          createdAt,
-          confirmed,
-          own:
-            statement.kind === Wrapper.kindByte.device &&
-            boundTo !== null &&
-            Option.contains(session, boundTo),
-        }),
-    ),
-    renewal: yield* renewalDue(account),
+    wrappers: renewal ? all.filter(({ statement }) => carries(statement)) : all,
+    untilRenewal: renewal ? all.filter(({ statement }) => !carries(statement)) : [],
+    renewal,
     newPasswordUntil: Option.getOrNull(yield* FreshSignIn.newPasswordUntil(account)),
     droppedCard: yield* droppedCard(account),
     restoredTo: Option.getOrNull(Option.flatMap(yield* recentRestore, (each) => each.dataUntil)),
@@ -676,8 +659,6 @@ export const removed = Effect.fn("KeyStore.removed")(function* (
   account: string,
   /** The SHA-256 of each ended session's token, which the renewal keeps (`Keys.Ended`). */
   ended: ReadonlyArray<string> = [],
-  /** Whether the renewal drops the passkey links of sessions that ended, until it's done. */
-  dropEndedLinks = false,
   /** The session whose step this is, which may add its device before the renewal (`admit`). */
   by: string | null = null,
 ) {
@@ -686,29 +667,21 @@ export const removed = Effect.fn("KeyStore.removed")(function* (
   if (yield* DemoAccounts.isDemo(account)) return;
 
   yield* sql`
-    insert into key_renewal (account_id, ended_sessions, drop_ended_links, due_by)
-    select ${account}, ${ended}::text[], ${dropEndedLinks}, ${by}
+    insert into key_renewal (account_id, ended_sessions, due_by)
+    select ${account}, ${ended}::text[], ${by}
     where exists (select 1 from account_key where account_id = ${account})
     on conflict (account_id) do update
       set ended_sessions = key_renewal.ended_sessions || excluded.ended_sessions,
-        drop_ended_links = key_renewal.drop_ended_links or excluded.drop_ended_links,
         due_at = excluded.due_at, due_by = excluded.due_by
   `;
 });
 
-/**
- * What a removal that renews deletes, in the caller's transaction once its sessions and passkeys
- * went: every `prf` wrapper whose passkey is gone or whose adding session no longer lives, and the
- * wrappers of `cards`, kept as retired. The server can't tell whose such a link is, and the passkey
- * links itself again on its next use (ADR 0043).
- */
-export const dropRemoved = Effect.fn("KeyStore.dropRemoved")(function* (
+/** Deletes the wrappers of `cards` and keeps them as retired, in the caller's transaction. */
+export const retireCards = Effect.fn("KeyStore.retireCards")(function* (
   account: string,
   cards: "none" | "unconfirmed" | "all",
 ) {
   const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`delete from key_wrapper w where w.account_id = ${account} and ${endedLink(sql, account)}`;
 
   if (cards === "none") return;
 
@@ -743,7 +716,9 @@ const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account
  */
 const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
-  const wrappers = yield* listed(account);
+  const due = yield* renewalDue(account);
+  // A renewal due leaves every passkey link out, so none counts until the passkey is used after it.
+  const wrappers = (yield* listed(account)).filter(({ statement }) => !due || carries(statement));
   const [key] = yield* sql`select 1 from account_key where account_id = ${account} limit 1`;
 
   const passkeys = yield* sql<{ readonly credentialId: string }>`
@@ -765,9 +740,9 @@ const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
 
 /**
  * Moves the passkey links and card the device added under its session `from` to `to`, which
- * replaced it there. So they stay tied to a device "Geräte" lists, and go when it is removed (ADR
- * 0043). `Auth` checked that one request held both tokens. A removal that came first ended `from`,
- * and nothing moves. The device sends its own wrapper under `to` itself.
+ * replaced it there. So "Geräte und Schlüssel" still says which device added them. `Auth` checked
+ * that one request held both tokens. A removal that came first ended `from`, and nothing moves. The
+ * device sends its own wrapper under `to` itself.
  */
 const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
   account: string,
@@ -881,7 +856,7 @@ const verifyCurrent = Effect.fn("KeyStore.verifyCurrent")(function* (
 
 /**
  * Whether the wrapper links a passkey the account no longer has, in the caller's transaction, which
- * holds the account, so a removal came first or waits and then drops the link (`dropRemoved`).
+ * holds the account, so a removal came first or waits, and its renewal then drops the link.
  */
 const linksRemoved = Effect.fn("KeyStore.linksRemoved")(function* (
   account: string,
@@ -948,7 +923,6 @@ const makeTheCard = Effect.fn("KeyStore.makeTheCard")(function* (
     yield* removed(
       account,
       ended.map((each) => each.hash),
-      false,
       session,
     );
   }
@@ -1373,14 +1347,14 @@ const checkRenewed = Effect.fn("KeyStore.checkRenewed")(function* (
   }
 });
 
-/** The listed wrappers the newest generation endorses: exactly those a renewal keeps. */
+/** The listed wrappers a renewal `carries` that the newest generation endorses: those it keeps. */
 const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   account: string,
   newest: AccountKey.Record,
 ) {
   const kept = new Map<string, Wrapper.Statement>();
 
-  for (const { statement } of yield* listed(account)) {
+  for (const { statement } of (yield* listed(account)).filter((each) => carries(each.statement))) {
     const valid = yield* Wrapper.verify(statement, newest).pipe(
       Effect.catchTags({
         "E2ee.Malformed": () => Effect.succeed(false),
@@ -1472,18 +1446,69 @@ const listsBasis = Effect.fn("KeyStore.listsBasis")(function* (
 });
 
 /**
+ * What a renewal keeps of the links it `sent` for the passkey at hand: those of passkeys the account
+ * has, and only from a fresh sign-in, as any new link needs, that came after the renewal's reason or
+ * was it (`signedInSinceDue`). It leaves the others out rather than fail, so a sign-in that got too
+ * old meanwhile holds up no renewal.
+ */
+const newLinks = Effect.fn("KeyStore.newLinks")(function* (
+  account: string,
+  session: string,
+  sent: ReadonlyArray<Keys.Sealed>,
+  record: AccountKey.Record,
+) {
+  const links: Array<Keys.Sealed> = [];
+
+  if (
+    sent.length === 0 ||
+    !(yield* FreshSignIn.isFresh(account, session)) ||
+    !(yield* signedInSinceDue(account, session))
+  ) {
+    return links;
+  }
+
+  if (sent.length > Keys.wrappersPerPasskey) return yield* Keys.Invalid.make({ reason: "limit" });
+
+  for (const link of sent) {
+    const { statement } = link;
+
+    if (carries(statement) || !(yield* isStatement(account, statement, record))) {
+      return yield* Keys.Invalid.make({ reason: "statement" });
+    }
+
+    if (!isSeal(account, link, record.generation)) {
+      return yield* Keys.Invalid.make({ reason: "seal" });
+    }
+
+    if (yield* linksRemoved(account, statement)) continue;
+
+    if (!(yield* Wrapper.fromEmptyPrf(statement))) links.push(link);
+  }
+
+  return links;
+});
+
+/**
  * Renews the root key once a removal made that due, in the caller's transaction after it holds the
  * account for update, locking the sealed spaces before the newest key as a `Seal` does. Keeps the
- * listed wrappers the newest generation endorses and the staged cards sealed to, deletes the rest
- * and older seals, and opens each sealed space's next key epoch (`Rekey`).
+ * `endorsed` wrappers and the staged cards sealed to, adds the `newLinks`, deletes the rest and older
+ * seals, and opens each sealed space's next key epoch (`Rekey`).
  */
 export const renew = Effect.fn("KeyStore.renew")(function* (
   account: string,
-  rotation: Keys.Rotation,
+  session: string,
+  sent: Keys.Rotation,
   /** What the removal that renews ended itself, beside the sessions whose end made it due. */
   ended: Keys.Ended,
 ) {
   const sql = yield* SqlClient.SqlClient;
+
+  // The app one release back seals a removal to passkey links too, which no renewal carries.
+  const rotation = Keys.Rotation.make({
+    ...Struct.omit(sent, ["wrappers", "links"]),
+    wrappers: sent.wrappers.filter(({ statement }) => carries(statement)),
+  });
+
   const { record } = rotation;
 
   // Not due, as when another device renewed first.
@@ -1520,8 +1545,10 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
 
   if (!covered) return yield* Keys.Stale.make();
 
+  const links = yield* newLinks(account, session, sent.links ?? [], record);
+
   // The new root key only the renewing device would hold.
-  if (kept.length === 0) return yield* Keys.Invalid.make({ reason: "statement" });
+  if (kept.length + links.length === 0) return yield* Keys.Invalid.make({ reason: "statement" });
 
   for (const wrapper of rotation.wrappers) {
     yield* checkRenewed(account, stored.get(wrapper.statement.id), wrapper, record);
@@ -1536,20 +1563,20 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
   const waiting = staged.newest.filter((card) => card.statement.endorsedGeneration === generation);
 
   const sealed = rotation.staged ?? [];
-  const sent = new Map(sealed.map((wrapper) => [wrapper.statement.id, wrapper]));
+  const cards = new Map(sealed.map((wrapper) => [wrapper.statement.id, wrapper]));
 
   // The device read other staged cards than wait now, as when one was staged since.
   if (
     rotation.staged !== undefined &&
-    (sent.size !== sealed.length ||
-      sent.size !== waiting.length ||
-      !waiting.every((card) => sent.has(card.statement.id)))
+    (cards.size !== sealed.length ||
+      cards.size !== waiting.length ||
+      !waiting.every((card) => cards.has(card.statement.id)))
   ) {
     return yield* Keys.Stale.make();
   }
 
   for (const card of waiting) {
-    const wrapper = sent.get(card.statement.id);
+    const wrapper = cards.get(card.statement.id);
 
     if (wrapper !== undefined) yield* checkRenewed(account, card.statement, wrapper, record);
   }
@@ -1567,7 +1594,7 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
   `;
 
   yield* sql`
-    delete from key_wrapper where account_id = ${account} and id not in ${sql.in(kept)}
+    delete from key_wrapper where account_id = ${account} and not (id = any(${kept}::text[]))
   `;
 
   for (const { statement, seal } of rotation.wrappers) {
@@ -1587,10 +1614,12 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
     where account_id = ${account} and generation < ${record.generation}
   `;
 
+  for (const link of links) yield* insertWrapper(account, link, session);
+
   // Every other staging stops waiting: one under an older key, an older staging of the same
   // card, and every one of a renewal by the release before.
   for (const card of staged.all) {
-    const wrapper = waiting.includes(card) ? sent.get(card.statement.id) : undefined;
+    const wrapper = waiting.includes(card) ? cards.get(card.statement.id) : undefined;
 
     if (wrapper === undefined) {
       yield* sql`delete from pending_card where session_id = ${card.session}`;
@@ -1651,7 +1680,12 @@ export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
       // Whatever the sign-in's age: a student who signs in for another reason saw no ways in.
       if (yield* quarantined) return yield* Keys.NotFresh.make();
 
-      return yield* renew(account, rotation, Keys.Ended.make({ sessions: [], passkeys: [] }));
+      return yield* renew(
+        account,
+        session,
+        rotation,
+        Keys.Ended.make({ sessions: [], passkeys: [] }),
+      );
     }),
   );
 });
@@ -1759,7 +1793,7 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   const { rotation } = kept;
   const { record } = rotation;
 
-  yield* dropRemoved(account, card ? "all" : "none");
+  yield* retireCards(account, card ? "all" : "none");
   const stored = yield* endorsed(account, judged.newest);
 
   // Exactly what the server took before, for a wrapper it still lists: a wrapper added since isn't

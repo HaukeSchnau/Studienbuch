@@ -171,7 +171,7 @@ function Step({
     );
   }
 
-  const { list, rows, devicesOnly, at } = shown.value;
+  const { list, rows, devicesOnly, at, atHand } = shown.value;
   const lost = rows.devices.find((row) => row.session === removing && !row.current);
 
   // A removal whose answer was lost, or one from another device. Which, and what keeps the key, the
@@ -201,7 +201,7 @@ function Step({
     );
   }
 
-  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly);
+  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, atHand);
   const lockedOut = devicesOnly && Option.isSome(step.last);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
   const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
@@ -272,11 +272,7 @@ function Step({
     const outcome: Done = {
       name: lost.title,
       renewed: !devicesOnly,
-      keeps: [...rows.devices, ...rows.passkeys, ...WaysIn.cards(rows)].filter(
-        (row) =>
-          row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
-          !(row.kind === "device" && step.choice.sessions.has(row.session)),
-      ),
+      keeps: step.keeps,
       reconnecting: rows.passkeys.filter((row) => step.reconnecting.has(row.key)),
       cardRemoved: step.choice.card,
       lockedOut,
@@ -338,7 +334,7 @@ function Step({
           <Text variant="headline">
             {devicesOnly
               ? "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet. Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist."
-              : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommt nur, was du unten behältst."}
+              : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommen deine Geräte und deine Notfallkarte, die du unten behältst. Hat ein Passkey dein Notizbuch bisher geöffnet, benutz ihn danach hier einmal, dann öffnet er es wieder."}
           </Text>
         )}
         {Option.match(step.last, {
@@ -465,7 +461,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
         accountId={accountId}
         passkeys={done.reconnecting}
         dropped
-        whose={`Dein Passkey ${WaysIn.fromDevice(done.name)}`}
+        whose="Dein Passkey"
       />
       {done.cardRemoved ? (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>

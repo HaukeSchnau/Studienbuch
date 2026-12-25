@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountAddress } from "../auth/AccountAddress.ts";
 import { Auth } from "../auth/Auth.ts";
@@ -144,7 +145,8 @@ export const list = Effect.fn("WaysIn.list")(function* (
     Effect.gen(function* () {
       yield* sql`set transaction isolation level repeatable read, read only`;
       const keys = yield* KeyStore.state(account, current);
-      const listed = new Set(keys.wrappers.map(({ statement }) => statement.id));
+
+      const listed = new Set(keys.opening.map(({ statement }) => statement.id));
 
       const added = yield* sql<{ readonly id: string; readonly session: string | null }>`
         select id, created_by_session as session from key_wrapper
@@ -183,7 +185,7 @@ export interface Removal {
 }
 
 /** Which Notfallkarten a removal takes. */
-type Cards = Parameters<typeof KeyStore.dropRemoved>[1];
+type Cards = Parameters<typeof KeyStore.retireCards>[1];
 
 const cardsOf = ({ card, unconfirmed }: Removal): Cards =>
   card ? "all" : unconfirmed === true ? "unconfirmed" : "none";
@@ -318,25 +320,22 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
         yield* sql`delete from auth_passkey where "userId" = ${account} and id = any(${chosen}::text[])`;
 
         yield* dropLogins(account, cards);
-        yield* KeyStore.dropRemoved(account, cards);
+        yield* KeyStore.retireCards(account, cards);
       }
 
       yield* KeyStore.removed(
         account,
         live.map((each) => each.hash),
-        false,
         session,
       );
 
       if (Option.isNone(removal.rotation)) return { ended, kept: Option.none<Keys.Kept>() };
-      const { record, wrappers, boxes, basis } = removal.rotation.value;
 
-      // Without staged cards, which end: the list shows none to keep.
       const kept = yield* KeyStore.renew(
         account,
-        Keys.Rotation.make(
-          basis === undefined ? { record, wrappers, boxes } : { record, wrappers, boxes, basis },
-        ),
+        session,
+        // Without staged cards, which end: the list shows none to keep.
+        Keys.Rotation.make(Struct.omit(removal.rotation.value, ["staged"])),
         Keys.Ended.make(
           card === undefined
             ? { sessions: [], passkeys: chosen }
@@ -352,8 +351,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
 /**
  * Removes devices the student named to an operator (`Containment.removeDevices`), as `remove`
  * removes them without a renewal, but under the account's lock alone: the console has no session.
- * So it never removes a passkey or the card (ADR 0043), and its renewal due drops the passkey links
- * of ended sessions, as the console's other containment does (ADR 0047). Answers the ended ids.
+ * So it never removes a passkey or the card (ADR 0043, ADR 0047). Answers the ended ids.
  */
 export const removeDevices = Effect.fn("WaysIn.removeDevices")(function* (
   account: string,
@@ -374,7 +372,6 @@ export const removeDevices = Effect.fn("WaysIn.removeDevices")(function* (
       yield* KeyStore.removed(
         account,
         live.map((each) => each.hash),
-        true,
       );
 
       return ended;

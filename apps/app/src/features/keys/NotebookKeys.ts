@@ -421,9 +421,9 @@ interface PasskeyOutput {
 }
 
 /**
- * The passkey the student used on this unlocked device last, for as long as that sign-in may add a
- * link (`Keys.freshSignInMinutes`), so it links itself again after a renewal in that time dropped
- * its link (`relink`). In memory only: nothing links it again after a restart until its next use here.
+ * The passkey the student used on this device last, for as long as that sign-in may add a link
+ * (`Keys.freshSignInMinutes`) and no other one took its place, so it links itself again after a
+ * renewal dropped its link (`relink`). In memory only: after a restart it takes its next use here.
  */
 export class PasskeyAtHand extends Context.Service<
   PasskeyAtHand,
@@ -437,15 +437,28 @@ export class PasskeyAtHand extends Context.Service<
 /** What the key steps of one account share while its notebook is open here, never two accounts. */
 export const guard = Layer.effect(PasskeyAtHand)(
   Effect.gen(function* () {
-    const held = yield* Ref.make(Option.none<PasskeyOutput>());
+    const { token } = yield* Ports.Session;
+
+    const held = yield* Ref.make(
+      Option.none<{
+        readonly output: PasskeyOutput;
+        readonly usedIn: Option.Option<Redacted.Redacted>;
+      }>(),
+    );
+
     const timer = yield* FiberHandle.make();
     const forget = Ref.set(held, Option.none());
     yield* Effect.addFinalizer(() => forget);
 
     return PasskeyAtHand.of({
-      get: Ref.get(held),
+      get: Effect.zipWith(Ref.get(held), token, (all, now) =>
+        all.pipe(
+          Option.filter(({ usedIn }) => SessionStore.sameToken(usedIn, now)),
+          Option.map(({ output }) => output),
+        ),
+      ),
       hold: Effect.fn("NotebookKeys.PasskeyAtHand.hold")(function* (output) {
-        yield* Ref.set(held, Option.some(output));
+        yield* Ref.set(held, Option.some({ output, usedIn: yield* token }));
         const limit = Duration.minutes(Keys.freshSignInMinutes);
         yield* FiberHandle.run(timer, Effect.delay(forget, limit));
       }),
@@ -560,7 +573,7 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
 });
 
 /**
- * The next generation of `keys`, sealed to every wrapper and staged card `state` lists that the
+ * The next generation of `keys`, sealed to every device, card and staged card `state` lists that the
  * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
  * next key epoch (`SyncClient.renewal`). Fails `noWayIn` when no way in would keep it, and
  * `keys-missing` while the notebook's keys aren't all here.
@@ -583,8 +596,6 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     const sealed: Array<Keys.Sealed> = [];
 
     for (const statement of statements) {
-      // The server opens a seal to it too, so it gets none, even from a server that lists it.
-      if (yield* Wrapper.fromEmptyPrf(statement)) continue;
       const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
 
       if (Result.isSuccess(kept)) {
@@ -598,14 +609,22 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     return sealed;
   });
 
-  // The wrappers are the server's list: a way in the thief added before the removal, or one a server
-  // endorsed with a stolen key of this generation, gets the new key too unless `dropped` names it
-  // (ADR 0026, ADR 0043).
+  // The devices and the card are the server's list, which the student sees and removes from (ADR
+  // 0026). A passkey link says nothing about which passkey made it, so none gets the new key: the
+  // passkey at hand gets a new link instead (ADR 0043).
   const wrappers = yield* sealTo(
-    state.wrappers.map(({ statement }) => statement).filter(({ id }) => !dropped.has(id)),
+    state.wrappers
+      .map(({ statement }) => statement)
+      .filter(({ id, kind }) => kind !== Wrapper.kindByte.prf && !dropped.has(id)),
   );
 
-  if (wrappers.length === 0) return yield* noWayIn(state);
+  const atHand = yield* (yield* PasskeyAtHand).get;
+
+  const links = Option.isNone(atHand)
+    ? []
+    : [yield* wrap("prf", atHand.value.prf, next, { credentialId: atHand.value.credentialId })];
+
+  if (wrappers.length + links.length === 0) return yield* noWayIn(state);
 
   const staged = yield* sealTo(state.staged);
   const rekeyed = yield* (yield* Keyring).rekey(next, record);
@@ -615,7 +634,7 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
   return {
     next,
     records: [...state.records, record],
-    rotation: Keys.Rotation.make({ record, wrappers, staged, ...rekeyed.value }),
+    rotation: Keys.Rotation.make({ record, wrappers, staged, links, ...rekeyed.value }),
   };
 });
 
@@ -667,7 +686,10 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
       ...fromServer,
       "Keys.Stale": () => Effect.fail(problem("stale")),
       "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
-      "Keys.Invalid": Effect.die,
+      // The server left the new link out, as when the sign-in got too old for one meanwhile, or as a
+      // server of the release before does, and then nothing is left to seal to.
+      "Keys.Invalid": (refused) =>
+        built.rotation.wrappers.length === 0 ? Effect.fail(noWayIn(state)) : Effect.die(refused),
     }),
   );
 
@@ -738,11 +760,13 @@ export const ownWrapperNow = guarded(
  * Removes ways in through `send`, which carries the renewal of this device's key built from
  * `state` without the `dropped` wrappers (`WaysIn.removeKept`), and keeps the new key once that went
  * through. After a lost answer, `reconcile` picks the new key up from this device's own seal.
+ * `passkeys` are the credentials of those that go, so one of them at hand gets no new link.
  */
 export const removeRenewing = <E, R>(
   state: Keys.State,
   dropped: ReadonlySet<string>,
   send: (rotation: Keys.Rotation) => Effect.Effect<Keys.Kept, E, R>,
+  passkeys: ReadonlySet<string> = new Set(),
 ) =>
   guarded(
     Effect.gen(function* () {
@@ -752,10 +776,10 @@ export const removeRenewing = <E, R>(
       const keys = yield* ownKeys(rootKey.value, state.records);
 
       if (Option.isNone(keys)) return yield* problem("stale");
+      const atHand = yield* PasskeyAtHand;
 
-      // As on a public computer, which has no wrapper, opened with the lost phone's passkey.
-      if (state.wrappers.every(({ statement }) => dropped.has(statement.id))) {
-        return yield* noWayIn(state);
+      if (Option.exists(yield* atHand.get, ({ credentialId }) => passkeys.has(credentialId))) {
+        yield* atHand.forget;
       }
 
       const built = yield* nextKey(keys.value, state, dropped);
@@ -1061,9 +1085,9 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
 const keyStatus = Effect.gen(function* () {
   if (Option.isSome(yield* heldRootKey)) return Status.Unlocked();
 
-  const { records, wrappers } = yield* (yield* KeyServer.Service).state;
+  const { records, opening } = yield* (yield* KeyServer.Service).state;
 
-  const opens = (kind: number) => wrappers.some(({ statement }) => statement.kind === kind);
+  const opens = (kind: number) => opening.some(({ statement }) => statement.kind === kind);
 
   // A first device whose init answer was lost finds its own record there, and sends it again.
   if (records.length > 0 && Option.isNone(yield* heldPending)) {
@@ -1131,6 +1155,15 @@ const reasonFor = (kind: "prf" | "code", worst: Option.Option<E2ee.Failure>): Re
   return kind === "prf" ? "passkey-no-match" : "no-match";
 };
 
+const dropPasskey = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+  secrets.remove("pending-passkey"),
+);
+
+const forgetPasskey = Effect.andThen(
+  dropPasskey,
+  Effect.flatMap(PasskeyAtHand, (atHand) => atHand.forget),
+);
+
 /**
  * Tries every wrapper the server sent for the method, and keeps the first key that checks out. A
  * chain that leaves the device's pin checks out for none (`Wrapper.recover`).
@@ -1157,7 +1190,14 @@ const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
       Wrapper.recover(kind, secret, account, statement, seal, seals.records, pin),
     );
 
-    if (Result.isSuccess(opened)) return yield* adopt(opened.success, seals.records);
+    if (Result.isSuccess(opened)) {
+      yield* adopt(opened.success, seals.records);
+
+      // Nothing shows that a passkey's output kept here belongs to a passkey that opens it.
+      if (kind === "code") yield* forgetPasskey;
+
+      return;
+    }
 
     if (Option.isNone(worst) || severity(opened.failure) > severity(worst.value)) {
       worst = Option.some(opened.failure);
@@ -1297,8 +1337,8 @@ const encodePendingPasskey = Schema.encodeEffect(PendingPasskey);
 /**
  * A passkey's PRF output that may open the locked notebook here, or start its first key, once the
  * server answers, as after a sign-in or sign-up whose key step went offline. The next key step does
- * it without another prompt (`settlePasskey`). Only a device without the key keeps one: an unlocked
- * one holds it in memory (`PasskeyAtHand`) and trusts no stored one.
+ * it without another prompt (`settlePasskey`). Only a device without the key stores one: an unlocked
+ * one goes by its memory (`PasskeyAtHand`) and trusts no stored one.
  */
 const pendingPasskey = Effect.flatMap(
   Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
@@ -1317,13 +1357,11 @@ const pendingPasskey = Effect.flatMap(
   }),
 );
 
-const dropPasskey = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
-  secrets.remove("pending-passkey"),
-);
-
 /** Holds a passkey's output for this key step and the ones after it, wherever the device stands. */
 const holdPasskey = Effect.fn("NotebookKeys.holdPasskey")(function* (output: PasskeyOutput) {
-  if (Option.isSome(yield* heldRootKey)) return yield* (yield* PasskeyAtHand).hold(output);
+  yield* (yield* PasskeyAtHand).hold(output);
+
+  if (Option.isSome(yield* heldRootKey)) return;
 
   const text = yield* Effect.orDie(
     encodePendingPasskey({
@@ -1403,17 +1441,8 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (
     }),
   );
 
-  const atHand = yield* PasskeyAtHand;
-
-  if (Option.exists(result.passkey, (reason) => useless.has(reason))) {
-    yield* dropPasskey;
-    yield* atHand.forget;
-  } else if (result.status._tag === "Unlocked") {
-    yield* dropPasskey;
-
-    // From the step that unlocked the device. Held longer than its sign-in, it would link nothing.
-    if (Option.isNone(yield* atHand.get)) yield* atHand.hold(waits.value);
-  }
+  if (Option.exists(result.passkey, (reason) => useless.has(reason))) yield* forgetPasskey;
+  else if (result.status._tag === "Unlocked") yield* dropPasskey;
 
   return result;
 });
@@ -1422,9 +1451,9 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (
 const beforeRenewal = new Set<Reason>(["renewal-due", "stale"]);
 
 /**
- * Links the passkey at hand again after a renewal, whose new key opens with no passkey until it is
- * used. It `waits` while that renewal is still to come; a public computer, which may never renew,
- * doesn't, and keeps no output past this step.
+ * Links the passkey at hand again after another device's renewal; this device's own carries the new
+ * link (`nextKey`). It `waits` while that renewal is still to come; a public computer, which may
+ * never renew, doesn't, and keeps no output past this step.
  */
 const relink = (stands: Reconciled) =>
   guarded(
@@ -1460,6 +1489,9 @@ const relink = (stands: Reconciled) =>
       return linked === "waits" ? "done" : linked;
     }),
   );
+
+/** `relink` right after this device's own removal, so the list read after it shows the link. */
+export const relinkAtHand = relink("current");
 
 /** Where a device waits for what only another step, or the student, brings. */
 const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
@@ -2084,11 +2116,8 @@ const settleNow = Effect.gen(function* () {
     ? ({ status: now, card: Option.none() } satisfies CardSettled)
     : yield* settleCard(now, card.value);
 
-  // The card opened the notebook, so nothing shows that an output kept here belongs to a passkey
-  // that does.
+  // The card opened the notebook, which forgot the passkey (`recoverWith`).
   const byCard = now._tag === "Locked" && settled.status._tag === "Unlocked";
-
-  if (byCard) yield* dropPasskey;
 
   return {
     ...settled,
@@ -2176,7 +2205,7 @@ export const opensOnNewDevice = Effect.fn("NotebookKeys.opensOnNewDevice")(funct
 
   if (newest === undefined) return false;
 
-  for (const { statement, confirmed } of state.wrappers) {
+  for (const { statement, confirmed } of state.opening) {
     if (statement.kind === Wrapper.kindByte.device || !confirmed) continue;
 
     if (yield* Effect.orElseSucceed(Wrapper.verify(statement, newest), () => false)) return true;
@@ -2205,7 +2234,7 @@ export const summary = Effect.gen(function* () {
 
   const methods: Array<Method> = [];
 
-  for (const { statement, createdAt, confirmed } of state.wrappers) {
+  for (const { statement, createdAt, confirmed } of state.opening) {
     const kind = kinds.find((each) => Wrapper.kindByte[each] === statement.kind);
 
     const endorsed =

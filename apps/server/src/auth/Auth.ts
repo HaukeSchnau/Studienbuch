@@ -89,7 +89,6 @@ type KeyStep<A = void> = (
 type EndedStep = (
   account: string,
   ended?: ReadonlyArray<string>,
-  dropEndedLinks?: boolean,
   by?: string | null,
 ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
@@ -1258,7 +1257,7 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
       { concurrency: 1 },
     ).pipe(Effect.orDie);
 
-    yield* keys.removed(account, hashes, false, session);
+    yield* keys.removed(account, hashes, session);
 
     const [user] = yield* sql<{ readonly email: string }>`
       select email from auth_user where id = ${account}

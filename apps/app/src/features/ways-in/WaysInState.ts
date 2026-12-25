@@ -69,6 +69,10 @@ const stored = Atom.family((accountId: string) =>
   )(),
 );
 
+const atHand = Effect.flatMap(NotebookKeys.PasskeyAtHand, (passkey) => passkey.get).pipe(
+  Effect.map(Option.map(({ credentialId }) => credentialId)),
+);
+
 /**
  * Every way in as the server lists it, read after this device sent its own wrapper, so a renewal
  * built from the list keeps it, as after "Kurz bestätigen" replaced its session (`devicesOnly`
@@ -96,7 +100,7 @@ export const listed = Atom.family((accountId: string) =>
 
       const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
 
-      return { list, at: yield* DateTime.now, devicesOnly };
+      return { list, at: yield* DateTime.now, devicesOnly, atHand: yield* atHand };
     }).pipe(Effect.provide(waysInServer));
   }),
 );
@@ -116,6 +120,8 @@ export interface Shown extends WaysIn.Listed {
   readonly list: Api.List;
   /** When the server answered. */
   readonly at: DateTime.Utc;
+  /** The credential of the passkey at hand, which links itself again (`PasskeyAtHand`). */
+  readonly atHand: Option.Option<string>;
 }
 
 /** The ways in as rows (`WaysIn.rows`), this device first. */
@@ -131,10 +137,11 @@ export const shown = Atom.family((accountId: string) =>
       bySession: (session) => Option.fromNullishOr(names.get(DeviceName.idOf(session))),
     };
 
-    return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly }): Shown => ({
+    return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly, atHand }): Shown => ({
       list,
       rows: WaysIn.rows(list, byName, at),
       devicesOnly,
+      atHand,
       takesNew: !list.keys.renewal,
       at,
     }));
@@ -205,7 +212,11 @@ export const check = Atom.family((accountId: string) =>
       const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
       const names = { here: thisDeviceName(), bySession: () => Option.none() };
 
-      return { list, rows: WaysIn.rows(list, names, yield* DateTime.now) };
+      return {
+        list,
+        rows: WaysIn.rows(list, names, yield* DateTime.now),
+        atHand: yield* atHand,
+      };
     }).pipe(Effect.timeout("3 seconds"), Effect.provide(waysInServer)),
   ),
 );
@@ -236,8 +247,15 @@ export const remove = Atom.family((accountId: string) =>
 
       if (!renew) return yield* server.remove(removal);
 
-      yield* NotebookKeys.removeRenewing(list.keys, dropped, (rotation) =>
-        server.removeRenewing(removal, rotation),
+      yield* NotebookKeys.removeRenewing(
+        list.keys,
+        dropped,
+        (rotation) => server.removeRenewing(removal, rotation),
+        new Set(
+          list.passkeys
+            .filter(({ id }) => choice.passkeys.has(id))
+            .map(({ credentialId }) => credentialId),
+        ),
       );
 
       const kept = list.keys.wrappers
@@ -248,7 +266,8 @@ export const remove = Atom.family((accountId: string) =>
       yield* NotebookKeys.renewReviewed(new Set(kept), (rotation) =>
         server.removeRenewing({ sessions: [], passkeys: [], card: false }, rotation),
       ).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("A renewal after a review waits", cause)),
+        Effect.andThen(NotebookKeys.relinkAtHand),
+        Effect.catchCause((cause) => Effect.logWarning("A step after a review waits", cause)),
       );
     }).pipe(
       Effect.provide(waysInServer),

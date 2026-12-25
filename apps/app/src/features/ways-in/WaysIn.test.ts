@@ -85,6 +85,7 @@ const listOf = (ways: typeof added) =>
       renewal: false,
       staged: [],
       newPasswordUntil: null,
+      untilRenewal: [],
       droppedCard: false,
       restoredTo: null,
     }),
@@ -171,19 +172,60 @@ describe("WaysIn", () => {
       {
         marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
         card: false,
-        // The 1Password passkey still signs in, and opens the notebook again once used here.
+        // Both passkeys still sign in, and open the notebook again once used here.
         nothingTicked: {
-          kept: ["ipad-device", "laptop-device", "own-ipad", "card"],
-          reconnecting: ["pk-1pw"],
+          kept: ["ipad-device", "laptop-device", "card"],
+          reconnecting: ["pk-own", "pk-1pw"],
         },
+      },
+    );
+  });
+
+  it("asks for no second use of the passkey at hand, which links itself again, unless it goes too", () => {
+    const only = {
+      ...rows,
+      devices: rows.devices.filter((row) => row.current || row.session === "iphone"),
+      passkeys: rows.passkeys.filter((row) => row.passkey === "pk-own"),
+      card: Option.none<WaysIn.Card>(),
+    };
+
+    const step = (atHand: Option.Option<string>, ...ticks: ReadonlyArray<string>) => {
+      const { reconnecting, last, keeps } = WaysIn.review(
+        list,
+        only,
+        "iphone",
+        new Set(ticks),
+        false,
+        atHand,
+      );
+
+      return {
+        reconnecting: [...reconnecting],
+        warns: Option.isSome(last),
+        keeps: keeps.map((row) => row.key),
+      };
+    };
+
+    assert.deepStrictEqual(
+      {
+        none: step(Option.none()),
+        another: step(Option.some("cred-1pw")),
+        atHand: step(Option.some("cred-own")),
+        removed: step(Option.some("cred-own"), "passkey:pk-own"),
+      },
+      {
+        none: { reconnecting: ["passkey:pk-own"], warns: true, keeps: ["device:ipad"] },
+        another: { reconnecting: ["passkey:pk-own"], warns: true, keeps: ["device:ipad"] },
+        atHand: { reconnecting: [], warns: false, keeps: ["device:ipad", "passkey:pk-own"] },
+        removed: { reconnecting: [], warns: true, keeps: ["device:ipad"] },
       },
     );
   });
 
   it("drops what is ticked with the lost phone: another device, a passkey with every link, the card", () => {
     assert.deepStrictEqual(removing(["device:laptop", "passkey:pk-1pw", "card"]), {
-      kept: ["ipad-device", "own-ipad"],
-      reconnecting: [],
+      kept: ["ipad-device"],
+      reconnecting: ["pk-own"],
     });
   });
 
@@ -475,6 +517,7 @@ describe("WaysIn", () => {
             staged: [],
             newPasswordUntil: null,
             droppedCard: false,
+            untilRenewal: [],
             restoredTo: null,
           }),
           fresh: true,
@@ -570,6 +613,7 @@ describe("WaysIn", () => {
         renewal: false,
         staged: [],
         newPasswordUntil: null,
+        untilRenewal: [],
         droppedCard: false,
         restoredTo: null,
       });
