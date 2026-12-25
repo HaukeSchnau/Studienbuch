@@ -42,7 +42,7 @@ is private, holds the contacts and the message templates this page refers to.
 6. **Contain it** with the Geschäftsführer's go ([Containing it](#containing-it)). The AVV asks for
    containment at once (Anlage 1 Nr. 11).
 7. **Preserve evidence** before a retention clock deletes it
-   ([Evidence](#evidence-without-plaintext)). The journal keeps 10 days, its copies 8.
+   ([Evidence](#evidence-without-plaintext)). The journal keeps 9 to 10 days, its copy 8.
 8. **Start the reports** ([Who is told](#who-is-told-by-when)). Send what you know; the rest can
    follow (AVV Ziffer 6, CRA Art. 14(2) and 14(4)).
 
@@ -466,8 +466,9 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
 
 ## Evidence without plaintext
 
-Logs expire on their own: srv-2's journal after at most 10 days, VictoriaLogs and vitals' copies
-of it after 8, backups after 35. The AVV lets Urbs keep logs longer to
+Logs expire on their own: srv-2's journal after 9 to 10 days, its copy in vitals' ClickHouse on
+srv-1 after 8, backups after 35. The journal goes sooner when srv-2 logs more than its 6 GB hold;
+fleet's alert `StudienbuchJournalShort` says so. The AVV lets Urbs keep logs longer to
 investigate a concrete incident (Anlage 1). So export what the incident needs before then:
 
 ```sh
@@ -475,8 +476,20 @@ ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>'
   | sudo -n tee /root/incidents/<incident id>/journal.json >/dev/null"
 ```
 
-The journal export covers VictoriaLogs and vitals, which copy it. Beta's route writes no Caddy
-access log on srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request record.
+Look at the export's first line. If it starts later than the incident, the journal has already
+dropped the beginning, and the copy may still have it. Times are Berlin's:
+
+```sh
+ssh srv-1 "clickhouse client --readonly 1 -q \"SELECT ts, unit, ident, priority, msg FROM vitals.logs
+  WHERE host = 'srv-2' AND unit = 'fleet-service@studienbuch-beta.service'
+    AND ts >= toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
+    AND ts < toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
+  ORDER BY ts FORMAT JSONEachRow\"" \
+  | ssh srv-2 "sudo -n tee /root/incidents/<incident id>/journal-copy.json >/dev/null"
+```
+
+The copy leaves out the text of lines over 4096 bytes. Beta's route writes no Caddy access log on
+srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request record.
 
 Also copy into the record the output of the checks you ran: `fleet status`, `calder runs`,
 `import status`.
