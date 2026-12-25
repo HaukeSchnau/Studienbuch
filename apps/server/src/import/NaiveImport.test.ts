@@ -387,13 +387,26 @@ describe("NaiveImport", () => {
             : TinySchool.profile.entryKind(entry),
       };
 
-      const { result } = yield* ImportTesting.naive(kopplung, { profile });
-      const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+      const night = yield* ImportTesting.naive(kopplung, { profile });
+      const planned = yield* ImportTesting.naive(TinySchool.corpus, { profile });
+      const known = SchoolImport.apply(SchoolImport.empty, planned.result);
+
+      // The same entered by day, and as the night after it reads the week.
+      const byDay = yield* ImportTesting.naive(kopplung, {
+        profile,
+        previous: known,
+        nightly: false,
+        now: ImportTesting.noon,
+      });
+
+      const nightAfter = yield* ImportTesting.naive(kopplung, { profile, previous: known });
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it
       // is read from, and who it is offered to. A grade-12 student has no class to name.
-      assert.deepStrictEqual(
-        Object.keys(courses).map((key) => {
+      const filedIn = (result: SchoolImport.ImportResult) => {
+        const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+
+        return Object.keys(courses).map((key) => {
           const id = course(key);
 
           return {
@@ -407,8 +420,11 @@ describe("NaiveImport", () => {
               .filter(({ courseId }) => courseId === id)
               .map(({ gradeLevels, classIds, groupKey }) => ({ gradeLevels, classIds, groupKey })),
           };
-        }),
-        Object.entries(courses).map(([key, { classes, gradeLevels, lasting, joined }]) => ({
+        });
+      };
+
+      const expected = Object.entries(courses).map(
+        ([key, { classes, gradeLevels, lasting, joined }]) => ({
           lessons: [[[1212, 1213]]],
           classes,
           offerings: [
@@ -418,7 +434,15 @@ describe("NaiveImport", () => {
               groupKey: joined === true ? undefined : SchoolImport.ownGroup(course(key)),
             },
           ],
-        })),
+        }),
+      );
+
+      assert.deepStrictEqual(filedIn(night.result), expected);
+      assert.deepStrictEqual(byDay.result.unattributed, []);
+
+      assert.deepStrictEqual(
+        filedIn(SchoolImport.apply(known, byDay.result)),
+        filedIn(SchoolImport.apply(known, nightAfter.result)),
       );
     }),
   );

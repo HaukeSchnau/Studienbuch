@@ -281,10 +281,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const idOf = (key: string) => ImportIds.course(school, yearId, key);
 
       /**
-       * Names the course `id` and offers it for an entry of a class's view. False when only the
-       * nightly run may create it, or when the entry names a subject the directory lacks, whose
-       * name could be anything. A course its classes join is required for them; any other is a
-       * choice of its own.
+       * Names the course `id` and offers it, required where its classes join it, else as a choice
+       * of its own. False for a subject the directory lacks, whose name could be anything, and by day
+       * for a new course that students choose. An event or an outing may be today, so it doesn't wait.
        */
       const nameCourse = (
         id: Course.Id,
@@ -294,7 +293,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
         if (Option.isSome(subject) && subjectId === undefined) return false;
 
-        if (!nightly && !knownCourses.has(id)) return false;
+        const offers = nightly || kind !== "Own";
+
+        if (!offers && !knownCourses.has(id)) return false;
 
         courses.set(id, {
           id,
@@ -311,7 +312,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
         const term = termOf(date);
 
-        if (nightly && term !== undefined) {
+        if (offers && term !== undefined) {
           const offeringId = CourseOffering.idFor(id, term.id);
 
           // An offering can't name classes for one grade only, so a course of a class and a whole
