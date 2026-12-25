@@ -1605,8 +1605,10 @@ export const afterConfirmation = (
 export interface NewCard {
   readonly text: Redacted.Redacted;
   readonly readBack: boolean;
-  /** An older card counts, and opens the notebook until the student has this one. */
+  /** An older card opens the notebook until the student has this one. */
   readonly replaces: boolean;
+  /** An older one waits for the student's word, whose code they may have on paper. */
+  readonly again: boolean;
 }
 
 /** What a new card is for: the `first` start, or to sign in too before the account's address goes. */
@@ -1616,74 +1618,38 @@ interface CardFor {
 }
 
 /**
- * A new card. It waits as `pending-card` before it goes out, so after a lost answer, even after a
- * restart, the card the server holds is one the device can still show; a retry sends the same card.
- * Once the server holds it, the card step shows it until the student has it (`cardSaved`).
+ * A new card with a code of its own at every press: one that waits is never handed out again, so what
+ * a page and its PDF said about a code stays true. The device holds it once the server took it, and a
+ * press that fails leaves the one that waits. After a lost answer the server holds a code nobody saw,
+ * which retires when another card counts (ADR 0055).
  */
 const makeCard = Effect.fn("NotebookKeys.makeCard")(function* ({
   first = false,
   signsIn = false,
 }: CardFor) {
   const { keys, state } = yield* current;
-  const last = yield* unfinished(keys, state, signsIn);
+  const code = (yield* RecoveryCode.generate).bytes;
 
-  const code = Option.isSome(last) ? last.value.code : (yield* RecoveryCode.generate).bytes;
-
-  const endsAtSaved = Option.match(last, {
+  const endsAtSaved = Option.match(yield* pendingCard, {
     onNone: () => true,
     onSome: (held) => held.endsAtSaved,
   });
 
   const card = { code, endsAtSaved, unsaved: true };
-  const promised = Option.exists(last, (held) => held.signsIn);
-  yield* writeCard(card, signsIn || promised ? "replacing to sign in" : "replacing");
-
-  const made =
-    (yield* onServer(code, keys, state)) === "waiting"
-      ? "added"
-      : yield* sendNewCard(code, keys, signsIn);
-
+  const made = yield* sendNewCard(code, keys, signsIn);
   // An account without a card has none to keep until a read-back, whatever login a restore left it.
   const readBack = made === "staged" && !first;
 
-  yield* readBack ? writeCard(card, "replacing to sign in") : writeCard(card);
+  yield* writeCard(card, readBack ? "replacing" : "held");
 
-  const replaces = state.wrappers.some(
-    ({ statement, confirmed }) => statement.kind === Wrapper.kindByte.code && confirmed,
-  );
+  const older = state.wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code);
 
-  return { text: RecoveryCode.text(code), readBack, replaces } satisfies NewCard;
-});
-
-/**
- * The new card the device already holds and the student doesn't have yet, which comes again, or
- * nothing would show it any more. Not one that counts by now, as when its code was typed elsewhere:
- * the student wants that one replaced. Nor one that only opens where one that `signsIn` is wanted, or
- * the reverse.
- */
-const unfinished = Effect.fn("NotebookKeys.unfinished")(function* (
-  keys: AccountKey.Keys,
-  state: Keys.State,
-  signsIn: boolean,
-) {
-  const held = Option.filter(
-    yield* pendingCard,
-    (card) => card.replacing || (card.unsaved && !card.replaced),
-  );
-
-  if (Option.isNone(held)) return held;
-  const there = yield* onServer(held.value.code, keys, state);
-
-  // Its screen and its PDF said that it signs in. One that is still staged only the server can judge.
-  const other = signsIn ? there === "waiting" : held.value.signsIn && there !== "staged";
-
-  return there === "confirmed" || other ? Option.none() : held;
-});
-
-const dropHeld = Effect.gen(function* () {
-  const held = yield* pendingCard;
-
-  if (Option.isSome(held)) yield* dropCard(held.value.code);
+  return {
+    text: RecoveryCode.text(code),
+    readBack,
+    replaces: older.length > 0,
+    again: state.staged.length > 0 || older.some(({ confirmed }) => !confirmed),
+  } satisfies NewCard;
 });
 
 /**
@@ -1695,39 +1661,24 @@ const afterRenewal = <A, E, R>(step: Effect.Effect<A, E, R>) =>
 
 const isStale = (error: unknown): error is Problem => isProblem(error) && error.reason === "stale";
 
-/** `makeCard`, also while a renewal is due. */
-const newCardAfterRenewal = (card: CardFor) => {
-  const once = makeCard(card);
-
-  // The card the device held was removed or replaced since, or shall sign in, so the next one is
-  // really new. Under one `Guard`: a card another step made in between isn't the one to drop.
-  // Replacing may have made the renewal due, so this comes inside.
-  const make = once.pipe(
-    Effect.catchTags({
-      "NotebookKeys.Problem": (refused) =>
-        refused.reason === "no-match" ? Effect.andThen(dropHeld, once) : Effect.fail(refused),
-    }),
-  );
-
-  return afterRenewal(guarded(make));
-};
+const newCard = (card: CardFor) => afterRenewal(guarded(makeCard(card)));
 
 /**
  * "Notfallkarte erstellen" on "Geräte und Schlüssel". The new card opens the notebook beside the old
  * one until the student has it (`cardSaved`). Where the old one signs in, the server only stages the
  * new one, and the old one alone works until the student typed the new one back (`confirmCard`).
  */
-export const replaceCard = newCardAfterRenewal({});
+export const replaceCard = newCard({});
 
 /**
  * The new card of an email account whose address is about to go: the old one only opens the
  * notebook, and this one signs in too once the student typed it back (`confirmCard`). Until then the
  * old one and the address stay as they are.
  */
-export const replaceCardToSignIn = newCardAfterRenewal({ signsIn: true });
+export const replaceCardToSignIn = newCard({ signsIn: true });
 
 /** The first start's card, for an account whose card, if any, nobody confirmed. */
-export const firstCard = newCardAfterRenewal({ first: true });
+export const firstCard = newCard({ first: true });
 
 const sendNewCard = Effect.fn("NotebookKeys.sendNewCard")(function* (
   code: Redacted.Redacted<Uint8Array>,
@@ -1767,11 +1718,7 @@ export const confirmCard = (typed: string) =>
         if (Option.isSome(held)) {
           yield* writeCard(
             { ...held.value, unsaved: false },
-            !held.value.replacing
-              ? "held"
-              : held.value.signsIn
-                ? "replacing to sign in"
-                : "replacing",
+            held.value.replacing ? "replacing" : "held",
           );
         }
 
@@ -1918,12 +1865,10 @@ export interface PendingCard {
   readonly endsAtSaved: boolean;
   readonly unsaved: boolean;
   /**
-   * A new card from "Notfallkarte erstellen" the server may not hold yet, or holds only staged for
-   * its read-back. No step shows it.
+   * A new card the server holds only staged for its read-back, on the page that made it. No step
+   * shows it.
    */
   readonly replacing: boolean;
-  /** A `replacing` card that signs in once typed back, as its screen and its PDF say. */
-  readonly signsIn: boolean;
   /**
    * The student said that they have the card, and only later the server answered that another one was
    * confirmed first. The card step says so until the student read it (`leaveCard`).
@@ -1938,14 +1883,13 @@ export const isUnheard = (card: PendingCard) => !card.unsaved && !card.replacing
 export const inCardStep = (card: PendingCard) => card.replaced || (card.unsaved && !card.replacing);
 
 /** A card the device takes in; its text follows from the code. */
-export type CardIn = Omit<PendingCard, "text" | "replacing" | "signsIn" | "replaced">;
+export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced">;
 
 const codeLength = 16;
 const endsAtSavedFlag = 1;
 const unsavedFlag = 2;
 const replacingFlag = 4;
 const replacedFlag = 8;
-const signsInFlag = 16;
 
 // `pending-card` holds the card's 16 bytes and a byte of flags.
 export const pendingCard = Effect.map(
@@ -1962,16 +1906,12 @@ export const pendingCard = Effect.map(
       endsAtSaved: (flags & endsAtSavedFlag) !== 0,
       unsaved: (flags & unsavedFlag) !== 0,
       replacing: (flags & replacingFlag) !== 0,
-      signsIn: (flags & signsInFlag) !== 0,
       replaced: (flags & replacedFlag) !== 0,
     });
   }),
 );
 
-const writeCard = (
-  card: CardIn,
-  as: "held" | "replacing" | "replacing to sign in" | "replaced" = "held",
-) =>
+const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" = "held") =>
   Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
     secrets.set(
       "pending-card",
@@ -1980,7 +1920,6 @@ const writeCard = (
         (card.endsAtSaved ? endsAtSavedFlag : 0) |
           (card.unsaved ? unsavedFlag : 0) |
           (as === "replacing" ? replacingFlag : 0) |
-          (as === "replacing to sign in" ? replacingFlag | signsInFlag : 0) |
           (as === "replaced" ? replacedFlag : 0),
       ]),
     ),
@@ -2055,9 +1994,8 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
   // Only the student ends this one.
   if (card.replaced) return settled(now);
 
-  // A new card waits for "Notfallkarte erstellen" to send it, or for its read-back to confirm it.
-  // The server listing it means an answer was lost: then the card step shows it. Offline the
-  // notebook stays open, and the check runs again once the device is back.
+  // A staged card waits for its read-back. The server listing it means that the read-back's answer
+  // was lost: then the card is done here. Offline the check runs again once the device is back.
   if (card.replacing) {
     if (now._tag !== "Unlocked") return settled(now);
 
@@ -2147,22 +2085,28 @@ export const settle = guarded(settleNow);
 export const takeCard = (card: CardIn) => guarded(Effect.andThen(holdCard(card), settleNow));
 
 /**
- * The student has the card: the card step ends, and the card counts once the server heard so. The
- * device keeps it until then, so a press without a connection goes out later (`settle`). Not for a
- * `replacing` card, which only its read-back confirms: it took the place of the one on the screen.
+ * The student has the card with the code `text`, which their page showed: the card step ends, and the
+ * card counts once the server heard so. The device keeps it until then, so a press without a
+ * connection goes out later (`settle`). Another page may have made a newer card meanwhile, which
+ * nobody said they have, and only a read-back confirms a `replacing` one: neither counts by this.
  */
-export const cardSaved = guarded(
-  Effect.gen(function* () {
-    const card = yield* pendingCard;
+export const cardSaved = (text: Redacted.Redacted) =>
+  guarded(
+    Effect.gen(function* () {
+      const held = yield* pendingCard;
+      const code = yield* typedCard(Redacted.value(text));
 
-    if (Option.isNone(card)) return;
+      if (Option.isSome(held) && !held.value.replacing && sameCard(held.value.code, code)) {
+        yield* writeCard({ ...held.value, unsaved: false });
 
-    if (card.value.replacing) return yield* problem("not-staged");
+        return yield* Effect.asVoid(settleNow);
+      }
 
-    yield* writeCard({ ...card.value, unsaved: false });
-    yield* settleNow;
-  }),
-);
+      const { keys, state } = yield* current;
+
+      if ((yield* onServer(code, keys, state)) !== "confirmed") return yield* problem("not-staged");
+    }),
+  );
 
 /**
  * What follows "Ich habe ihn aufgeschrieben". An account with a passkey is done; one without is

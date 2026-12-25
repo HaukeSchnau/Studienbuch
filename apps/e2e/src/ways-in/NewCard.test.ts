@@ -1,5 +1,6 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
 import { Wrapper } from "@stu/e2ee";
@@ -119,7 +120,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* AppServerTesting.student("pia");
         const phone = yield* started("pia", yield* signedIn("pia", 1));
         const old = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         const library = yield* signedIn("pia", 0, {
           publicComputer: true,
@@ -154,7 +155,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           const onLaptop = yield* laptop.run(NotebookKeys.replaceCard);
           const order = first === "phone" ? [phone, laptop] : [laptop, phone];
 
-          for (const device of order) yield* device.run(NotebookKeys.cardSaved);
+          for (const device of order) yield* device.run(NotebookKeysTesting.cardSaved);
 
           const wins = { opens: opened, says: "nothing" };
           const loses = { opens: closed, says: "replaced" };
@@ -210,7 +211,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({ says: yield* cardStep(phone), counts: yield* countsCard(phone) }).toEqual({
           says: "nothing",
@@ -220,8 +221,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
     );
 
     // The answer to "Notfallkarte erstellen" was lost, the key step found the card on the server, and
-    // the student pressed again: a second card would leave the first one with nobody to show it.
-    it.effect("is the same one when the student asks again after a lost answer", () =>
+    // the student pressed again: both wait on the server until one is confirmed (ADR 0055).
+    it.effect("is another one when the student asks again after a lost answer", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* AppServerTesting.student("bea");
@@ -251,10 +252,39 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           again: yield* opensElsewhere("bea", 3, again),
         }).toEqual({
           first: "offline",
-          cards: 1,
+          cards: 2,
           again: opened,
         });
       }),
+    );
+
+    // Unconfirmed often means on paper: the student wrote the code down and closed the app.
+    it.effect(
+      "leaves one the student only wrote down opening, though its own answer got lost",
+      () =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student("carl");
+          const loses = MutableRef.make(false);
+
+          const phone = yield* started(
+            "carl",
+            yield* signedIn("carl", 5, {
+              network: (body) =>
+                body.includes("Keys.newCard") && MutableRef.get(loses)
+                  ? "loses the answer"
+                  : "delivers",
+            }),
+          );
+
+          const onPaper = yield* phone.run(NotebookKeys.firstCard);
+          MutableRef.set(loses, true);
+          const next = yield* phone.run(outcome(NotebookKeys.replaceCard));
+
+          expect({ next, onPaper: yield* opensElsewhere("carl", 3, onPaper) }).toEqual({
+            next: "offline",
+            onPaper: opened,
+          });
+        }),
     );
 
     // The student left the new code without a press. A card that counts by now, as they typed it
@@ -274,7 +304,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
 
         yield* phone.run(NotebookKeys.settle);
         const next = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({
           another: Redacted.value(next.text) !== Redacted.value(last.text),
@@ -294,12 +324,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* laptop.settled;
         yield* phone.settled;
         yield* laptop.run(NotebookKeys.replaceCard);
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
         yield* laptop.settled;
         yield* phone.settled;
         yield* phone.run(NotebookKeys.replaceCard);
         yield* laptop.run(NotebookKeys.replaceCard);
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
 
         expect(yield* phone.run(outcome(NotebookKeys.replaceCard))).toBe("done");
       }),
@@ -322,7 +352,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const goesOn = yield* phone.run(NotebookKeys.upkeep(() => Effect.void));
         const before = yield* countsCard(phone);
         MutableRef.set(busy, false);
@@ -348,7 +378,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* sql`delete from auth_session where id = 'dora-5'`;
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 60));
         yield* phone.settled;
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const heard = MutableRef.make(Option.none<NotebookKeys.Reason>());
 
         yield* phone.run(
@@ -396,7 +426,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         // A code nobody confirmed is no way back either.
         yield* laptop.run(NotebookKeys.replaceCard);
         const waiting = yield* both;
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
 
         expect({ withThePasskey, devicesOnly, waiting, confirmed: yield* both }).toEqual({
           withThePasskey: ["kept", "kept"],
@@ -428,7 +458,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* phone.run(NotebookKeys.settle);
 
         const card = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({
           stale,
@@ -446,7 +476,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* laptop.run(withPasskey("wim"));
         yield* phone.run(NotebookKeys.firstCard);
         yield* phone.offline(true);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const offline = { step: yield* cardStep(phone), counts: yield* countsCard(laptop) };
         yield* phone.offline(false);
         yield* phone.run(NotebookKeys.settle);
@@ -474,9 +504,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           yield* laptop.settled;
           const late = yield* phone.run(NotebookKeys.replaceCard);
           yield* phone.offline(true);
-          yield* phone.run(NotebookKeys.cardSaved);
+          yield* phone.run(NotebookKeysTesting.cardSaved);
           yield* laptop.run(NotebookKeys.replaceCard);
-          yield* laptop.run(NotebookKeys.cardSaved);
+          yield* laptop.run(NotebookKeysTesting.cardSaved);
           yield* phone.offline(false);
           yield* phone.run(NotebookKeys.settle);
           // A restart changes nothing about it.

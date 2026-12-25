@@ -29,6 +29,10 @@ export type Glyph = "passkey" | "code" | "device";
 export const newCardLead =
   "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du dein Konto ohne E-Mail-Adresse angelegt, meldest du dich damit auch an.";
 
+/** Under a new code while an older one waits for the student's word. Words cleared on 25.12.2026. */
+export const anotherCode =
+  "Das ist ein neuer Code. Wirf ältere Zettel erst weg, wenn er bestätigt ist.";
+
 /** What a card is for that signs in for sure. */
 export const signInCardLead =
   "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein.";

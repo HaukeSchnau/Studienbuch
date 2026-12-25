@@ -56,7 +56,7 @@ export function SaveCardScreen({
       {step === "card" ? (
         <ShowCard accountId={accountId} card={card} onSaved={setStep} />
       ) : step === "passkey" ? (
-        <OfferPasskey accountId={accountId} onLater={() => setStep("read-back")} />
+        <OfferPasskey accountId={accountId} card={card} onLater={() => setStep("read-back")} />
       ) : (
         <ReadBack accountId={accountId} onShowAgain={() => setStep("card")} />
       )}
@@ -115,7 +115,7 @@ function ShowCard({
 
     const next = NotebookKeys.afterSaved(card, keepsNothing);
 
-    if (next === "done") await release();
+    if (next === "done") await release(card.text);
     else onSaved(next);
   };
 
@@ -204,9 +204,11 @@ function ShowCard({
 
 function OfferPasskey({
   accountId,
+  card,
   onLater,
 }: {
   readonly accountId: string;
+  readonly card: NotebookKeys.PendingCard;
   readonly onLater: () => void;
 }) {
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
@@ -219,7 +221,7 @@ function OfferPasskey({
   const add = async () => {
     const exit = await addPasskey();
 
-    if (Exit.isSuccess(exit) && exit.value === "opens") await release();
+    if (Exit.isSuccess(exit) && exit.value === "opens") await release(card.text);
   };
 
   if (Option.contains(AsyncResult.value(added), "signs-in-only")) {

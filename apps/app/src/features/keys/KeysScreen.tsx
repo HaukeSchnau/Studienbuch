@@ -15,10 +15,18 @@ import { StyleSheet, View } from "react-native";
 
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
-import { CardCode, KeyProblem, keyReasonOf, keyReasonOfExit, newCardLead } from "./KeysUi.tsx";
+import {
+  anotherCode,
+  CardCode,
+  KeyProblem,
+  keyReasonOf,
+  keyReasonOfExit,
+  newCardLead,
+} from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
@@ -101,6 +109,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
         <ReadBackCard
           accountId={accountId}
           text={card.text}
+          again={card.again}
           then="Deine alte gilt dann nicht mehr, und deine anderen Geräte werden abgemeldet."
           onDone={() => screen.setCard(Option.none())}
         />
@@ -144,6 +153,8 @@ function Overview({
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
   });
+
+  useEndsWithPage(KeysState.createRecoveryCode(accountId));
 
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
 
@@ -352,7 +363,7 @@ function Overview({
  * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
  * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
  */
-function UnheardCard({
+export function UnheardCard({
   accountId,
   replaces,
 }: {
@@ -443,7 +454,7 @@ function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
  */
 function NewCard({
   accountId,
-  card: { text, replaces },
+  card: { text, replaces, again },
   onDone,
 }: {
   readonly accountId: string;
@@ -453,6 +464,8 @@ function NewCard({
   const { color } = Theme.useTheme();
   const pdf = useCardPdf();
   const [released, release] = useAtom(KeysState.cardSaved(accountId), { mode: "promiseExit" });
+  // Another page made a newer card, and "Notfallkarte erstellen" is on the page before this one.
+  const gone = Option.contains(keyReasonOf(released), "not-staged");
 
   return (
     <HeroScreen title="Deine Notfallkarte" subtitle={newCardLead}>
@@ -463,6 +476,11 @@ function NewCard({
         Du siehst den Code nur jetzt. Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein
         Screenshot: Fotos sieht jeder, der dein entsperrtes Gerät hat.
       </Text>
+      {again ? (
+        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
+          {anotherCode}
+        </Text>
+      ) : null}
       {replaces ? (
         <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
           Bis du unten bestätigst, gilt auch deine alte Notfallkarte noch. Hast du sie verloren,
@@ -474,14 +492,18 @@ function NewCard({
         <SaveToPasswordManager text={text} />
         <CardPdfButton text={text} />
         {/* The student says so either way: a download the browser asked about may not have happened. */}
-        <Button
-          label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
-          block
-          busy={released.waiting}
-          onPress={() =>
-            void release().then((exit) => (Exit.isSuccess(exit) ? onDone() : undefined))
-          }
-        />
+        {gone ? (
+          <Button label="Weiter" block onPress={onDone} />
+        ) : (
+          <Button
+            label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
+            block
+            busy={released.waiting}
+            onPress={() =>
+              void release(text).then((exit) => (Exit.isSuccess(exit) ? onDone() : undefined))
+            }
+          />
+        )}
       </View>
     </HeroScreen>
   );
