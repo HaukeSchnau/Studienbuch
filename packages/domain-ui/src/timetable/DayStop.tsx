@@ -45,11 +45,24 @@ export interface Label {
   readonly exam: boolean;
 }
 
-/** How high the tallest of `labels` is, with a note's paper. */
+const onPaper = (kind: LabelLine["kind"]) => kind === "note" || kind === "exam";
+
+/** What a note or a pill needs beyond its line: the paper's edges, a note's tilt and its shadow. */
+const paperMore = 6;
+
+/** How high the tallest of `labels` is, papers included: an old Stand's line covers what is below. */
 export const heightOf = (labels: ReadonlyArray<Label>, look: Look, scale: number) => {
   const { name, line } = looks[look].leading;
 
-  return scale * Math.max(0, ...labels.map(({ lines }) => name + lines.length * line + 2));
+  return Math.max(
+    0,
+    ...labels.map(
+      ({ lines }) =>
+        scale * (name + lines.length * line) +
+        paperMore * lines.filter(({ kind }) => onPaper(kind)).length +
+        2,
+    ),
+  );
 };
 
 /** What stands under a stop: on a crowded day its name and time, else its room and changes too. */
@@ -61,7 +74,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
     kind,
     ...TextWidth.fit({ texts: [text] }, kind === "plain" ? "700" : "800", {
       size: (kind === "plain" ? sizes.line : sizes.note) * scale,
-      room: kind === "note" || kind === "exam" ? room - 2 * paper : room,
+      room: onPaper(kind) ? room - 2 * paper : room,
     }),
   });
 

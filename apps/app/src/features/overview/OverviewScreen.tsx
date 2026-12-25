@@ -87,7 +87,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         columns={wide}
         sky={snows ? <DaySnow /> : undefined}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
-        status={<OfflineChip offline={offline} />}
+        status={<OfflineChip offline={offline} onWave={!listed} />}
         refresh={refresh}
         aside={
           <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
