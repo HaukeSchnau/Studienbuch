@@ -122,7 +122,6 @@ function Notice({
   );
 
   const unlinkedPasskey = useAtomValue(WaysInState.unlinkedPasskey(accountId));
-  const opensOnlyHere = useAtomValue(WaysInState.opensOnlyHere(accountId));
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -236,18 +235,7 @@ function Notice({
                               ? {
                                   text: NotebookKeys.privateWindow,
                                 }
-                              : risk === "browser" && opensOnlyHere
-                                ? {
-                                    // For who skipped the card before `WithoutCard.needsCard`.
-                                    text: NotebookKeys.lossHere(risk),
-                                    action: (
-                                      <Link
-                                        label="Notizbuch absichern"
-                                        onPress={() => router.push("/notizbuch-schluessel")}
-                                      />
-                                    ),
-                                  }
-                                : undefined;
+                              : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

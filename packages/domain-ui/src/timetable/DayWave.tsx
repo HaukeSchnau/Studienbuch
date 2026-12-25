@@ -20,7 +20,7 @@ import {
   wideCrowd,
   wideDownhill,
 } from "@stu/ui/wave";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { AgendaItem } from "./AgendaItem.ts";
@@ -34,6 +34,8 @@ import { StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
+  /** What the app has to say under the wave, before the Stand. */
+  readonly note?: ReactNode;
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
@@ -49,7 +51,15 @@ export interface DayWaveProps {
  * with the marker at now. Dragging along the wave shows any other moment of the day; a tap opens the
  * lesson. It stands in the hero's green and paints its own ground.
  */
-export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: DayWaveProps) {
+export function DayWave({
+  day,
+  note,
+  stand,
+  wide = false,
+  onOpen,
+  onTake,
+  onLesson,
+}: DayWaveProps) {
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
   const { color } = Theme.useTheme();
@@ -172,11 +182,10 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
           />
         ))}
       </Trail>
-      {stand === undefined ? null : (
-        <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-          <StandLine stand={stand} />
-        </View>
-      )}
+      <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
+        {note}
+        {stand === undefined ? null : <StandLine stand={stand} />}
+      </View>
     </View>
   );
 }

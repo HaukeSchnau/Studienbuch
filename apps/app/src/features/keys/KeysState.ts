@@ -59,13 +59,16 @@ export const runtime = Atom.family((accountId: string) =>
 );
 
 /** What takes the notebook from this device besides losing it (`NotebookKeys.lossHere`). */
-export const useRisk = () =>
-  useAtomValue(
+export const risk = Atom.make((get) =>
+  get(
     StoragePersistence.risk(
       // Until that is known, nothing asks the browser to keep a public computer's data.
-      AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true),
+      AsyncResult.getOrElse(get(AccountState.keepsNothing), () => true),
     ),
-  );
+  ),
+);
+
+export const useRisk = () => useAtomValue(risk);
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>

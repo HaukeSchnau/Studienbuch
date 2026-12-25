@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -40,7 +41,7 @@ const signsInOnly = {
 
 // A new account answers the first start, the Notfallkarte included, before anything asks it to
 // secure the notebook.
-it("the notices about what opens the notebook wait for the end of the first start", () => {
+it("the notice about a passkey that only signs in waits for the end of the first start", () => {
   const notice = (reading: AsyncResult.AsyncResult<Onboarding.Reading>) => {
     const registry = AtomRegistry.make({
       initialValues: [
@@ -50,14 +51,10 @@ it("the notices about what opens the notebook wait for the end of the first star
       ],
     });
 
-    const found = [
-      Option.isSome(registry.get(WaysInState.unlinkedPasskey(accountId))),
-      registry.get(WaysInState.opensOnlyHere(accountId)),
-    ];
-
+    const found = registry.get(WaysInState.unlinkedPasskey(accountId));
     registry.dispose();
 
-    return found;
+    return Option.isSome(found);
   };
 
   assert.deepStrictEqual(
@@ -68,12 +65,7 @@ it("the notices about what opens the notebook wait for the end of the first star
       // As `OnboardingGate`, which then shows the tabs.
       unreadable: notice(AsyncResult.failure(Cause.die("unreadable"))),
     },
-    {
-      loading: [false, false],
-      firstStart: [false, false],
-      after: [true, true],
-      unreadable: [true, true],
-    },
+    { loading: false, firstStart: false, after: true, unreadable: true },
   );
 });
 
@@ -126,6 +118,59 @@ it("a new card or passkey is offered only while the server takes one", () => {
       review: "review",
       reviewOnPublicComputer: "review",
       noAnswer: "offered",
+    },
+  );
+});
+
+// Only where the browser may delete the notebook, only while nothing else opens it, and never twice.
+it("the Übersicht warns of a browser that may delete the only way in", () => {
+  const warns = ({
+    state = "may be deleted" as StoragePersistence.State,
+    onlyDevices = true,
+    passkeys = [] as typeof signsInOnly.rows.passkeys,
+    reading = Onboarding.Reading.NoSchool() as Onboarding.Reading,
+  }) => {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
+        [StoragePersistence.state(false), AsyncResult.success(state), { skipInitialRun: true }],
+        [KeysState.onlyDevices, onlyDevices],
+        [
+          WaysInState.shown(accountId),
+          AsyncResult.success({ ...signsInOnly, rows: { ...signsInOnly.rows, passkeys } }),
+          { skipInitialRun: true },
+        ],
+        [
+          OnboardingState.reading(accountId),
+          AsyncResult.success(reading),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+
+    const found = registry.get(WaysInState.browserWarns(accountId));
+    registry.dispose();
+
+    return found;
+  };
+
+  assert.deepStrictEqual(
+    {
+      mayBeDeleted: warns({}),
+      browserKeepsIt: warns({ state: "kept" }),
+      // It has a notice of its own.
+      privateWindow: warns({ state: "memory only" }),
+      cardOrPasskeyOpensIt: warns({ onlyDevices: false }),
+      saidAboveTheTabs: warns({ passkeys: signsInOnly.rows.passkeys }),
+      firstStart: warns({ reading: Onboarding.Reading.Waiting() }),
+    },
+    {
+      mayBeDeleted: true,
+      browserKeepsIt: false,
+      privateWindow: false,
+      cardOrPasskeyOpensIt: false,
+      saidAboveTheTabs: false,
+      firstStart: false,
     },
   );
 });
