@@ -137,15 +137,17 @@ export function Datenschutz() {
           ein Prüfwert Ihrer Notfallkarte, aus dem sich die Karte nicht zurückrechnen lässt;
           biometrische Merkmale verlassen Ihr Gerät nicht. Eine E-Mail-Adresse und ein Passwort,
           dieses nur als kryptografischer Hash, speichern wir nur, wenn sich jemand mit dieser
-          E-Mail-Adresse angemeldet hat. Bestätigt niemand die Adresse mit dem Code, den wir an sie
-          senden, löschen wir beides nach spätestens drei Stunden (Abschnitt 5). Konten ohne
-          E-Mail-Adresse erhalten eine zufällige interne Kennung, an die nie eine E-Mail geht.
+          E-Mail-Adresse angemeldet hat, sowie den Zeitpunkt, zu dem das Passwort zuletzt
+          zurückgesetzt wurde. Bestätigt niemand die Adresse mit dem Code, den wir an sie senden,
+          löschen wir beides nach spätestens drei Stunden (Abschnitt 5). Konten ohne E-Mail-Adresse
+          erhalten eine zufällige interne Kennung, an die nie eine E-Mail geht.
         </li>
         <li>
-          Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Kennung des Browsers oder der
-          App (User-Agent), eine zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu
-          denen sich Ihre Geräte melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken.
-          IP-Adressen speichern wir dabei nicht.
+          Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Art der Anmeldung (Passwort,
+          Passkey oder Notfallkarte), die Kennung des Browsers oder der App (User-Agent), eine
+          zufällige Kennung je Gerät für den Abgleich, die Zeitpunkte, zu denen sich Ihre Geräte
+          melden, sowie kurzlebige Bestätigungs- und Wiederherstellungstoken. IP-Adressen speichern
+          wir dabei nicht.
         </li>
         <li>
           zu jeder Änderung, die ein Gerät überträgt: welches Gerät welchen Eintrag wann geändert
