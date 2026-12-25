@@ -60,6 +60,7 @@ export function ConfirmWaysIn({
       <>
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why={why}
           onConfirmed={() => {
             opened.remember(rows);

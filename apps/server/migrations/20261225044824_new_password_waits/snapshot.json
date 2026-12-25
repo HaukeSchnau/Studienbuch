@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ba144ea5-21ed-4e80-b4ae-caa793b4f280",
+  "prevIds": ["dbbfacfa-e99d-4f1d-84d2-cde3632a8013"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_account", "passwordResetAt"],
+      "writes": [
+        "s|col|public.auth_account.passwordResetAt",
+        "n|col|public.auth_account.passwordResetAt",
+        "e|col|public.auth_account.passwordResetAt"
+      ],
+      "reads": ["n|tbl|public.auth_account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_session", "way"],
+      "writes": [
+        "s|col|public.auth_session.way",
+        "n|col|public.auth_session.way",
+        "e|col|public.auth_session.way"
+      ],
+      "reads": ["n|tbl|public.auth_session", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_account",
+        "name": "passwordResetAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_session",
+        "name": "way",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

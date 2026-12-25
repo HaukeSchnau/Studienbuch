@@ -64,6 +64,13 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    */
   droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**
+   * Until when the account's password adds and removes no way in, because a reset set it. A fresh
+   * sign-in by passkey or card still does, and one by password answers `NotFresh`.
+   */
+  newPasswordUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
+  /**
    * For 35 days after a restore of the server, the last moment its backup holds: what came later is
    * gone there. `null` without such a restore, or where the backup didn't tell.
    */

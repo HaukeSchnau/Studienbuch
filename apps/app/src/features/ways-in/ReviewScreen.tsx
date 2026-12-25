@@ -132,6 +132,7 @@ function Step({
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why={why}
           onConfirmed={() => {
             state.setConfirming(false);
@@ -189,7 +190,7 @@ function Step({
   if (!list.fresh) {
     return (
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
-        <ConfirmSignIn accountId={accountId} why={why} onConfirmed={readAgain} />
+        <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );
   }
@@ -272,6 +273,10 @@ function Step({
         <WayRow row={lost} struck />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles von deinem Konto. Bis dahin schützt es seine Displaysperre.`}
+        </Text>
+        {/* Words approved by the legal thread on 25.12.2026. */}
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          {`Was ${WaysIn.theDevice(lost.title)} noch nicht übertragen hat, geht dabei verloren.`}
         </Text>
         <Text variant="headline">
           {devicesOnly

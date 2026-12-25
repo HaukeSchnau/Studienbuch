@@ -658,6 +658,7 @@ export const state = Effect.fn("KeyStore.state")(function* (
         }),
     ),
     renewal: yield* renewalDue(account),
+    newPasswordUntil: Option.getOrNull(yield* FreshSignIn.newPasswordUntil(account)),
     droppedCard: yield* droppedCard(account),
     restoredTo: Option.getOrNull(Option.flatMap(yield* recentRestore, (each) => each.dataUntil)),
     staged: (yield* stagedCards(account)).newest
@@ -777,8 +778,8 @@ export const holdCaller = Effect.fn("KeyStore.holdCaller")(function* (
 });
 
 /**
- * Holds the caller (`holdCaller`) for a new wrapper. A passkey or card also needs the session to be
- * at most `Keys.freshSignInMinutes` old, so a thief with an unlocked phone can't quietly add one,
+ * Holds the caller (`holdCaller`) for a new wrapper. A passkey or card also needs a sign-in that may
+ * add one (`FreshSignIn.mayChangeWays`), so a thief with an unlocked phone can't quietly do so,
  * and no renewal due, so a thief who holds the old root key can't add one the renewal seals to.
  */
 const admit = Effect.fn("KeyStore.admit")(function* (
@@ -791,7 +792,7 @@ const admit = Effect.fn("KeyStore.admit")(function* (
 
   if (wrapper.statement.kind === Wrapper.kindByte.device) return;
 
-  if (!(yield* FreshSignIn.isFresh(account, session))) return yield* Keys.NotFresh.make();
+  if (!(yield* FreshSignIn.mayChangeWays(account, session))) return yield* Keys.NotFresh.make();
 
   if (yield* renewalDue(account)) return yield* Keys.Stale.make();
 });
@@ -1079,7 +1080,10 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
         const waiting = (yield* unconfirmedCards(account)).find((card) => card.login === digest);
 
         if (waiting !== undefined) {
-          if (waiting.session !== session && !(yield* FreshSignIn.isFresh(account, session))) {
+          if (
+            waiting.session !== session &&
+            !(yield* FreshSignIn.mayChangeWays(account, session))
+          ) {
             return yield* Keys.NotFresh.make();
           }
 

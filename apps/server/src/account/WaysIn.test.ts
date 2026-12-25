@@ -655,6 +655,49 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         }),
     );
 
+    it.effect(
+      "after a password reset a card and a removal wait a day, unless a card signed in",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const jule = yield* keyed("jule", 220);
+          const phone = yield* signedIn("jule", 1);
+
+          yield* sql`
+          update auth_account set "passwordResetAt" = now() - interval '23 hours'
+          where "userId" = 'jule' and "providerId" = 'credential'
+        `;
+
+          const both = Effect.gen(function* () {
+            const { wrappers } = yield* KeyStore.state("jule", Option.none());
+            const { rotation } = yield* keeping(jule, wrappers, []);
+            const card = yield* cardFrom("jule-card", 222, jule.keys);
+
+            return {
+              fresh: (yield* WaysIn.list("jule", Option.some(jule.browser))).fresh,
+              card: yield* outcome(
+                KeyStore.newCard("jule", jule.browser, card, loginOf(222), { confirms: true }),
+              ),
+              removal: yield* outcome(
+                removing("jule", jule.browser, {
+                  sessions: [phone],
+                  rotation: Option.some(rotation),
+                }),
+              ),
+            };
+          });
+
+          const byPassword = yield* both;
+          yield* sql`update auth_session set way = 'card' where id = ${jule.browser}`;
+
+          expect({ byPassword, byCard: yield* both }).toEqual({
+            byPassword: { fresh: false, card: "Keys.NotFresh", removal: "Keys.NotFresh" },
+            // The rotation was made before the card, which it has to keep.
+            byCard: { fresh: true, card: "removed", removal: "Keys.Stale" },
+          });
+        }),
+    );
+
     // Nobody may have the code of a card the student hasn't confirmed.
     it.effect("the last passkey stays while the account's card waits to be confirmed", () =>
       Effect.gen(function* () {

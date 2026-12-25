@@ -341,6 +341,7 @@ export const make = Effect.gen(function* () {
                       ],
                 ),
                 renewal,
+                newPasswordUntil: null,
                 droppedCard: dropped,
                 restoredTo: null,
                 staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),

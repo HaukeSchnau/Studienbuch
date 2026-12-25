@@ -227,6 +227,29 @@ const wayOf = (
   }
 };
 
+/** What `auth_session.way` keeps of it (`FreshSignIn.mayChangeWays`). */
+const wayName = Lockouts.Way.$match({
+  Password: () => "password",
+  NewPassword: () => "password",
+  Card: () => "card",
+  Passkey: () => "passkey",
+  Other: () => "other",
+});
+
+/** A column of ours that no request sets and no answer carries. */
+const serverOnly = <const Type extends "string" | "date">(type: Type) => ({
+  type,
+  required: false,
+  input: false,
+  returned: false,
+});
+
+/** What the hooks add to a password that "Passwort vergessen?" sets. */
+const resetNow = (context: { readonly path?: string | undefined } | null) =>
+  context?.path === "/email-otp/reset-password"
+    ? { data: { passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()) } }
+    : undefined;
+
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) =>
   ({
@@ -261,8 +284,12 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
       expiresIn: 90 * day,
       updateAge: day,
       freshAge: Keys.freshSignInMinutes * 60,
+      additionalFields: { way: serverOnly("string") },
     },
-    account: { modelName: "auth_account" },
+    account: {
+      modelName: "auth_account",
+      additionalFields: { passwordResetAt: serverOnly("date") },
+    },
     verification: { modelName: "auth_verification" },
     emailAndPassword: {
       enabled: true,
@@ -443,12 +470,18 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
           before: (_, context) => Promise.resolve(context?.path !== Accounts.confirmAddressPath),
         },
       },
+      // The time goes in with the password itself, so no sign-in with it comes before.
+      account: {
+        create: { before: (_, context) => Promise.resolve(resetNow(context)) },
+        update: { before: (_, context) => Promise.resolve(resetNow(context)) },
+      },
       session: {
         // The privacy claim lists what the server sees, and a client's IP address isn't on it.
         // Every way in makes its session here. A lock is checked once the session exists, so a
         // sign-in racing the lock either finds it or has its session ended by it.
         create: {
-          before: () => Promise.resolve({ data: { ipAddress: null } }),
+          before: (_, context) =>
+            Promise.resolve({ data: { ipAddress: null, way: wayName(wayOf(context)) } }),
           after: (session, context) => callbacks.sessionCreated(session, wayOf(context)),
         },
         delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },

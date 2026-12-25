@@ -95,6 +95,7 @@ function Offer({
         {step.confirming ? (
           <ConfirmSignIn
             accountId={accountId}
+            purpose="adds"
             why="Für deine Notfallkarte meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
             // Pressed again after, so a confirmation landing after a decline makes nothing.
             onConfirmed={() => step.setConfirming(false)}

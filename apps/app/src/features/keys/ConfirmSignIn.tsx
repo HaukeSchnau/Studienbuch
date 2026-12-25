@@ -10,12 +10,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 
+import { Links } from "../../ui/Links.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import type { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { ProblemText, reasonOf, useCredentials } from "../account/AccountForm.tsx";
 import { Steps } from "../account/Steps.ts";
 import { ConfirmByCard } from "./ConfirmByCard.tsx";
 import { KeysState } from "./KeysState.ts";
+import { NewPasswordWait } from "./NewPasswordWait.ts";
 
 /**
  * "Kurz bestätigen": a new sign-in before a step that needs a fresh one
@@ -25,10 +27,12 @@ import { KeysState } from "./KeysState.ts";
  */
 export function ConfirmSignIn({
   accountId,
+  purpose,
   why,
   onConfirmed,
 }: {
   readonly accountId: string;
+  readonly purpose: NewPasswordWait.Purpose;
   readonly why: string;
   readonly onConfirmed: () => void;
 }) {
@@ -43,7 +47,12 @@ export function ConfirmSignIn({
           <>
             {passkey ? <WithPasskey accountId={accountId} onConfirmed={onConfirmed} /> : null}
             {password ? (
-              <WithPassword accountId={accountId} quiet={passkey} onConfirmed={onConfirmed} />
+              <PasswordOrWait
+                accountId={accountId}
+                purpose={purpose}
+                quiet={passkey}
+                onConfirmed={onConfirmed}
+              />
             ) : (
               <ConfirmByCard
                 accountId={accountId}
@@ -93,6 +102,37 @@ function WithPasskey({
     </>
   );
 }
+
+/**
+ * The password, or from when it counts: whoever holds an unlocked phone could reset it with the
+ * phone's mail app, so a new one adds and removes no way in for a day.
+ */
+function PasswordOrWait({
+  purpose,
+  ...props
+}: { readonly purpose: NewPasswordWait.Purpose } & Parameters<typeof WithPassword>[0]) {
+  const waits = useAtomValue(KeysState.newPasswordUntil(props.accountId));
+
+  if (purpose === "other") return <WithPassword {...props} />;
+
+  if (AsyncResult.isInitial(waits)) return null;
+
+  return waits.pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.match({
+      onNone: () => <WithPassword {...props} />,
+      onSome: ({ until, now }) => (
+        <>
+          <Text variant="subhead">{NewPasswordWait.sentence(purpose, until, now)}</Text>
+          {purpose === "removes" ? <Link label="Hilfe holen" {...Links.press(support)} /> : null}
+        </>
+      ),
+    }),
+  );
+}
+
+const support = Links.mail("Ich kann gerade keinen Weg in mein Notizbuch entfernen");
 
 function WithPassword({
   accountId,

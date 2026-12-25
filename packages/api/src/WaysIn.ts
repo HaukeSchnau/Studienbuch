@@ -58,7 +58,7 @@ export class List extends Schema.Class<List, { readonly brand: unique symbol }>(
   card: Schema.NullOr(Card),
   added: Schema.Array(Added),
   keys: Keys.State,
-  /** The asking session signed in at most `Keys.freshSignInMinutes` ago, as `remove` needs. */
+  /** The asking session may remove a way in: a fresh sign-in, not by a new password (`Keys.State`). */
   fresh: Schema.Boolean,
 }) {}
 

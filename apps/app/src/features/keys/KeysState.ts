@@ -502,6 +502,23 @@ export const signInAfterReset = Atom.family((accountId: string) =>
   ),
 );
 
+/**
+ * Until when "Kurz bestätigen" takes no password for a way in, as the server says it
+ * (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ */
+export const newPasswordUntil = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Effect.andThen(
+      get.result(status(accountId)),
+      Effect.flatMap(KeyServer.Service, (server) => server.state),
+    ).pipe(
+      Effect.zipWith(DateTime.now, ({ newPasswordUntil: until }, now) =>
+        until === null ? Option.none() : Option.some({ until, now }),
+      ),
+    ),
+  ),
+);
+
 /** How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked when it shows. */
 export const waysIn = Atom.family((accountId: string) =>
   runtime(accountId).atom(

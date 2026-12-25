@@ -150,9 +150,9 @@ export function WaysInSections({
           </View>
           {Option.isSome(rows.waiting) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
-              Öffne Studienbuch auf dem Gerät, auf dem du die neue Karte erstellt hast. Dort
-              bestätigst du, dass du den Code gesichert hast. Hast du ihn nicht mehr? Dann entfern
-              die neue Karte und erstell noch eine.
+              Öffne Studienbuch auf dem Gerät, auf dem du die neue Karte erstellt hast, und
+              bestätige sie dort. Hast du den Code nicht mehr? Dann entfern sie und erstell eine
+              neue.
             </Text>
           ) : null}
         </Card>
@@ -165,6 +165,7 @@ export function WaysInSections({
       {state.waiting ? (
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why="Bevor du einen Weg in dein Notizbuch entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine Passkeys oder deine Notfallkarte entfernen."
           onConfirmed={() => {
             state.setWaiting(false);

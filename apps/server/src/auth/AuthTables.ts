@@ -43,6 +43,8 @@ export const session = pgTable(
     updatedAt: updatedAt(),
     ipAddress: text("ipAddress"),
     userAgent: text("userAgent"),
+    /** How it signed in (`Auth.options`), which `FreshSignIn.mayChangeWays` asks. */
+    way: text("way"),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -71,6 +73,8 @@ export const account = pgTable(
     refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", { withTimezone: true }),
     scope: text("scope"),
     password: text("password"),
+    /** When "Passwort vergessen?" last set the password. A change by the old one isn't a reset. */
+    passwordResetAt: timestamp("passwordResetAt", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
