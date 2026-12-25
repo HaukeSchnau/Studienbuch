@@ -1,5 +1,13 @@
 import { assert, it, vi } from "@effect/vitest";
-import { Course, Enrollment, Notebook, NotebookProfile, SchoolClass } from "@stu/core";
+import {
+  Course,
+  CourseHistory,
+  Enrollment,
+  Notebook,
+  NotebookProfile,
+  SchoolClass,
+  Term,
+} from "@stu/core";
 import { Sync } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -14,6 +22,7 @@ import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
 
@@ -280,4 +289,82 @@ it.effect(
         [NotebookProfile.set.name, Enrollment.set.name],
       );
     }).pipe(Effect.scoped),
+);
+
+/** A school with a term that had ended when it was last read, and one that hadn't. */
+const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
+  ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+  [
+    "demo",
+    "ImportStatus",
+    "demo",
+    { observedAt: "2026-11-05T08:00:00.000Z", coveredUntil: "2026-11-20" },
+  ],
+  ["demo", "SchoolClass", "9a", { schoolYearId: "2020", name: "9a", gradeLevel: 9 }],
+  ...[
+    ["ended", "2020-08-01", "2021-01-31"],
+    ["open", "2021-02-01", "2999-07-31"],
+  ].flatMap(([id = "", start, end]): ReadonlyArray<AccountEngineTesting.Pulled> => [
+    ["demo", "Term", id, { schoolYearId: "2020", name: id, dates: { start, end } }],
+    [
+      "demo",
+      "CourseOffering",
+      `ma-${id}`,
+      { courseId: "ma", termId: id, gradeLevels: [9], classIds: [] },
+    ],
+  ]),
+];
+
+const courses = {
+  gradeLevel: 9,
+  classId: SchoolClass.Id.make("9a"),
+  courseIds: [Course.Id.make("ma")],
+} as const;
+
+const closing: ReadonlyArray<
+  readonly [
+    change: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Enrollment.set.name,
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.edit(id), {
+        notebook,
+        profile: Option.none(),
+        choice: Option.some({ notebook, termId: Term.Id.make("open"), ...courses }),
+        refused: Option.none(),
+      }),
+  ],
+  [
+    CourseHistory.record.name,
+    (id, { pressAndClose }) =>
+      pressAndClose(
+        OnboardingState.record(id),
+        Option.some({ notebook, termId: Term.Id.make("ended"), ...courses }),
+      ),
+  ],
+  [
+    CourseHistory.remove.name,
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.removePast(id), { notebook, termId: Term.Id.make("ended") }),
+  ],
+];
+
+// The steps can be left right after the press, and the student believes it was saved.
+it.effect.each(closing)("%s is kept when its screen closes with the press", ([change, press]) =>
+  Effect.gen(function* () {
+    const account = `steps-closed-${change}`;
+    const steps = yield* AccountEngineTesting.offline(account, pulled);
+
+    // The screen before the steps has read the notebook. It keeps reading, so its
+    // first value is enough.
+    steps.registry.mount(OnboardingState.reading(account));
+    yield* AtomRegistry.getResult(steps.registry, OnboardingState.reading(account));
+
+    press(account, steps);
+
+    assert.deepStrictEqual(yield* steps.waiting, [change]);
+  }).pipe(Effect.scoped),
 );

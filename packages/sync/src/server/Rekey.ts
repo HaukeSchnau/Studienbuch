@@ -25,16 +25,27 @@ export class Forged extends Schema.TaggedError<Forged, { readonly brand: unique 
   {},
 ) {}
 
+/** An account's spaces, as `lock` found them. */
+export interface Locked {
+  /** The current key epoch of each sealed space. */
+  readonly epochs: ReadonlyMap<string, number>;
+  /** The named spaces without a key epoch: no key there can differ from those a box carries. */
+  readonly unopened: ReadonlySet<string>;
+}
+
 /**
- * Locks the sealed spaces `account` is a member of, in the order a `Seal` locks them, and answers
- * each one's current key epoch.
+ * Locks the sealed spaces `account` is a member of, and those of `named` that aren't sealed yet, in
+ * the order a `Seal` locks them.
  */
-export const lock = Effect.fn("Rekey.lock")(function* (account: string) {
+export const lock = Effect.fn("Rekey.lock")(function* (
+  account: string,
+  named: ReadonlyArray<string> = [],
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql<{ readonly id: string }>`
     select s.id from space s join space_member m on m.space_id = s.id
-    where m.account_id = ${account} and s.key_epoch is not null
+    where m.account_id = ${account} and (s.key_epoch is not null or s.id = any(${named}::text[]))
   `;
 
   const locked = yield* Decision.lockRows(
@@ -42,15 +53,21 @@ export const lock = Effect.fn("Rekey.lock")(function* (account: string) {
     rows.map((row) => row.id),
   );
 
+  const epochs = new Map<string, number>();
+  const unopened = new Set<string>();
+
   // Only a renewal moves a space's epoch past 0, and none ends it.
-  return new Map(
-    [...locked].flatMap(([space, row]) => (row.keyEpoch === null ? [] : [[space, row.keyEpoch]])),
-  );
+  for (const [space, { keyEpoch }] of locked) {
+    if (keyEpoch === null) unopened.add(space);
+    else epochs.set(space, keyEpoch);
+  }
+
+  return { epochs, unopened } satisfies Locked;
 });
 
 /**
- * Writes `boxes`, which open the next key epoch of each space `lock` answered, and pokes the
- * spaces' members on commit. Each space takes one box per member at its current epoch plus one, sealed by
+ * Writes `boxes`, which open the key epoch after the one `epochs` names for each space, and pokes
+ * the spaces' members on commit. Each space takes one box per member at that epoch, sealed by
  * `account` at the generation of `record`, which signs it, and the account's own box is sealed to
  * that generation. Answers the spaces' new versions.
  */
