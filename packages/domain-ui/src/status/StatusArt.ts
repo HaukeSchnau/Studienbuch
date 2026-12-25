@@ -6,7 +6,7 @@ export * as StatusArt from "./StatusArt.ts";
 
 const { circle, fill, stroke } = Sticker;
 
-const { navy, greenDark, blue, yellow, amber, red, white } = Sticker.color;
+const { navy, greenDark, blue, yellow, yellowDark, amber, coral, red, wood, white } = Sticker.color;
 
 const triangle = "M10.3 4.4a2 2 0 0 1 3.4 0l7.5 13a2 2 0 0 1-1.7 3H4.5a2 2 0 0 1-1.7-3Z";
 
@@ -37,3 +37,12 @@ const pieces = {
 export type Status = keyof typeof pieces;
 
 export const drawings = Record.map(pieces, Sticker.svg);
+
+/** The pencil that lies where someone still has to sign, its tip at the lower left. */
+export const pencil = Sticker.svg([
+  fill(yellow, "M15.2 3.4l5.4 5.4L9.4 20 4 14.6Z"),
+  fill(yellowDark, "M17.9 6.1l2.7 2.7L9.4 20l-2.7-2.7Z"),
+  fill(coral, "M17 1.6a2 2 0 0 1 2.8 0L22.4 4.2a2 2 0 0 1 0 2.8L20.6 8.8 15.2 3.4Z"),
+  fill(wood, "M4 14.6L9.4 20 2 22Z"),
+  fill(navy, "M2.9 18.9L5.1 21.1 2 22Z"),
+]);

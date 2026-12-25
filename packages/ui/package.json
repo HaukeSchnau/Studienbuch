@@ -53,6 +53,7 @@
       "react-native": "./src/Pager.tsx",
       "default": "./src/Pager.web.tsx"
     },
+    "./Paper": "./src/Paper.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
     "./Press": {

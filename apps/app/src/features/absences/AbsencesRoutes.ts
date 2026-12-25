@@ -7,6 +7,9 @@ export * as AbsencesRoutes from "./AbsencesRoutes.ts";
 
 export const list = "/fehlzeiten";
 
+/** The list's `ansicht` param for one term's days. Without it, the list shows what is open. */
+export const termView = "halbjahr";
+
 /** The sheet that notes an absence in the term, or in the term the list would show. */
 export const add = (termId?: string) => ({
   pathname: "/fehlzeiten/neu" as const,

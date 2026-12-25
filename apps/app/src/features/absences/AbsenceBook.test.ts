@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Absence, CivilTime, Course, SchoolYear, Signature, Term } from "@stu/core";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 
@@ -169,4 +170,139 @@ it("asks the class teacher by the Jahrgang of the absence's own Halbjahr", () =>
   expect(whose("2026-1", 10)).toEqual(["parent", { course: "Mathematik" }]);
   // A Halbjahr whose Kurswahl the device doesn't hold.
   expect(whose("2024-1", 10)).toEqual(["parent", { course: "Mathematik" }]);
+});
+
+describe("AbsenceBook.board", () => {
+  const missed = (courseId: string, day: string) => ({
+    courseId: Course.Id.make(courseId),
+    lessons: [date(day)] as const,
+  });
+
+  const exam = (courseId: string, day: string, settled: boolean, kind?: string) => {
+    const noted = { courseId: Course.Id.make(courseId), date: date(day), settled };
+
+    return kind === undefined ? noted : { ...noted, kind };
+  };
+
+  const signed = {
+    parentSignature: signature(1),
+    teacherSignatures: { [Course.Id.make("ma-1")]: { ...signature(2), follows: signature(1).id } },
+  };
+
+  const lastYear = {
+    ...term("2025-2", "2026-02-01", "2026-07-31"),
+    row: {
+      ...term("2025-2", "2026-02-01", "2026-07-31").row,
+      schoolYearId: SchoolYear.Id.make("2025"),
+    },
+  };
+
+  const source = {
+    terms: [
+      lastYear,
+      term("2026-1", "2026-08-01", "2027-01-31"),
+      term("2026-2", "2027-02-01", "2027-07-31"),
+    ],
+    enrollments: ["2025-2", "2026-1", "2026-2"].map((termId) => ({
+      termId,
+      courseIds: ["ma-1", "de-1"],
+      gradeLevel: 12,
+    })),
+    courses: new Map([
+      ["ma-1", "Mathematik"],
+      ["de-1", "Deutsch"],
+    ]),
+    codes: new Map(),
+    school: {},
+    ofAge: false,
+    looks: new Map([
+      ["ma-1", { mark: SubjectMark.ofCourse("Mathematik"), brief: "Mathe" }],
+      ["de-1", { mark: SubjectMark.ofCourse("Deutsch"), brief: "Deutsch" }],
+    ]),
+    teachers: new Map([["ma-1", "Brandt"]]),
+  };
+
+  it("puts what is open first, oldest first over the school year, and what is done below, newest first", () => {
+    const board = AbsenceBook.board(
+      {
+        ...source,
+        absences: [
+          absence("last-year", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"]),
+          absence("newer", "2026-2", "2027-02-08", "2027-02-08", ["2027-02-08"]),
+          absence("older", "2026-1", "2026-11-16", "2026-11-16", ["2026-11-16"]),
+          {
+            ...absence("excused", "2026-1", "2026-12-10", "2026-12-11", ["2026-12-10"]),
+            ...signed,
+            exams: [
+              exam("ma-1", "2026-12-11", false, "Klausur Sek2"),
+              exam("de-1", "2026-12-10", true, "Lernkontrolle"),
+            ],
+          },
+        ],
+      },
+      date("2027-02-10"),
+    );
+
+    expect({
+      exams: board.exams.map(({ name, subject, teacher }) => ({ name, subject, teacher })),
+      unsigned: board.unsigned.map(({ id }) => id),
+      done: board.done.map((each) =>
+        each.kind === "exam" ? `${each.exam.name} ${each.exam.subject}` : each.slip.id,
+      ),
+    }).toEqual({
+      exams: [{ name: "Klausur", subject: "Mathematik", teacher: "Brandt" }],
+      unsigned: ["older", "newer"],
+      done: ["excused", "Lernkontrolle Deutsch"],
+    });
+  });
+
+  it("names each line by the teacher, by the subject without one, and by both for one who signs twice", () => {
+    const both = {
+      ...absence("a", "2026-1", "2026-11-16", "2026-11-16", ["2026-11-16"]),
+      courses: [missed("de-1", "2026-11-16"), missed("ma-1", "2026-11-16")] as const,
+    };
+
+    const names = (teachers: ReadonlyMap<string, string>) =>
+      AbsenceBook.slip(both, { ...source, teachers }).signers.map(({ name }) => name);
+
+    expect(names(new Map([["ma-1", "Brandt"]]))).toEqual(["Eltern", "Deutsch", "Brandt"]);
+    expect(
+      names(
+        new Map([
+          ["ma-1", "Brandt"],
+          ["de-1", "Brandt"],
+        ]),
+      ),
+    ).toEqual(["Eltern", "Brandt, Deutsch", "Brandt, Mathe"]);
+
+    // Two Sport courses without a teacher: the timetable's names tell them apart.
+    const sport = new Map([
+      ["ma-1", "Sport"],
+      ["de-1", "Sport"],
+    ]);
+
+    const codes = new Map([
+      ["ma-1", "SP-1"],
+      ["de-1", "SP-2"],
+    ]);
+
+    const inSport = (teachers: ReadonlyMap<string, string>) =>
+      AbsenceBook.slip(both, {
+        ...source,
+        teachers,
+        looks: new Map(),
+        courses: sport,
+        codes,
+      }).signers.map(({ name }) => name);
+
+    expect(inSport(new Map())).toEqual(["Eltern", "Sport (SP-1)", "Sport (SP-2)"]);
+    expect(
+      inSport(
+        new Map([
+          ["ma-1", "Brandt"],
+          ["de-1", "Brandt"],
+        ]),
+      ),
+    ).toEqual(["Eltern", "Brandt, Sport (SP-1)", "Brandt, Sport (SP-2)"]);
+  });
 });

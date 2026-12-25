@@ -187,6 +187,7 @@ function TermForm({
   };
 
   const skipped = touched.skipped ?? [];
+  const notWritten = touched.notWritten ?? [];
 
   return (
     <AbsenceForm
@@ -195,7 +196,7 @@ function TermForm({
       onChange={(changes) =>
         setDraft(
           changes.reason === undefined
-            ? { ...Struct.omit(edited, ["skipped"]), ...changes }
+            ? { ...Struct.omit(edited, ["skipped", "notWritten"]), ...changes }
             : { ...edited, ...changes },
         )
       }
@@ -212,6 +213,12 @@ function TermForm({
         setDraft({
           ...edited,
           skipped: picked ? skipped.filter((each) => each !== id) : [...skipped, id],
+        })
+      }
+      onPickExam={(id, picked) =>
+        setDraft({
+          ...edited,
+          notWritten: picked ? notWritten.filter((each) => each !== id) : [...notWritten, id],
         })
       }
       canSave={Option.isSome(valid)}

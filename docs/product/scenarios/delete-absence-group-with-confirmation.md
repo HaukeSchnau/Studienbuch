@@ -6,7 +6,7 @@ Confidence: established
 
 ## Rule
 
-Deleting a displayed absence group requires explicit confirmation; cancelling preserves every entry,
+Deleting an absence on its own page requires explicit confirmation; cancelling preserves every entry,
 while confirming removes every course absence represented by the group.
 
 ## Example

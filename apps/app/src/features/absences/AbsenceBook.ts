@@ -1,9 +1,14 @@
-import { Absence, CivilTime, type School, type Term } from "@stu/core";
+import { Absence, CivilTime, type School, Term } from "@stu/core";
+import type { Board, Done } from "@stu/domain-ui/absence/AbsenceBoard";
 import type { AbsenceLine, SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
-import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
-import type { SignatureText } from "@stu/domain-ui/signature/SignatureText";
+import type { Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import type { MissedExam } from "@stu/domain-ui/absence/MissedExamSheet";
+import { ExamLine } from "@stu/domain-ui/exam/ExamLine";
+import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 
 // The notebook's absences by term, as the Fehlzeiten screens and the Übersicht's card show them.
@@ -37,9 +42,35 @@ export interface Source {
   readonly ofAge: boolean;
 }
 
+/** What the paper slips show of a course beside its name. */
+export interface Look {
+  readonly mark: SubjectMark.Mark;
+  /** The subject on a narrow line, such as "Mathe". */
+  readonly brief: string;
+}
+
+/** What the slips need on top of the notebook. */
+export interface Desk {
+  /** By course. */
+  readonly looks: ReadonlyMap<string, Look>;
+  /** Each course's teacher as the timetable names them, while the device holds lessons of it. */
+  readonly teachers: ReadonlyMap<string, string>;
+}
+
+/** A term's absences, counted. */
+export interface Counted {
+  readonly absences: number;
+  /** Each school day once (`Absence.days`). */
+  readonly days: number;
+  readonly lessons: number;
+  /** Absences that still need a signature (`Absence.excused`). */
+  readonly open: number;
+}
+
 /** One term the student chose courses for, with its absences. */
 export interface TermAbsences {
   readonly id: string;
+  readonly schoolYearId: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
   /** The term's course choice. */
@@ -77,6 +108,7 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
         : [
             {
               id: term.id,
+              schoolYearId: term.row.schoolYearId,
               name: term.row.name,
               dates: term.row.dates,
               courseIds: enrollment.courseIds,
@@ -100,16 +132,15 @@ type Missed = ReadonlyArray<Pick<Absence.Missed, "courseId">>;
 const courseName = ({ courses }: Names, id: string) => courses.get(id) ?? "Ein früherer Kurs";
 
 /** The name of one of an absence's courses, with its code when two of them share a subject. */
-const nameIn = (missed: Missed, names: Names) => (id: string) => {
-  const name = courseName(names, id);
-  const code = names.codes.get(id);
+const nameIn =
+  (missed: Missed, names: Names, nameOf = (id: string) => courseName(names, id)) =>
+  (id: string) => {
+    const name = nameOf(id);
+    const code = names.codes.get(id);
+    const shared = missed.some(({ courseId }) => courseId !== id && nameOf(courseId) === name);
 
-  const shared = missed.some(
-    (other) => other.courseId !== id && courseName(names, other.courseId) === name,
-  );
-
-  return shared && code !== undefined ? `${name} (${code})` : name;
-};
+    return shared && code !== undefined ? `${name} (${code})` : name;
+  };
 
 /** Who a signer of an absence is, with a teacher's course by name. */
 export const whose = (signer: Absence.Signer, missed: Missed, names: Names): SignatureText.Whose =>
@@ -162,6 +193,119 @@ export const line = (absence: Stored, source: Lines): AbsenceLine => ({
   excused: Absence.excused(absence, rule(absence, source)),
   waiting: absence.waiting,
 });
+
+/** An absence as its slip: with short subject names, and the teachers by their own names. */
+export const slip = (absence: Stored, source: Lines & Desk): Slip => {
+  const shown = line(absence, source);
+
+  const needed = shown.signers.filter(({ status }) => status !== "Void");
+
+  const named = needed.map((signing) => {
+    if (signing.signer._tag !== "Teacher") {
+      return { ...signing, name: SignatureText.short(signing.whose) };
+    }
+
+    const { courseId } = signing.signer;
+    const teacher = source.teachers.get(courseId);
+
+    return { ...signing, teacher, name: teacher ?? briefOf(source, courseId) };
+  });
+
+  return {
+    ...shown,
+    brief: absence.courses
+      .map(({ courseId }) => briefOf(source, courseId))
+      .sort((a, b) => a.localeCompare(b, "de")),
+    // Someone who teaches two of the courses signs for each, and two courses can share a subject.
+    signers: named.map((each) => {
+      if (
+        each.signer._tag !== "Teacher" ||
+        named.filter(({ name }) => name === each.name).length === 1
+      ) {
+        return each;
+      }
+
+      const { courseId } = each.signer;
+      const course = nameIn(absence.courses, source, (id) => briefOf(source, id))(courseId);
+
+      return {
+        ...each,
+        name:
+          "teacher" in each && each.teacher !== undefined ? `${each.teacher}, ${course}` : course,
+      };
+    }),
+  };
+};
+
+/** The courses of the absences that still need something, whose teachers the papers name. */
+export const openCourses = (source: Source): ReadonlySet<string> =>
+  new Set(
+    source.absences
+      .filter(
+        (absence) =>
+          !Absence.excused(absence, rule(absence, source)) ||
+          absence.exams?.some(({ settled }) => !settled) === true,
+      )
+      .flatMap(({ courses }) => courses.map(({ courseId }) => courseId)),
+  );
+
+const briefOf = (source: Names & Desk, id: string) =>
+  source.looks.get(id)?.brief ?? courseName(source, id);
+
+/** The Klausuren an absence notes as missed. */
+const examsOf = (absence: Stored, source: Names & Desk): ReadonlyArray<MissedExam> =>
+  (absence.exams ?? []).map(({ courseId, date, kind, settled }) => {
+    const subject = courseName(source, courseId);
+
+    return {
+      absence: absence.id,
+      courseId,
+      date,
+      name: ExamLine.short(ExamLine.name(kind === undefined ? {} : { kind })),
+      subject,
+      brief: briefOf(source, courseId),
+      mark: source.looks.get(courseId)?.mark ?? SubjectMark.ofCourse(subject),
+      teacher: source.teachers.get(courseId),
+      settled,
+    };
+  });
+
+const doneOn = (done: Done) => (done.kind === "exam" ? done.exam.date : done.slip.days.start);
+
+/**
+ * What the student still has to do, and what is done, over the school year that holds `today`. An
+ * earlier year's open absences stay in their own Halbjahr: nobody signs those any more, and they
+ * would stand above the new ones for good.
+ */
+export const board = (source: Source & Desk, today: CivilTime.PlainDate): Board => {
+  const books = terms(source);
+  const year = Option.map(Term.shown(books, today, undefined), (term) => term.schoolYearId);
+
+  const absences = books
+    .filter((term) => Option.contains(year, term.schoolYearId))
+    .flatMap((term) => term.absences)
+    .sort((a, b) => newestFirst(b, a));
+
+  const slips = absences.map((absence) => slip(absence, source));
+
+  const exams = Arr.sort(
+    absences.flatMap((absence) => examsOf(absence, source)),
+    Order.mapInput(CivilTime.order, (exam: MissedExam) => exam.date),
+  );
+
+  const done: ReadonlyArray<Done> = [
+    ...slips.flatMap((each): ReadonlyArray<Done> =>
+      each.excused ? [{ kind: "absence", slip: each }] : [],
+    ),
+    ...exams.flatMap((exam): ReadonlyArray<Done> => (exam.settled ? [{ kind: "exam", exam }] : [])),
+  ];
+
+  return {
+    exams: exams.filter((exam) => !exam.settled),
+    unsigned: slips.filter((each) => !each.excused),
+    done: Arr.sort(done, Order.flip(Order.mapInput(CivilTime.order, doneOn))),
+  };
+};
 
 /** Whether anyone has signed it, also with a signature that no longer counts. */
 export const signed = ({

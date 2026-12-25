@@ -42,13 +42,10 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         name="hausaufgaben/[id]/index"
         options={{ title: "Hausaufgabe", headerShown: false }}
       />
-      <Stack.Screen
-        name="fehlzeiten/index"
-        options={{ title: "Fehlzeiten", ...StackOptions.overHero }}
-      />
+      <Stack.Screen name="fehlzeiten/index" options={{ title: "Fehlzeiten", headerShown: false }} />
       <Stack.Screen
         name="fehlzeiten/[id]/unterschriften"
-        options={{ title: "Unterschriften", ...StackOptions.overHero }}
+        options={{ title: "Unterschriften", headerShown: false }}
       />
       <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
       <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen")} />
