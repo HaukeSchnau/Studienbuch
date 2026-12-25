@@ -17,6 +17,8 @@ import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { Onboarding } from "../onboarding/Onboarding.ts";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -100,11 +102,8 @@ export const listed = Atom.family((accountId: string) =>
 );
 
 /** One read of the list and its rows, named by what each device wrote. */
-export interface Shown {
+export interface Shown extends WaysIn.Listed {
   readonly list: Api.List;
-  readonly rows: WaysIn.Rows;
-  /** The notebook is locked or behind here, so this device removes devices only. */
-  readonly devicesOnly: boolean;
   /** When the server answered. */
   readonly at: DateTime.Utc;
 }
@@ -133,14 +132,17 @@ export const shown = Atom.family((accountId: string) =>
 
 /**
  * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
- * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook.
+ * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
+ * and not during the first start, which offers the Notfallkarte itself.
  */
 export const unlinkedPasskey = Atom.family((accountId: string) =>
   Atom.make((get) =>
-    get(KeysState.onlyDevices)
-      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), ({ rows }) =>
-          WaysIn.passkeyUnlinked(rows),
-        )
+    get(KeysState.onlyDevices) &&
+    Option.exists(
+      AsyncResult.value(get(OnboardingState.reading(accountId))),
+      (reading) => Onboarding.next(reading) === "done",
+    )
+      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
       : Option.none(),
   ),
 );

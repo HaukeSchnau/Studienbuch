@@ -257,29 +257,32 @@ describe("WaysIn", () => {
       unknown: [],
     };
 
+    const unlinked = (all: Partial<WaysIn.Rows>, devicesOnly = false) =>
+      WaysIn.passkeyUnlinked({ rows: { ...here, ...all }, devicesOnly });
+
     assert.deepStrictEqual(
       {
-        signsInOnly: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey([]) }),
-        usedHereAndSignsInOnly: WaysIn.passkeyUnlinked({
-          ...here,
+        signsInOnly: unlinked({ passkeys: passkey([]) }),
+        // Locked, or behind a renewal: nothing can be linked before it opens.
+        notOpenHere: unlinked({ passkeys: passkey([]) }, true),
+        usedHereAndSignsInOnly: unlinked({
           passkeys: passkey([], "25.12.2026"),
         }),
-        linked: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey(["new"]) }),
-        card: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey([]), card: rows.card }),
-        otherDevice: WaysIn.passkeyUnlinked({
-          ...here,
+        linked: unlinked({ passkeys: passkey(["new"]) }),
+        card: unlinked({ passkeys: passkey([]), card: rows.card }),
+        otherDevice: unlinked({
           passkeys: passkey([]),
           devices: rows.devices,
         }),
-        otherDeviceAndLinked: WaysIn.passkeyUnlinked({
-          ...here,
+        otherDeviceAndLinked: unlinked({
           passkeys: passkey(["new"]),
           devices: rows.devices,
         }),
-        noPasskey: WaysIn.passkeyUnlinked(here),
+        noPasskey: unlinked({}),
       },
       {
         signsInOnly: Option.some("this-device"),
+        notOpenHere: Option.none(),
         usedHereAndSignsInOnly: Option.some("this-device"),
         linked: Option.none(),
         card: Option.none(),
@@ -287,6 +290,42 @@ describe("WaysIn", () => {
         otherDevice: Option.some("other-device"),
         otherDeviceAndLinked: Option.none(),
         noPasskey: Option.none(),
+      },
+    );
+  });
+
+  it("says that the passkey opens the notebook only as long as one does", () => {
+    const step = (wrappers: ReadonlyArray<string> | null, linkedHere: boolean) =>
+      WaysIn.linkStep(
+        {
+          rows: {
+            ...rows,
+            card: Option.none(),
+            passkeys:
+              wrappers === null
+                ? []
+                : rows.passkeys.slice(0, 1).map((row) => ({ ...row, wrappers })),
+          },
+          devicesOnly: false,
+        },
+        linkedHere,
+      );
+
+    assert.deepStrictEqual(
+      {
+        before: step([], false),
+        used: step(["new"], true),
+        // The student then removes it on the same page, or a removal elsewhere cuts its link.
+        passkeyRemoved: step(null, true),
+        linkCut: step([], true),
+        linkedElsewhere: step(["new"], false),
+      },
+      {
+        before: "ask",
+        used: "linked",
+        passkeyRemoved: "nothing",
+        linkCut: "ask",
+        linkedElsewhere: "nothing",
       },
     );
   });

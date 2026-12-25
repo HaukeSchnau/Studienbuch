@@ -7,12 +7,15 @@ import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 
 const opens = "Passkey verbunden. Er öffnet dein Notizbuch.";
@@ -29,7 +32,7 @@ export function useLinkedHere() {
 
 /**
  * For a student whose passkey only signs in while no card opens the notebook either
- * (`WaysInState.unlinkedPasskey`): using it once shows whether it can, and links it. One that can
+ * (`WaysIn.passkeyUnlinked`): using it once shows whether it can, and links it. One that can
  * only sign in says so here, and the card becomes the way. Words approved by the legal thread on
  * 25.12.2026.
  */
@@ -46,14 +49,20 @@ export function LinkPasskey({
   /** "Notfallkarte erstellen", as the screen below does it. */
   readonly onCard: () => void;
 }) {
-  const unlinked = Option.isSome(useAtomValue(WaysInState.unlinkedPasskey(accountId)));
+  const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
   const { found, setFound } = useLinkedHere();
   const onlySignsIn = Option.contains(found, "signs-in-only");
 
-  // The server lists it by now, so it really opens the notebook.
-  if (!unlinked) {
-    return Option.contains(found, "opens") ? (
+  const step = Option.match(now, {
+    onNone: () => "nothing" as const,
+    onSome: (listed) => WaysIn.linkStep(listed, Option.contains(found, "opens")),
+  });
+
+  if (step === "nothing") return null;
+
+  if (step === "linked") {
+    return (
       <Card padded>
         <Alert announcement={opens} style={styles.status}>
           <StatusSticker status="confirmed" size={32} />
@@ -62,7 +71,7 @@ export function LinkPasskey({
           </Text>
         </Alert>
       </Card>
-    ) : null;
+    );
   }
 
   const use = async () => {
@@ -104,6 +113,7 @@ export function LinkPasskey({
           einem neuen Gerät öffnen kann. Klappt das nicht, erstell eine Notfallkarte.
         </Text>
       )}
+      <ProblemText reason={reasonOf(linking)} />
       <KeyProblem reason={Option.orElse(keyReasonOf(linking), () => cardProblem)} />
       <View style={styles.actions}>
         {onlySignsIn ? card : passkey}

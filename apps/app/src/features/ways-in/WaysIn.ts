@@ -305,17 +305,35 @@ export const opensElsewhere = (all: Rows, left: ReadonlySet<string> = new Set())
 /** What still opens the notebook of a student whose passkey only signs in. */
 export type LeftToOpen = "this-device" | "other-device";
 
+/** One read of the list as rows. `devicesOnly`: the notebook is locked or behind here. */
+export interface Listed {
+  readonly rows: Rows;
+  readonly devicesOnly: boolean;
+}
+
 /**
  * Whether the account's passkeys only sign in and no card opens the notebook either, and what does.
- * The other device may be one the student doesn't have any more: the server lists an installation
- * that is gone for up to 90 days.
+ * Not on a device that can't open it, as nothing can be linked there. The other device may be one
+ * the student doesn't have any more: the server lists an installation that is gone for up to 90 days.
  */
-export const passkeyUnlinked = (all: Rows): Option.Option<LeftToOpen> =>
+export const passkeyUnlinked = ({ rows: all, devicesOnly }: Listed): Option.Option<LeftToOpen> =>
+  devicesOnly ||
   all.passkeys.length === 0 ||
   linked(all).length > 0 ||
   Option.exists(all.card, (card) => card.wrappers.length > 0)
     ? Option.none()
     : Option.some(opensElsewhere(all) ? "other-device" : "this-device");
+
+/**
+ * What "Geräte und Schlüssel" says about a passkey that only signed in: asks the student to use it
+ * there, or, once they `linkedHere`, that it opens the notebook, for as long as one does.
+ */
+export const linkStep = (now: Listed, linkedHere: boolean): "ask" | "linked" | "nothing" =>
+  Option.isSome(passkeyUnlinked(now))
+    ? "ask"
+    : linkedHere && linked(now.rows).length > 0
+      ? "linked"
+      : "nothing";
 
 /**
  * What the question before a removal adds when nothing but this device opens the notebook after it.

@@ -25,6 +25,7 @@ import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
 import { LinkPasskey } from "../ways-in/LinkPasskey.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
+import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
 
 const securedText: Record<NotebookKeys.SecuredBy, string> = {
@@ -94,7 +95,13 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
-  const unlinkedPasskey = Option.isSome(useAtomValue(WaysInState.unlinkedPasskey(accountId)));
+
+  // From the list this page shows, which is newer than the last key check behind the notice.
+  const unlinkedPasskey = useAtomValue(WaysInState.shown(accountId)).pipe(
+    AsyncResult.value,
+    Option.flatMap(WaysIn.passkeyUnlinked),
+    Option.isSome,
+  );
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
