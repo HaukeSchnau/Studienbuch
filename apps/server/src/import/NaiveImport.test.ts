@@ -241,7 +241,16 @@ describe("NaiveImport", () => {
       day: withSecondMaE(undefined),
       courses: ["MA-E/12"],
     },
-  ])("$name", ({ night, day, courses }) =>
+    {
+      // The next night gives the other group its course of that day.
+      name: "keeps a lesson cancelled in a daytime run that first shows another group in its slot",
+      night: TinySchool.corpus,
+      day: withSecondMaE("first"),
+      courses: ["MA-E/12"],
+      cancelled: true,
+      unattributed: [{ date: "2026-11-02", ids: [9001] }],
+    },
+  ])("$name", ({ night, day, courses, cancelled = false, unattributed = [] }) =>
     Effect.gen(function* () {
       const nightly = yield* ImportTesting.naive(night);
       const previous = SchoolImport.apply(SchoolImport.empty, nightly.result);
@@ -259,9 +268,13 @@ describe("NaiveImport", () => {
               .filter(({ date, start }) => date === "2026-11-02" && start === maEStart)
               .map(({ courseId }) => courseId),
           ).toSorted(),
+          cancelled: result.lessons.some(
+            ({ courseId, date, status }) =>
+              courseId === course("MA-E/12") && date === "2026-11-02" && status === "Cancelled",
+          ),
           unattributed: result.unattributed.filter(({ date }) => date === "2026-11-02"),
         },
-        { courses: courses.map(course).toSorted(), unattributed: [] },
+        { courses: courses.map(course).toSorted(), cancelled, unattributed },
       );
     }),
   );
