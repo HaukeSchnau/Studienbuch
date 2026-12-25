@@ -46,7 +46,11 @@ const changes = Stream.callback<Ports.LifecycleState>((queue) =>
       }),
     );
 
-    update({ online: yield* Effect.promise(onlineNow) });
+    // A platform that can't say whether it is online still tells when the app leaves or comes back,
+    // and the app lock, the sync and the clock follow that.
+    update({
+      online: yield* Effect.tryPromise(onlineNow).pipe(Effect.orElseSucceed(() => state.online)),
+    });
   }),
 ).pipe(Stream.changesWith(same));
 
