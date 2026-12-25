@@ -3,6 +3,7 @@ import { Accounts } from "@stu/api/Accounts";
 import { KeyServer } from "@stu/app/src/features/keys/KeyServer.ts";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
+import { AddressRemoval } from "@stu/app/src/features/ways-in/AddressRemoval.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Wrapper } from "@stu/e2ee";
 import { AuthTesting } from "@stu/server/src/auth/AuthTesting.ts";
@@ -151,12 +152,14 @@ const resetPassword = Effect.fnUntraced(function* (account: string) {
   const email = `${account}@example.test`;
   yield* post("/email-otp/request-password-reset", { email });
 
-  // The mail goes out after the answer.
+  // The mail goes out after the answer. The notice about an earlier new password has no code.
+  const code = /\b\d{6}\b/u;
+
   const { text } = yield* Queue.take(yield* AppServerTesting.Mailbox).pipe(
-    Effect.repeat({ until: (mail) => mail.to === email }),
+    Effect.repeat({ until: (mail) => mail.to === email && code.test(mail.text) }),
   );
 
-  const otp = /\b\d{6}\b/u.exec(text)?.[0] ?? "no code";
+  const otp = code.exec(text)?.[0] ?? "no code";
   const password = "ein-neues-passwort";
   const { status } = yield* post("/email-otp/reset-password", { email, otp, password });
   expect(status).toBe(200);
@@ -394,6 +397,45 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
             after: [done, done],
           });
         }),
+    );
+
+    // The renewal ends the passkey's link, so until the passkey is used the address is the way back.
+    it.effect("after a reset the address goes once the passkey confirmed the new key", () =>
+      Effect.gen(function* () {
+        const phone = yield* withPhone("ben", ["own"]);
+        yield* resetPassword("ben");
+
+        const answers = Effect.fnUntraced(function* (session: string) {
+          const left = yield* phone.run(
+            AddressRemoval.left.pipe(
+              Effect.catchTags({
+                "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason),
+              }),
+            ),
+          );
+
+          const { status } = yield* post(
+            Accounts.removeAddressPath,
+            { email: "ben@example.test" },
+            yield* AppServerTesting.tokenOf(session),
+          );
+
+          return { left, status };
+        });
+
+        const session = yield* KeyStoreTesting.signsIn("ben", "phone");
+        yield* phone.signInAgain(session);
+        const before = yield* answers(session);
+        yield* phone.passkey("own");
+        yield* phone.settled;
+        const after = yield* answers("ben-5-own");
+
+        expect({ before, after, next: yield* onANewDevice("ben", 1, "own") }).toEqual({
+          before: { left: "not-fresh", status: 403 },
+          after: { left: "passkey", status: 200 },
+          next: opened,
+        });
+      }),
     );
 
     // The server measures the day, and the phone only asks it.
