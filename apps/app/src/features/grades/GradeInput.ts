@@ -134,21 +134,29 @@ export const sameDay = <Entry extends Current & { readonly otherScale: Graded | 
       );
 
 /**
- * The draft with `changes`. An edit keeps the text it began from. The choice to replace belongs to one
- * day and kind: once those change, the student chooses anew, and keeping both is the default again.
+ * The draft with `changes`. An edit keeps the text it began from. The choice to replace belongs to the
+ * day and kind `shown`: once those change, the student chooses anew, and keeping both is the default
+ * again. Tapping the same ones changes nothing.
  */
 export const change = (
   touched: Draft,
   changes: Omit<Draft, "replaces" | "scale" | "base">,
+  shown: Values,
   current: Current | undefined,
-): Draft =>
-  DraftBase.touch(
-    changes.kind === undefined && changes.date === undefined && changes.endOfTerm === undefined
-      ? touched
-      : Struct.omit(touched, ["replaces"]),
+): Draft => {
+  const { kind, date, endOfTerm } = shown;
+
+  const stays =
+    kind !== null &&
+    date !== null &&
+    Grade.alike({ kind, date, endOfTerm }, { kind, date, endOfTerm, ...changes });
+
+  return DraftBase.touch(
+    stays ? touched : Struct.omit(touched, ["replaces"]),
     changes,
     texts(current),
   );
+};
 
 /**
  * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that

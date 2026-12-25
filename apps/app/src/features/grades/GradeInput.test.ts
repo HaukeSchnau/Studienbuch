@@ -161,10 +161,14 @@ describe("GradeInput.sameDay", () => {
     [{ endOfTerm: true }, undefined],
     [{ value: 9 }, ["a"]],
     [{ note: "Referat" }, ["a"]],
+    // Tapped again, as to close the calendar.
+    [{ kind: "Oral" as const }, ["a"]],
+    [{ date: day }, ["a"]],
+    [{ endOfTerm: false }, ["a"]],
   ])("a choice to replace, then %j, leaves %j", (changes, replaces) => {
     const chosen = { kind: "Oral" as const, replaces: ["a"] };
 
-    expect(GradeInput.change(chosen, changes, undefined)).toEqual({
+    expect(GradeInput.change(chosen, changes, { ...mark, note: "" }, undefined)).toEqual({
       kind: "Oral",
       ...changes,
       replaces,
@@ -172,7 +176,9 @@ describe("GradeInput.sameDay", () => {
   });
 
   it("a correction keeps the topic it began from", () => {
-    expect(GradeInput.change({}, { note: "neu" }, { ...mark, note: "alt" })).toEqual({
+    const current = { ...mark, note: "alt" };
+
+    expect(GradeInput.change({}, { note: "neu" }, current, current)).toEqual({
       note: "neu",
       base: { note: "alt" },
     });

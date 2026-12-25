@@ -371,10 +371,10 @@ function Entry({
         grades={sameDay.value}
         replacing={replacing}
         onChange={(replace) => {
-          if (busy() || closing) return;
+          if (busy() || done) return;
 
           haptic("tick");
-          setDraft({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+          change({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
         }}
       />
     );
@@ -408,7 +408,7 @@ function Entry({
           // The dial ticks by itself.
           if (!done && changes.note === undefined && changes.value === undefined) haptic("tick");
 
-          const next = GradeInput.change(touched, changes, current);
+          const next = GradeInput.change(touched, changes, values, current);
 
           change(changes.value === undefined ? next : { ...next, scale });
         }}
