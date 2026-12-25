@@ -85,3 +85,39 @@ it.each([
     .poll(() => pressed)
     .toEqual([...Array.from({ length: presses }, () => "pressed"), "done"]);
 });
+
+const closed = Atom.make(false);
+
+/** A sheet's "Speichern", which goes with the sheet. */
+function Closing({ presses }: { readonly presses: Array<string> }) {
+  return (
+    <View>
+      {useAtomValue(closed) ? null : (
+        <Button label="Speichern" onPress={() => presses.push("saved")} />
+      )}
+      <Button label="Fertig" onPress={() => presses.push("done")} />
+    </View>
+  );
+}
+
+// A second press on "Speichern" while its sheet closes: the button goes before the browser's click.
+it("a press whose button is gone before its click doesn't press", async () => {
+  const registry = AtomRegistry.make();
+  const pressed: Array<string> = [];
+
+  await using view = await render(
+    <RegistryContext.Provider value={registry}>
+      <Closing presses={pressed} />
+    </RegistryContext.Provider>,
+  );
+
+  const save = view.getByRole("button", { name: "Speichern" });
+  await expect.element(save).toBeVisible();
+
+  window.addEventListener("mouseup", () => registry.set(closed, true), { once: true });
+  await userEvent.click(save);
+  await expect.element(save).not.toBeInTheDocument();
+
+  await userEvent.click(view.getByRole("button", { name: "Fertig" }));
+  await expect.poll(() => pressed).toEqual(["done"]);
+});

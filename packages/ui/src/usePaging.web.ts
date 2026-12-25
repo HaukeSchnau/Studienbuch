@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { type ComponentRef, useLayoutEffect, useRef } from "react";
+import { type ComponentRef, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { View } from "react-native";
 
 import { type Ends, follow, turn } from "./paging.ts";
@@ -17,7 +17,12 @@ const offset = (element: HTMLElement) => new DOMMatrix(getComputedStyle(element)
  * usePaging.ts on the web: the handlers for the window around the pages, and the ref of the view that
  * moves. It writes the transform itself, so a drag draws no page again.
  */
-export function usePaging(page: number, ends: Ends, onTurn: (page: number) => void) {
+export function usePaging(
+  page: number,
+  ends: Ends,
+  onTurn: (page: number) => void,
+  onTouch: (going: number) => void,
+) {
   const track = useRef<ComponentRef<typeof View>>(null);
   // Which page stood in the window, with fractions, once the finger took them.
   const from = useRef(page);
@@ -40,30 +45,9 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
     shown.current = to;
   };
 
-  useLayoutEffect(() => {
-    const element = elementOf(track.current);
-
-    // The finger brought it here, and it is settling with the finger's speed.
-    if (element === undefined || shown.current === page) return;
-
-    const before = shown.current;
-
-    // The first page is simply there, and a page further off comes in from the side.
-    if (before === undefined || Math.abs(page - before) > 1) {
-      const start = before === undefined ? page : page - Math.sign(page - before);
-
-      Object.assign(element.style, {
-        transition: "none",
-        transform: `translateX(${String(-start * 100)}%)`,
-      });
-    }
-
-    if (before === undefined) shown.current = page;
-    else settle(element, page, 0);
-  });
-
-  const drag = useDrag({
+  const { handlers, drop } = useDrag({
     axis: "x",
+    onTouch: () => onTouch(shown.current ?? page),
     onTake: () => {
       const element = elementOf(track.current);
 
@@ -94,5 +78,33 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
     },
   });
 
-  return { track, window: drag };
+  const bring = useEffectEvent((page: number) => {
+    const element = elementOf(track.current);
+
+    // The finger brought it here, and it is settling with the finger's speed.
+    if (element === undefined || shown.current === page) return;
+
+    // Something else turned the page, such as "Heute", and a drag that goes on would tear it back.
+    drop();
+
+    const before = shown.current;
+
+    // The first page is simply there, and a page further off comes in from the side.
+    if (before === undefined || Math.abs(page - before) > 1) {
+      const start = before === undefined ? page : page - Math.sign(page - before);
+
+      Object.assign(element.style, {
+        transition: "none",
+        transform: `translateX(${String(-start * 100)}%)`,
+      });
+    }
+
+    if (before === undefined) shown.current = page;
+    else settle(element, page, 0);
+  });
+
+  // Only a new page moves them: the finger may have turned to one that this render doesn't know yet.
+  useLayoutEffect(() => bring(page), [page]);
+
+  return { track, window: handlers };
 }

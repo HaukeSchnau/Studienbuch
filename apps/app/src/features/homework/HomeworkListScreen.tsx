@@ -11,7 +11,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
-import { useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,6 +25,7 @@ import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
 import { HomeworkUndo } from "./HomeworkUndo.tsx";
+import { useSeen } from "./useSeen.ts";
 import { useToggle } from "./useToggle.ts";
 
 /**
@@ -54,28 +55,27 @@ function AccountList({ accountId }: { readonly accountId: string }) {
 
 function Page({
   accountId,
-  screen: { today, locked, readable, offline, reading },
+  screen,
 }: {
   readonly accountId: string;
   readonly screen: HomeworkState.Screen;
 }) {
+  const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const onFeel = useHaptics();
-  const visible = useIsFocused();
+  const seen = useSeen();
   const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
-    homework: readable
-      ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework))
-      : undefined,
+    homework: HomeworkState.known(screen),
     today,
     scope: "all",
     onToggle,
     onFeel,
-    visible,
+    seen,
   });
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
@@ -90,7 +90,10 @@ function Page({
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, { paddingTop: heroTop(insets.top) }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: heroTop(insets.top, Tokens.space.lg) },
+        ]}
         ListHeaderComponent={
           <View style={styles.column}>
             <View style={styles.bar}>

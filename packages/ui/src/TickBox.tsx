@@ -15,6 +15,8 @@ export interface TickBoxProps {
   /** The pen's colour, white on the homework panel's blue. */
   readonly color: string;
   readonly size?: number;
+  /** The touch area takes the whole height of the row it stands in, such as a homework's. */
+  readonly fills?: boolean;
   /**
    * `useKeptFocus` of the box's item, when a list may move it, such as a homework card. A box the
    * keyboard reached then keeps the focus when the list moves it.
@@ -26,9 +28,18 @@ export interface TickBoxProps {
  * A box drawn by hand, ticked with one pen stroke that draws itself (brand direction D's "done by
  * you"). The touch area is the larger platform minimum around it, without taking more room.
  */
-export function TickBox({ checked, onChange, label, color, size = 30, kept }: TickBoxProps) {
+export function TickBox({
+  checked,
+  onChange,
+  label,
+  color,
+  size = 30,
+  fills = false,
+  kept,
+}: TickBoxProps) {
   // A box that scrolls into view ticked was not ticked just now.
   const drawn = useChanged(checked);
+  const past = -(Tokens.layout.minTarget - size) / 2;
 
   return (
     <Checkable
@@ -38,7 +49,11 @@ export function TickBox({ checked, onChange, label, color, size = 30, kept }: Ti
       kept={kept}
       onPress={() => onChange(!checked)}
       // The target itself is larger, as react-native-web ignores `hitSlop`.
-      style={() => [styles.box, { margin: -(Tokens.layout.minTarget - size) / 2 }]}
+      style={() => [
+        styles.box,
+        { marginHorizontal: past },
+        fills ? styles.fills : { height: Tokens.layout.minTarget, marginVertical: past },
+      ]}
     >
       <View style={{ width: size, height: size }}>
         <Vector width={size} height={size} viewBox="0 0 32 32" paths={[box(color)]} />
@@ -77,8 +92,8 @@ const tick = (color: string) => ({
 const styles = StyleSheet.create({
   box: {
     width: Tokens.layout.minTarget,
-    height: Tokens.layout.minTarget,
     alignItems: "center",
     justifyContent: "center",
   },
+  fills: { alignSelf: "stretch" },
 });

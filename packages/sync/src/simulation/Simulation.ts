@@ -1712,6 +1712,13 @@ export const run = (workload: Workload) =>
           for (const each of devices) {
             yield* dropLost(each, "server");
             underRestore.add(each.id);
+
+            // What the restored log lists was sealed before the backup, though `Forget` may have
+            // deleted it since.
+            sealedBefore.set(
+              each.id,
+              yield* world.server(Invariants.sealedBy(clientIds.get(each.id) ?? new Set())),
+            );
           }
 
           return "restored the server's backup";

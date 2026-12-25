@@ -53,6 +53,7 @@ export function TickRow({
 }: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
+
   const { fontScale } = useWindowDimensions();
   // By the text alone, as a narrow screen still has room beside the sticker.
   const large = fontScale >= Tokens.layout.largeTextAtFontScale;
@@ -70,17 +71,21 @@ export function TickRow({
 
   const tick = () => onTick(item, control.ref);
 
+  const sticker = (
+    <View style={item.done ? styles.dimmed : null}>
+      <Hop hops={hops || lands}>
+        {item.mark.art === undefined ? (
+          <SubjectMarker mark={item.mark} size={art} light />
+        ) : (
+          <SubjectSticker art={item.mark.art} size={art} />
+        )}
+      </Hop>
+    </View>
+  );
+
   const words = (
     <>
-      <View style={[item.done ? styles.dimmed : null, large ? styles.besideBox : null]}>
-        <Hop hops={hops || lands}>
-          {item.mark.art === undefined ? (
-            <SubjectMarker mark={item.mark} size={art} light />
-          ) : (
-            <SubjectSticker art={item.mark.art} size={art} />
-          )}
-        </Hop>
-      </View>
+      {large ? null : sticker}
       <View style={large ? null : styles.text}>
         <StruckText
           struck={item.done}
@@ -124,16 +129,18 @@ export function TickRow({
       }
       style={{ backgroundColor: color.panel }}
     >
-      <View ref={row} style={[styles.row, large ? styles.top : null]}>
-        <View style={[styles.box, large ? styles.corner : null]}>
+      <View ref={row} style={[styles.row, large ? styles.lines : null]}>
+        <View style={large ? styles.lead : styles.tall}>
           <TickBox
             checked={item.done}
             onChange={tick}
             label={`${item.subject}: ${item.title}`}
             color={white}
             size={box}
+            fills={!large}
             kept={control}
           />
+          {large ? sticker : null}
         </View>
         {onOpen === undefined ? (
           <View style={[styles.open, large ? styles.stacked : null]}>{words}</View>
@@ -174,12 +181,16 @@ const styles = StyleSheet.create({
     paddingLeft: start,
     paddingRight: Tokens.layout.margin,
   },
-  // As tall as the sticker, so both stand level where the row stacks.
-  box: { height: art, justifyContent: "center" },
-  // The words' button then spans the row, below the box, so every word of it opens the homework.
-  corner: { position: "absolute", top: Tokens.space.md, left: start, zIndex: 1 },
-  besideBox: { marginLeft: box + Tokens.space.md },
-  top: { alignItems: "flex-start", paddingVertical: Tokens.space.md },
+  // At large text the sticker stands beside the box, and the words take the whole width below.
+  lines: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: Tokens.space.xs,
+    paddingVertical: Tokens.space.md,
+  },
+  // VoiceOver reads by where things start, so the box starts no lower than a title of two lines.
+  tall: { flexDirection: "row", alignSelf: "stretch" },
+  lead: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md, height: art },
   open: {
     flex: 1,
     minHeight: Tokens.layout.minTarget,
@@ -190,8 +201,14 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.cell,
   },
   press: { cursor: "pointer" },
-  // At large text the words take the whole width below the sticker.
-  stacked: { flexDirection: "column", alignItems: "stretch", paddingVertical: 0 },
+  stacked: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: "auto",
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingVertical: 0,
+  },
   text: { flex: 1, minWidth: 0 },
   white: { color: white },
   due: {

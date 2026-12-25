@@ -7,6 +7,7 @@ import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { SheetProps } from "./Sheet.tsx";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useSheetMotion } from "./useSheetMotion.web.ts";
 
@@ -21,6 +22,8 @@ export function FittedSheet({ label, onClose, footer, closing = false, children 
   const still = useReducedMotion();
   const up = useArrived(true);
   const { sheet, dim, follow, grab, leave } = useSheetMotion({ closing, dialog: wide, onClose });
+
+  useFocusKeptInside(sheet);
 
   return (
     <Modal transparent visible animationType="none" onRequestClose={leave} aria-label={label}>

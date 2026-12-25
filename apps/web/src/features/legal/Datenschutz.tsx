@@ -245,14 +245,38 @@ export function Datenschutz() {
         höchstens 10&nbsp;Tagen.
       </p>
 
+      <h3>Absturzberichte</h3>
+      <p>
+        Stürzt die App ab oder tritt ein unerwarteter Fehler auf, sendet sie später, meist beim
+        nächsten Start, einen kurzen Bericht an unseren Server: die Art des Fehlers, die Stelle im
+        Programmcode, die Version der App, das Betriebssystem mit seiner Hauptversion, die geöffnete
+        Ansicht ohne ihre Inhalte, außerdem, wie oft der Fehler auftrat und an welchem Tag und in
+        welcher Stunde zum ersten Mal. Der Bericht enthält keine Fehlertexte, keine Inhalte Ihrer
+        Einträge und keine Kennung Ihres Kontos oder Geräts. Ihre IP-Adresse speichern wir dabei
+        nicht. Bis zum Senden liegen die Berichte auf Ihrem Gerät, im Modus „Öffentlicher Computer“
+        nur im Arbeitsspeicher; nach 7&nbsp;Tagen sendet die App sie nicht mehr und löscht sie beim
+        nächsten Start. Unter Profil → Diagnose sehen Sie sie und können das Senden abschalten. Auf
+        unserem Server löschen wir sie nach höchstens 10&nbsp;Tagen. Die Berichte dienen allein
+        dazu, Fehler der App zu beheben; das Speichern auf dem Gerät ist dafür unbedingt
+        erforderlich (§&nbsp;25 Absatz&nbsp;2 Nummer&nbsp;2 TDDDG). Wir verarbeiten sie im Auftrag
+        Ihrer Schule.
+      </p>
+
       <h3>Minderjährige</h3>
       <p>
         Die App richtet sich an Schülerinnen und Schüler und wird überwiegend von Minderjährigen
         genutzt. Die Verarbeitung erfolgt nicht auf Grundlage einer Einwilligung der Nutzenden,
         sondern für den von der Schule bereitgestellten Zugang und in ihrem Auftrag. Die Schule gibt
         ausschließlich unpersönliche Zugangscodes aus; die nutzende Person entscheidet selbst,
-        welche zulässigen Konto- und Schuldaten sie verwendet. Unterschriften, die die Kenntnisnahme
-        der Eltern belegen, bildet die App als solche ab.
+        welche zulässigen Konto- und Schuldaten sie verwendet.
+      </p>
+      <p>
+        <strong>Unterschriften.</strong> Eltern und Lehrkräfte können auf Ihrem Gerät
+        unterschreiben, etwa zu einer Fehlzeit. Die App speichert die gezeichnete Linie und den Tag,
+        verschlüsselt wie Ihre übrigen Einträge. Sie prüft nicht, wer unterschrieben hat, und wertet
+        die Unterschrift nicht aus. Wir können sie nicht lesen, und die Schule erhält sie nicht von
+        uns. Ob sie als Entschuldigung genügt, entscheidet die Schule. In der App lässt sie sich
+        wieder entfernen.
       </p>
 
       <h2>4. Empfänger und Auftragsverarbeiter</h2>
@@ -326,9 +350,9 @@ export function Datenschutz() {
         Sitzungen mit Bezug zum Konto bis zu 90&nbsp;Tage, nach einer Löschung ohne Bezug zum Konto
         bis zu 13&nbsp;Monate. Auf anderen Geräten bleiben Ihre Einträge, bis Sie dort die App oder
         die Websitedaten löschen. Datensicherungen bewahren wir bis zu 35&nbsp;Tage auf,
-        Server-Protokolle bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch die Sicherungen
-        seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese aufbewahren (bis zu
-        35&nbsp;Tage).
+        Server-Protokolle und Absturzberichte bis zu 10&nbsp;Tage. Mit einem Konto löschen wir auch
+        die Sicherungen seiner Schlüssel. In den Datensicherungen bleiben sie, solange wir diese
+        aufbewahren (bis zu 35&nbsp;Tage).
       </p>
 
       <h2>6. Ihre Rechte</h2>

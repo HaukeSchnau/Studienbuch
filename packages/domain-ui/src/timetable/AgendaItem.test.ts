@@ -206,7 +206,7 @@ describe("AgendaItem", () => {
       "Betreuung / -",
       "Raumänderung / -",
       "Verlegt / -",
-      "Zusätzlich / -",
+      "Extra / -",
       "Exkursion / -",
       "Geändert / -",
     ]);
@@ -285,7 +285,7 @@ describe("AgendaItem", () => {
     ]);
   });
 
-  it("wishes happy holidays, and says when and how school resumes", () => {
+  it("names the closure in the card alone, and says when and how school resumes", () => {
     const closed = (
       today: string,
       name: string,
@@ -294,7 +294,13 @@ describe("AgendaItem", () => {
       first: Option.Option<AgendaItem.Source>,
     ) =>
       AgendaItem.agenda(
-        Timetable.Shown.Closed({ name, until: date(until), resumes: date(resumes), first }),
+        Timetable.Shown.Closed({
+          name,
+          since: date("2026-10-12"),
+          until: date(until),
+          resumes: date(resumes),
+          first,
+        }),
         names,
         moment(today, "09:00"),
         [],
@@ -305,12 +311,15 @@ describe("AgendaItem", () => {
     expect(
       closed("2026-10-28", "Herbstferien", "2026-10-30", "2026-11-02", Option.some(resumesWith)),
     ).toEqual({
-      heading: "Schöne Herbstferien!",
+      heading: undefined,
       card: {
         items: [],
         notice: {
-          title: "Ferien bis Freitag, 30. Oktober",
-          lines: ["Weiter geht's am Montag, 2. November.", "Um 08:00 mit Mathematik in A101."],
+          title: "Herbstferien bis Freitag, 30. Oktober",
+          lines: [
+            "Weiter geht’s am Montag, 2. November.",
+            "Um 8:00 mit Mathematik, Raum\u00A0A101.",
+          ],
         },
       },
     });
@@ -325,10 +334,13 @@ describe("AgendaItem", () => {
         Option.some(lesson({ roomIds: [] })),
       ),
     ).toEqual({
-      heading: "Heute frei: Buß- und Bettag",
+      heading: undefined,
       card: {
         items: [],
-        notice: { title: undefined, lines: ["Weiter geht's morgen.", "Um 09:50 mit Mathematik."] },
+        notice: {
+          title: "Buß- und Bettag",
+          lines: ["Weiter geht’s morgen.", "Um 9:50 mit Mathematik."],
+        },
       },
     });
 
@@ -337,8 +349,8 @@ describe("AgendaItem", () => {
       closed("2026-12-28", "Weihnachtsferien", "2027-01-08", "2027-01-11", Option.none()).card
         ?.notice,
     ).toEqual({
-      title: "Ferien bis Freitag, 8. Januar",
-      lines: ["Weiter geht's am Montag, 11. Januar."],
+      title: "Weihnachtsferien bis Freitag, 8. Januar",
+      lines: ["Weiter geht’s am Montag, 11. Januar."],
     });
   });
 

@@ -2,8 +2,7 @@
 import { useRef } from "react";
 import type { PointerEvent } from "react-native";
 
-/** The finger goes this far along the axis before it takes hold, so a click or a scroll never does. */
-const grip = 8;
+import { grip } from "./paging.ts";
 
 /** A finger that rests this long before it lifts has no speed left, in ms. */
 const rests = 80;
@@ -20,6 +19,8 @@ interface Held {
 export interface Drag {
   /** Which way it goes: sideways, or up and down. */
   readonly axis: "x" | "y";
+  /** The finger went down, before anyone knows where it goes. */
+  readonly onTouch?: () => void;
   /**
    * The finger went `by` points along the axis, far enough to take hold. Answers the element that then
    * gets its events and the click after, or nothing to leave this drag alone.
@@ -37,10 +38,10 @@ export interface Drag {
 
 /**
  * A drag on the web, for what follows the finger, such as a pager's pages or a sheet: the handlers for
- * the view it starts on. The other direction stays with the browser, so give that view the
- * `touchAction` for it, such as "pan-y" for a drag sideways.
+ * the view it starts on, and `drop`, which leaves the rest of a drag alone. The other direction stays
+ * with the browser, so give that view the `touchAction` for it, such as "pan-y" for a drag sideways.
  */
-export function useDrag({ axis, onTake, onMove, onRelease }: Drag) {
+export function useDrag({ axis, onTouch, onTake, onMove, onRelease }: Drag) {
   const drag = useRef<Held>(undefined);
 
   const along = (event: { readonly clientX: number; readonly clientY: number }) =>
@@ -62,10 +63,11 @@ export function useDrag({ axis, onTake, onMove, onRelease }: Drag) {
     });
   };
 
-  return {
+  const handlers = {
     onPointerDown: ({ nativeEvent: event, timeStamp }: PointerEvent) => {
       if (event.button !== 0 || drag.current?.held === true) return;
 
+      onTouch?.();
       drag.current = {
         pointer: event.pointerId,
         x: event.clientX,
@@ -117,4 +119,10 @@ export function useDrag({ axis, onTake, onMove, onRelease }: Drag) {
     onPointerUp: (event: PointerEvent) => release(event, false),
     onPointerCancel: (event: PointerEvent) => release(event, true),
   };
+
+  const drop = () => {
+    drag.current = undefined;
+  };
+
+  return { handlers, drop };
 }

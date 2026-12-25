@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 
 import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
+import { AppStack } from "../../../ui/navigation/AppStack.tsx";
 
 // One stack per tab. A link straight to a lesson or a homework page still opens on top of the tab's
 // first screen, so back leads somewhere.
@@ -16,7 +17,9 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
   const sheet = StackOptions.useSheet();
 
   return (
-    <Stack screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}>
+    <AppStack
+      screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}
+    >
       {/* The hero carries the title, and in Meine Woche the week arrows. Without toolbar buttons
           yet, an empty header row would only push it down (the mock keeps the row for its "+"). */}
       {segment === "(woche)" ? (
@@ -43,6 +46,10 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         name="fehlzeiten/index"
         options={{ title: "Fehlzeiten", ...StackOptions.overHero }}
       />
+      <Stack.Screen
+        name="fehlzeiten/[id]/unterschriften"
+        options={{ title: "Unterschriften", ...StackOptions.overHero }}
+      />
       <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
       <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen", true)} />
       <Stack.Screen
@@ -50,6 +57,6 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         options={sheet("Hausaufgabe bearbeiten", true)}
       />
       <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
-    </Stack>
+    </AppStack>
   );
 }

@@ -84,7 +84,7 @@ export function useSheetMotion({
 
   useWhen(closing, leave);
 
-  const { onPointerDown, ...follow } = useDrag({
+  const { handlers } = useDrag({
     axis: "y",
     onTake: () => elementOf(sheet.current),
     onMove: (by) => {
@@ -99,6 +99,8 @@ export function useSheetMotion({
       else place(0, "sheetOpen");
     },
   });
+
+  const { onPointerDown, ...follow } = handlers;
 
   // The strip only starts it: a quick finger has left it before the drag takes hold.
   return { sheet, dim, follow, grab: { onPointerDown }, leave: () => leave() };

@@ -27,10 +27,13 @@ const german = homework("german", "2026-10-31");
 const done = (source: HomeworkItem.Source) => ({ ...source, doneOn: today });
 
 const list = (scope: Lines.Scope, ...sources: ReadonlyArray<HomeworkItem.Source>) =>
-  Lines.read(Lines.initial(scope), sources, today);
+  Lines.read(Lines.initial(scope, { visible: true, reader: false }), sources, today);
 
 const read = (state: Lines.State, ...sources: ReadonlyArray<HomeworkItem.Source>) =>
   Lines.read(state, sources, today);
+
+const look = (state: Lines.State, seen: Lines.Seen) =>
+  Lines.read(state, state.homework, today, seen);
 
 /** Each line's key, with `+` while it arrives and `-` while it leaves. */
 const shown = ({ shown: lines }: Lines.State) =>
@@ -82,12 +85,61 @@ describe("Lines", () => {
     expect(shown(read(locked, math))).toEqual(["open math"]);
   });
 
+  it("keeps a ticked row in place for a screen reader until the last open one is done", () => {
+    const here = { visible: true, reader: true };
+    const away = { visible: false, reader: true };
+    const ticked = read(look(list("all", bio, math), here), done(bio), math);
+
+    expect(shown(ticked)).toEqual(["Heute", "open bio", "Diese Woche", "open math"]);
+    expect(shown(read(ticked, done(bio), done(math)))).toEqual([
+      "-Heute",
+      "-open bio",
+      "-Diese Woche",
+      "-open math",
+    ]);
+
+    // At once when the student leaves, or comes back from ticking it on another screen.
+    const elsewhere = read(look(list("all", bio, math), away), done(bio), math);
+
+    for (const state of [look(ticked, away), look(elsewhere, here)]) {
+      expect(shown(state)).toEqual(["Diese Woche", "open math", "+Erledigt", "+done bio"]);
+    }
+  });
+
+  it("celebrates only in front of the student", () => {
+    const behind = look(read(list("open", bio), done(bio)), { visible: false, reader: false });
+
+    expect(shown(Lines.settled(behind, "open bio"))).toEqual(["AllDone"]);
+  });
+
+  it("lets a new homework arrive once its sheet goes, but at once for a screen reader or a lock", () => {
+    const here = { visible: true, reader: false };
+    const away = { visible: false, reader: false };
+    const added = [bio, math];
+    const behind = Lines.follow(list("open", bio), added, today, away);
+
+    expect(shown(behind)).toEqual(["open bio"]);
+    expect(Lines.follow(behind, added, today, away)).toBe(behind);
+    expect(shown(Lines.follow(behind, added, today, here))).toEqual(["open bio", "+open math"]);
+
+    expect(shown(Lines.follow(behind, added, today, { ...away, reader: true }))).toEqual([
+      "open bio",
+      "+open math",
+    ]);
+    expect(shown(Lines.follow(behind, undefined, today, away))).toEqual([]);
+    // A list that opens behind another screen has nothing to wait with.
+    expect(shown(Lines.follow(Lines.initial("open", away), added, today, away))).toEqual([
+      "open bio",
+      "open math",
+    ]);
+  });
+
   it("drops a deleted homework at once", () => {
     expect(shown(read(list("open", bio, math), math))).toEqual(["open math"]);
   });
 
   it("says that all is done only after the last one was, and whether it was ticked here", () => {
-    const here = Lines.settled(read(Lines.ticked(list("open", bio), "bio"), done(bio)), "open bio");
+    const here = Lines.settled(read(Lines.tapped(list("open", bio), "bio"), done(bio)), "open bio");
 
     const elsewhere = Lines.settled(read(list("open", bio), done(bio)), "open bio");
 

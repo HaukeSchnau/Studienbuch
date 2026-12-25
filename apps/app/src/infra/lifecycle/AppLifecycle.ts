@@ -1,7 +1,9 @@
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Stream from "effect/Stream";
 import { AppState } from "react-native";
@@ -50,8 +52,24 @@ const changes = Stream.callback<Ports.LifecycleState>((queue) =>
   }),
 ).pipe(Stream.changesWith(same));
 
+/** An element each time the app or its tab comes back to the front. */
+export const returns = changes.pipe(
+  Stream.map((state) => state.foreground),
+  Stream.changes,
+  Stream.drop(1),
+  Stream.filter((shown) => shown),
+);
+
 /** `Ports.Lifecycle` from the app's state and the platform's network. */
 export const layer = Layer.succeed(Ports.Lifecycle)({ changes });
 
 /** The same states for screens: the latest one. */
 export const state = Logging.runtime.atom(changes).pipe(Atom.keepAlive);
+
+/** Whether the app or its tab is in front. */
+export const inFront = Atom.map(state, (latest) =>
+  Option.match(AsyncResult.value(latest), {
+    onNone: () => true,
+    onSome: (each) => each.foreground,
+  }),
+);

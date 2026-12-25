@@ -1,4 +1,3 @@
-import { RegistryContext } from "@effect/atom-react";
 import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
 import { Icon } from "@stu/ui/Icon";
@@ -12,9 +11,8 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
 import type { Href } from "expo-router";
-import { use, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
@@ -61,7 +59,6 @@ export function Done({
         accessibilityRole="header"
         accessibilityLabel={title}
         tabIndex={-1}
-        style={styles.focusable}
       >
         <Text variant="title1" style={[styles.doneTitle, { color: color.accent }]}>
           {title}
@@ -103,7 +100,7 @@ function Problem({ children }: { readonly children: string }) {
       <View
         ref={focus}
         tabIndex={-1}
-        style={[styles.problem, styles.focusable, { backgroundColor: color.dangerTint }]}
+        style={[styles.problem, { backgroundColor: color.dangerTint }]}
       >
         <Alert announcement={children}>
           <Text variant="subhead" style={[styles.problemText, { color: color.danger }]}>
@@ -247,23 +244,10 @@ export function useCredentials(initialEmail = "") {
   };
 }
 
-/**
- * Whether `action` runs now, read from the registry when called. A submit must not start a second
- * run of an action that isn't concurrent, which would interrupt the first, and Enter can submit
- * again before the screen drew the first run.
- */
-export function useRunning(action: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>) {
-  const registry = use(RegistryContext);
-
-  return () => registry.get(action).waiting;
-}
-
 const styles = StyleSheet.create({
   // mt-4, text-base, centred
   lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
   done: { alignItems: "center" },
-  // The focus moves here by script, so the browser's ring would only flash.
-  focusable: { outlineStyle: "solid", outlineWidth: 0 },
   // text-3xl
   doneTitle: {
     marginTop: Tokens.space.lg,

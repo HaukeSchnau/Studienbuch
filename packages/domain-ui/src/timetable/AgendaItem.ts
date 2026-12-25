@@ -20,6 +20,12 @@ import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
 
+/** "8:00", as a time reads in a sentence. */
+export const clock = (time: number) => DateText.time(time).replace(/^0/u, "");
+
+/** "Raum A101", never broken between the two, but "Sporthalle", which says itself what it is. */
+export const roomName = (name: string) => (/\d/u.test(name) ? `Raum\u00A0${name}` : name);
+
 /** A teacher or a room, with what it was before a change. */
 export interface Named {
   /** "Vogt", or "" when the change left none. */
@@ -62,8 +68,11 @@ export interface Notice {
 
 /** What the Übersicht shows of the timetable. */
 export interface Agenda {
-  /** The hero's line under the greeting: "Das steht heute an:" */
-  readonly heading: string;
+  /**
+   * The hero's line under the greeting: "Das steht heute an:". `undefined` in a closure, which the
+   * card names.
+   */
+  readonly heading: string | undefined;
   /** `undefined` hides the card, as at a school without a timetable. */
   readonly card: { readonly items: ReadonlyArray<Item>; readonly notice?: Notice } | undefined;
 }
@@ -86,13 +95,24 @@ const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Supervised: "Betreuung",
   RoomChange: "Raumänderung",
   Moved: "Verlegt",
-  Added: "Zusätzlich",
+  Added: "Extra",
   Other: "Geändert",
 };
 
+const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
+
+const shorts = new Map([
+  [notes.Substitution, "Vertr."],
+  [notes.Supervised, "Aufsicht"],
+  [offs.Released, "Frei"],
+]);
+
+/** A change's word for the narrow columns of a phone's week. */
+export const shortChange = (word: string) => shorts.get(word) ?? word;
+
 /** What a change is called on the lesson, as the note or beside the struck name. */
 export const changeText = Timetable.Change.$match({
-  Off: ({ kind }) => (kind === "Cancelled" ? "Entfall" : "Freisetzung"),
+  Off: ({ kind }) => offs[kind],
   Note: ({ kind, text }) => text ?? notes[kind],
 });
 
@@ -251,7 +271,7 @@ export const items = (
   );
 
 /** "heute", "morgen", "Montag" within the week, else "Mo, 11.1.". */
-const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
+export const dayWord = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const days = PlainDateFns.diffDays(today, date);
 
   if (days === 0) return "heute";
@@ -273,8 +293,6 @@ export const unpublished = (day: string): Notice => ({
   lines: [`Für ${day} ist noch nichts veröffentlicht.`],
 });
 
-const holidays = /ferien$/iu;
-
 /** What the Übersicht shows of what `Timetable.shown` picked, at `now`, with `lesson`'s homework. */
 export const agenda = (
   shown: Timetable.Shown<Source>,
@@ -292,12 +310,8 @@ export const agenda = (
       card: { items: [], notice: unpublished(dayWord(date, now.date)) },
     }),
     Closed: ({ name, until, resumes, first }) => {
-      const ferien = holidays.test(name);
-
       const title =
-        CivilTime.order(until, now.date) > 0
-          ? `${ferien ? "Ferien" : "Frei"} bis ${DateText.long(until)}`
-          : undefined;
+        CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
@@ -306,14 +320,14 @@ export const agenda = (
         const { subject } = SubjectMark.named(each.course, each.subject);
         const room = named(each.roomIds, [], names.rooms)?.now ?? "";
 
-        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : ` in ${room}`}.`;
+        return `Um ${clock(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
       });
 
       return {
-        heading: ferien ? `Schöne ${name}!` : `Heute frei: ${name}`,
+        heading: undefined,
         card: {
           items: [],
-          notice: { title, lines: [`Weiter geht's ${back}.`, ...Option.toArray(firstLesson)] },
+          notice: { title, lines: [`Weiter geht’s ${back}.`, ...Option.toArray(firstLesson)] },
         },
       };
     },

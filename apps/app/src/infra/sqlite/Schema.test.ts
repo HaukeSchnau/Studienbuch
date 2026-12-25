@@ -14,6 +14,7 @@ const released = {
     timeZone: "text",
     state: "text",
     firstGradedLevel: "number",
+    courseTeachersSignFrom: "number",
     writtenShareBySubject: "json",
   },
   SchoolYear: {
@@ -135,6 +136,9 @@ const released = {
     days: "json",
     reason: "text",
     courses: "json",
+    parentSignature: "json",
+    teacherSignatures: "json",
+    classTeacherSignature: "json",
   },
 } satisfies Record<string, Record<string, DeviceSchema.Kind>>;
 

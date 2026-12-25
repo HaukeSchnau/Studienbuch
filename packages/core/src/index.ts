@@ -66,6 +66,8 @@ export { ExportFormat } from "./registry/ExportFormat.ts";
 
 export { Studienbuch } from "./registry/Studienbuch.ts";
 
+export { Signature } from "./signatures/Signature.ts";
+
 export { Text } from "./text/Text.ts";
 
 export { Timetable } from "./timetable/Timetable.ts";

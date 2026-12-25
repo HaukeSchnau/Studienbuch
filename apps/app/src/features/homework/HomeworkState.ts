@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -273,15 +274,19 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 ) {}
 
 /**
- * The homework last marked done, for as long as "Rückgängig" offers to open it again: a few seconds,
- * and until the next change. The undo is `setDone` without a day.
+ * The homework last marked done, for as long as "Rückgängig" offers to open it again: until the next
+ * change, and for a few seconds only, or half a minute with a screen reader, which takes longer to
+ * get there. The undo is `setDone` without a day.
  */
 export const undoable = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const last = get(lastDone(accountId));
 
     if (Option.isSome(last)) {
-      const timer = setTimeout(() => get.set(lastDone(accountId), Option.none()), undoStays);
+      const timer = setTimeout(
+        () => get.set(lastDone(accountId), Option.none()),
+        get(screenReaderOn) ? undoStays.reader : undoStays.eyes,
+      );
 
       get.addFinalizer(() => clearTimeout(timer));
     }
@@ -294,7 +299,7 @@ export const undoable = Atom.family((accountId: string) =>
 const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggle>()));
 
 /** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
-const undoStays = 3600;
+const undoStays = { eyes: 3600, reader: 30_000 };
 
 /**
  * What the student last asked of a homework's box. While the device writes it, it counts whatever is
@@ -326,7 +331,7 @@ export const withAsked = (
           : { ...each, doneOn: asked.toggle.doneOn };
       });
 
-/** A device that rejoined numbers anew, and every read since holds what it did before. */
+/** The outbox gets a new client when the server no longer knows the old one, and numbers anew. */
 const isIn = (holds: Mark, change: Mark) =>
   holds.clientId !== change.clientId || holds.last >= change.last;
 
@@ -763,6 +768,13 @@ export interface Screen extends DeviceStatus.Status {
   /** `None` until the device has read the notebook, or when the account has none. */
   readonly reading: Option.Option<Reading>;
 }
+
+/**
+ * The homework a list shows, `undefined` while the device can't tell: before it has read the notebook
+ * and while it lacks the key. An empty list instead would say that there is none.
+ */
+export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
+  readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
 
 /**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused

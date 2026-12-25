@@ -1,5 +1,15 @@
 import { assert, it } from "@effect/vitest";
-import { Absence, CivilTime, Course, Notebook, School, SchoolYear, Teacher, Term } from "@stu/core";
+import {
+  Absence,
+  CivilTime,
+  Course,
+  Notebook,
+  School,
+  SchoolYear,
+  Signature,
+  Teacher,
+  Term,
+} from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -45,6 +55,8 @@ const grade = (id: string, courseId: string, termId: string, value: number, on: 
 const taught = (on: string, name: string) => ({ on: date(on), name });
 
 const typed = "Lies „Kapitel 3“ – Lena’s Notizen, 5 €, ğ ş ł 😀";
+
+const parentSignature = Signature.Id.make("5c0d9f3e-1b2a-4c4d-8e5f-60718293a4b1");
 
 /** Lena in Jahrgang 12: this Halbjahr's Kurswahl, and the one before entered afterwards. */
 const source: Entries.Source = {
@@ -106,9 +118,12 @@ const source: Entries.Source = {
     notebook: Notebook.Id.make("nb-lena"),
     refusals: [],
     terms: [earlier, winter],
-    enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"] }],
+    enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
     courses: new Map(),
+    ofAge: false,
+    codes: new Map(),
+    school: {},
     absences: [
       {
         id: Absence.Id.make("1b4e28ba-2fa1-41d2-883f-0016d3cca427"),
@@ -121,6 +136,19 @@ const source: Entries.Source = {
             lessons: [date("2026-11-23"), date("2026-11-23"), date("2026-11-24")],
           },
         ],
+        parentSignature: {
+          id: parentSignature,
+          strokes: Signature.Strokes.make("M120 210l40 0"),
+          signedOn: date("2026-11-25"),
+        },
+        teacherSignatures: {
+          [Course.Id.make("ma-1")]: {
+            id: Signature.Id.make("6d1e0a4f-2c3b-4d5e-9f60-718293a4b5c6"),
+            strokes: Signature.Strokes.make("M500 100l0 50"),
+            signedOn: date("2026-11-26"),
+            follows: parentSignature,
+          },
+        },
         waiting: false,
       },
     ],
@@ -165,8 +193,14 @@ it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsf
   assert.isBelow(at("Bis 14. Dezember 2026 · Mathematik (MA-E1)"), at("Erledigt (1)"));
   assert.include(lines, typed);
   assert.include(lines, "Bis 2. November 2026 · Deutsch (DE-G1) · erledigt am 1. November 2026");
-  assert.include(lines, "23. November 2026 bis 24. November 2026 · krank");
+  assert.include(lines, "23. November 2026 bis 24. November 2026 · krank · entschuldigt");
   assert.include(lines, "Mathematik (MA-E1): 3 Stunden");
+  // Signatures are drawn under their absence, and the PDF says that nobody checked them.
+  assert.isBelow(
+    at("Unterschriften sind gezeichnet und nicht geprüft. Ob eine Fehlzeit entschuldigt ist"),
+    at("Unterschrift der Eltern vom 25. November 2026"),
+  );
+  assert.include(lines, "Unterschrift der Lehrkraft für Mathematik vom 26. November 2026");
   // A Halbjahr without absences doesn't list itself under Fehlzeiten.
   assert.strictEqual(lines.filter((line) => line.startsWith("2. Halbjahr 2025/26")).length, 1);
 });

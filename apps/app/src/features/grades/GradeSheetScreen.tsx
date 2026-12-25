@@ -12,6 +12,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useWhen } from "../../ui/useWhen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
@@ -58,6 +59,7 @@ function AccountSheet({
   const status = useAtomValue(GradesState.screen(accountId));
   const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const [saved, reset] = useAtom(GradesState.save(accountId));
+  const running = useRunning(GradesState.save(accountId));
   const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(GradesState.discard(accountId), { mode: "promise" });
   const [removed, remove] = useAtom(GradesState.remove(accountId), { mode: "promiseExit" });
@@ -80,7 +82,9 @@ function AccountSheet({
 
   // The sheet ends on the course's page, also when it was opened by its address.
   const close = () => {
-    reset(Atom.Reset);
+    // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
+    // the closing sheet save again.
+    if (!running()) reset(Atom.Reset);
     Navigate.back(router, GradesRoutes.course(courseId, sheetTerm));
   };
 
@@ -207,11 +211,10 @@ function AccountSheet({
         today={today}
         canSave={Option.isSome(valid)}
         problem={Option.getOrUndefined(problem)}
-        // A second press while the first save runs would interrupt it, and once that one had
-        // written, save the grade again under a new id. Not `canSave`: a disabled button loses
-        // the focus.
+        // A second press while the first save runs would save the grade again under a new id. Not
+        // `canSave`: a disabled button loses the focus.
         onSave={() => {
-          if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
+          if (!running()) Option.map(valid, (ready) => void submit(ready));
         }}
         onCancel={() => void discard(key).then(close)}
         onDelete={id === undefined ? undefined : () => void askToDelete(id)}

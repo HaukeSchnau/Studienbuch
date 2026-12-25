@@ -10,7 +10,7 @@ import { useReducedMotion } from "./useReducedMotion.ts";
 
 declare module "react-native" {
   interface ViewStyle {
-    readonly touchAction?: "pan-y";
+    touchAction?: string;
     readonly visibility?: "hidden" | "visible";
   }
 }
@@ -41,7 +41,7 @@ export function useSwipeRow({
     });
   };
 
-  const handlers = useDrag({
+  const { handlers } = useDrag({
     axis: "x",
     onTake: (dx) => {
       past.current = false;

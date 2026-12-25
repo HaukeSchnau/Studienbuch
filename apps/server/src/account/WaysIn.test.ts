@@ -5,6 +5,7 @@ import { WaysIn as Api } from "@stu/api/WaysIn";
 import { AccountKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1095,6 +1096,21 @@ const withBasis = (rotation: Keys.Rotation, space: string, account: string) =>
     }),
   );
 
+/** The generations of the renewals still kept once the hourly job ran `days` from now. */
+const keptFor = Effect.fnUntraced(function* (account: string, days: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const [clock] = yield* sql<{ readonly now: Date }>`select now()`;
+
+  if (clock === undefined) return yield* Effect.die("PostgreSQL has no clock");
+  yield* KeyStore.forgetKept(DateTime.add(DateTime.fromDateUnsafe(clock.now), { days }));
+
+  const rows = yield* sql<{ readonly generation: number }>`
+    select generation from key_operation where account_id = ${account} order by generation
+  `;
+
+  return rows.map(({ generation }) => generation);
+});
+
 describe.skipIf((Postgres18.socket ?? null) === null)(
   "A renewal sent again after a restore",
   () => {
@@ -1262,6 +1278,172 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             keyEpoch: 1,
             due: false,
           });
+        }),
+      );
+
+      // Two renewals followed the notebook's first entry, and the restore goes back to before it.
+      // The device that renewed holds epoch 2 and seals nothing below it.
+      it.effect.each([
+        // Nobody wrote since, so the boxes sent again open the epochs they are for.
+        { account: "kim", fill: 60, meanwhile: "nothing", between: 0, epoch: 2, renewals: [] },
+        // Another device opened epoch 0 with a new key, so no box fits, and each renewal opens one
+        // more epoch until the notebook reaches the one the device holds.
+        { account: "lou", fill: 65, meanwhile: "opened", between: 0, epoch: 0, renewals: [1, 2] },
+        // As above, but the server is restored again after one or both of those renewals, which are sent
+        // again too. The first opens epoch 1 and ended every session the due renewal names.
+        {
+          account: "nia",
+          fill: 75,
+          meanwhile: "opened, restored after a renewal",
+          between: 1,
+          epoch: 1,
+          renewals: [2],
+        },
+        {
+          account: "ole",
+          fill: 80,
+          meanwhile: "opened, restored after both",
+          between: 2,
+          epoch: 2,
+          renewals: [],
+        },
+        // The second restore goes back to before the first entry again, and a device opens epoch 0 anew.
+        {
+          account: "mia",
+          fill: 85,
+          meanwhile: "opened, restored after a renewal, opened anew",
+          between: 1,
+          epoch: 0,
+          renewals: [1, 2],
+        },
+        // The notebook went with its school.
+        { account: "max", fill: 70, meanwhile: "gone", between: 0, epoch: undefined, renewals: [] },
+      ])(
+        "renewals sent again after a restore to before the first entry, meanwhile $meanwhile",
+        ({ account, fill, meanwhile, between, epoch, renewals }) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* KeyStore.restoreStarted;
+            const first = yield* keyed(account, fill);
+            yield* KeyStoreTesting.backup;
+
+            let current = { keys: first.keys, record: first.record };
+
+            /** Renews from the epoch `notebook` is at. */
+            const renewing = Effect.fnUntraced(function* (
+              notebook: Effect.Success<ReturnType<typeof sealedNotebook>>,
+            ) {
+              const { wrappers } = (yield* WaysIn.list(account, Option.some(first.browser))).keys;
+              const at = { ...notebook, epoch: (yield* keyEpoch(notebook.space)) ?? 0 };
+              const next = yield* keeping(current, wrappers, [], [at]);
+              const rotation = yield* withBasis(next.rotation, notebook.space, account);
+              const kept = yield* KeyStore.rotateKept(account, first.browser, rotation);
+              current = { keys: next.next, record: next.record };
+
+              return kept;
+            });
+
+            const before = yield* sealedNotebook(account, first.keys, first.record);
+            yield* KeyStore.removed(account, [`${account}-phone`]);
+            const one = yield* renewing(before);
+            yield* KeyStore.removed(account, [`${account}-tablet`]);
+            const two = yield* renewing(before);
+            const sent = [one, two];
+            yield* KeyStoreTesting.restore;
+
+            if (meanwhile === "nothing") {
+              yield* sql`insert into space (id, kind, version) values (${before.space}, 'notebook', 1)`;
+              yield* sql`
+                insert into space_member (space_id, account_id, role)
+                values (${before.space}, ${account}, 'owner')
+              `;
+            } else if (meanwhile !== "gone") {
+              yield* sealedNotebook(account, first.keys, first.record);
+            }
+
+            if (between > 0) {
+              const anew = meanwhile.endsWith("anew");
+
+              if (!anew) yield* KeyStoreTesting.backup;
+              yield* WaysIn.resend(account, first.browser, sent);
+
+              for (let made = 0; made < between; made++) sent.push(yield* renewing(before));
+              yield* KeyStoreTesting.restore;
+
+              if (anew) yield* sealedNotebook(account, first.keys, first.record);
+            }
+
+            const { resent } = yield* WaysIn.resend(account, first.browser, sent);
+            const reached = yield* keyEpoch(before.space);
+            // Nobody renews until the renewals sent again are gone, as over the summer holidays.
+            const kept = yield* keptFor(account, 36);
+            const opened: Array<number | undefined> = [];
+
+            while ((yield* KeyStore.renewalDue(account)) && opened.length < 5) {
+              yield* renewing(before);
+              opened.push(yield* keyEpoch(before.space));
+            }
+
+            yield* keptFor(account, 0);
+
+            const awaited = yield* sql<{ readonly epochs: unknown }>`
+              select awaited_epochs as epochs from key_resent where account_id = ${account}
+            `;
+
+            expect({
+              outcomes: resent.outcomes,
+              epoch: reached,
+              kept,
+              renewals: opened,
+              awaited: awaited.map(({ epochs }) => epochs),
+            }).toEqual({
+              outcomes: sent.map(() => "applied"),
+              epoch,
+              kept: [],
+              renewals,
+              awaited: [{}],
+            });
+          }),
+      );
+
+      // The job deletes the first renewal 36 days after it, and a device still gets the second at 34.
+      // A restore takes that one back, and once sent again it's kept for 35 days from then on.
+      it.effect("a renewal goes 35 days after the server took it, or took it again", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* KeyStore.restoreStarted;
+          const ada = yield* keyed("ada", 90);
+          const { wrappers } = (yield* WaysIn.list("ada", Option.some(ada.browser))).keys;
+          const first = yield* keeping(ada, wrappers, []);
+          yield* KeyStore.removed("ada");
+          yield* KeyStore.rotateKept("ada", ada.browser, first.rotation);
+          yield* KeyStoreTesting.backup;
+
+          const second = yield* keeping(
+            { keys: first.next, record: first.record },
+            (yield* WaysIn.list("ada", Option.some(ada.browser))).keys.wrappers,
+            [],
+          );
+
+          yield* KeyStore.removed("ada");
+          yield* KeyStore.rotateKept("ada", ada.browser, second.rotation);
+          yield* sql`
+            update key_operation set created_at = now() - make_interval(days => 38 - 2 * generation)
+            where account_id = 'ada'
+          `;
+          const kept = yield* keptFor("ada", 0);
+          const served = Option.getOrThrow(yield* KeyStore.ownSeal("ada", ada.browser)).kept;
+
+          yield* KeyStoreTesting.restore;
+          const { resent } = yield* WaysIn.resend("ada", ada.browser, served);
+
+          expect({
+            kept,
+            served: served.map((each) => each.rotation.record.generation),
+            outcomes: resent.outcomes,
+            at34: (yield* keptFor("ada", 34)).includes(2),
+            at36: yield* keptFor("ada", 36),
+          }).toEqual({ kept: [2], served: [2], outcomes: ["applied"], at34: true, at36: [] });
         }),
       );
 

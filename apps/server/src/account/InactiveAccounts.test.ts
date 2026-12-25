@@ -9,6 +9,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Headers from "effect/http/Headers";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -532,6 +533,84 @@ const unlocks = (account: string) =>
       (rows) => rows.length,
     ),
   );
+
+// Every request with a session notes the day, so a check that waits for another one's commit hangs with
+// it: on 25.12.2026 a stalled disk held one, and the next failed at the pool's lock limit.
+describe.skipIf(Postgres18.socket === null)("A session check", () => {
+  // The live clock: a check notes the real day.
+  layer(server, { excludeTestServices: true })((it) => {
+    const row = (account: string) =>
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`select from account_activity where account_id = ${account} for update`,
+      );
+
+    /** Whether a check of `account` ended well while another connection held its row. */
+    const passes = Effect.fnUntraced(function* (account: string) {
+      const { release } = yield* DatabaseTesting.holding(row(account));
+      const checked = yield* Effect.exit(InactiveAccounts.seen(account));
+      yield* release;
+
+      return DatabaseTesting.settled(Exit.asVoid(checked));
+    });
+
+    it.effect(
+      "writes only an account's first of a day, or to forget an unlock, and waits for none",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          const today = yield* DateTime.now.pipe(
+            Effect.map(DateTime.toEpochMillis),
+            Effect.map(Inactivity.dateAt),
+            Effect.map((day) => CivilTime.format(day)),
+          );
+
+          yield* InactiveAccounts.seen("demo-lena");
+          const again = yield* passes("demo-lena");
+
+          const written = yield* sql.withTransaction(
+            Effect.andThen(
+              InactiveAccounts.seen("demo-lena"),
+              sql<{
+                readonly id: string | null;
+              }>`select pg_current_xact_id_if_assigned()::text as id`,
+            ),
+          );
+
+          yield* Lockouts.add("demo-lena", "incident-1");
+          yield* Lockouts.unlock("demo-lena");
+          const unlocked = yield* passes("demo-lena");
+
+          // The last day is long ago, and two devices come back at the same moment.
+          yield* InactiveAccounts.seen("demo-tom");
+          yield* sql`update account_activity set active_on = '2025-06-10' where account_id = 'demo-tom'`;
+
+          const both = yield* DatabaseTesting.behind(
+            row("demo-tom"),
+            InactiveAccounts.seen("demo-tom"),
+            InactiveAccounts.seen("demo-tom"),
+          );
+
+          expect({
+            again,
+            written: written[0]?.id,
+            unlocked,
+            unlocks: yield* unlocks("demo-lena"),
+            both: both.map((exit) => DatabaseTesting.settled(Exit.asVoid(exit))),
+            tom: yield* activeOn("demo-tom"),
+          }).toEqual({
+            again: undefined,
+            written: null,
+            unlocked: undefined,
+            unlocks: 0,
+            both: [undefined, undefined],
+            tom: today,
+          });
+        }),
+    );
+  });
+});
 
 describe.skipIf(Postgres18.socket === null)("An unlock", () => {
   // The live clock: an unlock notes the real day.

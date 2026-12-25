@@ -21,8 +21,8 @@ export interface HomeworkListInput {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
-  /** Whether the list's screen is the one in front, so nothing moves or celebrates behind another. */
-  readonly visible?: boolean;
+  /** Who looks at it. Absent on the landing page. */
+  readonly seen?: Lines.Seen;
 }
 
 /** The view a moment is thrown from. */
@@ -41,19 +41,15 @@ export function useHomeworkList({
   scope,
   onToggle,
   onFeel,
-  visible = true,
+  seen = { visible: true, reader: false },
 }: HomeworkListInput) {
-  const [state, setState] = useState(() => Lines.initial(scope));
+  const [state, setState] = useState(() => Lines.initial(scope, seen));
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  const changed = state.homework !== homework || (homework !== undefined && state.today !== today);
+  const next = Lines.follow(state, homework, today, seen);
 
-  // Behind another screen, such as the sheet a new homework comes from, the lines wait, so the
-  // student sees them move. The first ones don't, nor do those of a notebook that locks.
-  if (changed && (visible || homework === undefined || state.homework === undefined)) {
-    setState(Lines.read(state, homework, today));
-  }
+  if (next !== state) setState(next);
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
   useEffect(() => {
@@ -98,11 +94,12 @@ export function useHomeworkList({
   }, []);
 
   const onTick = useStableCallback((item: HomeworkItem.Item, from: From) => {
+    setState((now) => Lines.tapped(now, item.id));
+
     if (item.done) {
       onFeel("light");
     } else {
       onFeel("success");
-      setState((now) => Lines.ticked(now, item.id));
       burst(from, { colors: [Tokens.subject[item.mark.slot].fill, ...paper] });
     }
 
@@ -110,8 +107,6 @@ export function useHomeworkList({
   });
 
   const celebrate = useStableCallback(() => {
-    if (!visible) return;
-
     onFeel("firm");
     burst(undefined, {
       colors: [...paper, Sticker.color.blueLight, Sticker.color.coral],

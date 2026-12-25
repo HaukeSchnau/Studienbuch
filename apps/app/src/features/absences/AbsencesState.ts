@@ -6,6 +6,9 @@ import {
   CourseHistory,
   Enrollment,
   Notebook,
+  NotebookProfile,
+  School,
+  type Signature,
   Studienbuch,
   Subject,
   Term,
@@ -21,7 +24,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -55,6 +58,8 @@ export interface Reading extends AbsenceBook.Source {
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
+  profile: DeviceSchema.decodeView(NotebookProfile.Row),
+  school: DeviceSchema.decodeView(School.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
@@ -114,6 +119,10 @@ const read = Effect.gen(function* () {
     .filter((row) => row.space === notebook.id)
     .flatMap((row) => row.enrollments);
 
+  const profiles = yield* Effect.flatMap(db.select().from(Device.NotebookProfile), decode.profile);
+
+  const [school] = inSchool(yield* Effect.flatMap(db.select().from(Device.School), decode.school));
+
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
 
   return Option.some<Reading>({
@@ -122,6 +131,9 @@ const read = Effect.gen(function* () {
     enrollments,
     kept,
     absences,
+    // A minor until the student says otherwise, as the onboarding's answer starts.
+    ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
+    school: school ?? {},
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -130,6 +142,7 @@ const read = Effect.gen(function* () {
           .subject,
       ]),
     ),
+    codes: new Map(courses.map((course) => [course.id, course.name])),
   });
 });
 
@@ -140,11 +153,13 @@ const read = Effect.gen(function* () {
 const query = SyncQuery.read({
   tables: [
     Notebook.Row,
+    School.Row,
     Course.Row,
     Subject.Row,
     Term.Row,
     Enrollment.Row,
     CourseHistory.Row,
+    NotebookProfile.Row,
     Absence.Row,
   ],
   queries: [SyncClient.refusals],
@@ -207,14 +222,18 @@ export const screen = Atom.family((accountId: string) =>
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
 export const redo = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
 /** "Verwerfen": lets a refused change go. */
 export const dismiss = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
@@ -262,7 +281,7 @@ export const useLessons = (
 };
 
 /**
- * This device refused a save or a delete itself, as when another device noted the same day a
+ * This device refused a save, a signature or a delete itself, as when another device noted the same day a
  * moment before. `reason` is the refusal's tag.
  */
 export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: unique symbol }>()(
@@ -274,17 +293,19 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
+const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
     store.remove(AbsenceInput.draftKey(termId)),
   ).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, termId }), {}))),
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, termId }), {}))),
   );
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
- * nothing changed since the press, so a change made meanwhile stays for the next sheet.
+ * nothing changed since the press, so a change made meanwhile stays for the next sheet. It runs in
+ * the engine's scope like every write here, so a sheet that closes right after the press neither
+ * loses the absence nor leaves its draft behind.
  */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
@@ -294,7 +315,7 @@ export const save = Atom.family((accountId: string) =>
     readonly valid: AbsenceInput.Valid;
     /** The draft as it was at the press. */
     readonly touched: AbsenceInput.Draft;
-  }>()(({ notebook, id, valid, touched }, get) =>
+  }>()(({ notebook, id, valid, touched }, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
@@ -302,19 +323,56 @@ export const save = Atom.family((accountId: string) =>
         .mutate(Absence.record, { notebook, id: Absence.Id.make(id), ...valid })
         .pipe(Effect.mapError(unsaved));
 
-      const registry = yield* AtomRegistry.AtomRegistry;
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, valid.termId, get);
+        yield* dropDraft(accountId, valid.termId, registry);
       }
-    }),
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
+  runtime(accountId).fn<string>()((termId, { registry }) =>
+    AccountEngine.inEngineScope(dropDraft(accountId, termId, registry)),
+  ),
+);
+
+/** Adds a signer's signature on this device at once; the engine sends it later. */
+export const sign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Drawn;
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherSign, args)
+        : sync.mutate(Absence.sign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
+);
+
+/** Removes a signature on this device at once; the engine sends it later. */
+export const unsign = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly id: string;
+    readonly signer: Absence.Signer;
+    readonly signature: Signature.Id;
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherUnsign, args)
+        : sync.mutate(Absence.unsign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
 );
 
 /** Deletes an absence on this device at once; the engine sends it later. */
@@ -323,6 +381,6 @@ export const remove = Atom.family((accountId: string) =>
     ({ notebook, id }) =>
       Effect.flatMap(SyncClient.Service, (sync) =>
         sync.mutate(Absence.delete, { notebook, id: Absence.Id.make(id) }),
-      ).pipe(Effect.mapError(unsaved)),
+      ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );

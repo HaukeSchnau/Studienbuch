@@ -18,6 +18,7 @@ import {
 import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
 import { HomeworkLine } from "./HomeworkLine.tsx";
+import type { Lines } from "./Lines.ts";
 import { HomeworkTitle } from "./HomeworkTitle.tsx";
 import { type Feel, useHomeworkList } from "./useHomeworkList.tsx";
 
@@ -35,8 +36,7 @@ export interface HomeworkPanelProps {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
-  /** Whether the panel's screen is the one in front (`useHomeworkList`). */
-  readonly visible: boolean;
+  readonly seen: Lines.Seen;
   /** Opens a homework's page. */
   readonly onOpen: (id: string) => void;
   /** The title: homework's own page. */
@@ -58,7 +58,7 @@ export function HomeworkPanel({
   locked = false,
   onToggle,
   onFeel,
-  visible,
+  seen,
   onOpen,
   onAll,
   onAdd,
@@ -75,7 +75,7 @@ export function HomeworkPanel({
     scope: "open",
     onToggle,
     onFeel,
-    visible,
+    seen,
   });
 
   // A late Abitur year holds over a hundred open homework.

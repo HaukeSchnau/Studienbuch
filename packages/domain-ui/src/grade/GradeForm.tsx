@@ -204,9 +204,10 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   actions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: Tokens.space.sm,
     marginTop: Tokens.space.xs,
   },
-  delete: { flex: 1, alignItems: "flex-start" },
+  delete: { flexGrow: 1, alignItems: "flex-start" },
 });

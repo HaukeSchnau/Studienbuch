@@ -26,6 +26,7 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
+import { useRunning } from "../../ui/useRunning.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
@@ -68,11 +69,14 @@ function AccountSheet({
   const offered = useAtomValue(HomeworkSheetState.offer(sheet));
   const [draft, setDraft] = useAtom(HomeworkSheetState.touched(sheet));
   const reset = useAtomSet(HomeworkState.save(accountId));
+  const running = useRunning(HomeworkState.save(accountId));
   const discard = useAtomSet(HomeworkState.discard(accountId));
 
   // An edit ends on the homework's page, also when the sheet was opened by its address.
   const close = () => {
-    reset(Atom.Reset);
+    // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
+    // the closing sheet save again.
+    if (!running()) reset(Atom.Reset);
 
     if (id === undefined) Navigate.back(router, HomeworkRoutes.list);
     else router.dismissTo(HomeworkRoutes.detail(id));
@@ -186,6 +190,7 @@ function Entry({
   const navigation = useNavigation();
   const haptic = useHaptics();
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
+  const running = useRunning(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId));
   const { touched, closing, send, close } = useEntered(draft);
@@ -204,11 +209,12 @@ function Entry({
     Option.orElse(() => Option.fromNullishOr(stale)),
   );
 
-  // What the last save was refused for may no longer hold after a change.
+  // What the last save was refused for may no longer hold after a change. A save that runs isn't
+  // reset, or a second press would save again.
   const change = (next: HomeworkInput.Draft) => {
     if (closing) return;
 
-    if (AsyncResult.isFailure(saved)) reset(Atom.Reset);
+    if (AsyncResult.isFailure(saved) && !running()) reset(Atom.Reset);
     setTouched(next);
   };
 
@@ -239,10 +245,10 @@ function Entry({
   const { form, missing, press } = useHomeworkForm({
     values,
     onFeel: haptic,
-    // A second press while the first save runs would interrupt it, and once that one had written, save
-    // the homework again under a new id. The button stays enabled: a disabled one loses the focus.
+    // A second press while the first save runs would save the homework again under a new id. The button
+    // stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!saved.waiting && !closing) {
+      if (!running() && !closing) {
         Option.map(HomeworkInput.decode(values, context), (valid) => void submit(valid));
       }
     },

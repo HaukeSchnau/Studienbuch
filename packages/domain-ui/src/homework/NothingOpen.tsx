@@ -2,6 +2,7 @@ import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
+import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import { useLargeText } from "@stu/ui/useLargeText";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
@@ -10,12 +11,24 @@ import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkArt } from "./HomeworkArt.ts";
 
 /** What the blue says as the last open homework is done. */
-export function AllDone({ evening }: { readonly evening: boolean }) {
+export function AllDone({
+  evening,
+  arrives,
+}: {
+  readonly evening: boolean;
+  /** It is new in front of the student, so VoiceOver says it, once. */
+  readonly arrives: boolean;
+}) {
+  const words = `Alles erledigt.\nDer ${evening ? "Abend" : "Nachmittag"} gehört dir.`;
+
+  // iOS knows no live region.
+  useAnnounceStatus(arrives ? words : undefined);
+
   return (
     <Arrive from="small" duration={460}>
       <SunLine>
         <Text variant="title3" weight="heavy" style={styles.white}>
-          {`Alles erledigt.\nDer ${evening ? "Abend" : "Nachmittag"} gehört dir.`}
+          {words}
         </Text>
       </SunLine>
     </Arrive>

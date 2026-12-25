@@ -70,7 +70,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
             onOpen={onOpen}
           />
         ),
-        AllDone: () => <AllDone evening={evening} />,
+        AllDone: () => <AllDone evening={evening} arrives={motion === "arrives"} />,
         NothingOpen: ({ ever }) => <NothingOpen ever={ever} />,
       })}
     </Fold>

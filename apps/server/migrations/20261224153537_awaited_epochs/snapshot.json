@@ -1,0 +1,37 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "69cdb7d3-972f-4380-a995-25a2b7ec4237",
+  "prevIds": ["4acf78f0-580c-404b-82cd-3b84fe0480d4"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "key_resent", "awaited_epochs"],
+      "writes": [
+        "s|col|public.key_resent.awaited_epochs",
+        "n|col|public.key_resent.awaited_epochs",
+        "e|col|public.key_resent.awaited_epochs"
+      ],
+      "reads": ["n|tbl|public.key_resent", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_resent",
+        "name": "awaited_epochs",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

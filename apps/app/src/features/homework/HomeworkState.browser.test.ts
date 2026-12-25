@@ -135,6 +135,23 @@ it("homework due today has the time of its first lesson that takes place", () =>
   );
 });
 
+it("a list knows of no homework, not even that there is none, before it is read or while locked", () => {
+  const screen = (readable: boolean, reading: Option.Option<HomeworkState.Reading>) =>
+    HomeworkState.known({
+      readable,
+      reading,
+      today: dueOn,
+      locked: !readable,
+      offline: Option.none(),
+      disconnected: false,
+      updateRequired: Option.none(),
+    });
+
+  assert.isUndefined(screen(true, Option.none()));
+  assert.isUndefined(screen(false, Option.some(held)));
+  assert.deepStrictEqual(screen(true, Option.some(held)), held.homework);
+});
+
 /** A store in memory whose writes to the new homework's draft fail, as a full disk would. */
 const fullForCreated = Layer.effect(
   KeyValueStore.KeyValueStore,

@@ -231,7 +231,7 @@ interface Week {
   readonly number: number;
   /** IGS alternates A and B weeks. */
   readonly kind: "A-Woche" | "B-Woche";
-  /** "26.–30. Oktober" */
+  /** "26. bis 30. Oktober" */
   readonly dates: string;
   readonly grid: WeekItem.Week;
 }
@@ -261,7 +261,7 @@ const days = (monday: number, today?: number): ReadonlyArray<WeekItem.Day> =>
     id: short,
     short,
     long: longWeekdays[index] ?? "",
-    date: `${String(monday + index)}.`,
+    date: monday + index,
     today: index === today,
   }));
 
@@ -316,20 +316,27 @@ export const weeks: ReadonlyArray<Week> = [
   {
     number: 43,
     kind: "A-Woche",
-    dates: "19.–23. Oktober",
+    dates: "19. bis 23. Oktober",
     grid: {
       days: days(19),
       hours: undefined,
       cells: [],
       spans: [
-        { kind: "closure", from: 0, to: 4, name: "Herbstferien", until: "bis Sa, 24. Oktober" },
+        {
+          kind: "closure",
+          from: 0,
+          to: 4,
+          name: "Herbstferien",
+          until: "bis 24. Oktober",
+          art: "sun",
+        },
       ],
     },
   },
   {
     number: 44,
     kind: "B-Woche",
-    dates: "26.–30. Oktober",
+    dates: "26. bis 30. Oktober",
     grid: {
       days: days(26, now.day),
       hours,
@@ -354,7 +361,7 @@ export const weeks: ReadonlyArray<Week> = [
   {
     number: 45,
     kind: "A-Woche",
-    dates: "2.–6. November",
+    dates: "2. bis 6. November",
     grid: {
       days: days(2),
       hours,

@@ -1,10 +1,12 @@
+/// <reference lib="dom" />
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import type { ReactNode } from "react";
+import { useRef, type ComponentRef } from "react";
 import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { FittedSheet } from "./FittedSheet.web.tsx";
 import type { SheetProps } from "./Sheet.tsx";
+import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 
 /**
  * Sheet.tsx on the web, which has no system sheet: a bottom sheet on narrow windows and a centred
@@ -13,49 +15,41 @@ import type { SheetProps } from "./Sheet.tsx";
  * inside and closes on Escape; a click beside it closes it too.
  */
 export function Sheet(sheet: SheetProps) {
-  if (sheet.footer !== undefined) return <FittedSheet {...sheet} />;
+  return sheet.footer === undefined ? <Full {...sheet} /> : <FittedSheet {...sheet} />;
+}
 
-  const { label, onClose, children } = sheet;
+function Full({ label, onClose, children }: SheetProps) {
+  const { color, elevation } = Theme.useTheme();
+  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const panel = useRef<ComponentRef<typeof View>>(null);
+
+  useFocusKeptInside(panel);
 
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose} aria-label={label}>
-      <Full onClose={onClose}>{children}</Full>
-    </Modal>
-  );
-}
-
-function Full({
-  onClose,
-  children,
-}: {
-  readonly onClose: () => void;
-  readonly children: ReactNode;
-}) {
-  const { color, elevation } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
-
-  return (
-    <View style={[styles.backdrop, wide ? styles.centred : styles.bottom]}>
-      {/* A click beside the sheet closes it. A plain View, as in useConfirm.web.tsx: the
-          modal's focus trap moves to anything with a tabindex, which every Pressable gets. */}
-      <View
-        aria-hidden
-        onStartShouldSetResponder={() => true}
-        onResponderRelease={onClose}
-        style={StyleSheet.absoluteFill}
-      />
-      <View
-        style={[
-          wide ? styles.dialog : styles.sheet,
-          { backgroundColor: color.surface, boxShadow: elevation.float },
-        ]}
-      >
-        {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the web's sheet has no native header or tab bar to scroll under. */}
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {children}
-        </ScrollView>
+      <View style={[styles.backdrop, wide ? styles.centred : styles.bottom]}>
+        {/* A click beside the sheet closes it. A plain View, as in useConfirm.web.tsx: the
+            modal's focus trap moves to anything with a tabindex, which every Pressable gets. */}
+        <View
+          aria-hidden
+          onStartShouldSetResponder={() => true}
+          onResponderRelease={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          ref={panel}
+          style={[
+            wide ? styles.dialog : styles.sheet,
+            { backgroundColor: color.surface, boxShadow: elevation.float },
+          ]}
+        >
+          {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the web's sheet has no native header or tab bar to scroll under. */}
+          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
