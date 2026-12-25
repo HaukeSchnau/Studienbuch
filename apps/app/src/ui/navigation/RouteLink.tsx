@@ -1,5 +1,7 @@
 import { Link, type LinkProps } from "@stu/ui/Link";
+import { Press, type PressProps } from "@stu/ui/Press";
 import { Link as ExpoLink, type Href } from "expo-router";
+import { type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 
 export interface RouteLinkProps extends Omit<LinkProps, "href" | "onPress"> {
   readonly href: Href;
@@ -20,6 +22,26 @@ export function RouteLink({ href, dismissTo = false, onPress, ...link }: RouteLi
   return (
     <ExpoLink href={href} dismissTo={dismissTo} asChild>
       <Link {...link} onPress={onPress} />
+    </ExpoLink>
+  );
+}
+
+/**
+ * A link to a screen of the app that looks like its children, such as the student in the rail. It
+ * goes back to `href` when that is already on the stack.
+ */
+export function RoutePress({
+  href,
+  style,
+  ...press
+}: Omit<PressProps, "href" | "onPress" | "style"> & {
+  readonly href: Href;
+  readonly style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <ExpoLink href={href} dismissTo asChild>
+      {/* The Link's Slot takes no array of styles. */}
+      <Press {...press} style={StyleSheet.flatten(style)} />
     </ExpoLink>
   );
 }
