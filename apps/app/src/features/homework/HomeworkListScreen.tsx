@@ -4,8 +4,6 @@ import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
 import { HomeworkTitle } from "@stu/domain-ui/homework/HomeworkTitle";
 import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
-import { Icon, type IconName } from "@stu/ui/Icon";
-import { Press } from "@stu/ui/Press";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
@@ -18,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { heroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { PageBar } from "../../ui/PageBar.tsx";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -97,14 +96,19 @@ function Page({
         ListHeaderComponent={
           <View style={styles.column}>
             <View style={styles.bar}>
-              <Glyph label="Zurück" icon="back" onPress={() => Navigate.back(router, "/")} />
-              {readable ? (
-                <Glyph
-                  label="Hausaufgabe hinzufügen"
-                  icon="plus"
-                  onPress={() => router.push(HomeworkRoutes.add)}
-                />
-              ) : null}
+              <PageBar
+                color={white}
+                onBack={() => Navigate.back(router, "/")}
+                action={
+                  readable
+                    ? {
+                        label: "Hausaufgabe hinzufügen",
+                        icon: "plus",
+                        onPress: () => router.push(HomeworkRoutes.add),
+                      }
+                    : undefined
+                }
+              />
             </View>
             <HomeworkTitle
               variant="screen"
@@ -159,27 +163,6 @@ function Page({
   );
 }
 
-function Glyph({
-  label,
-  icon,
-  onPress,
-}: {
-  readonly label: string;
-  readonly icon: IconName;
-  readonly onPress: () => void;
-}) {
-  return (
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={styles.glyph}
-    >
-      <Icon name={icon} color={white} size={28} />
-    </Press>
-  );
-}
-
 // The blue is dark in both schemes, so its text is white.
 const white = "#FFFFFF";
 
@@ -187,20 +170,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: Tokens.space.xxxl + Tokens.space.xxxl },
   column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
-  // The glyphs' drawn edges stand on the margin, their targets reach past it.
-  bar: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: Tokens.layout.margin - Tokens.space.md,
-  },
-  glyph: {
-    width: Tokens.layout.minTarget,
-    height: Tokens.layout.minTarget,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: Tokens.radius.pill,
-    cursor: "pointer",
-  },
+  bar: { paddingHorizontal: Tokens.layout.margin },
   title: { paddingHorizontal: Tokens.layout.margin },
   notes: { gap: Tokens.space.lg, paddingHorizontal: Tokens.layout.margin },
 });

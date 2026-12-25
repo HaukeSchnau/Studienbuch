@@ -16,6 +16,8 @@ export interface WritingFieldProps extends Omit<
   readonly named?: boolean;
   /** The sheet's main line, in large type. */
   readonly large?: boolean;
+  /** Starts one line tall, for a few words such as a grade's topic. */
+  readonly short?: boolean;
   /** "100 von 500" in its corner: how much of a limit the text uses. */
   readonly counter?: { readonly count: number; readonly limit: number } | undefined;
   readonly ref?: Ref<ComponentRef<typeof TextInput>>;
@@ -29,6 +31,7 @@ export function WritingField({
   label,
   named = false,
   large = false,
+  short = false,
   counter,
   ref,
   ...input
@@ -64,6 +67,7 @@ export function WritingField({
         style={[
           styles.field,
           large ? styles.large : named ? styles.line : styles.body,
+          short ? styles.short : null,
           counter === undefined ? null : styles.counted,
           { color: color.ink },
         ]}
@@ -106,6 +110,7 @@ const styles = StyleSheet.create({
   // Two lines.
   large: { minHeight: 78, fontSize: 20, lineHeight: 26, fontWeight: "800" },
   body: { minHeight: 112, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  short: { minHeight: 48 },
   // Room for the count below the text.
   counted: { paddingBottom: Tokens.space.xxl },
   counter: {

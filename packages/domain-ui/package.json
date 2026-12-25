@@ -26,6 +26,7 @@
     "./grade/GradeOverview": "./src/grade/GradeOverview.tsx",
     "./grade/GradeText": "./src/grade/GradeText.ts",
     "./grade/SubjectScale": "./src/grade/SubjectScale.tsx",
+    "./grade/useGradeForm": "./src/grade/useGradeForm.ts",
     "./homework/BlueNote": "./src/homework/BlueNote.tsx",
     "./homework/Due": "./src/homework/Due.ts",
     "./homework/HomeworkDetail": "./src/homework/HomeworkDetail.tsx",

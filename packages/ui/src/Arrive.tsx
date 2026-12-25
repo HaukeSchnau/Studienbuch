@@ -29,6 +29,12 @@ const entrances = {
     "60%": { opacity: 1, transform: [{ scale: 0.93 }, { rotate: "0deg" }] },
     to: { opacity: 1, transform: [{ scale: 1 }, { rotate: "0deg" }] },
   },
+  sheet: {
+    from: { opacity: 0, transform: [{ translateY: 260 }, { scale: 2.4 }, { rotate: "-24deg" }] },
+    "20%": { opacity: 1 },
+    "70%": { transform: [{ translateY: -10 }, { scale: 1.2 }, { rotate: "6deg" }] },
+    to: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }, { rotate: "0deg" }] },
+  },
 };
 
 const settling = cubicBezier(0.2, 0.8, 0.3, 1);
@@ -41,9 +47,10 @@ export interface ArriveProps {
    * "below" for a screen's parts, "above" for an error that drops in over the button that failed,
    * "here" for what fades in where it stays while its frame arrives, "line" for a line of words
    * that takes another's place, "small" for what pops up for joy, such as the sun of a finished
-   * afternoon, "stamp" for a stamp that lands.
+   * afternoon, "stamp" for a stamp that lands, "sheet" for what a closing sheet throws up to its
+   * place, such as a new grade.
    */
-  readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp";
+  readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp" | "sheet";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */

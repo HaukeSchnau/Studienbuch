@@ -29,6 +29,37 @@ export const kindShort: Record<GradeRules.Kind, string> = {
   Overall: "Gesamtnote",
 };
 
+const marks = [
+  "6",
+  "5−",
+  "5",
+  "5+",
+  "4−",
+  "4",
+  "4+",
+  "3−",
+  "3",
+  "3+",
+  "2−",
+  "2",
+  "2+",
+  "1−",
+  "1",
+  "1+",
+];
+
+/** The mark that points stand for, such as "2−" for 10. None for a half, which lies between two. */
+export const mark = (points: number): Option.Option<string> => Option.fromNullishOr(marks[points]);
+
+/** "10 Punkte, Note 2−", "1 Punkt, Note 5−", "Note 2": a value as a screen reader says it. */
+export const said = (scale: GradeRules.Graded, entered: number) =>
+  scale === "Marks"
+    ? `Note ${value(entered)}`
+    : [
+        `${value(entered)} ${entered === 1 ? "Punkt" : "Punkte"}`,
+        ...Option.toArray(Option.map(mark(entered), (each) => `Note ${each}`)),
+      ].join(", ");
+
 /** A course's Stand as its row and tile show it: the Gesamtnote as entered, or the estimate. */
 export interface Stand {
   readonly text: string;
