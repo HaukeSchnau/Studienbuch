@@ -25,12 +25,11 @@ export const legal = pages.flatMap((page) =>
 
 /**
  * The store page of this native build. Play finds the app by its package, the app config's
- * `identity`. The App Store id is the record .calder/ci.ts uploads to; if the app ships under
- * another record, such as "IGS Lilienthal", it changes here.
+ * `identity`, and the App Store by the record this build went to.
  */
 export const store =
   Platform.OS === "ios"
-    ? "https://apps.apple.com/app/id6751515035"
+    ? `https://apps.apple.com/app/id${BuildInfo.appStoreId}`
     : "https://play.google.com/store/apps/details?id=dev.schnau.studienbuch";
 
 const newTab = { target: "_blank", rel: "noopener" } as const;

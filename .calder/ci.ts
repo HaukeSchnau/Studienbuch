@@ -1,6 +1,7 @@
 import {
   Action,
   Calder,
+  CurrentRun,
   Files,
   Flake,
   Nix,
@@ -559,6 +560,83 @@ const betaCurrent = Task.make("beta-current", {
 const refreshedStoreBuilds = storeBuilds(betaCurrent, { refresh: true });
 
 /**
+ * The app students get: against studienbuch.app, and on iOS under the old app's record and bundle id
+ * (apps/app/app.config.ts). Its fingerprint is its own, so no beta build or update proves or reaches it.
+ */
+const production = { appId: "6449227364", package: "dev.schnau.studienbuch" } as const;
+
+const productionApp = {
+  dir: app.dir,
+  env: {
+    EXPO_PUBLIC_API_URL: "https://studienbuch.app",
+    EXPO_PUBLIC_APP_STORE_ID: production.appId,
+    STUDIENBUCH_ASSOCIATED_DOMAIN: "studienbuch.app",
+    STUDIENBUCH_CHANNEL: "production",
+  },
+};
+
+/**
+ * An internal TestFlight build of the production app, which proves its signing, its keychain groups and
+ * the update over the old app before anything is submitted. Nothing submits or releases from here: that
+ * comes with the `release` branch, which only Hauke's go moves.
+ */
+const testflightProduction = Expo.testflight({
+  ...productionApp,
+  shell,
+  packageManager: "bun",
+  after: [betaCurrent],
+  inputs: appFiles,
+  name: "testflight-production",
+  runtime: Expo.runtimeVersion("ios", {
+    ...productionApp,
+    shell,
+    setup: install,
+    name: "runtime-ios-production",
+  }),
+  appId: production.appId,
+  appStoreConnect,
+  group: "Release",
+  bundleId: "de.haukeschnau.classMate",
+  entitlements: {
+    "com.apple.developer.associated-domains": ["webcredentials:studienbuch.app"],
+    "com.apple.security.application-groups": ["group.dev.schnau.studienbuch"],
+    "keychain-access-groups": [
+      "2243J9RD68.de.haukeschnau.classMate",
+      "2243J9RD68.dev.schnau.studienbuch.shared",
+    ],
+  },
+}).pipe(Step.timeout("90 minutes"));
+
+/** What a stop's trigger must say. Without all of it no rule matches, and the trigger is refused. */
+const stopInputs = {
+  /** The build to stop: App Store Connect's build number, or Play's versionCode. */
+  build: Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/)),
+};
+
+const stopBuild = Action.make("stop-build", {}, function* () {
+  const { event } = yield* CurrentRun;
+  const inputs = event._tag === "Manual" ? event.inputs : {};
+
+  return (yield* Schema.decodeUnknownEffect(Schema.Struct(stopInputs))(inputs).pipe(Effect.orDie))
+    .build;
+});
+
+const pauseAppStore = Expo.appStorePause({
+  shell,
+  appId: production.appId,
+  build: stopBuild,
+  appStoreConnect,
+}).pipe(Step.timeout("15 minutes"));
+
+const haltPlay = Expo.playHalt({
+  shell,
+  package: production.package,
+  versionCode: stopBuild,
+  track: "production",
+  serviceAccount: "play-service-account",
+}).pipe(Step.timeout("15 minutes"));
+
+/**
  * Beta's over-the-air updates (ADR 0041): the native export on the tower, where hermesc runs, with the
  * store builds' env, signed for the runtime versions those builds embed. Only pushes to main get the
  * key (a `defaultBranchSecret` in fleet), and only beta's deploy gets the result, so no branch can
@@ -676,6 +754,40 @@ export default Environments.project({
     // Builds whether or not anything changed, such as when a TestFlight build expires after 90 days:
     // calder trigger studienbuch --inputs '{"store":"refresh"}'
     On.manual({ inputs: { store: Schema.Literal("refresh") } }, refreshedStoreBuilds),
+    // Uploads to the App Store record students have. Only after Hauke's go for this very build:
+    // calder trigger studienbuch --inputs '{"store":"production","app":"6449227364"}'
+    On.manual(
+      {
+        inputs: { store: Schema.Literal("production"), app: Schema.Literal(production.appId) },
+      },
+      [testflightProduction],
+    ),
+    // Stop a rollout to students. Hauke approved both in advance (24.12.2026): the agent on the platform
+    // thread may start one when a stop condition of the release fires, and tells Hauke at once. Anyone
+    // else asks first. Going on afterwards is a new release and needs Hauke's go. The trigger names the
+    // app and the one build it stops; a stop leaves every other build alone and fails if one still rolls out.
+    // calder trigger studienbuch --inputs '{"stop":"ios","app":"6449227364","build":"<build number>"}'
+    On.manual(
+      {
+        inputs: {
+          stop: Schema.Literal("ios"),
+          app: Schema.Literal(production.appId),
+          ...stopInputs,
+        },
+      },
+      [pauseAppStore],
+    ),
+    // calder trigger studienbuch --inputs '{"stop":"android","app":"dev.schnau.studienbuch","build":"<versionCode>"}'
+    On.manual(
+      {
+        inputs: {
+          stop: Schema.Literal("android"),
+          app: Schema.Literal(production.package),
+          ...stopInputs,
+        },
+      },
+      [haltPlay],
+    ),
     On.push("main", [importEvalSynthetic, importEvalSyntheticGate]),
     On.schedule(nightly, [reconcilePreviews]),
     On.manual({ inputs: { reconcile: Schema.Literal("previews") } }, [reconcilePreviews]),
