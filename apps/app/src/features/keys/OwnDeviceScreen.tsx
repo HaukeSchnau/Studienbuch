@@ -1,9 +1,9 @@
-import { AuthHeading } from "@stu/ui/AuthHeading";
-import { Tokens } from "@stu/ui/Tokens";
-import { StyleSheet, View } from "react-native";
+import { OnPaper } from "@stu/ui/OnPaper";
+import { Text } from "@stu/ui/Text";
+import { StyleSheet } from "react-native";
 
-import { AuthShell } from "../../ui/AuthShell.tsx";
-import { Lead } from "../account/AccountForm.tsx";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { Sheet } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 
 /** Where a notebook that can't start here starts (`NotebookKeys.Status.NotHere`). */
@@ -16,16 +16,17 @@ export const ownDevice =
  */
 export function OwnDeviceScreen() {
   return (
-    <AuthShell overTabs>
-      <AuthHeading>Weiter auf deinem Gerät</AuthHeading>
-      <Lead>{ownDevice}</Lead>
-      <View style={styles.signOut}>
-        <SignOutButton />
-      </View>
-    </AuthShell>
+    <Scene step="locked" title="Weiter auf deinem Gerät">
+      <SceneBody>
+        <Sheet>
+          <Text>{ownDevice}</Text>
+        </Sheet>
+        <OnPaper style={styles.signOut}>
+          <SignOutButton />
+        </OnPaper>
+      </SceneBody>
+    </Scene>
   );
 }
 
-const styles = StyleSheet.create({
-  signOut: { alignItems: "center", marginTop: Tokens.space.lg },
-});
+const styles = StyleSheet.create({ signOut: { alignItems: "center" } });

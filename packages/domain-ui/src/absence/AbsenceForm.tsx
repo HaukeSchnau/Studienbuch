@@ -1,5 +1,6 @@
 import { Absence, type CivilTime } from "@stu/core";
 import { Checkbox } from "@stu/ui/Checkbox";
+import { Heading } from "@stu/ui/Heading";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -96,9 +97,9 @@ export function AbsenceForm({
     <View style={styles.form}>
       {/* It takes the first focus, which would otherwise be on the first day. */}
       <View ref={title} tabIndex={-1} style={styles.heading}>
-        <Text variant="dates" accessibilityRole="header">
+        <Heading variant="dates" accessibilityRole="header">
           Wann hast du gefehlt?
-        </Text>
+        </Heading>
         {term === undefined ? null : (
           <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
             {term}

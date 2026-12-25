@@ -101,6 +101,16 @@ export const passkeyTitle = (passkey: Api.Passkey) =>
       ? "Sicherheitsschlüssel"
       : "Passkey";
 
+/**
+ * Whether the account's Notfallkarte, if any, is one the student confirmed: nobody may have the code
+ * of one that waits. A card with no wrapper listed counts by its login alone, as after a restore.
+ */
+export const cardCounts = (wrappers: Api.List["keys"]["wrappers"]) => {
+  const cards = wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code);
+
+  return cards.length === 0 || cards.some(({ confirmed }) => confirmed);
+};
+
 /** The account's ways in as rows: this device first, then the others by sign-in. */
 export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
   const addedBy = new Map(list.added.map(({ wrapperId, session }) => [wrapperId, session]));
@@ -189,21 +199,21 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
   const codes = all.filter((code) => code.confirmed);
   const unconfirmed = all.filter((code) => !code.confirmed);
 
-  // Its login alone signs in, as after a restore.
-  const counts = codes.length > 0 || unconfirmed.length === 0;
-
-  const card = Option.map(Option.fromNullishOr(counts ? list.card : null), (found): Card => ({
-    kind: "card",
-    key: "card",
-    confirmed: true,
-    title: "Notfallkarte",
-    detail: parts(
-      made(codes),
-      found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
-      found.signsIn ? "meldet dich an" : undefined,
-    ),
-    wrappers: codes.map(({ statement }) => statement.id),
-  }));
+  const card = Option.map(
+    Option.fromNullishOr(cardCounts(listed) ? list.card : null),
+    (found): Card => ({
+      kind: "card",
+      key: "card",
+      confirmed: true,
+      title: "Notfallkarte",
+      detail: parts(
+        made(codes),
+        found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
+        found.signsIn ? "meldet dich an" : undefined,
+      ),
+      wrappers: codes.map(({ statement }) => statement.id),
+    }),
+  );
 
   const waiting = Option.map(Option.fromNullishOr(made(unconfirmed)), (since): Card => ({
     kind: "card",
@@ -560,19 +570,16 @@ export const review = (
 /**
  * How an account's email address goes: by what stays, a card that signs in (`card`) or a passkey that
  * opens the notebook. Else a card comes first, in place of one that only opens (`new-card`) or as the
- * only one, or `later`, while a due renewal keeps the server from taking one. `none`: nothing stays.
+ * only one, or `later`, after a due renewal, before which the server takes none. `none`: nothing stays.
  */
 export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "later" | "none";
 
 /** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
 export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
-  const cardsHeld = keys.wrappers.filter(
-    ({ statement }) => statement.kind === Wrapper.kindByte.code,
-  );
-
   const opens = {
-    // Nobody may have the code of a card the student hasn't confirmed.
-    card: cardsHeld.some(({ confirmed }) => confirmed),
+    card: keys.wrappers.some(
+      ({ statement, confirmed }) => confirmed && statement.kind === Wrapper.kindByte.code,
+    ),
     // A link whose passkey is gone opens nothing any more.
     passkey: keys.wrappers.some(
       ({ statement }) =>
@@ -582,7 +589,7 @@ export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddre
   };
 
   // `signsIn` is true for the login of a card that waits, too.
-  const signsIn = card?.signsIn === true && (opens.card || cardsHeld.length === 0);
+  const signsIn = card?.signsIn === true && cardCounts(keys.wrappers);
 
   if (opens.card && !signsIn) return keys.renewal ? "later" : "new-card";
 

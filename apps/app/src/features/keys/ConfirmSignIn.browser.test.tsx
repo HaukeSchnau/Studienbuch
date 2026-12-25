@@ -41,7 +41,6 @@ const offers = async (ways: AuthApi.WaysIn, expected: ReadonlyArray<string>) => 
       .map((button) => button.textContent);
 
   await expect.poll(offered).toEqual(expected);
-  registry.dispose();
 };
 
 // An address added later hid the card here, so a student who had only the card at hand was locked

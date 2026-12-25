@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
@@ -25,10 +25,13 @@ import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { useConfirm } from "../../ui/useConfirm.tsx";
+import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useRunning } from "../../ui/useRunning.ts";
+import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { KeyProblemBox, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { KeyStop } from "../keys/KeyStop.tsx";
+import { keyReasonOfExit } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReadBackCard } from "../keys/ReadBackCard.tsx";
 import { WithoutCard } from "../keys/WithoutCard.ts";
@@ -280,6 +283,7 @@ function NewAddress({
   const sending = useRunning(AddressState.request);
   const forget = useForgetAnswer(AddressState.request);
   const [after, setAfter] = useAfterSignIn<"request">();
+  const whileShown = useWhileShown();
   const { email } = typed;
 
   const submit = async () => {
@@ -348,10 +352,10 @@ function NewAddress({
           accountId={accountId}
           purpose="address"
           why={reasonToConfirm}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void submit();
-          }}
+          })}
         />
       ) : null}
     </Step>
@@ -380,6 +384,7 @@ function WaitingForCode({
   const code = useCode(forget);
   const { password, setPassword } = useCredentials();
   const [after, setAfter] = useAfterSignIn<"confirm" | "resend">();
+  const whileShown = useWhileShown();
 
   // A confirmation without an answer may have set its password, so the next try sends that one.
   const unanswered = useUnanswered<string>();
@@ -427,14 +432,15 @@ function WaitingForCode({
       <Step title="Schau in dein Postfach">
         <ConfirmSignIn
           accountId={accountId}
-          purpose="address"
+          // The code itself needs no fresh sign-in, only a session.
+          purpose={after.value === "confirm" ? "signs-in" : "address"}
           why={asksPassword ? why.add : why.change}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
 
             if (after.value === "confirm") void submit();
             else void sendAgain().then((went) => (went ? newCode() : undefined));
-          }}
+          })}
         />
       </Step>
     );
@@ -534,7 +540,7 @@ function SavedUnder({ email }: { readonly email: string }) {
 }
 
 /** What the question before a removal can say would be left. */
-type Left = Exclude<WaysIn.WithoutAddress, "later">;
+type Left = Exclude<WaysIn.WithoutAddress, "later" | "none">;
 
 /** What the student said yes to: this address goes, by what the question said would be left. */
 interface Agreed {
@@ -548,6 +554,7 @@ interface CardFirst {
   readonly text: Redacted.Redacted;
   /** It takes the place of an older card. */
   readonly replaces: boolean;
+  readonly again: boolean;
 }
 
 /** Whether a card comes before the address goes. */
@@ -592,8 +599,7 @@ const question = (email: string, left: Left): ReadonlyArray<string> => {
         `${by(email)} mit deiner Notfallkarte. ${notice}`,
       ];
     case "card":
-    case "none":
-      return [`${by(email)} mit deiner Notfallkarte oder deinem Passkey. ${notice}`];
+      return [`${by(email)} mit deiner Notfallkarte. ${notice}`];
   }
 };
 
@@ -613,12 +619,13 @@ function Confirmed({
   readonly onChange: () => void;
   readonly onRemoved: (staysBy: StaysBy) => void;
 }) {
-  const router = useRouter();
   const confirm = useConfirm();
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
   const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
-  const whileRenewing = useAtomValue(WaysInState.whileRenewing);
+  useEndsWithPage(WaysInState.withoutAddress(accountId));
+  useEndsWithPage(KeysState.createSignInCard(accountId));
+  const whileShown = useWhileShown();
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
@@ -662,7 +669,7 @@ function Confirmed({
 
     const left = asked.value;
 
-    if (left === "later") return setStopped(Option.some({ at: "card", reason: whileRenewing }));
+    if (left === "none") return stop("last-way-in");
 
     // The student typed a card back that should sign in, and the server took it without a login.
     if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {
@@ -692,18 +699,20 @@ function Confirmed({
         email: agreed.value.email,
         text: card.value.text,
         replaces: left === "new-card",
+        again: card.value.again,
       }),
     );
   };
 
   if (Option.isSome(cardFirst)) {
-    const { email: agreedTo, text, replaces } = cardFirst.value;
+    const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
       <ReadBackCard
         accountId={accountId}
         text={text}
         replaces={replaces}
+        again={again}
         then={
           replaces
             ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
@@ -746,15 +755,7 @@ function Confirmed({
                 why.at === "address" ? (
                   <Problem reason={Option.some(why.reason)} />
                 ) : (
-                  <>
-                    <KeyProblemBox reason={Option.some(why.reason)} />
-                    {why.reason === "locked" ? (
-                      <Link
-                        label="Notizbuch entsperren"
-                        onPress={() => router.push("/notizbuch-entsperren")}
-                      />
-                    ) : null}
-                  </>
+                  <KeyStop accountId={accountId} reason={Option.some(why.reason)} />
                 ),
             })}
           </>
@@ -765,10 +766,10 @@ function Confirmed({
           accountId={accountId}
           purpose="address"
           why={why.remove}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void go(after.value.agreed);
-          }}
+          })}
         />
       ) : null}
       {confirm.dialog}

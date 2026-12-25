@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import appIcon from "../../assets/icon.png";
 import { Links } from "./Links.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
+import { Scroll, useScroll } from "./scroll-around.ts";
 
 export interface AuthShellProps {
   readonly children: ReactNode;
@@ -36,11 +37,13 @@ export function AuthShell({ children, overTabs = false }: AuthShellProps) {
   const canGoBack = useCanGoBack();
   // The key screens' stack has a header, which holds the way back there.
   const headed = use(HeaderShownContext);
+  const scroll = useScroll();
 
   return (
     <AuthBackdrop>
       <StatusBar style="auto" />
       <ScrollView
+        ref={scroll}
         contentContainerStyle={[
           styles.scroll,
           // iOS insets the scroll view by the safe area itself.
@@ -69,7 +72,7 @@ export function AuthShell({ children, overTabs = false }: AuthShellProps) {
               </Arrive>
             }
           >
-            {children}
+            <Scroll value={scroll}>{children}</Scroll>
           </AuthCard>
         </View>
       </ScrollView>

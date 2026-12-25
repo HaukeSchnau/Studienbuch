@@ -3,10 +3,14 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactNode, useState } from "react";
 
+import { SceneWait } from "../../ui/Scene.tsx";
+import { Walk } from "../../ui/Walk.ts";
 import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { CardTrouble, SaveCardScreen } from "../keys/SaveCardScreen.tsx";
+import { OpeningNotebook, useOpening } from "../keys/OpeningNotebook.tsx";
+import { CardTrouble, SaveCardScreen, useStepCard } from "../keys/SaveCardScreen.tsx";
+import { EndScene, useEnding } from "./EndScene.tsx";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingScreen } from "./OnboardingScreen.tsx";
 import { OnboardingState } from "./OnboardingState.ts";
@@ -22,7 +26,11 @@ export function OnboardingGate({ children }: { readonly children: ReactNode }) {
 
   return Option.match(account, {
     onNone: () => children,
-    onSome: (accountId) => <Gate accountId={accountId}>{children}</Gate>,
+    onSome: (accountId) => (
+      <Gate key={accountId} accountId={accountId}>
+        {children}
+      </Gate>
+    ),
   });
 }
 
@@ -47,12 +55,21 @@ function Gate({
 }) {
   const status = useAtomValue(KeysState.status(accountId));
   const reading = useAtomValue(OnboardingState.reading(accountId));
+  const [ending, setEnding] = useEnding(accountId);
   const pending = useAtomValue(KeysState.pendingCard(accountId));
+  const opens = useOpening(accountId);
 
   const tabsStay = useTabsStay(
-    Option.isSome(NotebookKeys.unopened(status)) &&
+    !opens &&
+      Option.isSome(NotebookKeys.unopened(status)) &&
       AsyncResult.isSuccess(pending) &&
       !Option.exists(pending.value, NotebookKeys.inCardStep),
+  );
+
+  // A card the student saved already, as one typed to sign in, waits for the server without a step,
+  // and so does a new one the server may not hold yet.
+  const step = useStepCard(
+    pending.pipe(AsyncResult.value, Option.flatten, Option.filter(NotebookKeys.inCardStep)),
   );
 
   // The first start's last step outlives its screen here, and goes with the account at sign-out.
@@ -62,34 +79,44 @@ function Gate({
   // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
   useAtomMount(CourseHistoryState.keep(accountId));
 
-  if (AsyncResult.isInitial(pending)) return null;
+  if (AsyncResult.isInitial(pending)) return <SceneWait />;
 
   // The device couldn't keep or read a new card: the first start waits until it can.
   if (AsyncResult.isFailure(pending)) return <CardTrouble accountId={accountId} />;
 
-  // A card the student saved already, as one typed to sign in, waits for the server without a step,
-  // and so does a new one the server may not hold yet.
-  const card = Option.filter(pending.value, NotebookKeys.inCardStep);
-
-  if (Option.isSome(card)) return <SaveCardScreen accountId={accountId} card={card.value} />;
+  if (Option.isSome(step.card)) {
+    return <SaveCardScreen accountId={accountId} card={step.card.value} passed={step.passed} />;
+  }
 
   const unlocked = NotebookKeys.unlocked(status);
 
-  if (Option.isNone(unlocked)) return null;
+  if (Option.isNone(unlocked) || opens) return <OpeningNotebook accountId={accountId} />;
 
-  if (!unlocked.value) return children;
+  const opened = Option.match(ending, {
+    onNone: () => <Opened>{children}</Opened>,
+    onSome: (each) => <EndScene {...each} onOpen={() => setEnding(Option.none())} />,
+  });
+
+  if (!unlocked.value) return opened;
 
   return AsyncResult.match(reading, {
-    onInitial: () => (tabsStay ? children : null),
-    onFailure: () => children,
+    onInitial: () => (tabsStay ? opened : <SceneWait />),
+    onFailure: () => opened,
     onSuccess: ({ value }) => {
-      const step = Onboarding.next(value);
+      const next = Onboarding.next(value);
 
-      return step === "done" || (step === "waiting" && tabsStay) ? (
-        children
+      return next === "done" || (next === "waiting" && tabsStay) ? (
+        opened
       ) : (
         <OnboardingScreen accountId={accountId} reading={value} />
       );
     },
   });
+}
+
+/** The app itself, which ends the way in. */
+function Opened({ children }: { readonly children: ReactNode }) {
+  Walk.useArrived();
+
+  return children;
 }

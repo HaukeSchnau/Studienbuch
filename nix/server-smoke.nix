@@ -30,7 +30,8 @@ pkgs.runCommand "studienbuch-server-smoke"
       S3_BUCKET=smoke \
       S3_PREFIX=pr-1/ \
       S3_ACCESS_KEY_ID=GK31c2f218a2e44f485b94239e \
-      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835
+      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835 \
+      PHOTO_ACCOUNTS=ada
     cat > garage.toml <<GARAGE
     metadata_dir = "$TMPDIR/garage/meta"
     data_dir = "$TMPDIR/garage/data"
@@ -138,14 +139,26 @@ pkgs.runCommand "studienbuch-server-smoke"
     refuses() {
       ! timeout 60 "''${server[@]}" $1 2>$TMPDIR/refused || fail "$1 passed on a restored database"
       # The host shows no more than the last ten lines, which have to say what happened and what to do.
-      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*console restore open" \
+      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*restore" \
         || fail "$1 stopped without saying why: $(cat $TMPDIR/refused)"
     }
+    # This server has no list of deletions yet, so nothing says what the backup lacks (ADR 0059).
     refuses serve "hasn't noticed"
-    refuses prepare "stays closed"
-    refuses prepare "stays closed"
-    refuses serve "stays closed"
-    timeout 60 "''${server[@]}" console restore open --confirm || fail "restore open failed"
+    refuses prepare "list of deletions can't be read"
+    refuses prepare "list of deletions can't be read"
+    refuses serve "list of deletions can't be read"
+    ! timeout 60 "''${server[@]}" console restore open --confirm \
+      || fail "restore open passed without the list"
+    timeout 60 "''${server[@]}" console restore open --confirm --without-deletion-list \
+      || fail "restore open failed"
+    # The photos' bucket stands in for the list's own. It holds no marker.
+    export \
+      DELETIONS_S3_ENDPOINT=$S3_ENDPOINT \
+      DELETIONS_S3_REGION=$S3_REGION \
+      DELETIONS_S3_BUCKET=$S3_BUCKET \
+      DELETIONS_S3_ACCESS_KEY_ID=$S3_ACCESS_KEY_ID \
+      DELETIONS_S3_SECRET_ACCESS_KEY=$S3_SECRET_ACCESS_KEY \
+      DELETIONS_ENCRYPTION_KEY=$(openssl rand -base64 32)
     timeout 60 "''${server[@]}" prepare || fail "prepare failed on an opened database"
 
     "''${server[@]}" serve &

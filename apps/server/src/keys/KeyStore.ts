@@ -761,10 +761,10 @@ const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
 }, Effect.provide(CryptoSuite.layer));
 
 /**
- * Moves the passkey links and card the device added under its session `from` to `to`, which
- * replaced it there. So they stay tied to a device "Geräte" lists, and go when it is removed (ADR
- * 0043). `Auth` checked that one request held both tokens. A removal that came first ended `from`,
- * and nothing moves. The device sends its own wrapper under `to` itself.
+ * Moves the passkey links and cards the device added under its session `from` to `to`, which replaced
+ * it there, a staged card too. So they stay tied to a device "Geräte" lists, and go when it is removed
+ * (ADR 0043). `Auth` checked that one request held both tokens. A removal that came first ended
+ * `from`, and nothing moves. The device sends its own wrapper under `to` itself.
  */
 const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
   account: string,
@@ -782,6 +782,11 @@ const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
         update key_wrapper set created_by_session = ${to}
         where account_id = ${account} and created_by_session = ${from}
           and kind <> ${Wrapper.kindByte.device}
+      `;
+      yield* sql`
+        update pending_card set session_id = ${to}
+        where session_id = ${from}
+          and not exists (select 1 from pending_card where session_id = ${to})
       `;
     }),
   );
@@ -1169,13 +1174,15 @@ export const confirmCard = Effect.fn("KeyStore.confirmCard")(function* (
   );
 });
 
+/** How many months the server keeps a seal fetch, as the privacy notice promises. */
+export const fetchMonths = 12;
+
 /**
- * Deletes the seal fetches recorded more than 12 months before `now`, as the privacy notice
- * promises. The daily limit counts only the last 24 hours of them.
+ * Deletes the seal fetches recorded more than `fetchMonths` before `now`. The daily limit counts only the last 24 hours of them.
  */
 export const sweepFetches = Effect.fn("KeyStore.sweepFetches")(function* (now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
-  const before = DateTime.toDateUtc(DateTime.subtract(now, { months: 12 }));
+  const before = DateTime.toDateUtc(DateTime.subtract(now, { months: fetchMonths }));
 
   yield* sql`delete from recovery_event where at < ${before}`;
 });

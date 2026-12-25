@@ -22,6 +22,12 @@ export const accessCode = memory<string>();
 /** The address a sign-up used, for "Andere E-Mail-Adresse verwenden" to correct. */
 export const signUpEmail = memory<string>();
 
+/** What signs a student in: a passkey, the email address with its password, or the Notfallkarte. */
+export type WayIn = "passkey" | "email" | "card";
+
+/** The way in picked last on "Willkommen zurück!". Nothing of it is stored on the device. */
+export const wayIn = memory<WayIn>();
+
 /** The address typed on "Anmelden" before "Passwort vergessen?". */
 export const forgotten = memory<string>();
 

@@ -16,6 +16,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 
 import { Onboarding } from "./Onboarding.ts";
+import { SubjectChoice } from "./SubjectChoice.ts";
 
 const term = Term.Id.make("winter");
 
@@ -56,6 +57,7 @@ const choices: Onboarding.TermChoices = {
   ],
   courses: new Map([["fr", { name: "FR2a", subjectId: Subject.Id.make("fr") }]]),
   subjects: new Map([["fr", { name: "Französisch", shortName: "FR" }]]),
+  teachers: new Map(),
   settings: {},
   examSubjects: new Map(),
   enrollment: Option.none(),
@@ -88,26 +90,38 @@ it("shows the elective groups open to the chooser's class, each named by its sub
   );
 });
 
-it("choosing an elective leaves the other of its group, and choosing it again leaves it only where the group allows none", () => {
-  const groups = Onboarding.electiveGroups(choices, chooser);
+it("names the plan's subjects once each, the chosen ones before the required", () => {
+  const [maths, music] = [Subject.Id.make("maths"), Subject.Id.make("music")];
 
-  const press = (chosen: ReadonlySet<Course.Id>, id: string) => {
-    const group = groups.find((each) => each.electives.some((tile) => tile.courseId === id));
-    const tile = group?.electives.find((each) => each.courseId === id);
-
-    assert.isDefined(group);
-    assert.isDefined(tile);
-
-    return Onboarding.choose(chosen, group, tile);
+  const plan = {
+    ...choices,
+    // Both required courses are Mathematik.
+    courses: new Map([
+      ["ma", { name: "MA1", subjectId: maths }],
+      ["de", { name: "MA2", subjectId: maths }],
+      ["mu", { name: "MU1", subjectId: music }],
+    ]),
+    subjects: new Map([
+      [maths, { name: "Mathematik", shortName: "MA" }],
+      [music, { name: "Musik", shortName: "MU" }],
+    ]),
   };
 
-  const kunst = press(new Set([Course.Id.make("fr")]), "ku");
-  const musik = press(kunst, "mu");
+  const names = Onboarding.planSubjects(plan, chooser, new Set([Course.Id.make("mu")])).map(
+    (subject) => subject.name,
+  );
 
-  assert.deepStrictEqual(ids(kunst), ["fr", "ku"]);
-  assert.deepStrictEqual(ids(musik), ["fr", "mu"]);
-  assert.deepStrictEqual(ids(press(musik, "mu")), ["fr", "mu"]);
-  assert.deepStrictEqual(ids(press(musik, "fr")), ["mu"]);
+  assert.deepStrictEqual(names, ["Musik", "Mathematik"]);
+});
+
+it("a Jahrgang the dial only passes takes no answers, and turned back to it has its own again", () => {
+  const eleven = { classId: "11b", chosen: ["bi", "ku"] };
+  const none = { classId: null, chosen: null };
+
+  const passed = Onboarding.turned(new Map(), Option.some(11), eleven, 12);
+  const back = Onboarding.turned(passed.given, Option.some(12), none, 11);
+
+  assert.deepStrictEqual([passed.answers, back.answers], [none, eleven]);
 });
 
 it("starts the tiles from an earlier choice for the term", () => {
@@ -326,6 +340,7 @@ const school: Onboarding.SchoolRows = {
   ],
   courses: choices.courses,
   subjects: choices.subjects,
+  teachers: choices.teachers,
   enrollments: [winterChoice],
   kept: [],
 };
@@ -469,16 +484,29 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
 
   const thirteen = termWith([[biology, 3]]);
   const chooser = { termId: summer, gradeLevel: 13 };
-  const [group] = Onboarding.electiveGroups(thirteen, chooser);
 
-  assert.isDefined(group);
+  /** What is chosen once `course` is taken, `None` where it can't be. */
+  const press = (
+    term: Onboarding.TermChoices,
+    chosen: ReadonlySet<Course.Id>,
+    course: string,
+    gradeLevel = 13,
+  ) => {
+    const choices = SubjectChoice.of(
+      Onboarding.electiveGroups(term, { termId: summer, gradeLevel }),
+    );
 
-  const tile = (id: string) => group.electives.find((each) => each.courseId === id);
+    const subject = choices.groups
+      .flatMap((group) => group.subjects)
+      .find(({ courses }) => courses.some((each) => each.courseId === course));
 
-  const [bio, chem] = [tile("bi-1"), tile("ch-1")];
+    const pressed = subject?.courses.find((each) => each.courseId === course);
 
-  assert.isDefined(bio);
-  assert.isDefined(chem);
+    assert.isDefined(subject);
+    assert.isDefined(pressed);
+
+    return Option.map(SubjectChoice.take(choices, chosen, subject, pressed), ids);
+  };
 
   const withBio = new Set([Course.Id.make("bi-1")]);
 
@@ -489,13 +517,12 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
   ];
 
   // Chosen, Biologie stays, and Chemie can't replace it.
-  assert.deepStrictEqual(Onboarding.choose(withBio, group, chem), withBio);
-  assert.deepStrictEqual(Onboarding.choose(withBio, group, bio), withBio);
+  assert.deepStrictEqual(press(thirteen, withBio, "ch-1"), Option.none());
   assert.deepStrictEqual(Onboarding.leftOut(thirteen, chooser, withBio), []);
 
   // A choice without it shows Biologie left out, and pressing it brings it back.
   assert.deepStrictEqual(Onboarding.leftOut(thirteen, chooser, withChem), biologyLeftOut(true));
-  assert.deepStrictEqual(ids(Onboarding.choose(withChem, group, bio)), ["bi-1"]);
+  assert.deepStrictEqual(press(thirteen, withChem, "bi-1"), Option.some(["bi-1"]));
 
   // A draft from before the school put both in one group, Chemie first, shows what Fertig keeps.
   const merged = termWith([[biology, 3]], [offeredTo13("ch-1"), offeredTo13("bi-1")]);
@@ -536,19 +563,16 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
 
   // Marked on Jahrgang 12's Biologie, Jahrgang 13's counts as the same Fach.
   const markedIn12 = termWith([[Subject.Id.make("bi12"), 3]]);
-  const [lockedIn13] = Onboarding.electiveGroups(markedIn12, chooser);
 
-  assert.isDefined(lockedIn13);
-  assert.deepStrictEqual(Onboarding.choose(withBio, lockedIn13, chem), withBio);
+  assert.deepStrictEqual(press(markedIn12, withBio, "ch-1"), Option.none());
   assert.deepStrictEqual(Onboarding.leftOut(markedIn12, chooser, withBio), []);
   assert.deepStrictEqual(Onboarding.leftOut(markedIn12, chooser, withChem), biologyLeftOut(true));
 
   // In the Einführungsphase, Prüfungsfächer don't count yet, so the choice stays free.
-  const [eleventh] = Onboarding.electiveGroups(
-    { ...thirteen, offerings: thirteen.offerings.map((each) => ({ ...each, gradeLevels: [11] })) },
-    { termId: summer, gradeLevel: 11 },
-  );
+  const eleventh = {
+    ...thirteen,
+    offerings: thirteen.offerings.map((each) => ({ ...each, gradeLevels: [11] })),
+  };
 
-  assert.isDefined(eleventh);
-  assert.deepStrictEqual(ids(Onboarding.choose(withBio, eleventh, chem)), ["ch-1"]);
+  assert.deepStrictEqual(press(eleventh, withBio, "ch-1", 11), Option.some(["ch-1"]));
 });

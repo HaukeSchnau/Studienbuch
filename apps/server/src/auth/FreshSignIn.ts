@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 export * as FreshSignIn from "./FreshSignIn.ts";
 
 /** How long a password from "Passwort vergessen?" makes no fresh sign-in. */
-const newPasswordHours = 24;
+export const newPasswordHours = 24;
 
 /**
  * Whether the account's session is a fresh sign-in, and not one by a password that a reset set

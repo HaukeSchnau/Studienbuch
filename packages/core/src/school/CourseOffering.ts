@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import { Course } from "./Course.ts";
 import { School } from "./School.ts";
 import { SchoolClass } from "./SchoolClass.ts";
+import { Teacher } from "./Teacher.ts";
 import { Term } from "./Term.ts";
 
 export * as CourseOffering from "./CourseOffering.ts";
@@ -28,6 +29,11 @@ export const Row = Sync.table("CourseOffering", {
      * such as Kunst or Musik. Absent, the group may stay empty.
      */
     choiceRequired: Schema.optional(Schema.Boolean),
+    /**
+     * Who teaches the course by its regular lessons, never a stand-in, so students can tell its
+     * courses apart. Absent while no lesson names one, and once the school year is over.
+     */
+    teacherIds: Schema.optional(Schema.Array(Teacher.Id)),
   },
   indexes: ["termId"],
 });

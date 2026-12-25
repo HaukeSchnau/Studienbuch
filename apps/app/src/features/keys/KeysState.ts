@@ -26,6 +26,7 @@ import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Dates } from "../../ui/Dates.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -458,6 +459,33 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
     get.registry.refresh(reconciled(accountId));
   });
 
+/**
+ * A step that may renew the key first. The notice above the tabs hears at once how the device stands:
+ * the page below says by the same sign what the student does first (`KeyStop`). Not once another
+ * account or none holds the device.
+ */
+export const mayRenew =
+  (accountId: string, get: Atom.FnContext) =>
+  <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(EngineScope.Service, (engine) =>
+      step.pipe(
+        Effect.provideService(NotebookKeys.Around, (renewal) =>
+          Effect.provideService(EngineScope.run(renewal), EngineScope.Service, engine),
+        ),
+        Effect.provideService(NotebookKeys.Stood, (found) =>
+          Effect.sync(() => {
+            const signed = Option.flatten(
+              AsyncResult.value(get.registry.get(AccountState.current)),
+            );
+
+            if (Option.exists(signed, (now) => now.accountId === accountId)) {
+              get.registry.set(stands, found);
+            }
+          }),
+        ),
+      ),
+    );
+
 // The confirmations that sign in again run as the device's one attempt (`Account.attempt`), with
 // the sign-in screens. A second call of the same one must meet that refusal rather than interrupt
 // the first, so their atoms run `concurrent`.
@@ -589,7 +617,8 @@ export const signInAfterReset = Atom.family((accountId: string) =>
 );
 
 /**
- * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time
+ * it said so. It reads again after a reset here, a new sign-in.
  */
 export const newPasswordUntil = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
@@ -605,8 +634,8 @@ export const newPasswordUntil = Atom.family((accountId: string) =>
 );
 
 /**
- * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
- * between two of them may have given the account's card its login.
+ * How "Kurz bestätigen" can confirm the account (`NotebookKeys.waysToConfirm`), asked each time it
+ * shows: a step between two of them may have given the account's card its login.
  */
 export const waysIn = Atom.family((accountId: string) =>
   runtime(accountId)
@@ -618,7 +647,7 @@ export const waysIn = Atom.family((accountId: string) =>
 
         if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-        return yield* api.waysIn(token.value);
+        return yield* NotebookKeys.waysToConfirm(yield* api.waysIn(token.value));
       }),
     )
     .pipe(Atom.setIdleTTL(0)),
@@ -648,7 +677,10 @@ export const cardWaits = Atom.family((accountId: string) =>
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCard.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -658,7 +690,10 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
  */
 export const createSignInCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCardToSignIn.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -673,7 +708,7 @@ export const createFirstCard = Atom.family((accountId: string) =>
         return Option.none<Redacted.Redacted>();
 
       return Option.some((yield* NotebookKeys.firstCard).text);
-    }).pipe(Effect.ensuring(refresh(accountId, get))),
+    }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -756,10 +791,10 @@ export const leaveCard = Atom.family((accountId: string) =>
   ),
 );
 
-/** The student has the card: the card step ends (`NotebookKeys.cardSaved`). */
+/** The student has the card with this text: the card step ends (`NotebookKeys.cardSaved`). */
 export const cardSaved = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    Effect.andThen(NotebookKeys.cardSaved, refresh(accountId, get)),
+  runtime(accountId).fn<Redacted.Redacted>()((text, get) =>
+    Effect.andThen(NotebookKeys.cardSaved(text), refresh(accountId, get)),
   ),
 );
 
@@ -808,7 +843,8 @@ export const readBack = Atom.family((accountId: string) =>
               problem.reason === "offline" ? Effect.void : Effect.fail(problem),
           }),
         );
-        yield* NotebookKeys.cardSaved;
+
+        if (Option.isSome(held)) yield* NotebookKeys.cardSaved(held.value.text);
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),
@@ -820,7 +856,11 @@ export const readBack = Atom.family((accountId: string) =>
  */
 export const confirmCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
-    (typed, get) => NotebookKeys.confirmCard(typed).pipe(Effect.ensuring(refresh(accountId, get))),
+    (typed, get) =>
+      NotebookKeys.confirmCard(typed).pipe(
+        mayRenew(accountId, get),
+        Effect.ensuring(refresh(accountId, get)),
+      ),
     oneAttempt,
   ),
 );

@@ -97,6 +97,22 @@ export const endsOn = Atom.family((accountId: string) =>
   ),
 );
 
+const devices = Atom.runtime(AccountEngine.device);
+
+/**
+ * Whether the device can save the entries (`AccountState.canSave`), read again when the notebook
+ * opens here or locks. `None` until it is read.
+ */
+export const canSave = Atom.family((accountId: string) =>
+  devices
+    .atom((get) => {
+      get(KeysState.status(accountId));
+
+      return AccountState.canSave(accountId);
+    })
+    .pipe(Atom.map(AsyncResult.value)),
+);
+
 export interface Status extends Offline.Shown {
   /** The server said that this device doesn't hold the notebook's key (`NotebookKeys.locked`). */
   readonly locked: boolean;

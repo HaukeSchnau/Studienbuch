@@ -10,8 +10,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Protocol } from "../protocol/Protocol.ts";
 import { Fixture } from "../testing/Fixture.ts";
@@ -21,6 +19,8 @@ import { SyncEpoch } from "./SyncEpoch.ts";
 import { SyncWriter } from "./SyncWriter.ts";
 
 const socket = Postgres18.socket ?? "";
+
+const { run } = Postgres18;
 
 /** The last heartbeat the backup holds. */
 const heartbeat = Option.some(DateTime.makeUnsafe("2026-12-24T22:45:00Z"));
@@ -47,16 +47,6 @@ const pull = (
       limit: 1000,
     }),
   );
-
-const run = Effect.fn("SyncEpochTest.run")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const connected = ["-h", socket, "-U", "postgres", ...args];
-
-  expect(yield* spawner.exitCode(ChildProcess.make(command, connected)), command).toBe(0);
-});
 
 /** How a dump comes back: each writes `dump` back and answers the database that holds it then. */
 const ways = {

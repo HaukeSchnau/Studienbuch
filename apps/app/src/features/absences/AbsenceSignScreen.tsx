@@ -11,6 +11,7 @@ import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { useSignatureDrawing } from "@stu/domain-ui/signature/useSignatureDrawing";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import * as Arr from "effect/Array";
@@ -242,9 +243,9 @@ function Signing({
         }
       >
         <View>
-          <Text variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
+          <Heading variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
             {SignatureText.of(whose)}
-          </Text>
+          </Heading>
           <Text variant="callout" style={{ color: color.inkSoft }}>
             {SignatureText.handOver(whose)}
           </Text>

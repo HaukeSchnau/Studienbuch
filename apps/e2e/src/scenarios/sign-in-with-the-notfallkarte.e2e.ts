@@ -79,9 +79,9 @@ RunSchool.test(
     await Student.cardRefused(await device(), left);
     await Student.signInWithCard(await device(), old, "Mila");
 
-    // The same card shows again, and its read-back makes it count.
+    // The next press makes another code, and its read-back makes that one count.
     const card = await Student.newCard(b);
-    expect(card).toBe(left);
+    expect(card).not.toBe(left);
     await b.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
     await Student.readBack(b, card);
     await expect(b.getByRole("button", { name: "Notfallkarte erstellen" })).toBeVisible();

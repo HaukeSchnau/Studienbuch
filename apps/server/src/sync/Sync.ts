@@ -16,6 +16,7 @@ import { Deletion } from "../account/Deletion.ts";
 import { S3Bucket } from "../infra/blobs/S3Bucket.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
+import { PhotoAccounts } from "./PhotoAccounts.ts";
 
 export * as Sync from "./Sync.ts";
 
@@ -47,6 +48,7 @@ export const layer = Layer.merge(SyncServer.routes, inspection).pipe(
       accountKeys,
       Deletion.accounts,
       S3Bucket.layer,
+      PhotoAccounts.layer,
       CryptoSuite.layer,
     ),
   ),

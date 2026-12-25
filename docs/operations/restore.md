@@ -4,7 +4,8 @@ Each step that writes needs the Geschäftsführer's go at the time (AGENTS.md, "
 yourself", rule 4), `restore open --confirm` included. Devices keep working offline the whole time, and send what the server lost once it is back.
 
 `prepare` notices the restore by itself, tells every device, and keeps the server closed until you
-open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It can do that only if
+open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It also deletes again what was deleted since the backup: accounts,
+email addresses and ended schools ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). It can do that only if
 the server is stopped first and the whole database comes back, never single tables.
 
 ## Steps
@@ -28,7 +29,8 @@ the server is stopped first and the whole database comes back, never single tabl
    Don't start between 23:40 and 02:30. The nightly dump and the backup run then, and either could
    save a half-restored database or block the swap in step 6.
 
-2. **Stop the server.** This also keeps the last heartbeat in the restored database the backup's own.
+2. **Stop the server,** and note when it stopped or died, for step 7. This also keeps the last
+   heartbeat in the restored database the backup's own.
 
    ```sh
    ssh srv-2 sudo -n fleet stop studienbuch-beta
@@ -81,17 +83,26 @@ the server is stopped first and the whole database comes back, never single tabl
    the server again, stop it (step 2).
 
 7. **Deploy, which fails on purpose:** `calder rerun --force <the last run of main>`. `prepare`
-   notices the restore and stops the deploy, so beta stays closed, also when a push to `main` slips
-   through. The deploy's error says "The database was restored from a backup, so the server stays
-   closed on purpose". Calder repeats the failed deploy by itself and `CalderStepFailing` fires:
-   neither is a fault, and each run finds the same restore again and changes nothing.
+   notices the restore, repeats the deletions since the backup and stops the deploy, so beta stays
+   closed, also when a push to `main` slips through. The deploy's error says "The database was
+   restored from a backup, so the server stays closed on purpose". Another error means that not every
+   deletion was repeated for sure: go to "[When deletions weren't
+   repeated](#when-deletions-werent-repeated)" first. Calder repeats the failed deploy by itself and
+   `CalderStepFailing` fires: neither is a fault, and each run finds the same restore again.
 
    ```sh
    ssh srv-2 sudo -n fleet console studienbuch-beta restore open
    ```
 
-   opens nothing and prints when the backup was made, whether changes are lost for good, and how
-   many accounts each school has. If it says that the server isn't closed, `prepare` didn't notice
+   opens nothing and prints when the backup was made, whether changes are lost for good, from which
+   list the deletions were repeated, and how many accounts each school has.
+
+   **Compare the list's time with the time the server stopped** (step 2). The server renews the list
+   every hour and within a minute after a deletion. If the list is more than an hour older, it had
+   stopped working before the server did, and deletions from between the two are lost: go on as in
+   "[When deletions weren't repeated](#when-deletions-werent-repeated)", point 2.
+
+   If it says that the server isn't closed, `prepare` didn't notice
    the restore, and the server is running: stop it again (step 2), run step 5's statement on
    `fleet-studienbuch-beta`, and deploy again.
 
@@ -101,9 +112,9 @@ the server is stopped first and the whole database comes back, never single tabl
 
 9. **Repeat what the restore took back,** as far as the console can while the server is closed:
    removed devices and locked accounts ([incident-response.md](incident-response.md), "Before
-   reopening after a restore"), then deletions in the order of "Deletions after a restore" there:
-   ended schools first, with their original days, then the accounts, those students deleted
-   themselves and those a school instructed. If the import was paused in step 1,
+   reopening after a restore"). `prepare` has repeated the deletions. Only a school whose deletion was
+   still running when the database was lost may be back: run `school exit delete` for it again
+   ([school-exit.md](school-exit.md)). If the import was paused in step 1,
    pause it again with `import pause --by <you>`, or it logs in to WebUntis once the server starts.
 
 10. **Open and deploy,** once the notice is out and with the Geschäftsführer's go for this command:
@@ -123,11 +134,122 @@ they connect, and key renewals wait 35 days for a fresh sign-in.
 
 ## When the server doesn't start
 
-The last lines of the deploy's error or of `fleet logs studienbuch-beta` name one of two reasons:
+The last lines of the deploy's error or of `fleet logs studienbuch-beta` name one of these reasons:
 
 - "the server stays closed on purpose": it waits for step 10.
+- "the list of deletions can't be read in full", or "a school whose AVV date is another one here": see
+  the next section.
 - "`prepare` hasn't noticed yet": the database came back and `prepare` hasn't run since, as when
   someone started the unit by hand. Go on with step 7.
+
+## When deletions weren't repeated
+
+Until they are, accounts may be back whose owners deleted them, so the server stays closed. `prepare`
+repeats what it can read and logs what is missing just above its last line. Find out why, then deploy
+again: each run takes up where the last one stopped.
+
+1. **What the log says, and what to do:**
+   - `reason: "unavailable"`: the store at Scaleway doesn't answer. Wait and deploy again.
+   - `reason: "off"`: the server has no keys for the list. Check `DELETIONS_*` in its environment.
+   - `reason: "no marker"` or `"not ours"`: the marker is gone, or was sealed with another key. Check
+     that bucket and `DELETIONS_ENCRYPTION_KEY` are beta's.
+   - `missing`, `unreadable` or `putBack`: somebody deleted or changed objects in the bucket, or put an
+     old one back, which isn't repeated. Only the server writes there, so treat it as an incident ([incident-response.md](incident-response.md)).
+   - `markerBeforeBackup`: the server couldn't write to the list when the backup was made, and never
+     again after that. Or somebody put an old marker back, which is an incident.
+   - `backupTooOld`: the backup is older than 32 days, or holds no heartbeat, so entries since then
+     have expired.
+   - `failed`: the log names each entry that failed, with the kind of failure. Everything else is done.
+   - **Another AVV date:** the line names the school with `listed`, the day in the list, and `here`,
+     the day in this database, which `access avv show --school <id>` prints. Compare both with the
+     signed AVV. If `listed` is right, the backup is from before someone corrected the day: set it with
+     `access avv record --school <id> --signed-on <listed> --by <you>` (`access avv clear` if `listed`
+     is `none`) and deploy again. If `here` is right, the school signed a new AVV after its end:
+     leave it, and go on with point 3.
+2. **If the list can't be made whole,** and the database from before the restore still exists, repeat
+   the deletions by hand, in this order:
+   - **The schools that ended since the backup,** with their original days ([school-exit.md](school-exit.md), "A restore within
+     35 days"). They come first, because the next step dates an account's photos to today. This deletes
+     an account whole when the backup names no other school for it, so first compare with the old
+     database which accounts another school had kept.
+   - **The accounts whose `auth_user.id` is missing there:** `accounts delete` for every school `accounts show`
+     names, with the incident's id as `--instruction`, which it records.
+3. **Opening without the list** is the Geschäftsführer's decision. Before the opening, tell the Urbs
+   legal thread, and write the decision into the incident record. Then, in step 10:
+
+   ```sh
+   ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm --without-deletion-list
+   ```
+
+   This holds for this restore only. Accounts deleted since the backup are back, and an old phone that
+   is still signed in can use one again. **The first deploy that can read the list deletes them again,
+   with everything entered until then,** and logs "Repeated the deletions made since the backup". The
+   longer that takes, the more goes with them, so deploy again as soon as the list can be read. What
+   came later stays: a new address, or a school that admitted the account again.
+
+   An ended school goes the same way, unless its AVV has another day here. Then every deploy logs both
+   days, and `StudienbuchDeletionListDiffers` keeps firing. If `listed` is right, set it with
+   `access avv record` and deploy again. If the school signed a new AVV since, leave it and silence the
+   alert: both end when the entry's 32 days are over. `schoolsHalfway` in the log names a school whose
+   deletion had stopped halfway: run `school exit delete` for it and deploy again.
+
+For a backup from before the list existed, which is possible for its first 31 days, point 2 is needed
+too: the list doesn't know the deletions from before it.
+
+**When Studienbuch is shut down for good,** empty the list's bucket by hand. Scaleway's rule deletes an
+object 33 days after it was written, which can be later than 35 days after the deletion if the store
+had an outage.
+
+## When `StudienbuchDeletionListDiffers` fires
+
+Once an hour the server compares the list of deletions with its database, and one side has an entry
+that the other lacks. The server goes on running and deletes nothing because of it. **What matters at
+night is whether deleted accounts are back.** Looking is safe. Every step that changes something needs
+the Geschäftsführer's go (Hauke), and says so.
+
+1. **Read the log** of the last hours:
+
+   ```sh
+   ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '3 hours ago'" | grep -A 6 'list of deletions'
+   ```
+
+   `unknown` counts entries that only the list has, `missing` those that only the database has.
+
+2. **Read whether a repeat still waits.** On srv-2, as `postgres`:
+
+   ```sh
+   PGOPTIONS='-c default_transaction_read_only=on' psql -X -d fleet-studienbuch-beta \
+     -c 'select repeat_due, marked_at, compared_at from deletion_list' \
+     -c 'select started_at, data_until, opened_at from restore_start order by started_at desc limit 3'
+   ```
+
+3. **Find your case:**
+
+   | What you see                                                  | What it means                                                                                                                                                                   | Tonight?                                                                                                                                                                           |
+   | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | The log says the list "is ahead of this database"             | An older copy of the database came back, and no deploy noticed. **Deleted accounts are back in use.**                                                                           | **Yes.** With the go: stop the server (step 2 above), then deploy (step 7). `prepare` repeats the deletions, and beta stays closed until the reopening is approved (steps 8 to 10) |
+   | `unknown` above 0, `repeat_due` is `t`                        | The server was opened after a restore without the list. **Deleted accounts are back in use.**                                                                                   | **Yes,** if the list can be read again. With the go: deploy. Otherwise as soon as it can                                                                                           |
+   | `unknown` above 0, `repeat_due` is `f`, nothing about "ahead" | Somebody else put an object into the bucket. No account is affected, and the server never acts on it. If the server was ever opened without the list, treat it as the row above | It's an incident: somebody has the storage key. Start [incident-response.md](incident-response.md)                                                                                 |
+   | `missing` above 0                                             | Somebody took an entry out of the bucket. No account is back                                                                                                                    | It's an incident too. Until it is solved, a restore would lack that deletion, and the server would stay closed after it                                                            |
+
+   With both counts above 0, both rows hold.
+
+4. **What not to do:**
+   - Don't delete, upload or rename anything in the bucket, and don't change `listed_deletion` or
+     `deletion_list`. A number set by hand hides a deletion that is missing.
+   - Don't restore a backup before the cause is known.
+   - Don't restart or deploy only to end the alert. A deploy helps in the first two cases, and in the
+     others it changes nothing.
+   - Don't run `restore open`. It has no use while the server runs.
+
+After a fix the alert can take two hours to end. A missing entry can't come back, so there it ends when
+the entry's 32 days are over. Once the cause is known, silence it in Alertmanager until then.
+
+**`StudienbuchDeletionListStale`** means that the server couldn't write the list for two hours. No
+account is back, and deleting works. But if the database is lost now, the deletions since then are lost
+with it, so don't restore anything meanwhile. The log says "The list of deletions wasn't written" with
+the kind of failure. `S3.Unavailable` is the store at Scaleway: wait for it. If it says that the list "is
+ahead of this database", go by the table's first row.
 
 ## When the server closes by mistake
 
@@ -159,5 +281,11 @@ everything again. If nothing was lost, open it with step 10. The school needs no
 - Commands older than 7 days, and those of a device that never connects again.
 - Accounts and sign-ins made after the backup. Those devices ask to sign in again.
 
-An old copy of PostgreSQL's data files is the one restore `prepare` can't notice. Don't restore that
-way. If you must, run step 5's statement before step 7.
+- Records of deletions made after the backup: the `instructed_deletion` row, and a `school_exit` row
+  that the backup didn't have. The school's filed instruction and the filed letter remain the proof.
+- A copy on a phone that signed in after the backup, whose account was deleted, and that didn't connect
+  before the restore. The server no longer knows its session, so it can't tell the phone to wipe itself.
+
+Only the list of deletions shows an old copy of PostgreSQL's data files, and only `prepare` closes the
+server then. A server that the host starts on one before any deploy runs open, and logs that the list "is
+ahead of this database". Don't restore that way. If you must, run step 5's statement before step 7.

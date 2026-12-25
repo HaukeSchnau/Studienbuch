@@ -515,6 +515,8 @@ export interface SimpleSubject {
   /** Whether a student must choose one course of its group. */
   readonly choiceRequired?: boolean;
   readonly kind?: Subject.Kind;
+  /** Who teaches its course, by the ids of the school's teachers. */
+  readonly teacherIds?: ReadonlyArray<string>;
 }
 
 /** The one course of a {@link simple} school's subject, such as `ma-1`. */
@@ -579,6 +581,8 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
         options.subjects.map((subject) => {
           const courseId = simpleCourse(subject.id);
 
+          const { groupKey, choiceRequired, teacherIds } = subject;
+
           const offering = {
             courseId,
             termId: termId(half),
@@ -586,8 +590,8 @@ export const simple = Effect.fn("Schools.simple")(function* (options: {
             classIds: [],
           };
 
-          const { groupKey, choiceRequired } = subject;
-          const elective = groupKey === undefined ? offering : { ...offering, groupKey };
+          const taught = teacherIds === undefined ? offering : { ...offering, teacherIds };
+          const elective = groupKey === undefined ? taught : { ...taught, groupKey };
 
           return [
             CourseOffering.idFor(courseId, termId(half)),

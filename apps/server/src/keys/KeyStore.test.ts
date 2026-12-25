@@ -2473,7 +2473,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           const deleting = yield* Effect.forkChild(
-            Deletion.run("noor", fresh).pipe(Effect.provide(Deletion.ended)),
+            Deletion.run("noor", { listed: true, guard: fresh }).pipe(
+              Effect.provide(Deletion.ended),
+            ),
           );
 
           yield* DatabaseTesting.waiting(1);
@@ -2522,7 +2524,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             yield* Queue.take(pause.held);
 
             const deleting = yield* Effect.forkChild(
-              Deletion.run("sia").pipe(Effect.provide(Deletion.ended)),
+              Deletion.run("sia", { listed: true }).pipe(Effect.provide(Deletion.ended)),
             );
 
             yield* DatabaseTesting.waiting(1);

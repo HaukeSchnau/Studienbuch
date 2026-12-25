@@ -97,17 +97,21 @@ export const unreviewed = (kept: Place) => {
     : `${waits} Mach das am besten gleich: In diesem Fenster bleiben sie nur, solange es offen ist und du es nicht neu lädst.`;
 };
 
+/** Where the student confirms their devices when this one can't, for a page below the notice. */
+export const confirmElsewhere = (restoredTo: Option.Option<DateTime.Utc>) => {
+  const used = Option.isSome(restoredTo) ? "seitdem" : "zuletzt";
+
+  return `Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
+};
+
 /** Only another device can confirm. With the day of the backup where the server knows it. */
 export const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>, kept: Place) => {
-  const { state, used } = Option.match(restoredTo, {
-    onNone: () => ({ state: "einen älteren Stand", used: "zuletzt" }),
-    onSome: (at) => ({
-      state: `den Stand vom ${DateText.formal(Dates.date(at))}`,
-      used: "seitdem",
-    }),
+  const state = Option.match(restoredTo, {
+    onNone: () => "einen älteren Stand",
+    onSome: (at) => `den Stand vom ${DateText.formal(Dates.date(at))}`,
   });
 
-  const confirm = `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
+  const confirm = `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. ${confirmElsewhere(restoredTo)}`;
 
   return kept === "device"
     ? confirm

@@ -1637,6 +1637,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const token = yield* signUp(email);
             const own = yield* addPasskey(token);
             const account = yield* holdsKey(email);
+
+            const addressSince = sql`select "updatedAt" from auth_user where id = ${account}`;
+            const before = yield* addressSince;
             yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
 
             const reset = yield* call("POST", "/email-otp/reset-password", {
@@ -1701,6 +1704,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             assert.deepStrictEqual(
               {
                 reset: reset.status,
+                addressSince: yield* addressSince,
                 atOnce,
                 until: Option.isSome(until),
                 passkey,
@@ -1711,6 +1715,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
               {
                 reset: 200,
+                // Or a deletion repeated later would take the address for one added since.
+                addressSince: before,
                 atOnce: refused,
                 until: true,
                 passkey: allowed,
@@ -2051,13 +2057,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             // The sweep's deletion holds the account's lock, and checks once the code was used.
             const deletion = yield* Effect.forkChild(
-              Deletion.run(
-                account,
-                Deferred.succeed(locked, undefined).pipe(
+              Deletion.run(account, {
+                listed: false,
+                guard: Deferred.succeed(locked, undefined).pipe(
                   Effect.andThen(Deferred.await(go)),
                   Effect.andThen(Expiry.unfinished(account, now)),
                 ),
-              ),
+              }),
               { startImmediately: true },
             );
 
@@ -4181,6 +4187,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         "keeps an address whose notice can't go out, and takes one off that takes no mail",
         () =>
           Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
             const answers = yield* Effect.forEach(
               ["spaeter@relay-aus.example", "tot@keine-post.example"],
               (email, index) =>
@@ -4202,6 +4210,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                     refusal(retried),
                     refusal(removal),
                     (yield* standing(account)).logins,
+                    // What a restore repeats: each address that left, and none that stayed.
+                    (yield* sql`
+                      select 1 from listed_deletion
+                      where entry = jsonb_build_object('_tag', 'Address', 'account', ${account}::text)
+                    `).length,
                   ];
                 }),
               { concurrency: 1 },
@@ -4214,8 +4227,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 "503 NOTICE_NOT_SENT",
                 "503 NOTICE_NOT_SENT",
                 ["credential", "recovery-code"],
+                0,
               ],
-              ["200", "neu.1@example.org", "200", "200", ["recovery-code"]],
+              ["200", "neu.1@example.org", "200", "200", ["recovery-code"], 2],
             ]);
           }),
       );

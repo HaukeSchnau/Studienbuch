@@ -53,6 +53,75 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
     animationFillMode: "both",
   },
+  popped: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "scale(0) rotate(-10deg)" },
+        "20%": { opacity: 1 },
+        "75%": { transform: "scale(1.2) rotate(8deg)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 1.1, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  hop: {
+    animationKeyframes: [
+      {
+        from: { transform: "none" },
+        "45%": { transform: "translateY(-18px) rotate(-10deg) scale(1.15)" },
+        to: { transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 1.3, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  opened: {
+    transformOrigin: "0% 50%",
+    animationKeyframes: [
+      {
+        from: { opacity: 1, transform: "perspective(900px) rotateY(0deg)" },
+        "80%": { opacity: 1 },
+        to: { opacity: 0, transform: "perspective(900px) rotateY(-100deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.5, 0, 0.8, 0.6)",
+    animationFillMode: "both",
+  },
+  packed: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(-300px) scale(1.5) rotate(-14deg)" },
+        "20%": { opacity: 1 },
+        "85%": { opacity: 1 },
+        to: { opacity: 0, transform: "translateY(6px) scale(0.45) rotate(18deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.45, 0, 0.6, 1)",
+    animationFillMode: "both",
+  },
+  pack: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(330px) scale(0.2) rotate(-30deg)" },
+        "15%": { opacity: 1 },
+        "72%": { transform: "translateY(-14px) scale(1.03) rotate(3deg)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 0.9, 0.4, 1)",
+    animationFillMode: "both",
+  },
+  side: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateX(90px)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 0.95, 0.3, 1.1)",
+    animationFillMode: "both",
+  },
   here: {
     animationKeyframes: [{ from: { opacity: 0 }, to: { opacity: 1 } }],
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",

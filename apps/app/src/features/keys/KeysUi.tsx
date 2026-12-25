@@ -1,6 +1,6 @@
-import { Press } from "@stu/ui/Press";
 import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -12,9 +12,10 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import type { ReactNode } from "react";
+import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
+import { ShownSecret } from "../../infra/device/ShownSecret.ts";
 import { ProblemBox } from "../account/AccountForm.tsx";
 import { NotebookKeys } from "./NotebookKeys.ts";
 
@@ -26,6 +27,10 @@ export type Glyph = "passkey" | "code" | "device";
 /** What a new card is for, in words true of every account that makes one. */
 export const newCardLead =
   "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du dein Konto ohne E-Mail-Adresse angelegt, meldest du dich damit auch an.";
+
+/** Under a new code while an older one waits for the student's word. Words cleared on 25.12.2026. */
+export const anotherCode =
+  "Das ist ein neuer Code. Wirf ältere Zettel erst weg, wenn er bestätigt ist.";
 
 /** What a card is for that signs in for sure. */
 export const signInCardLead =
@@ -53,51 +58,6 @@ export function MethodTile({ glyph }: { readonly glyph: Glyph }) {
         <Icon name={glyph === "device" ? "phone" : "passkey"} color={color.accent} />
       )}
     </View>
-  );
-}
-
-export interface MethodRowProps {
-  readonly glyph: Glyph;
-  readonly title: string;
-  readonly detail: string;
-  /** A row that opens something shows a chevron. */
-  readonly onPress?: () => void;
-  readonly busy?: boolean;
-  readonly children?: ReactNode;
-}
-
-/** One way into the notebook: its tile, its name and a line about it. */
-export function MethodRow({ glyph, title, detail, onPress, busy = false }: MethodRowProps) {
-  const { color } = Theme.useTheme();
-
-  const content = (
-    <>
-      <MethodTile glyph={glyph} />
-      <View style={styles.grow}>
-        <Text variant="headline">{title}</Text>
-        <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {detail}
-        </Text>
-      </View>
-      {onPress === undefined ? null : <Icon name="chevron" color={color.inkSoft} size={20} />}
-    </>
-  );
-
-  return onPress === undefined ? (
-    <View style={styles.row}>{content}</View>
-  ) : (
-    // Title and detail: with the title alone, seven rows "Chrome auf Linux" in Geräte sound the same.
-    // Without a label, TalkBack reads nothing but "busy" while the action runs (Button.tsx).
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${detail}`}
-      aria-busy={busy}
-      disabled={busy}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, { opacity: pressed || busy ? 0.6 : 1 }]}
-    >
-      {content}
-    </Press>
   );
 }
 
@@ -142,8 +102,19 @@ export function KeyProblem({ reason }: { readonly reason: Option.Option<Notebook
 export function KeyProblemBox({ reason }: { readonly reason: Option.Option<NotebookKeys.Reason> }) {
   return Option.match(reason, {
     onNone: () => null,
-    onSome: (found) => <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>,
+    onSome: (found) => (
+      <>
+        <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>
+        {found === "unreviewed" ? <ToReview /> : null}
+      </>
+    ),
   });
+}
+
+function ToReview() {
+  const router = useRouter();
+
+  return <Link label="Kurz bestätigen" onPress={() => router.push("/notizbuch-schluessel")} />;
 }
 
 /**
@@ -151,6 +122,8 @@ export function KeyProblemBox({ reason }: { readonly reason: Option.Option<Noteb
  * one, however wide the phone's monospaced font is. Screen readers read the groups one by one.
  */
 export function CardCode({ text }: { readonly text: Redacted.Redacted }) {
+  ShownSecret.useShownSecret();
+
   const { color } = Theme.useTheme();
   const groups = Redacted.value(text).split("-");
 
@@ -196,12 +169,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.lg,
-    minHeight: Tokens.layout.minTarget,
-    paddingVertical: Tokens.space.md,
-  },
-  grow: { flex: 1, gap: Tokens.space.xxs },
 });

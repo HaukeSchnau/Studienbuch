@@ -290,7 +290,7 @@ const apply = Effect.fn("InactiveAccounts.apply")(function* (
   if (yield* DemoAccounts.isDemo(account)) return "skipped" satisfies Outcome;
 
   if (next._tag === "Delete") {
-    return yield* Deletion.run(account, stillDue(account, today)).pipe(
+    return yield* Deletion.run(account, { listed: false, guard: stillDue(account, today) }).pipe(
       Effect.as<Outcome>("deleted"),
       Effect.catchTags({ "InactiveAccounts.Kept": () => Effect.succeed<Outcome>("kept") }),
     );

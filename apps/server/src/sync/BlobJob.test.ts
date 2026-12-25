@@ -26,10 +26,16 @@ const noKeys = Layer.succeed(
   }),
 );
 
+/** Every account may store photos. */
+const quota = Layer.succeed(
+  Ports.BlobQuota,
+  Ports.BlobQuota.of({ bytesOf: () => Blobs.quotaBytes }),
+);
+
 const server = Push.layer(Studienbuch.schema.contract).pipe(
   Layer.provideMerge(SyncServer.writers(Studienbuch.schema)),
   Layer.provideMerge(
-    Layer.mergeAll(noKeys, Deletion.accounts, MemoryBucket.layer, CryptoSuite.layer),
+    Layer.mergeAll(noKeys, Deletion.accounts, MemoryBucket.layer, quota, CryptoSuite.layer),
   ),
   Layer.provideMerge(DatabaseTesting.serving),
   Layer.provideMerge(SchoolTesting.database),
@@ -262,7 +268,10 @@ describe.skipIf(Postgres18.socket === null)("BlobJob on PostgreSQL 18", () => {
         `;
 
         expect((yield* owners).map(({ account }) => account)).toEqual(["nour", "nour"]);
-        yield* Deletion.run("nour").pipe(Effect.provide(Deletion.ended), ImportTesting.at(start));
+        yield* Deletion.run("nour", { listed: true }).pipe(
+          Effect.provide(Deletion.ended),
+          ImportTesting.at(start),
+        );
         expect((yield* owners).map(({ account }) => account)).toEqual([null, null]);
         expect(yield* goneAfter(hash, 0)).toBeLessThan(promised);
       }),

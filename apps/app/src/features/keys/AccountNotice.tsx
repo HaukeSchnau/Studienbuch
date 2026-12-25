@@ -6,31 +6,21 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
-import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
 import { Links } from "../../ui/Links.ts";
+import { Walk } from "../../ui/Walk.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
 import { Kept } from "../device-status/Kept.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
+import { help } from "./KeyStop.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
-
-const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
+import { useOpensLater } from "./useOpensLater.ts";
 
 const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
-
-/** Why the notebook hasn't opened here yet, while nobody knows whether it is locked. */
-const unopenedSentence: Record<ServerCall.Why | "not-stored", string> = {
-  offline: "Dein Notizbuch ist hier noch nicht offen. Dafür brauchst du einmal Internet.",
-  busy: "Unser Server hat gerade sehr viel zu tun, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
-  "server-error":
-    "Beim Server ist gerade etwas schiefgelaufen, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
-  "not-stored":
-    "Dieses Gerät konnte den Schlüssel zu deinem Notizbuch gerade nicht speichern oder lesen.",
-};
 
 /**
  * Wraps the signed-in tabs, starts the account's engine and notebook key, and says above them what
@@ -75,13 +65,9 @@ function Notice({
 
   const status = useAtomValue(KeysState.status(accountId));
   const refused = useAtomValue(KeysState.signInProblem);
-  const unopened = NotebookKeys.unopened(status);
-  const retry = KeysState.useRetryStatus(accountId);
-  const slow = Option.contains(AsyncResult.value(useAtomValue(KeysState.slow(accountId))), true);
-
-  // The first try says so once it takes a while, and one the student asked for at once.
-  const opening =
-    status.waiting && (Option.isNone(AsyncResult.value(status)) ? slow : Option.isSome(unopened));
+  const later = useOpensLater(accountId);
+  // On the way in the scene says it (`OpeningNotebook`).
+  const underway = Walk.useUnderway();
 
   const notHere = Option.exists(AsyncResult.value(status), (now) => now._tag === "NotHere");
 
@@ -113,16 +99,13 @@ function Notice({
 
   if (notHere) return <OwnDeviceScreen />;
 
-  const opensLater = opening
-    ? { text: "Dein Notizbuch wird geöffnet. Das dauert gerade etwas länger.", quiet: true }
-    : Option.getOrUndefined(
-        Option.map(unopened, (why) => ({
-          text: unopenedSentence[why],
-          // Back online it tries again by itself (`KeysState.status`), but one lost request on a
-          // connection that lasts needs the student.
-          action: <Link label="Noch einmal versuchen" onPress={retry} />,
-        })),
-      );
+  const opensLater = Option.getOrUndefined(
+    Option.map(later, ({ text, opening, retry }) =>
+      opening
+        ? { text, quiet: true }
+        : { text, action: <Link label="Noch einmal versuchen" onPress={retry} /> },
+    ),
+  );
 
   const notice =
     inactive !== undefined
@@ -139,7 +122,9 @@ function Notice({
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : opensLater !== undefined && !cardStep
-          ? opensLater
+          ? underway
+            ? undefined
+            : opensLater
           : NotebookKeys.locked(status) && !cardStep
             ? {
                 text: NotebookKeys.lockedSentence(status, refused),
@@ -160,12 +145,12 @@ function Notice({
               : entryWaits
                 ? {
                     text: Kept.onTheOtherDevice(restoredTo, kept),
-                    action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                    action: <Link label="Hilfe holen" {...Links.press(help)} />,
                   }
                 : stands === "mismatch" || held === "old-epoch"
                   ? {
                       text: Kept.notTheAccounts(kept),
-                      action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                      action: <Link label="Hilfe holen" {...Links.press(help)} />,
                     }
                   : held === "keys-behind"
                     ? {

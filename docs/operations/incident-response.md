@@ -219,16 +219,10 @@ The operator can't repair such a notebook: no console command makes or replaces 
 removing the lost device doesn't bring its key back. What is left is a new account, with the entries
 typed in from the PDF.
 
-**Deletions after a restore** (until the server repeats them itself): a restore also takes back what was
-deleted after the backup. Before reopening ([restore.md](restore.md), step 9), in this order:
-
-1. Delete the schools again that ended since the backup, with their original days ([A restore within 35
-   days](school-exit.md)). It comes first, because step 2 dates an account's photos to today.
-2. If the database from before the restore still exists, list the accounts whose `auth_user.id` is
-   still missing there, and delete each again: `accounts delete` for every school `accounts show` names,
-   with the incident's id as `--instruction`, which it records.
-3. Tell the legal thread which days are lost, when the backup is more than 7 days old or step 2 wasn't
-   possible.
+**Deletions after a restore:** `prepare` repeats every deleted account, email address and ended school by
+itself before the server opens ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). When it can't be sure of them all, the
+server stays closed, and [restore.md](restore.md#when-deletions-werent-repeated) says what to do. An address stays when nothing else signs in, or when the Notfallkarte signs in nowhere, and the log counts it as `addressesKept`. Tell the legal thread which days
+are lost when the backup is more than 7 days old, or when deletions couldn't be repeated.
 
 Devices send what they changed in the last 7 days again, removals with their original date. An older
 one, or one from a phone that never comes back, is lost: the entry or photo is back until the student
@@ -236,8 +230,8 @@ removes it again.
 
 **Photos** need no step of their own ([ADR 0058](../adr/0058-photos-sync-as-encrypted-blobs.md)). The
 bucket isn't restored, the server keeps a removed photo's file for 32 days, longer than any backup lives,
-and the daily cleanup collects files the restored database doesn't know. A school deleted again with its
-original day keeps its photos' time. An account deleted again starts its photos' 32 days over.
+and the daily cleanup collects files the restored database doesn't know. A repeated deletion keeps its
+photos' time. An account deleted again by hand starts its photos' 32 days over.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
@@ -417,8 +411,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     which the school's instruction names. The record outlives the school's exit, and the
     Löschbestätigung names it. The hourly `retention` job deletes it on 1 January of the seventh
     year after the deletion, by Germany's calendar.
-  - A restore to a backup from before the deletion brings the account back. After a restore, run
-    the deletions again from the instructions filed within the backups' 35 days.
+  - After a restore to a backup from before the deletion, `prepare` repeats it. The record of the
+    instruction is gone then, and the filed instruction is the proof.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps two jobs for 90 days: it still tells a device whose
@@ -458,10 +452,11 @@ Each lever writes to production and needs the Geschäftsführer's go.
 ## An Art. 17 request through the school
 
 A student who can sign in deletes their account under Profil, "Konto löschen". For 24 hours after
-"Passwort vergessen?" only a passkey does, not the new password (ADR 0056). A student who can't, for
-example because the account is locked, asks their school. The school is the controller: it checks
-who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer within a month
-(Art. 12(3), Art. 28(3)(e)). Urbs never checks identity itself and deletes only on the instruction.
+"Passwort vergessen?" only a passkey or a Notfallkarte that signs in does, not the new password (ADR
+0056). A student who can't, for example because the account is locked, asks their school. The school
+is the controller: it checks who asks, in person (Art. 12(6)), and instructs Urbs, which helps it
+answer within a month (Art. 12(3), Art. 28(3)(e)). Urbs never checks identity itself and deletes
+only on the instruction.
 
 1. The instruction comes in Textform from the school's contact in its AVV's Anlage 3. It names the
    account by the id that the student's device shows under Profil, Diagnose ("Konto-ID"), which

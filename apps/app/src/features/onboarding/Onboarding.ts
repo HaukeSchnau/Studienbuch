@@ -11,6 +11,7 @@ import {
   type School,
   type SchoolClass,
   Subject,
+  type Teacher,
   Term,
 } from "@stu/core";
 import type { Tx } from "@stu/sync";
@@ -54,6 +55,7 @@ export interface SchoolRows {
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
   readonly courses: ReadonlyMap<string, Course.Row>;
   readonly subjects: ReadonlyMap<string, Subject.Row>;
+  readonly teachers: ReadonlyMap<string, Teacher.Row>;
   /** One per term at most. */
   readonly enrollments: ReadonlyArray<Enrollment.Row>;
   /** The notebook's history (`CourseHistory`), which {@link past} starts from. */
@@ -127,6 +129,7 @@ const choicesIn = (
   offerings: school.offerings.filter((each) => each.termId === term.id),
   courses: school.courses,
   subjects: school.subjects,
+  teachers: school.teachers,
   settings: school.settings,
   examSubjects,
   enrollment,
@@ -289,6 +292,30 @@ export const next = (reading: Reading): Step => {
 export const asksForCard = (snapshot: Snapshot, passed: boolean) =>
   snapshot.profile.displayName === undefined && !passed;
 
+/** The answers of the course step, which hold for one Jahrgang. */
+export interface LevelAnswers {
+  readonly classId: string | null;
+  readonly chosen: ReadonlyArray<string> | null;
+}
+
+/**
+ * The dial turned `from` a Jahrgang, answered with `now`, `to` another, which it may only pass on its
+ * way: `given` keeps each one's answers, so turned back to it they are there again.
+ */
+export const turned = (
+  given: ReadonlyMap<number, LevelAnswers>,
+  from: Option.Option<number>,
+  now: LevelAnswers,
+  to: number,
+) => {
+  const all = Option.match(from, {
+    onNone: () => given,
+    onSome: (level) => new Map([...given, [level, now] as const]),
+  });
+
+  return { given: all, answers: all.get(to) ?? { classId: null, chosen: null } };
+};
+
 export interface TermChoices {
   readonly id: Term.Id;
   /** Such as "1. Halbjahr 2025/26". */
@@ -297,6 +324,7 @@ export interface TermChoices {
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
   readonly courses: ReadonlyMap<string, Course.Row>;
   readonly subjects: ReadonlyMap<string, Subject.Row>;
+  readonly teachers: ReadonlyMap<string, Teacher.Row>;
   readonly settings: GradeRules.Settings;
   /** The Prüfungsfach of each marked subject, which {@link electiveGroups} keeps chosen. */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
@@ -368,31 +396,75 @@ export const missing = (term: TermChoices, enrollment: Enrollment.Row): Readonly
 export const classAnswered = (term: TermChoices, chooser: CourseOffering.Chooser) =>
   Enrollment.classFits(classesOf(term, chooser.gradeLevel), chooser.classId);
 
-/** One course the student may choose or leave, shown as a subject tile. */
+/** One course the student may choose or leave. */
 export interface Elective {
   readonly courseId: Course.Id;
   readonly course: string;
   readonly subject: Option.Option<Subject.Row>;
+  /** Who teaches it regularly, by the name students know. Empty while no lesson says so. */
+  readonly teachers: ReadonlyArray<string>;
   /** The Prüfungsfach the course stands for, in a term where they count (`ExamSubjects.fixed`). */
   readonly examSubject: Option.Option<GradeRules.ExamSubject>;
 }
 
-/** An elective group of `Enrollment.groups`, its courses as tiles by subject. */
+/** An elective group of `Enrollment.groups`. */
 export interface ElectiveGroup {
   readonly key: string;
   readonly required: boolean;
   readonly electives: ReadonlyArray<Elective>;
 }
 
-/** The tile's title: the subject, or the course where the school named none. */
+/** The elective's title: its subject without a number, or the course where the school named none. */
 export const label = (elective: Elective) =>
-  Option.match(elective.subject, { onNone: () => elective.course, onSome: (s) => s.name });
+  Option.match(elective.subject, {
+    onNone: () => elective.course,
+    onSome: (subject) => Subject.sharedName([subject]),
+  });
 
-const byLabel = (a: Elective, b: Elective) => label(a).localeCompare(label(b), "de");
+/** Electives of one subject, under the one name the subject shows with. */
+export interface BySubject<E extends Elective> {
+  readonly key: string;
+  readonly name: string;
+  readonly courses: ReadonlyArray<E>;
+}
 
-/** A group's name as one choice, such as "Kunst oder Musik". */
+/**
+ * The electives by subject, in the order of their names. The school's subjects count by their letters
+ * (`Subject.letters`), so MA1 and MA23 are one. Two with one name, as Sport and Sporttheorie have at
+ * IGS Lilienthal, show their letters too. A course without a subject stands alone, because nothing says
+ * which others it belongs with.
+ */
+export const bySubject = <E extends Elective>(
+  electives: ReadonlyArray<E>,
+): ReadonlyArray<BySubject<E>> => {
+  const lettersOf = ({ subject }: Elective) =>
+    Option.getOrUndefined(Option.map(subject, Subject.letters));
+
+  const subjects = Object.values(
+    Arr.groupBy(electives, (each) => lettersOf(each) ?? `course ${each.courseId}`),
+  ).map((courses) => ({
+    letters: lettersOf(courses[0]),
+    name:
+      Subject.sharedName(courses.flatMap(({ subject }) => Option.toArray(subject))) ||
+      courses[0].course,
+    courses: [...courses].sort((a, b) => a.course.localeCompare(b.course, "de", { numeric: true })),
+  }));
+
+  return subjects
+    .map(({ letters, name, courses }) => ({
+      key: letters ?? `course ${courses[0]?.courseId ?? ""}`,
+      name:
+        letters !== undefined && subjects.filter((each) => each.name === name).length > 1
+          ? `${name} (${letters.toUpperCase()})`
+          : name,
+      courses,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de") || a.key.localeCompare(b.key, "de"));
+};
+
+/** A group's name as one choice between its subjects, such as "Kunst oder Musik". */
 export const groupLabel = (group: Pick<ElectiveGroup, "electives">) => {
-  const labels = group.electives.map(label);
+  const labels = bySubject(group.electives).map(({ name }) => name);
   const last = labels.pop() ?? "";
 
   return labels.length === 0 ? last : `${labels.join(", ")} oder ${last}`;
@@ -407,6 +479,10 @@ export const electiveGroups = (
   chooser: CourseOffering.Chooser,
 ): ReadonlyArray<ElectiveGroup> => {
   const groups = Enrollment.groups(term.offerings, chooser);
+
+  const teacherIds = new Map(
+    term.offerings.map((offering) => [offering.courseId, offering.teacherIds ?? []]),
+  );
 
   const fixed = ExamSubjects.fixed(
     term.examSubjects,
@@ -429,17 +505,38 @@ export const electiveGroups = (
             courseId,
             course: course?.name ?? courseId,
             subject: Option.fromNullishOr(term.subjects.get(course?.subjectId ?? "")),
+            teachers: (teacherIds.get(courseId) ?? [])
+              .flatMap((id) => {
+                const teacher = term.teachers.get(id);
+
+                return teacher === undefined ? [] : [teacher.displayName ?? teacher.shortName];
+              })
+              .sort((a, b) => a.localeCompare(b, "de")),
             examSubject: Option.fromNullishOr(fixed.get(courseId)),
           };
         })
-        .sort(byLabel),
+        .sort((a, b) => label(a).localeCompare(label(b), "de")),
     }))
     .sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), "de"));
 };
 
+/** The whole plan's subjects, each once: those of the electives first, then the required courses'. */
+export const planSubjects = (
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+  chosen: ReadonlySet<Course.Id>,
+) => {
+  const courses = Enrollment.courses(term.offerings, chooser, chosen);
+  const electives = courses.filter((id) => chosen.has(id));
+
+  return Arr.dedupe(
+    [...electives, ...courses].flatMap((id) => term.courses.get(id)?.subjectId ?? []),
+  ).flatMap((id) => term.subjects.get(id) ?? []);
+};
+
 /**
- * The chosen course of a Prüfungsfach in the group, if any. It stays chosen, and no other course
- * of the group replaces it: the student changes a Prüfungsfach on Noten, not here.
+ * The chosen course of a Prüfungsfach in the group, if any. No other subject of the group replaces it:
+ * the student changes a Prüfungsfach on Noten, not here (`SubjectChoice`).
  */
 export const kept = (chosen: ReadonlySet<string>, group: ElectiveGroup): Option.Option<Elective> =>
   Arr.findFirst(
@@ -480,37 +577,27 @@ export const leftOut = (
     ).values(),
   );
 
-  const free = electiveGroups(term, chooser).filter((group) => Option.isNone(kept(chosen, group)));
+  const groups = electiveGroups(term, chooser);
+  const free = groups.filter((group) => Option.isNone(kept(chosen, group)));
+
+  // Under the name its sticker shows, where it has one.
+  const shown = new Map(
+    bySubject(groups.flatMap((group) => group.electives)).map(({ key, name }) => [key, name]),
+  );
 
   return [...term.examSubjects]
     .filter(([, examSubject]) => !held.has(examSubject))
     .sort(([, a], [, b]) => a - b)
     .map(([subjectId, examSubject]) => ({
       examSubject,
-      subject: term.subjects.get(subjectId)?.name ?? "Ein Fach",
+      subject: Option.match(Option.fromNullishOr(term.subjects.get(subjectId)), {
+        onNone: () => "Ein Fach",
+        onSome: (subject) => shown.get(Subject.letters(subject)) ?? Subject.sharedName([subject]),
+      }),
       addable: free.some((group) =>
         group.electives.some((each) => Option.contains(each.examSubject, examSubject)),
       ),
     }));
-};
-
-/**
- * Presses one elective's tile: it leaves the others of its group, because a group allows one
- * (`Enrollment.TwoInOneGroup`). Pressed again it stays in a required group and leaves otherwise.
- * A group whose chosen course is a Prüfungsfach ({@link kept}) stays as it is.
- */
-export const choose = (
-  chosen: ReadonlySet<Course.Id>,
-  group: ElectiveGroup,
-  elective: Elective,
-): ReadonlySet<Course.Id> => {
-  if (Option.isSome(kept(chosen, group))) return chosen;
-
-  const others = [...chosen].filter((id) => !group.electives.some((each) => each.courseId === id));
-
-  if (!chosen.has(elective.courseId)) return new Set([...others, elective.courseId]);
-
-  return group.required ? chosen : new Set(others);
 };
 
 /**

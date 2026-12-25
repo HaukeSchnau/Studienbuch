@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
+import { DeletionStore } from "../restore/DeletionStore.ts";
 import { Access } from "../school/Access.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { Schools } from "../school/Schools.ts";
@@ -80,6 +81,15 @@ const queued = <
   );
 
 const instruction = (account: string) => ({ reference: `IGS ${account}`, by: "hauke" });
+
+/** What is noted to be repeated for the account after a restore (`DeletionList`). */
+const listedFor = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly entry: unknown }>`
+      select entry from listed_deletion where entry ->> 'account' = ${account} order by at
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ entry }) => entry)));
 
 /** The spaces at the school: its own, its courses and its notebooks. */
 const spacesAt = (school: School.Id) =>
@@ -236,6 +246,7 @@ describe.skipIf(Postgres18.socket === null)("InstructedDeletion on PostgreSQL 18
               select instruction, school_id as school, by from instructed_deletion
               where instruction = 'IGS nele'
             `,
+            listed: yield* listedFor("nele"),
           }).toEqual({
             deleted: { deleted: false, sessions: 0 },
             stillSignedIn: Option.none(),
@@ -253,6 +264,7 @@ describe.skipIf(Postgres18.socket === null)("InstructedDeletion on PostgreSQL 18
             },
             removed: there,
             recorded: [{ instruction: "IGS nele", school: amSee, by: "hauke" }],
+            listed: [DeletionStore.Part.make({ account: "nele", school: amSee })],
           });
 
           expect(kept).toHaveLength(3);
@@ -280,12 +292,14 @@ describe.skipIf(Postgres18.socket === null)("InstructedDeletion on PostgreSQL 18
               select instruction, school_id as school from instructed_deletion
               where instruction in ('IGS olaf', 'IGS pit')
             `,
+            listed: [...(yield* listedFor("olaf")), ...(yield* listedFor("pit"))],
           }).toEqual({
             olaf: { deleted: true, sessions: 2 },
             pit: "Deletion.NotAtSchool",
             accounts: [{ id: "pit" }],
             pitAtWald: { access: 1, members: 3 },
             recorded: [{ instruction: "IGS olaf", school: amSee }],
+            listed: [DeletionStore.Account.make({ account: "olaf", schoolEnded: false })],
           });
         }),
     );
@@ -319,7 +333,12 @@ describe.skipIf(Postgres18.socket === null)("InstructedDeletion on PostgreSQL 18
           const app = (account: string, schools: typeof one, consoleFirst: boolean) =>
             Effect.gen(function* () {
               yield* twoDevices(account, schools);
-              const fromApp = Effect.as(Deletion.run(account), "deleted by the app");
+
+              const fromApp = Effect.as(
+                Deletion.run(account, { listed: true }),
+                "deleted by the app",
+              );
+
               const deleting = InstructedDeletion.run(account, amSee, instruction(account));
 
               return consoleFirst

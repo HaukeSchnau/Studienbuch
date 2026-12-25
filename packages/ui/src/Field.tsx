@@ -37,6 +37,8 @@ export interface FieldProps extends Omit<TextInputProps, "style"> {
    * sits above it in ink.
    */
   readonly pill?: boolean;
+  /** A line to write on, for a form on a `Paper`. The label sits above it. */
+  readonly line?: boolean;
   /** Type for one kind of value, such as the access code's spaced capitals. */
   readonly inputStyle?: StyleProp<TextStyle>;
   /** A mark at the field's right end, such as the tick of a complete access code. */
@@ -55,6 +57,7 @@ export function Field({
   counter,
   invalid = false,
   pill = false,
+  line = false,
   inputStyle,
   trailing,
   ref,
@@ -81,8 +84,8 @@ export function Field({
     <View style={[styles.field, pill ? styles.pillField : null]}>
       <Text
         variant="subhead"
-        weight={pill ? "medium" : "semibold"}
-        style={pill ? [styles.pillLabel, { color: color.ink }] : { color: color.inkSoft }}
+        weight={pill || line ? "medium" : "semibold"}
+        style={pill || line ? [styles.pillLabel, { color: color.ink }] : { color: color.inkSoft }}
       >
         {label}
       </Text>
@@ -117,18 +120,27 @@ export function Field({
                   focus.focused ? styles.pillFocused : null,
                   trailing === undefined ? null : styles.pillTrailing,
                 ]
-              : [
-                  invalid && focus.focused
-                    ? styles.invalidFocused
-                    : invalid || focus.focused
-                      ? styles.emphasised
-                      : null,
-                  {
-                    backgroundColor: readOnly ? "transparent" : color.canvas,
-                    borderColor: edge,
-                    color: readOnly ? color.inkSoft : color.ink,
-                  },
-                ],
+              : line
+                ? [
+                    styles.line,
+                    {
+                      borderColor: invalid ? color.danger : color.ink,
+                      color: color.ink,
+                      boxShadow: focus.focused ? `0 0 0 3px ${ring}` : "none",
+                    },
+                  ]
+                : [
+                    invalid && focus.focused
+                      ? styles.invalidFocused
+                      : invalid || focus.focused
+                        ? styles.emphasised
+                        : null,
+                    {
+                      backgroundColor: readOnly ? "transparent" : color.canvas,
+                      borderColor: edge,
+                      color: readOnly ? color.inkSoft : color.ink,
+                    },
+                  ],
             focus.focused ? focusOutline : null,
             inputStyle,
           ]}
@@ -230,6 +242,18 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.pill,
     paddingHorizontal: Tokens.space.lg,
     fontSize: 16,
+  },
+  // The drawing's form on paper: a thick rule under 21 points of heavy type.
+  line: {
+    minHeight: Tokens.layout.minTarget,
+    borderWidth: 0,
+    borderBottomWidth: 3,
+    // Safari draws rounded corners as a hairline round the whole field once the paper is tilted.
+    borderRadius: 0,
+    paddingHorizontal: Tokens.space.xs,
+    paddingVertical: Tokens.space.sm,
+    fontSize: 21,
+    fontWeight: "800",
   },
   // Room for the trailing mark.
   pillTrailing: { paddingRight: Tokens.layout.minTarget },

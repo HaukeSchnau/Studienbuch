@@ -3,6 +3,7 @@ import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -81,9 +82,9 @@ export function ReconnectPasskeys({
       ) : null}
       {unlinked.length === 0 ? null : (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
-          <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
+          <Heading variant="title2" style={{ color: color.warning }} accessibilityRole="header">
             Passkey neu verbinden
-          </Text>
+          </Heading>
           <Text variant="subhead" style={{ color: color.warning }}>
             {`${whose} meldet dich weiter an. Dein Notizbuch öffnet er wieder, sobald du ihn hier einmal benutzt.`}
           </Text>

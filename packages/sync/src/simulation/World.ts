@@ -802,6 +802,7 @@ export const make = Effect.gen(function* () {
           accountKeys,
           accounts,
           MemoryBucket.layer,
+          Fixture.blobQuota,
           NobleCrypto.layer("server"),
           Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),

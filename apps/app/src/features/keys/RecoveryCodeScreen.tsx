@@ -1,20 +1,21 @@
 import { useAtom } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { Keyboard } from "react-native";
 
-import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
+import { SkyWay } from "../account/AccountForm.tsx";
 import { useForgetAnswer } from "../account/CodeField.tsx";
-import { CardCodeField } from "./CardCodeField.tsx";
-import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";
+import { KeyProblemBox, keyReasonOf } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { FetchFromPasswordManager } from "./PasswordManagerButtons.tsx";
+import { TypedCard } from "./RecoveryCard.tsx";
 
 /** "Notfallkarte": the code typed in, which opens the notebook on this device. */
 export function RecoveryCodeScreen() {
@@ -61,29 +62,36 @@ function EnterCode({ accountId }: { readonly accountId: string }) {
   };
 
   return (
-    <HeroScreen
-      title="Notfallkarte"
-      subtitle="Tipp den Code von deiner Karte ein."
-      back="/notizbuch-entsperren"
+    <Scene
+      inMain
+      step="locked"
+      title="Tipp den Code ein"
+      lead="Er steht auf deiner Notfallkarte."
+      problem={<KeyProblemBox reason={reason} />}
+      action={
+        <Button
+          large
+          block
+          label="Öffnen"
+          busy={opened.waiting}
+          disabled={code.trim() === ""}
+          onPress={() => void submit()}
+        />
+      }
     >
-      <Card padded>
-        <CardCodeField
-          hint="Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal."
+      {/* The scene brings its own way back. */}
+      <Stack.Screen options={{ headerShown: false }} />
+      <SceneBody>
+        <TypedCard
           value={code}
           onChangeText={setCode}
           onSubmitEditing={() => void submit()}
           readOnly={opened.waiting}
           invalid={Option.isSome(reason)}
         />
-        <KeyProblem reason={reason} />
-        <Button
-          label="Öffnen"
-          block
-          busy={opened.waiting}
-          disabled={code.trim() === ""}
-          onPress={() => void submit()}
-        />
-      </Card>
-    </HeroScreen>
+        <FetchFromPasswordManager onCard={setCode} disabled={opened.waiting} />
+        <SkyWay label="Zurück" href="/notizbuch-entsperren" back />
+      </SceneBody>
+    </Scene>
   );
 }

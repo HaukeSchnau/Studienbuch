@@ -1,28 +1,27 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect, useRouter } from "expo-router";
-import { Keyboard, StyleSheet } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 
 import { publicComputer } from "../../infra/device/public-computer.ts";
+import { KeyRing } from "../../ui/KeyRing.tsx";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { Account } from "./Account.ts";
 import {
-  Done,
-  Form,
-  OtherWay,
-  PasskeyLead,
   ProblemText,
   reasonOf,
   reasonOfExit,
-  Strong,
+  Sheet,
+  SkyLink,
+  SkyStrong,
+  SkyWay,
   useCredentials,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
@@ -128,82 +127,92 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   };
 
   return (
-    <>
-      <Done title="Schau in dein Postfach">
-        {/* A known address gets no mail, and the server's answer doesn't say so. */}
-        Der Code gilt {Accounts.codeMinutes} Minuten. Kommt keiner an <Strong>{email}</Strong>? Dann
-        gibt es zu dieser Adresse vielleicht schon ein Konto. Melde dich damit an.
-      </Done>
-      <Form>
-        <CodeField value={code.value} onChangeText={code.set} />
-        {asksPassword ? (
-          <Field
-            pill
-            label="Passwort"
-            hint={Account.sentence["password-needed"]}
-            invalid={Option.contains(reasonOf(result), "password-mismatch")}
-            value={password}
-            onChangeText={(text) => {
-              setPassword(text);
-              forgetAnswers();
-            }}
-            autoComplete="current-password"
-            textContentType="password"
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="go"
-            onSubmitEditing={() => void (offering ? signIn() : submit())}
-          />
-        ) : null}
-        <ProblemText reason={reason} />
-        {offering ? (
+    <Scene
+      step="account"
+      title="Schau in dein Postfach"
+      lead={
+        <>
+          {/* A known address gets no mail, and the server's answer doesn't say so. */}
+          Der Code gilt {Accounts.codeMinutes} Minuten. Kommt keiner an{" "}
+          <SkyStrong>{email}</SkyStrong>? Dann gibt es zu dieser Adresse vielleicht schon ein Konto.
+          Melde dich damit an.
+        </>
+      }
+      problem={<ProblemText reason={reason} />}
+      action={
+        offering ? (
           <Button
-            kind="action"
-            label="Mit Passwort anmelden"
+            large
             block
+            label="Mit Passwort anmelden"
             busy={checked.waiting}
             onPress={() => void signIn()}
           />
         ) : (
           <Button
-            kind="action"
-            label="Bestätigen"
+            large
             block
+            label="Bestätigen"
             disabled={!complete}
             busy={result.waiting}
             onPress={() => void submit()}
           />
-        )}
-        {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
-        <ResendCode
-          result={resent}
-          send={() => sendCode(email).then(Exit.isSuccess)}
-          onSent={() => {
-            code.clear();
-            forgetAnswers();
+        )
+      }
+    >
+      <SceneBody>
+        <Sheet>
+          <CodeField value={code.value} onChangeText={code.set} />
+          {asksPassword ? (
+            <Field
+              line
+              label="Passwort"
+              hint={Account.sentence["password-needed"]}
+              invalid={Option.contains(reasonOf(result), "password-mismatch")}
+              value={password}
+              onChangeText={(text) => {
+                setPassword(text);
+                forgetAnswers();
+              }}
+              autoComplete="current-password"
+              textContentType="password"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="go"
+              onSubmitEditing={() => void (offering ? signIn() : submit())}
+            />
+          ) : null}
+          {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
+          <ResendCode
+            result={resent}
+            send={() => sendCode(email).then(Exit.isSuccess)}
+            onSent={() => {
+              code.clear();
+              forgetAnswers();
+            }}
+            hidden={offering}
+          />
+          <Button
+            kind="secondary"
+            label="Andere E-Mail-Adresse verwenden"
+            block
+            onPress={otherAddress}
+          />
+        </Sheet>
+        <SkyWay
+          label="Abbrechen"
+          href="/aktivieren"
+          back
+          onPress={() => {
+            keepReservation(Option.none());
+            keepEmail(Option.none());
+            keepCode(Option.none());
+            cancel();
           }}
-          hidden={offering}
         />
-        <Button
-          kind="secondary"
-          label="Andere E-Mail-Adresse verwenden"
-          block
-          onPress={otherAddress}
-        />
-      </Form>
-      <OtherWay
-        label="Abbrechen"
-        href="/aktivieren"
-        back
-        onPress={() => {
-          keepReservation(Option.none());
-          keepEmail(Option.none());
-          keepCode(Option.none());
-          cancel();
-        }}
-      />
-    </>
+      </SceneBody>
+    </Scene>
   );
 }
 
@@ -219,7 +228,6 @@ export function PasskeyOfferScreen() {
 }
 
 function PasskeyOffer({ email }: { readonly email: string }) {
-  const { color } = Theme.useTheme();
   const [result, finish] = useAtom(AccountState.finish, { mode: "promiseExit" });
   const offDevice = useAtomValue(publicComputer);
   const attempting = AccountState.useAttempting();
@@ -227,42 +235,49 @@ function PasskeyOffer({ email }: { readonly email: string }) {
   AccountState.useLaterOnLeave(email);
 
   return (
-    <>
-      <AuthHeading>Geschafft!</AuthHeading>
-      <Form>
-        <PasskeyLead>
-          {offDevice
-            ? "Mit einem Passkey auf deinem Handy oder einem Sicherheitsschlüssel meldest du dich künftig ohne Passwort an. Dieser Computer speichert ihn nicht."
-            : "Mit einem Passkey meldest du dich künftig mit Face ID, deinem Fingerabdruck oder der Geräte-PIN an. Ein Passwort brauchst du dann nicht mehr."}
-        </PasskeyLead>
-        <ProblemText reason={reasonOf(result)} />
+    <Scene
+      step="account"
+      title="Geschafft!"
+      problem={<ProblemText reason={reasonOf(result)} />}
+      action={
         <Button
-          kind="action"
-          label="Passkey anlegen"
+          large
           block
+          label="Passkey anlegen"
           busy={result.waiting}
           disabled={attempting}
           onPress={() => void finish({ email, withPasskey: true })}
         />
-        <Button
-          kind="secondary"
-          label="Später"
-          block
-          disabled={attempting}
-          onPress={() => void finish({ email, withPasskey: false })}
-        />
-        {/* A public computer starts no notebook key, so there is nothing to secure there yet. */}
-        {offDevice ? null : (
-          <Text variant="subhead" style={[styles.later, { color: color.inkSoft }]}>
-            Ohne Passkey hängt dein Notizbuch an diesem Gerät. Im nächsten Schritt sicherst du es
-            mit einer Notfallkarte.
+      }
+    >
+      <SceneBody>
+        <KeyRing />
+        <Sheet>
+          <Text>
+            {offDevice
+              ? "Mit einem Passkey auf deinem Handy oder einem Sicherheitsschlüssel meldest du dich künftig ohne Passwort an. Dieser Computer speichert ihn nicht."
+              : "Mit einem Passkey meldest du dich künftig mit Face ID, deinem Fingerabdruck oder der Geräte-PIN an. Dein Passwort brauchst du dann nur noch auf Geräten ohne diesen Passkey."}
           </Text>
-        )}
-      </Form>
-    </>
+          {/* A public computer starts no notebook key, so there is nothing to secure there yet. */}
+          {offDevice ? null : (
+            <Text variant="subhead">
+              Im nächsten Schritt bekommst du eine Notfallkarte. Sie öffnet dein Notizbuch auch,
+              wenn dieses Gerät weg ist.
+            </Text>
+          )}
+        </Sheet>
+        <View style={styles.later}>
+          <SkyLink
+            label="Später"
+            disabled={attempting}
+            onPress={() => void finish({ email, withPasskey: false })}
+          />
+        </View>
+      </SceneBody>
+    </Scene>
   );
 }
 
 const styles = StyleSheet.create({
-  later: { textAlign: "center" },
+  later: { alignItems: "center" },
 });

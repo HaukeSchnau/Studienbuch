@@ -20,11 +20,11 @@ declare module "react-native" {
 export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   readonly label: string;
   /**
-   * "action" in the link blue leads somewhere; "danger" in red removes something, as "Konto löschen";
-   * "accent" in green does something on a page's canvas, as Profil's "Abmelden"; "noteInk" stands on
-   * a `Note`, such as "Verwerfen".
+   * "action" in link blue leads somewhere, "danger" in red removes something, "accent" in green acts
+   * on a page's canvas. "noteInk" is for a `Note`. "sky", white and underlined, is for the green, where
+   * only 19 points bold is readable, and "paper" for a sheet, whose shade in the dark weakens the blue.
    */
-  readonly tone?: "action" | "danger" | "accent" | "noteInk";
+  readonly tone?: "action" | "danger" | "accent" | "noteInk" | "sky" | "paper";
   /** A glyph before the label. */
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */
@@ -52,7 +52,8 @@ export function Link({
 }: LinkProps) {
   const { color } = Theme.useTheme();
   const ref = useFocusPastDisabled(busy || disabled === true, beside);
-  const foreground = color[tone];
+
+  const foreground = tone === "sky" ? "#FFFFFF" : tone === "paper" ? color.paperSoft : color[tone];
 
   return (
     <Press
@@ -72,7 +73,14 @@ export function Link({
       {icon === undefined ? null : (
         <Icon name={icon} color={foreground} size={Tokens.type[variant].size + 3} />
       )}
-      <Text variant={variant} weight="bold" style={{ color: foreground }}>
+      <Text
+        variant={tone === "sky" ? "sky" : variant}
+        weight={tone === "sky" ? undefined : "bold"}
+        style={[
+          tone === "sky" || tone === "paper" ? styles.underlined : null,
+          { color: foreground },
+        ]}
+      >
         {label}
       </Text>
     </Press>
@@ -87,6 +95,8 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     cursor: "pointer",
   },
+  // Centred for a label that wraps, as with large text.
+  underlined: { flexShrink: 1, textAlign: "center", textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
   disabled: { cursor: "auto" },
 });

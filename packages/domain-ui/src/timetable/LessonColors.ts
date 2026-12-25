@@ -46,3 +46,7 @@ export const useColors = (): ((cell: WeekItem.Cell, today: boolean) => Colors) =
     };
   };
 };
+
+/** How strongly a lesson's sticker shows in the week. Letters are quiet by their colour alone. */
+export const quiet = ({ mark, off, phase }: WeekItem.Cell) =>
+  mark.art === undefined ? 1 : off !== undefined ? 0.55 : phase === "past" ? 0.6 : 1;

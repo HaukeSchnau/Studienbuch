@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { Cover } from "../../infra/device/Cover.ts";
+import { ShownSecret } from "../../infra/device/ShownSecret.ts";
 import { DeviceOwner } from "../../infra/device-owner/DeviceOwner.ts";
 import { layer as deviceOwner } from "../../infra/device-owner/platform.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
@@ -154,15 +155,18 @@ const isOn = Atom.make((get): Option.Option<boolean> => {
   );
 });
 
+/** Whether the app switcher's picture has to show nothing, `None` while that is unknown. */
+export const covered = Atom.make((get) => AppLock.covered(get(isOn), get(ShownSecret.shown)));
+
 /** What the root layout shows (`AppLock.view`). */
 export const view = Atom.make((get) => AppLock.view(get(isOn), get(lock)));
 
 /**
- * Keeps the native cover of the app switcher's picture (`Cover.protect`) in step with the lock.
- * The root layout mounts it for the whole run.
+ * Keeps the native cover of the app switcher's picture (`Cover.protect`) in step with the lock and with
+ * a secret on screen (`AppLock.covered`). The root layout mounts it for the whole run.
  */
 export const cover = device.atom((get) =>
-  get.stream(isOn).pipe(
+  get.stream(covered).pipe(
     Stream.filter(Option.isSome),
     Stream.map((known) => known.value),
     Stream.changes,

@@ -23,6 +23,8 @@ export interface ButtonProps {
   readonly busy?: boolean;
   /** Greyed out and not pressable, as "Speichern" until a form is valid. */
   readonly disabled?: boolean;
+  /** What a screen reader says after the label, such as what a disabled button waits for. */
+  readonly note?: string | undefined;
   /** As wide as its container. */
   readonly block?: boolean;
   /** A shorter pill, for an action inside a card or panel. Its touch target stays 48 points. */
@@ -39,6 +41,7 @@ export function Button({
   icon,
   busy = false,
   disabled = false,
+  note,
   block = false,
   small = false,
   large = false,
@@ -108,7 +111,7 @@ export function Button({
       accessibilityRole="button"
       // Said outright, because TalkBack reads nothing but "busy" for a busy button named by its text,
       // and VoiceOver would add the spinner to the name.
-      accessibilityLabel={label}
+      accessibilityLabel={note === undefined ? label : `${label}, ${note}`}
       aria-busy={busy}
       disabled={busy || disabled}
       hitSlop={
@@ -135,9 +138,15 @@ export function Button({
         <Icon name={icon} color={look.foreground} size={small ? 18 : 20} />
       )}
       <Text
+        // At the largest sizes a long word would no longer fit into the button.
+        maxFontSizeMultiplier={large ? 1.8 : undefined}
         variant={small ? "subhead" : kind === "action" ? "callout" : "headline"}
         weight={large ? "heavy" : kind === "action" || kind === "secondary" ? "medium" : "bold"}
-        style={[kind === "secondary" ? styles.secondaryLabel : null, { color: look.foreground }]}
+        style={[
+          styles.label,
+          kind === "secondary" ? styles.secondaryLabel : null,
+          { color: look.foreground },
+        ]}
       >
         {label}
       </Text>
@@ -163,7 +172,8 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.5 },
   // The old web's `lg` size: 40 high, 24 to each side, text-sm. The touch target stays 48.
   secondary: { minHeight: smallHeight, borderWidth: 1, paddingHorizontal: Tokens.space.xl },
-  secondaryLabel: { fontSize: 14, lineHeight: 20, textAlign: "center" },
+  label: { textAlign: "center" },
+  secondaryLabel: { fontSize: 14, lineHeight: 20 },
   block: { alignSelf: "stretch" },
   pressable: { cursor: "pointer" },
 });

@@ -1,0 +1,39 @@
+import { RegistryContext } from "@effect/atom-react";
+import { RecoveryCode } from "@stu/e2ee";
+import { expect, it } from "@effect/vitest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Redacted from "effect/Redacted";
+
+import { render } from "../../infra/testing/render.tsx";
+import { AccountState } from "../account/AccountState.ts";
+import { SaveCardScreen } from "./SaveCardScreen.tsx";
+
+// With two slips at home the student has to know which one is dead.
+it("the page of a card that no longer counts names its code", async () => {
+  const code = Redacted.make(new Uint8Array(16).fill(7));
+  const text = RecoveryCode.text(code);
+
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
+    ],
+  });
+
+  await using view = await render(
+    <RegistryContext value={registry}>
+      <SaveCardScreen
+        accountId="lena"
+        passed={false}
+        card={{ code, text, endsAtSaved: true, unsaved: true, replacing: false, replaced: true }}
+      />
+    </RegistryContext>,
+  );
+
+  await expect
+    .element(view.getByLabelText(`Code: ${Redacted.value(text).split("-").join(", ")}`))
+    .toBeInTheDocument();
+  await expect
+    .element(view.getByText(/Wirf nur den Zettel mit diesem Code weg\.$/u))
+    .toBeInTheDocument();
+});

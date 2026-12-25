@@ -1,7 +1,8 @@
 /**
  * The restore epoch (ADR 0021), and how `prepare` notices a restore (ADR 0054). PostgreSQL's system
  * identifier and timeline, which the epoch carries, stay the same when a dump goes back onto the
- * same server. So each start also records the mark of `sync_epoch`, which every dump changes.
+ * same server. So each start also records the mark of `sync_epoch`, which every dump changes. An old
+ * copy of the data files changes neither, and only something outside the database shows it.
  */
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -62,9 +63,11 @@ const standing = Effect.gen(function* () {
  * Records that the server starts on this copy of the database, after `prepare`'s migrations. After
  * a restore, which it returns, it writes a new epoch, notes `heartbeat`, the last one the backup
  * holds, and closes the server. One transaction, so a run that stops halfway leaves the restore.
+ * `restored` is for a caller that knows of one from outside the database.
  */
 export const start = Effect.fn("SyncEpoch.start")(function* (
   heartbeat: Option.Option<DateTime.Utc>,
+  restored?: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -80,7 +83,7 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
 
       const { epoch, mark, started, unmarked, recorded } = yield* standing;
 
-      if (started) return false;
+      if (started && restored !== true) return false;
 
       if (written.length > 0) {
         yield* sql`
@@ -91,7 +94,7 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
       }
 
       // The last start was by a release before the mark. A backup made under one looks the same.
-      if (unmarked) {
+      if (unmarked && restored !== true) {
         yield* sql`
           update restore_start set mark = ${mark}, opened_at = now() where epoch = ${epoch}
         `;
@@ -108,11 +111,11 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
       }
 
       yield* sql`update sync_epoch set id = gen_random_uuid()`;
-      const restored = yield* standing;
+      const anew = yield* standing;
       yield* sql`
         insert into restore_start (epoch, mark, data_until)
         values (
-          ${restored.epoch}, ${restored.mark},
+          ${anew.epoch}, ${anew.mark},
           ${Option.getOrNull(Option.map(heartbeat, DateTime.toDateUtc))}
         )
       `;
