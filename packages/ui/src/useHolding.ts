@@ -37,13 +37,10 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
     setShown(now);
   };
 
-  /** Answers whether it was still held. */
   const stop = () => {
     const { down, held } = hold.current;
 
     if (down) show({ down: false, held });
-
-    return down;
   };
 
   const watch = useEffectEvent((passed: number) => {
@@ -82,13 +79,18 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
     onTake();
   };
 
+  /** Answers whether the release may still press: not after a whole hold. */
   const lift = () => {
+    const fresh = !spent.current;
+
     // The release's own press comes in the same task or not at all.
     setTimeout(() => {
       spent.current = false;
     }, 0);
 
-    return stop();
+    stop();
+
+    return fresh;
   };
 
   const press = () => {

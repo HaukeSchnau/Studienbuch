@@ -19,6 +19,7 @@ declare module "react-native" {
 export function useHold(options: HoldOptions) {
   const { part, holding, take, stop, lift, press } = useHolding(options);
   const leave = useStableCallback(stop);
+  // The finger lifted on the button, and its press is still due.
   const lifted = useRef(false);
 
   useEffect(() => {
@@ -39,8 +40,6 @@ export function useHold(options: HoldOptions) {
       // A mouse ends without a touch's end, which would count for the next touch.
       lifted.current = false;
 
-      if (!event.isPrimary || event.button !== 0) return;
-
       // A touch belongs to where it began, so the browser wouldn't say when it slides off.
       const element: unknown = target;
 
@@ -48,7 +47,8 @@ export function useHold(options: HoldOptions) {
         element.releasePointerCapture(event.pointerId);
       }
 
-      take();
+      // Beside a palm that rests on the screen a finger only asks.
+      if (event.isPrimary && event.button === 0) take();
     },
     onPointerMove: ({ nativeEvent }) => {
       // The mouse let go where the page didn't hear it.

@@ -256,6 +256,68 @@ it("only asks with a screen reader on, however long the finger rests", async () 
   expect(page.said).toEqual(["asked"]);
 });
 
+/** A finger's events on `button`, as the browser sends them. `off` slides away before it lifts. */
+const finger = (button: Element, isPrimary = true) => {
+  const pointer = (type: string, more: PointerEventInit = {}) =>
+    button.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        isPrimary,
+        pointerId: 5,
+        pointerType: "touch",
+        ...more,
+      }),
+    );
+
+  const leave = () => pointer("pointerout", { relatedTarget: document.body });
+
+  const end = () =>
+    button.dispatchEvent(new Event("touchend", { bubbles: true, cancelable: true }));
+
+  return {
+    down: () => pointer("pointerdown"),
+    lift: () => {
+      pointer("pointerup");
+      leave();
+      // The browser may send the touch's end in a task of its own.
+      vi.advanceTimersByTime(1);
+      end();
+    },
+    off: () => {
+      leave();
+      end();
+    },
+  };
+};
+
+// The app cancels the click after a touch, so the touch has to ask by itself.
+it.each([
+  { case: "a tap", said: ["taken", "asked"] },
+  { case: "a tap beside a palm that rests on the screen", isPrimary: false, said: ["asked"] },
+  { case: "a tap while the button only asks", onlyAsks: true, said: ["asked"] },
+  { case: "a whole hold", held: true, said: ["taken", "held"] },
+])("$case with a finger: $said", async ({ isPrimary, onlyAsks, held, said }) => {
+  await using page = await show(answered, onlyAsks);
+  const touch = finger(page.button.element(), isPrimary);
+
+  touch.down();
+
+  if (held === true) {
+    await expect
+      .poll(() => {
+        vi.advanceTimersByTime(200);
+
+        return page.said;
+      })
+      .toEqual(["taken", "held"]);
+  }
+
+  touch.lift();
+  long();
+
+  expect(page.said).toEqual(said);
+});
+
 // A laptop with a touchscreen: the mouse's release must not count for the finger that slides off.
 it("asks nothing when a finger slides off after a click", async () => {
   await using page = await show();
@@ -263,12 +325,10 @@ it("asks nothing when a finger slides off after a click", async () => {
   await userEvent.click(page.button);
   await expect.poll(() => page.said).toEqual(["taken", "asked"]);
 
-  const button = page.button.element();
-  const touch = { bubbles: true, isPrimary: true, pointerId: 5, pointerType: "touch" };
+  const touch = finger(page.button.element());
 
-  button.dispatchEvent(new PointerEvent("pointerdown", touch));
-  button.dispatchEvent(new PointerEvent("pointerout", { ...touch, relatedTarget: document.body }));
-  button.dispatchEvent(new Event("touchend", { bubbles: true, cancelable: true }));
+  touch.down();
+  touch.off();
   long();
 
   expect(page.said).toEqual(["taken", "asked", "taken"]);
