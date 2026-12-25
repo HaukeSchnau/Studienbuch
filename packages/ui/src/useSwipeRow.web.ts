@@ -5,8 +5,8 @@ import type { View } from "react-native";
 import { Springs } from "./Springs.ts";
 import type { SwipeRowProps } from "./SwipeRow.tsx";
 import { passed, pull } from "./swiping.ts";
+import { useDrag } from "./useDrag.web.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
-import { useSideDrag } from "./useSideDrag.web.ts";
 
 declare module "react-native" {
   interface ViewStyle {
@@ -41,7 +41,8 @@ export function useSwipeRow({
     });
   };
 
-  const { handlers } = useSideDrag({
+  const { handlers } = useDrag({
+    axis: "x",
     onTake: (dx) => {
       past.current = false;
 
@@ -62,7 +63,7 @@ export function useSwipeRow({
       past.current = now;
       onPass(now);
     },
-    onRelease: ({ dx, cancelled }) => {
+    onRelease: ({ by: dx, cancelled }) => {
       const element = elementOf(row.current);
 
       place(

@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
-import { TimetableState } from "./TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 
 // What Meine Woche shows, put together from the account's atoms, so its screen only draws.
 

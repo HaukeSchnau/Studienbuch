@@ -2,10 +2,15 @@ import { defineRule } from "vite-plus/lint/plugins";
 
 import { withFixtures, type Scope } from "../scope.ts";
 
-// The text fields draw the focus on their own edge (CodeField on its boxes) instead of the ring.
+// The text fields draw the focus on their own edge instead of the ring (CodeField on its boxes,
+// WritingField on its frame).
 export const scope: Scope = {
   files: withFixtures("apps/app/src/**", "packages/ui/src/**", "packages/domain-ui/src/**"),
-  excludeFiles: ["packages/ui/src/Field.tsx", "apps/app/src/features/account/CodeField.tsx"],
+  excludeFiles: [
+    "packages/ui/src/Field.tsx",
+    "packages/ui/src/WritingField.tsx",
+    "apps/app/src/features/account/CodeField.tsx",
+  ],
 };
 
 /** Whatever takes the focus shows the browser's ring, a title that takes it by script included. */

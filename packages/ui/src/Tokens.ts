@@ -69,6 +69,11 @@ const light = {
   panelBand: "#2A5EA5",
   // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
   panelMark: "#FFE27A",
+  // A sheet and the fields to write in on it.
+  sheet: "#FFFFFF",
+  sheetField: "#EEF5ED",
+  // The one chosen of a sheet's choices, with white text.
+  chosen: "#3674C7",
   // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
@@ -140,6 +145,9 @@ const dark = {
   panel: "#1B3A63",
   panelBand: "#2C5690",
   panelMark: "#FFE27A",
+  sheet: "#18221F",
+  sheetField: "#22303A",
+  chosen: "#3674C7",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",

@@ -5,6 +5,7 @@
  */
 import type { CivilTime } from "@stu/core";
 import * as Data from "effect/Data";
+import * as Equal from "effect/Equal";
 
 import { HomeworkItem } from "./HomeworkItem.ts";
 
@@ -84,6 +85,30 @@ export const read = (
       : state.shown;
 
   return lay({ ...state, homework, today, seen, shown }, state.homework === undefined);
+};
+
+/**
+ * `read`, once there is something new, else the same state. Behind another screen, such as the sheet a
+ * new homework comes from, the lines wait, so the student sees them move. The first ones don't, nor
+ * those of a notebook that locks, nor with a screen reader on, which finds them in their places.
+ */
+export const follow = (
+  state: State,
+  homework: ReadonlyArray<HomeworkItem.Source> | undefined,
+  today: CivilTime.PlainDate,
+  seen: Seen,
+): State => {
+  const waits =
+    !seen.visible && !seen.reader && homework !== undefined && state.homework !== undefined;
+
+  const next = waits ? state.homework : homework;
+  const day = waits && state.today !== undefined ? state.today : today;
+
+  return next === state.homework &&
+    (next === undefined || day === state.today) &&
+    Equal.equals(seen, state.seen)
+    ? state
+    : read(state, next, day, seen);
 };
 
 /**

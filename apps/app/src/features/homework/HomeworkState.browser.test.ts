@@ -1,5 +1,5 @@
 import { assert, it, vi } from "@effect/vitest";
-import { CivilTime, Course, Homework, Notebook } from "@stu/core";
+import { CivilTime, Course, Homework, type Lesson, Notebook, type Timetable } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
@@ -104,6 +104,37 @@ it("a box shows what was last asked of it until a read holds that change", () =>
   assert.deepStrictEqual([shows(undone, open, 6), shows(undone, done, 7)], [undefined, undefined]);
   // From the read that holds 8 on, the row itself counts, such as another device's tick after it.
   assert.deepStrictEqual([shows(undone, open, 8), shows(undone, done, 8)], [undefined, dueOn]);
+});
+
+it("homework due today has the time of its first lesson that takes place", () => {
+  const [row] = held.homework;
+  assert.isDefined(row);
+
+  const lesson = (hour: number, status: Lesson.Status, date = dueOn): Timetable.Timed => ({
+    courseId: Course.Id.make("c-1"),
+    date,
+    start: hour * 3_600_000,
+    end: (hour + 1) * 3_600_000,
+    teacherIds: [],
+    roomIds: [],
+    status,
+  });
+
+  const times = (today: CivilTime.PlainDate, ...lessons: ReadonlyArray<Timetable.Timed>) =>
+    HomeworkState.withTimes([row], { lessons, closures: [], coveredUntil: undefined }, today).map(
+      (each) => each.dueAt,
+    )[0];
+
+  assert.deepStrictEqual(
+    [
+      times(dueOn, lesson(13, "Regular"), lesson(8, "Cancelled"), lesson(10, "Changed")),
+      times(dueOn, lesson(8, "Cancelled")),
+      times(dueOn, lesson(8, "Regular", CivilTime.addDays(dueOn, 1))),
+      // Only today's: the row names another day by its weekday alone.
+      times(CivilTime.addDays(dueOn, -1), lesson(8, "Regular")),
+    ],
+    [10 * 3_600_000, undefined, undefined, undefined],
+  );
 });
 
 it("a list knows of no homework, not even that there is none, before it is read or while locked", () => {

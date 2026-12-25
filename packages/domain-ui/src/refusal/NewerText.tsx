@@ -16,10 +16,8 @@ export function NewerText({ text, onTake, onKeep }: NewerTextProps) {
   const { color } = Theme.useTheme();
 
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      style={[styles.box, { borderColor: color.hairline, backgroundColor: color.canvas }]}
-    >
+    // An edge alone: with a fill it would look like one more of the new sheets' fields.
+    <View accessibilityLiveRegion="polite" style={[styles.box, { borderColor: color.hairline }]}>
       <Text variant="subhead" weight="bold">
         Auf einem anderen Gerät steht hier inzwischen:
       </Text>

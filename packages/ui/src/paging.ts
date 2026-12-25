@@ -2,8 +2,8 @@
 // what moves it: Pager.tsx runs these on the phones' UI thread, Pager.web.tsx in the browser.
 
 /**
- * The finger goes this many points sideways before it takes the pages, so a tap or a scroll never
- * does: as far as iOS lets a finger shake in a tap.
+ * The finger goes this many points before it takes the pages, or on the web a row or a sheet, so a tap
+ * or a scroll never does: as far as iOS lets a finger shake in a tap.
  */
 export const grip = 10;
 

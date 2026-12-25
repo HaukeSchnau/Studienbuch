@@ -4,6 +4,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
+import { useLayout } from "@stu/ui/useLayout";
 import { TabList, TabSlot, TabTrigger, Tabs, type TabTriggerSlotProps } from "expo-router/ui";
 import {
   Image,
@@ -18,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 
 import appIcon from "../../../assets/icon.png";
+import { SheetRoom } from "./SheetRoom.ts";
 import { useCurrentTab, usePlaces } from "./useCurrentTab.ts";
 
 // Our own tab bar, for the web and Android: a bottom bar whose highlight moves to the chosen tab,
@@ -94,6 +96,7 @@ export function BarTabs() {
   const current = useCurrentTab();
   const { places, place } = usePlaces();
   const at = current === undefined ? undefined : places[current];
+  const { layout, onLayout } = useLayout();
 
   const list = (
     <TabList
@@ -146,8 +149,10 @@ export function BarTabs() {
       style={[styles.tabs, { flexDirection: wide ? "row" : "column" }]}
     >
       {wide ? list : null}
-      <View role="main" style={styles.screen}>
-        <TabSlot />
+      <View role="main" onLayout={onLayout} style={styles.screen}>
+        <SheetRoom.Provider value={layout?.height}>
+          <TabSlot />
+        </SheetRoom.Provider>
       </View>
       {wide ? null : list}
     </Tabs>
