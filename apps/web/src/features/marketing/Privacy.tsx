@@ -21,7 +21,7 @@ const { course, exam, absence, homework, signature } = Demo.sealed;
 // The same records the cards above show, worded as they word them.
 const entries = [
   { kind: "Note", text: `${course.name}: ${String(exam.value)} Punkte, ${exam.note}` },
-  { kind: "Fehlzeit", text: `${absence.date}: ${absence.reason}` },
+  { kind: "Fehlzeit", text: `${Demo.dated(absence)}: ${absence.reason}` },
   { kind: "Hausaufgabe", text: `${homework.subject}: ${homework.title}` },
   { kind: "Unterschrift", text: `${signature.by}, am ${signature.date}` },
 ] as const;

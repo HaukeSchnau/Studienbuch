@@ -1,13 +1,18 @@
+import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
+import { Paperwork } from "@stu/domain-ui/absence/Paperwork";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Tokens } from "@stu/ui/Tokens";
+import { useRefocus } from "@stu/ui/useRefocus";
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
-import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
 import { HomeworkCard } from "#/domain-ui/app/HomeworkCard.tsx";
 import { Site } from "#/domain-ui/Site.ts";
 import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
 import { PhoneWindow } from "./PhoneFrame.tsx";
-import { CourseScreen, MorningScreen } from "./Screens.tsx";
+import { CourseScreen, MorningScreen, phone, SignedSlip } from "./Screens.tsx";
 
 function Feature({
   area,
@@ -32,8 +37,8 @@ function Feature({
 }
 
 /**
- * What the app does, each card tinted with one of the app's state colours and holding the live
- * component it describes: two small cards side by side, then the grades and the offline card at
+ * What the app does, each card holding the live component it describes, on one of the app's state
+ * colours or on white: two small cards side by side, then the grades and the offline card at
  * full width, so no card stretches beside a taller one.
  */
 export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
@@ -93,7 +98,7 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
 
           <Feature
             area="absences"
-            preview={<AbsenceCard entries={Demo.absences} listed />}
+            preview={<Slips demo={demo} dispatch={dispatch} />}
             title="Fehlzeiten"
           >
             Fehlzeiten eintragen, auf dem Handy unterschreiben lassen und sehen, wessen Unterschrift
@@ -106,6 +111,59 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
     </section>
   );
 }
+
+/**
+ * Yesterday's absence to have signed, line by line up to the stamp, above one that has it. In the app
+ * a line opens the page to sign on; here the hand has written already.
+ */
+function Slips({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
+  // The line loses its button once it is signed, so the desk takes the keyboard's focus.
+  const desk = useRefocus();
+  const slip = Demo.unsigned(demo.signed);
+  const missing = slip.signers.filter((signer) => signer.status === "Missing");
+
+  return (
+    <ScreenWidth.Pictured value={phone}>
+      <View style={styles.desk}>
+        <View ref={desk.ref} tabIndex={-1}>
+          <Paperwork
+            exams={[]}
+            slips={[slip]}
+            today={Demo.date}
+            // The stamped slip keeps its place, as it does for a screen reader in the app.
+            reader
+            onSign={(_, signer) => {
+              desk.refocus();
+              dispatch({ kind: "sign", signer });
+            }}
+            onSettle={nothing}
+            onStamp={nothing}
+            onClosed={nothing}
+          />
+        </View>
+        {/* The stamp announces itself. */}
+        <p aria-live="polite" className="visually-hidden">
+          {demo.signed === 0 || slip.excused ? "" : AbsenceText.missing(missing)}
+        </p>
+        <div aria-hidden inert>
+          <SignedSlip slip={Demo.absences[2]} />
+        </div>
+      </View>
+    </ScreenWidth.Pictured>
+  );
+}
+
+const styles = StyleSheet.create({
+  // As wide as on a phone.
+  desk: {
+    width: "100%",
+    maxWidth: phone - 2 * Tokens.layout.margin,
+    marginHorizontal: "auto",
+    gap: Tokens.space.sm,
+  },
+});
+
+const nothing = () => undefined;
 
 /**
  * Offline is what paper can do and most school apps can't, so it takes the full width, and the

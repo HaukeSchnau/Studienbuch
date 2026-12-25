@@ -16,6 +16,10 @@ import { CourseScreen, TodayScreen } from "./Screens.tsx";
 export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
   const screen = demo.todayScreen;
 
+  const absence = Demo.unsigned(demo.signed).excused
+    ? "keine offene Fehlzeit"
+    : "die Fehlzeit von gestern";
+
   const open = (id: string) => {
     if (Demo.isCourse(id)) dispatch({ kind: "open", course: id });
   };
@@ -53,14 +57,14 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
               className="phone-today"
               label={
                 screen === "today"
-                  ? "Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter die Fehlzeit von gestern und drei Hausaufgaben."
+                  ? `Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter ${absence} und drei Hausaufgaben.`
                   : `Die Kursseite ${Demo.courses[screen].name}, aus der Übersicht geöffnet.`
               }
               tab="today"
               wave={screen === "today"}
             >
               {screen === "today" ? (
-                <TodayScreen onOpen={open} />
+                <TodayScreen signed={demo.signed} onOpen={open} />
               ) : (
                 <CourseScreen course={screen} onBack={() => dispatch({ kind: "back" })} />
               )}

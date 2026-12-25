@@ -4,6 +4,7 @@ import {
   type Course,
   DateText,
   type Room,
+  type Signature,
   Standing,
   type Teacher,
   Timetable,
@@ -20,11 +21,12 @@ import type { WeekItem } from "@stu/domain-ui/timetable/WeekItem";
 import type { Tokens } from "@stu/ui/Tokens";
 import * as Brand from "effect/Brand";
 import * as Data from "effect/Data";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useReducer } from "react";
 
-import type { AbsenceEntry } from "#/domain-ui/app/AbsenceCard.tsx";
+import { Signatures } from "./Signatures.ts";
 
 // The landing page's demo data: Wednesday 28 October 2026 at 10:31, KW 44, as in the design mocks.
 // Names are invented.
@@ -43,6 +45,8 @@ export const date = day("2026-10-28");
 const courseId = Brand.nominal<Course.Id>();
 const teacherId = Brand.nominal<Teacher.Id>();
 const roomId = Brand.nominal<Room.Id>();
+const signatureId = Brand.nominal<Signature.Id>();
+const strokesOf = Brand.nominal<Signature.Strokes>();
 const Signer = Data.taggedEnum<Absence.Signer>();
 
 /** The Halbjahr whose grades the page shows. */
@@ -136,66 +140,154 @@ export const homework: ReadonlyArray<HomeworkItem.Source> = [
   task("hw-de", ["Deutsch", "DE"], "Erörterung überarbeiten", 5),
 ];
 
-const sick = {
-  id: "ab-2",
-  weekday: "Mi",
-  date: "30.9.",
-  hours: 2,
-  reason: "krank",
-  excused: true,
-} as const satisfies AbsenceEntry;
+const subjects = {
+  Mathe: ["Mathematik", "MA", "Brandt", "2.14"],
+  Bio: ["Biologie", "BI", "Yilmaz", "0.12"],
+  Deutsch: ["Deutsch", "DE", "Albers", "1.07"],
+  Englisch: ["Englisch", "EN", "Oka", "1.12"],
+  Chemie: ["Chemie", "CH", "Kowalski", "0.14"],
+  Spanisch: ["Spanisch", "SN", "Ortega", "1.15"],
+  PoWi: ["Politik-Wirtschaft", "PW", "Nguyen", "2.03"],
+  "Gesch.": ["Geschichte", "GE", "Hartmann", "2.10"],
+  Sport: ["Sport", "SP", "Berger", "Halle"],
+  Seminar: ["Seminarfach", "SF", "Lindner", "1.20"],
+} as const;
 
-/** The absences: one day still waits for its excuse, two hours on Thursday the 1st of October. */
-export const absences: ReadonlyArray<AbsenceEntry> = [
-  { id: "ab-1", weekday: "Mo", date: "28.9.", hours: 1, reason: "Arzttermin", excused: true },
-  sick,
-  { id: "ab-3", weekday: "Do", date: "1.10.", hours: 2, reason: "krank", excused: false },
-];
+type Subject = keyof typeof subjects;
 
-/** Who signs an absence: the parents first, then the teacher of each course it missed. */
-const parents = {
+/** One who signs an absence: what stands under their line and what their hand writes. */
+interface Hand extends Pick<NamedSigner, "signer" | "whose" | "name" | "teacher"> {
+  readonly strokes: string;
+}
+
+const parents: Hand = {
   signer: Signer.Parent(),
   whose: "parent",
   name: "Eltern",
-  drawn: undefined,
-  due: true,
-  status: "Missing",
-} as const satisfies NamedSigner;
-
-const teacherOf = (id: CourseId, course: string, name: string): NamedSigner => ({
-  signer: Signer.Teacher({ courseId: courseId(id) }),
-  whose: { course },
-  name,
-  teacher: name,
-  drawn: undefined,
-  due: false,
-  status: "Missing",
-});
-
-/** Yesterday's absence, which nobody has signed yet. */
-const unsigned: Slip = {
-  id: "ab-4",
-  days: { start: day("2026-10-27"), end: day("2026-10-27") },
-  reason: "krank",
-  lessons: 2,
-  courses: ["Biologie"],
-  brief: ["Bio"],
-  signers: [parents, teacherOf("bi", "Biologie", "Yilmaz")],
-  excused: false,
-  waiting: false,
+  strokes: Signatures.parents,
 };
 
-/** What Fehlzeiten on the Übersicht shows. */
-export const board: Board = { exams: [], unsigned: [unsigned], done: [] };
+const teacherOf = (subject: Subject, strokes: string): Hand => {
+  const [course, shortName, teacher] = subjects[subject];
+
+  return {
+    signer: Signer.Teacher({ courseId: courseId(shortName) }),
+    whose: { course },
+    // A name under a drawing would look as if that person had signed, which nobody checks.
+    name: subject,
+    teacher,
+    strokes,
+  };
+};
+
+interface Missed {
+  readonly on: CivilTime.PlainDate;
+  readonly reason: string;
+  readonly lessons: number;
+  readonly courses: ReadonlyArray<Subject>;
+  /** The parents first, then the teacher of each course. */
+  readonly hands: ReadonlyArray<Hand>;
+  readonly signedOn: CivilTime.PlainDate;
+}
+
+/** An absence as the app's slip, which the first `signed` of its hands have signed. */
+const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed: number): Slip => ({
+  id: CivilTime.format(on),
+  days: { start: on, end: on },
+  reason,
+  lessons,
+  courses: courses.map((subject) => subjects[subject][0]),
+  brief: courses,
+  signers: hands.map(({ strokes, ...hand }, index) =>
+    index < signed
+      ? {
+          ...hand,
+          status: "Signed",
+          due: false,
+          drawn: {
+            id: signatureId(`${CivilTime.format(on)}-${hand.name}`),
+            strokes: strokesOf(strokes),
+            signedOn,
+          },
+        }
+      : // As `Absence.due`: the parents, and once they have signed, every teacher.
+        { ...hand, status: "Missing", due: index === 0 || signed > 0, drawn: undefined },
+  ),
+  excused: signed >= hands.length,
+  waiting: false,
+});
+
+/** The day it was all signed. */
+const signedOn = day("2026-10-02");
+
+const doctor: Missed = {
+  on: day("2026-09-28"),
+  reason: "Arzttermin",
+  lessons: 1,
+  courses: ["Mathe"],
+  hands: [parents, teacherOf("Mathe", Signatures.brandt)],
+  signedOn,
+};
+
+const sick: Missed = {
+  on: day("2026-09-30"),
+  reason: "krank",
+  lessons: 2,
+  courses: ["Deutsch"],
+  hands: [parents, teacherOf("Deutsch", Signatures.albers)],
+  signedOn,
+};
+
+const stillSick: Missed = {
+  on: day("2026-10-01"),
+  reason: "krank",
+  lessons: 4,
+  courses: ["Deutsch", "Spanisch"],
+  hands: [
+    parents,
+    teacherOf("Deutsch", Signatures.albers),
+    teacherOf("Spanisch", Signatures.ortega),
+  ],
+  signedOn,
+};
+
+const signedByAll = (missed: Missed) => slip(missed, missed.hands.length);
+
+/** The absences the booklet wore out and the app has whole, signed by everybody. */
+export const absences = [signedByAll(doctor), signedByAll(sick), signedByAll(stillSick)] as const;
+
+const yesterday: Missed = {
+  on: day("2026-10-27"),
+  reason: "krank",
+  lessons: 2,
+  courses: ["Bio"],
+  hands: [parents, teacherOf("Bio", Signatures.yilmaz)],
+  signedOn: date,
+};
+
+/** Yesterday's absence, which the visitor can have signed, after `signed` signatures. */
+export const unsigned = (signed: number) => slip(yesterday, signed);
+
+/** What Fehlzeiten on the Übersicht shows after `signed` signatures. */
+export const board = (signed: number): Board => {
+  const open = unsigned(signed);
+
+  return open.excused
+    ? { exams: [], unsigned: [], done: [{ kind: "absence", slip: open }] }
+    : { exams: [], unsigned: [open], done: [] };
+};
+
+/** "30.9." */
+export const dated = (absence: Slip) => DateText.dayMonth(absence.days.start, date);
 
 /** What the encryption card seals: records the other cards show. */
 export const sealed = {
   course: courses.de,
   exam: essay,
-  absence: sick,
+  absence: absences[1],
   homework: exercises,
   // On the absence, as grades have none. The app stores no name with a signature.
-  signature: { by: "Eltern", date: "2.10." },
+  signature: { by: parents.name, date: DateText.dayMonth(signedOn, date) },
 };
 
 const at = (hour: number, minute: number) => (hour * 60 + minute) * 60_000;
@@ -217,21 +309,6 @@ interface Week {
   readonly dates: string;
   readonly grid: WeekItem.Week;
 }
-
-const subjects = {
-  Mathe: ["Mathematik", "MA", "Brandt", "2.14"],
-  Bio: ["Biologie", "BI", "Yilmaz", "0.12"],
-  Deutsch: ["Deutsch", "DE", "Albers", "1.07"],
-  Englisch: ["Englisch", "EN", "Oka", "1.12"],
-  Chemie: ["Chemie", "CH", "Kowalski", "0.14"],
-  Spanisch: ["Spanisch", "SN", "Ortega", "1.15"],
-  PoWi: ["Politik-Wirtschaft", "PW", "Nguyen", "2.03"],
-  "Gesch.": ["Geschichte", "GE", "Hartmann", "2.10"],
-  Sport: ["Sport", "SP", "Berger", "Halle"],
-  Seminar: ["Seminarfach", "SF", "Lindner", "1.20"],
-} as const;
-
-type Subject = keyof typeof subjects;
 
 const weekdays = ["Mo", "Di", "Mi", "Do", "Fr"] as const;
 
@@ -466,6 +543,8 @@ export interface State {
   readonly unsettled: number;
   readonly signal: "none" | "waiting" | "synced";
   readonly vaultView: "device" | "server";
+  /** How many have signed yesterday's absence. */
+  readonly signed: number;
   /** Index into `weeks` of the week the closing phone shows. */
   readonly week: number;
 }
@@ -476,6 +555,7 @@ export type Action =
   | { readonly kind: "tick"; readonly homework: string }
   | { readonly kind: "synced"; readonly homework: string }
   | { readonly kind: "settled" }
+  | { readonly kind: "sign"; readonly signer: Absence.Signer }
   | { readonly kind: "view"; readonly view: State["vaultView"] }
   | { readonly kind: "week"; readonly week: number };
 
@@ -486,6 +566,7 @@ export const initial: State = {
   unsettled: 0,
   signal: "none",
   vaultView: "device",
+  signed: 0,
   week: currentWeek,
 };
 
@@ -529,6 +610,12 @@ export const reduce = (state: State, action: Action): State => {
         signal: unsettled === 0 && state.signal === "synced" ? "none" : state.signal,
       };
     }
+
+    case "sign":
+      // A second press on the same line signs nothing, whoever is next.
+      return Equal.equals(yesterday.hands[state.signed]?.signer, action.signer)
+        ? { ...state, signed: state.signed + 1 }
+        : state;
 
     case "view":
       return { ...state, vaultView: action.view };

@@ -23,6 +23,8 @@ export interface SegmentsProps<A extends string | number> {
   readonly value: Option.Option<A>;
   /** By a tap, or by a finger that slides across the switch, once for each part it comes to. */
   readonly onChange: (value: A) => void;
+  /** Its width where that is known before anything is drawn, as on the landing page. */
+  readonly width?: number;
 }
 
 /**
@@ -34,6 +36,7 @@ export function Segments<A extends string | number>({
   options,
   value,
   onChange,
+  width,
 }: SegmentsProps<A>) {
   const { color } = Theme.useTheme();
   const chosen = options.findIndex((option) => Option.contains(value, option.value));
@@ -45,7 +48,8 @@ export function Segments<A extends string | number>({
   };
 
   const slide = useSlide(options.length, choose);
-  const part = slide.width === undefined ? undefined : (slide.width - 2 * inset) / options.length;
+  const across = width ?? slide.width;
+  const part = across === undefined ? undefined : (across - 2 * inset) / options.length;
 
   return (
     <View

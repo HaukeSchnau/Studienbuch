@@ -20,8 +20,8 @@ export interface PaperworkProps {
   readonly today: CivilTime.PlainDate;
   /** A screen reader is on. A paper that closed by itself would take its place with it, so it stays. */
   readonly reader: boolean;
-  /** An absence's own page. */
-  readonly onOpen: (id: string) => void;
+  /** An absence's own page, where there is one. */
+  readonly onOpen?: ((id: string) => void) | undefined;
   readonly onSign: (id: string, signer: Absence.Signer) => void;
   /** "Geklärt", or with `false` its way back. */
   readonly onSettle: (exam: MissedExam, settled: boolean) => void;
@@ -87,7 +87,7 @@ export function Paperwork({
             slip={slip}
             today={today}
             tilt={index % 2 === 0 ? -0.7 : 0.6}
-            onOpen={() => onOpen(slip.id)}
+            onOpen={onOpen === undefined ? undefined : () => onOpen(slip.id)}
             onSign={(signer) => onSign(slip.id, signer)}
             onStamp={land}
           />

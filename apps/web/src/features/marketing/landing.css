@@ -548,7 +548,12 @@
 @media (min-width: 768px) {
   .paper-compare {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: start;
+    align-items: stretch;
+  }
+
+  /* The labels share a line, and the booklet's page lies in the middle beside the phone. */
+  .paper-page {
+    margin-block: auto;
   }
 }
 
@@ -654,9 +659,9 @@
   }
 }
 
+/* 281 px wide, which fits its column from 768 px on. */
 .paper-app {
-  width: 100%;
-  max-width: 360px;
+  --window-zoom: 0.72;
 }
 
 .paper-caption {
@@ -770,6 +775,13 @@
   }
 }
 
+/* Narrower still, a slip's stamp would cover its date. */
+@media (max-width: 379px) {
+  .feature-absences .feature-preview {
+    zoom: 0.72;
+  }
+}
+
 .feature h3 {
   padding: 0 8px;
   color: var(--color-accent);
@@ -788,8 +800,9 @@
   background: var(--color-action-tint);
 }
 
+/* The accent's tint is the ground's own colour in the light, and the card would have no edge. */
 .feature-grades {
-  background: var(--color-accent-tint);
+  background: var(--color-surface);
 }
 
 .feature-absences {
@@ -845,8 +858,28 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
       "timetable absences"
+      "timetable absences"
+      "timetable absences"
       "grades grades"
       "offline offline";
+  }
+
+  /* Side by side, the two cards share the lines of their pictures, titles and texts. */
+  .feature-timetable,
+  .feature-absences {
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 14px;
+  }
+
+  .feature-timetable .feature-preview,
+  .feature-absences .feature-preview {
+    margin-bottom: 14px;
+  }
+
+  .feature-timetable .feature-text,
+  .feature-absences .feature-text {
+    display: contents;
   }
 
   /* The wide cards put the component beside the text, the grades card on the left. */
@@ -1272,8 +1305,10 @@
   row-gap: 4px;
 }
 
+/* A tile that shows on this ground, so its edge stands on the text's. */
 .school-point .benefit-icon {
   grid-row: span 2;
+  background: var(--color-surface);
 }
 
 .school-point h3 {

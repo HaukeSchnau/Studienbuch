@@ -13,6 +13,7 @@
     "./absence/AbsenceSlip": "./src/absence/AbsenceSlip.tsx",
     "./absence/AbsenceText": "./src/absence/AbsenceText.ts",
     "./absence/MissedExamSheet": "./src/absence/MissedExamSheet.tsx",
+    "./absence/Paperwork": "./src/absence/Paperwork.tsx",
     "./calendar/Pickable": "./src/calendar/Pickable.ts",
     "./exam/ExamLine": "./src/exam/ExamLine.ts",
     "./grade/AbiturSection": "./src/grade/AbiturSection.tsx",

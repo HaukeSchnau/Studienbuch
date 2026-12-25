@@ -1,4 +1,6 @@
+import { DoneList } from "@stu/domain-ui/absence/AbsenceBoard";
 import { AbsenceGlance } from "@stu/domain-ui/absence/AbsenceGlance";
+import { AbsenceSlip, type Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
 import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
 import { Subject } from "@stu/domain-ui/grade/SubjectScale";
@@ -11,9 +13,11 @@ import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { ProfileButton } from "@stu/ui/ProfileButton";
 import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Segments } from "@stu/ui/Segments";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { WaveHero } from "@stu/ui/WaveHero";
+import * as Option from "effect/Option";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -23,7 +27,7 @@ import { Demo } from "./Demo.ts";
 // way variant B lays them out on a 390-point phone, under the status bar the phone frame draws.
 
 /** How wide the phones are, in points. */
-const phone = 390;
+export const phone = 390;
 
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
@@ -45,19 +49,21 @@ const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
  * The Übersicht: the day on its wave, the open absence and the homework, as far as the phone reaches.
  * The wave can be dragged and a lesson opens its course; the rest is for looking only.
  */
-export function TodayScreen({ onOpen }: { onOpen: (id: string) => void }) {
+export function TodayScreen({ signed, onOpen }: { signed: number; onOpen: (id: string) => void }) {
   const { color } = Theme.useTheme();
+  const board = Demo.board(signed);
 
   return (
     <PhoneScreen>
       <DayHero day={Demo.today} onOpen={onOpen}>
         <View style={styles.still}>
           <AbsenceGlance
-            board={Demo.board}
+            board={board}
             today={Demo.date}
-            visible
+            // The stamp lands on the card further down the page, so here it lands no more.
+            visible={false}
             reader={false}
-            landed={0}
+            landed={board.done.length}
             onStamp={nothing}
             onAdd={nothing}
             onAll={nothing}
@@ -152,6 +158,49 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
     </PhonePage>
   );
 }
+
+/** The top of Fehlzeiten: an absence that everybody has signed, and the ones before it. */
+export function AbsencesScreen() {
+  const { color } = Theme.useTheme();
+  const [doctor, sick, stillSick] = Demo.absences;
+
+  return (
+    <PhonePage
+      back={
+        <PageBar
+          color={color.accent}
+          onBack={nothing}
+          action={{ label: "Fehlzeit eintragen", icon: "plus", onPress: nothing }}
+        />
+      }
+      title="Fehlzeiten"
+    >
+      <Segments
+        label="Ansicht"
+        options={[
+          { value: "open", label: "Offen" },
+          { value: "term", label: "Halbjahr" },
+        ]}
+        value={Option.some("open")}
+        onChange={nothing}
+        width={phone - 2 * Tokens.layout.margin}
+      />
+      <View>
+        <SignedSlip slip={stillSick} />
+        <DoneList
+          done={[sick, doctor].map((slip) => ({ kind: "absence", slip }))}
+          onOpen={nothing}
+          onSettle={nothing}
+        />
+      </View>
+    </PhonePage>
+  );
+}
+
+/** A slip that everybody has signed, with its stamp. It lies there and answers nothing. */
+export const SignedSlip = ({ slip }: { slip: Slip }) => (
+  <AbsenceSlip slip={slip} today={Demo.date} tilt={0.6} onSign={nothing} onStamp={nothing} />
+);
 
 /** Meine Woche, with the arrows between its three weeks. */
 export function WeekScreen({ week, onShow }: { week: number; onShow: (week: number) => void }) {

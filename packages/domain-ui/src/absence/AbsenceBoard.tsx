@@ -59,7 +59,6 @@ export function AbsenceBoard({
   onSign,
   onSettle,
 }: AbsenceBoardProps) {
-  const { color } = Theme.useTheme();
   const { shown, release } = useStamped(board, visible, landed);
   const { exams, unsigned, done } = shown;
 
@@ -77,38 +76,49 @@ export function AbsenceBoard({
         onStamp={onStamp}
         onClosed={release}
       />
-      {done.length === 0 ? null : (
-        <View style={styles.done}>
-          <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
-            Erledigt
-          </Text>
-          <View>
-            {done.map((each, index) =>
-              each.kind === "absence" ? (
-                <DoneRow
-                  key={each.slip.id}
-                  divided={index > 0}
-                  title={AbsenceText.long(each.slip.days)}
-                  detail={AbsenceText.lessons(each.slip.lessons)}
-                  waiting={each.slip.waiting}
-                  onPress={() => onOpen(each.slip.id)}
-                />
-              ) : (
-                <DoneRow
-                  key={examKey(each.exam)}
-                  divided={index > 0}
-                  title={`${each.exam.name} ${each.exam.subject}`}
-                  detail="geklärt"
-                  back={() => onSettle(each.exam, false)}
-                />
-              ),
-            )}
-          </View>
-          <Text variant="footnote" style={{ color: color.inkSoft }}>
-            {AbsenceText.schoolDecides}
-          </Text>
-        </View>
-      )}
+      {done.length === 0 ? null : <DoneList done={done} onOpen={onOpen} onSettle={onSettle} />}
+    </View>
+  );
+}
+
+/** "Erledigt": what is done, as quiet rows, newest first. */
+export function DoneList({
+  done,
+  onOpen,
+  onSettle,
+}: Pick<AbsenceBoardProps, "onOpen" | "onSettle"> & Pick<Board, "done">) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <View style={styles.done}>
+      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+        Erledigt
+      </Text>
+      <View>
+        {done.map((each, index) =>
+          each.kind === "absence" ? (
+            <DoneRow
+              key={each.slip.id}
+              divided={index > 0}
+              title={AbsenceText.long(each.slip.days)}
+              detail={AbsenceText.lessons(each.slip.lessons)}
+              waiting={each.slip.waiting}
+              onPress={() => onOpen(each.slip.id)}
+            />
+          ) : (
+            <DoneRow
+              key={examKey(each.exam)}
+              divided={index > 0}
+              title={`${each.exam.name} ${each.exam.subject}`}
+              detail="geklärt"
+              back={() => onSettle(each.exam, false)}
+            />
+          ),
+        )}
+      </View>
+      <Text variant="footnote" style={{ color: color.inkSoft }}>
+        {AbsenceText.schoolDecides}
+      </Text>
     </View>
   );
 }
