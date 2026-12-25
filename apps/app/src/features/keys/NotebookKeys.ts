@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -352,7 +353,31 @@ export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()(
   "@stu/app/features/keys/NotebookKeys/Guard",
 ) {}
 
-export const guard = Layer.effect(Guard)(Semaphore.make(1));
+/** A passkey's PRF output, and the passkey it came from. */
+interface PasskeyOutput {
+  readonly credentialId: string;
+  readonly prf: Redacted.Redacted<Uint8Array>;
+}
+
+/**
+ * The passkey that unlocked this device, until `reconcile` settled the renewal that may be due
+ * (`relink`). In memory only: an app that stops before that loses it, and the passkey then opens
+ * this device alone until its next use here.
+ */
+export class UnlockedWith extends Context.Service<
+  UnlockedWith,
+  Ref.Ref<Option.Option<PasskeyOutput>>
+>()("@stu/app/features/keys/NotebookKeys/UnlockedWith") {}
+
+/** What the key steps of one account share while its notebook is open here. */
+export const guard = Layer.merge(
+  Layer.effect(Guard)(Semaphore.make(1)),
+  Layer.effect(UnlockedWith)(
+    Effect.acquireRelease(Ref.make(Option.none<PasskeyOutput>()), (held) =>
+      Ref.set(held, Option.none()),
+    ),
+  ),
+);
 
 const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Guard, (permit) => Semaphore.withPermit(permit)(effect));
@@ -764,7 +789,7 @@ export const reconcile = guarded(
     return stands === "current" && state.droppedCard
       ? "card-dropped"
       : (stands satisfies Reconciled);
-  }),
+  }).pipe(Effect.tap(() => relink)),
 );
 
 /** The last moment the server's backup holds after a recent restore (`Keys.State.restoredTo`). */
@@ -1219,9 +1244,10 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   const { credentialId } = waiting.value;
   const prf = Redacted.make(waiting.value.prf);
 
-  const unlock = Effect.as(
-    recoverWith("prf", prf, Keys.Passkey.make({ credentialId })),
-    Status.Unlocked(),
+  const unlock = recoverWith("prf", prf, Keys.Passkey.make({ credentialId })).pipe(
+    Effect.andThen(UnlockedWith),
+    Effect.tap((unlockedWith) => Ref.set(unlockedWith, Option.some({ credentialId, prf }))),
+    Effect.as(Status.Unlocked()),
   );
 
   const work = Effect.gen(function* () {
@@ -1251,6 +1277,30 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   if (Option.isNone(result.passkey) || useless.has(result.passkey.value)) yield* dropPasskey;
 
   return result;
+});
+
+/**
+ * Links the passkey that unlocked this device again, if the renewal since dropped its link, as after
+ * an operator ended the sessions (ADR 0047): the student just proved it's theirs. Tried once, so a
+ * renewal that was refused leaves it unlinked, and only a server that gave no answer is asked again.
+ */
+const relink = Effect.gen(function* () {
+  const unlockedWith = yield* UnlockedWith;
+  const output = yield* Ref.get(unlockedWith);
+
+  if (Option.isNone(output)) return;
+
+  yield* passkeyWrapper(output.value.credentialId, output.value.prf).pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        isUnanswered(refused.reason)
+          ? Effect.fail(refused)
+          : Effect.logWarning("The passkey that unlocked wasn't linked again", {
+              reason: refused.reason,
+            }),
+    }),
+  );
+  yield* Ref.set(unlockedWith, Option.none());
 });
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */

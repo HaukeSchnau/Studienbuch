@@ -58,11 +58,12 @@ const opened = { said: "opened", homework: ["Seite 42"] };
 
 /**
  * A student whose passkey opens the notebook and who has no Notfallkarte. An operator locked and
- * unlocked the account, and the phone that held the key is gone. `planting` runs on it before.
+ * unlocked the account, and the phone that held the key is gone. With `planted`, a thief had put a
+ * link of their own under the passkey on it.
  */
 const lockedOut = Effect.fnUntraced(function* (
   account: string,
-  planting: Effect.Effect<void, never, NotebookKeys.Guard> | undefined = undefined,
+  { planted = false }: { readonly planted?: boolean } = {},
 ) {
   const notebook = yield* AppServerTesting.student(account);
   const phone = yield* signedIn(account, 5);
@@ -71,7 +72,7 @@ const lockedOut = Effect.fnUntraced(function* (
   yield* AppServerTesting.passkeyRow(account, "own");
   yield* phone.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-own`, outputs.own));
 
-  if (planting !== undefined) {
+  if (planted) {
     yield* phone.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-own`, outputs.planted));
   }
 
@@ -124,7 +125,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
 
     it.effect("drops a link planted under it, whose output opens nothing after the renewal", () =>
       Effect.gen(function* () {
-        yield* lockedOut("nia", Effect.void);
+        yield* lockedOut("nia", { planted: true });
         const first = yield* signedIn("nia", 0);
         yield* first.run(unlock("nia"));
         yield* first.settled;
