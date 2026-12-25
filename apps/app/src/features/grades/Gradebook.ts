@@ -173,6 +173,8 @@ export interface Missing {
   readonly gradeLevel: number;
   /** A Halbjahr of the Qualifikationsphase, which the Abitur card asks for. */
   readonly examSubjects: boolean;
+  /** The Halbjahr takes grades: not one with Lernentwicklungsberichte or without known rules. */
+  readonly graded: boolean;
 }
 
 /**
@@ -201,6 +203,8 @@ export const missing = (source: Source, books: ReadonlyArray<TermBook>): Readonl
             (each) => each.termId === term.id && each.gradeLevels.includes(gradeLevel),
           );
 
+        const rules = GradeRules.forTerm(source.settings, gradeLevel);
+
         return skipped
           ? []
           : [
@@ -209,9 +213,8 @@ export const missing = (source: Source, books: ReadonlyArray<TermBook>): Readonl
                 name: term.row.name,
                 dates: term.row.dates,
                 gradeLevel,
-                examSubjects: GradeRules.countsExamSubjects(
-                  GradeRules.forTerm(source.settings, gradeLevel),
-                ),
+                examSubjects: GradeRules.countsExamSubjects(rules),
+                graded: Option.isSome(Grade.termScale(rules)),
               },
             ];
       }),

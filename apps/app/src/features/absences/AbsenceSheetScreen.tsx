@@ -93,7 +93,7 @@ function SheetContent({
     return (
       <Notice
         title="Noch keine Kurse"
-        text="Deine Kurse wählst du, sobald das neue Schuljahr hier steht. Danach trägst du hier deine Fehlzeiten ein."
+        text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Fehlzeiten ein."
         action={closeButton}
       />
     );

@@ -80,7 +80,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   return (
     <AuthShell>
       {Option.match(steps, {
-        onNone: () => <Waiting />,
+        onNone: () => <Waiting school={reading._tag === "Waiting" && reading.school} />,
         onSome: (ready) =>
           !asksForCard ? (
             <Choices flow={firstStart} accountId={accountId} {...ready} />

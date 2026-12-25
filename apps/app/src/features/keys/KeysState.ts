@@ -320,7 +320,6 @@ export const withPasskey = Atom.family((accountId: string) =>
       Effect.gen(function* () {
         const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
-          "no-passkey-to-unlock",
         );
 
         // Also after a failure: an output the device kept opens the notebook once it's back.

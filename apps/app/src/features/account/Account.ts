@@ -49,8 +49,8 @@ export const Reason = Schema.Literals([
   "passkey-unsupported",
   "passkey-registered",
   "passkey-none",
+  "no-passkey-to-sign-in",
   "no-passkey-to-unlock",
-  "no-passkey-to-confirm",
   "passkey-no-biometrics",
   "passkey-failed",
   "not-fresh",
@@ -100,17 +100,16 @@ export const sentence: Record<Reason, string> = {
   "other-account":
     "Auf diesem Gerät ist noch ein anderes Konto. Meldest du es ab, werden seine Einträge hier gelöscht, und was noch nicht übertragen ist, geht verloren. Melde dich deshalb zuerst mit diesem Konto an und warte, bis alles übertragen ist. Gehört es jemand anderem? Dann frag diese Person, bevor du es abmeldest.",
   "not-this-account":
-    "Das gehört zu einem anderen Konto. Nimm den Passkey, das Passwort oder die Notfallkarte des Kontos, mit dem du hier angemeldet bist.",
+    "Das gehört zu einem anderen Konto. Hier geht es nur mit dem Konto, mit dem du angemeldet bist.",
   "passkey-unknown":
     "Diesen Passkey kennt Studienbuch nicht mehr. Wenn du ihn entfernt hast, lösch ihn auch in deinem Passwort-Manager.",
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
   "passkey-registered": "Dieser Passkey gehört schon zu deinem Konto.",
-  "passkey-none":
+  "passkey-none": "Auf diesem Gerät gibt es keinen Passkey für Studienbuch.",
+  "no-passkey-to-sign-in":
     "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte. Hast du ein Konto mit E-Mail-Adresse, melde dich zuerst damit an.",
   "no-passkey-to-unlock":
     "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte, oder erstell eine auf einem Gerät, das dein Notizbuch noch öffnet.",
-  "no-passkey-to-confirm":
-    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm den anderen Weg hier darunter.",
   "passkey-no-biometrics":
     "Für einen Passkey braucht dein Gerät Face ID oder Touch ID. Richte es in den Einstellungen ein.",
   "passkey-failed": "Mit dem Passkey hat es nicht geklappt. Versuch es noch einmal.",
@@ -122,7 +121,7 @@ export const sentence: Record<Reason, string> = {
   "not-this-accounts-card":
     "Diese Karte gehört nicht zu diesem Konto, oder du hast sie durch eine neue ersetzt.",
   "account-locked":
-    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf den Geräten, auf denen du angemeldet warst. Lösch dort nichts. Sie gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich dort wieder anmeldest.",
+    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf den Geräten, auf denen du angemeldet warst, auf einem öffentlichen Computer und in einem privaten Fenster aber nur, solange das Fenster offen ist und du es nicht neu lädst. Lösch dort nichts. Sie gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich dort wieder anmeldest.",
   "card-not-kept":
     "Dieses Gerät konnte deine Notfallkarte gerade nicht speichern. Ohne sie geht es nicht weiter. Versuch es noch einmal.",
   busy: "Auf diesem Gerät läuft schon eine Anmeldung. Warte, bis sie fertig ist.",
@@ -504,14 +503,10 @@ export const attempt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
  * entsperren" sign in again. What refuses "Anmelden" has another cause here, so it gets a reason, and
  * with it a sentence, of its own.
  */
-export const attemptHere = <A, E, R>(
-  effect: Effect.Effect<A, E | Problem, R>,
-  noPasskey: "no-passkey-to-unlock" | "no-passkey-to-confirm" = "no-passkey-to-confirm",
-) => {
+export const attemptHere = <A, E, R>(effect: Effect.Effect<A, E | Problem, R>) => {
   const here = new Map<Reason, Reason>([
     ["other-account", "not-this-account"],
     ["unknown-card", "not-this-accounts-card"],
-    ["passkey-none", noPasskey],
   ]);
 
   return attempt(effect).pipe(
@@ -520,6 +515,15 @@ export const attemptHere = <A, E, R>(
     ),
   );
 };
+
+/**
+ * The way left on a device without a passkey, for the two screens that have one: elsewhere
+ * "passkey-none" says only that there is none.
+ */
+export const withoutPasskey =
+  (step: "sign-in" | "unlock") =>
+  (reason: Reason): Reason =>
+    reason === "passkey-none" ? `no-passkey-to-${step}` : reason;
 
 const isProblem = Schema.is(Problem);
 

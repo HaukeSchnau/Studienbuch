@@ -10,6 +10,7 @@ import { StyleSheet, View } from "react-native";
 
 import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Account } from "../account/Account.ts";
 import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
@@ -66,7 +67,7 @@ function Unlock({ accountId }: { readonly accountId: string }) {
             onPress={() => router.push("/notfallkarte")}
           />
         </View>
-        <ProblemText reason={reasonOf(passkey)} />
+        <ProblemText reason={Option.map(reasonOf(passkey), Account.withoutPasskey("unlock"))} />
         <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
         {current === "Offline" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
