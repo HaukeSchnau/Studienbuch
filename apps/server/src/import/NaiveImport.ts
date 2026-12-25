@@ -617,7 +617,13 @@ export const layer = Layer.effect(SchoolImport.Service)(
           return [];
         },
         onSome: (list) => {
-          const examCourses = new Map(previous.exams.map(({ id, courseId }) => [id, courseId]));
+          // Each exam's courses, the one with its own row first. Another course's row is named after
+          // both (`${id}-${courseId}`), and sorts behind it.
+          const examCourses = Map.groupBy(
+            Arr.sort(previous.exams, SchoolImport.idOrder),
+            ({ id, courseId }) => id.replace(`-${courseId}`, ""),
+          );
+
           let unread = false;
 
           const read = list.exams.flatMap((exam) => {
@@ -635,7 +641,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
             const classNamesOfExam = exam.classes.map(({ shortName }) => shortName);
             const date = exam.examStart.slice(0, 10);
 
-            const filedUnder = filed.of({
+            // No lesson of the plan, so a cancelled one beside it makes it no other group's.
+            const found = filed.of({
               term: termOf(date)?.id,
               family: CourseKey.family(
                 exam.subject.shortName,
@@ -647,9 +654,14 @@ export const layer = Layer.effect(SchoolImport.Service)(
               date,
               start: start.value,
               week: "",
-              status: "Regular",
+              status: "Added",
               ids: [],
             });
+
+            // It stays in the course it had while the import can't tell a better one.
+            const there = found.filter((course) => courses.has(course) || knownCourses.has(course));
+            const had = (examCourses.get(id) ?? []).map(({ courseId }) => courseId);
+            const filedUnder = there.length > 0 ? there : had.length > 0 ? had : found;
 
             // WebUntis pads some names, such as "Lernkontrolle ".
             const kind = exam.examType.longName.trim();
@@ -657,7 +669,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
             // The course that had the exam first keeps its row.
             const [first, ...more] = Arr.sortWith(
               filedUnder,
-              (course) => course !== examCourses.get(id),
+              (course) => course !== had[0],
               Order.Boolean,
             );
 

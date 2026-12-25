@@ -47,7 +47,7 @@ const renumbered = (rows: ReadonlyArray<CourseFiling.Row>) =>
 /** One run's window, at night unless `byDay`. */
 interface Run {
   readonly rows: ReadonlyArray<CourseFiling.Row>;
-  readonly byDay?: true;
+  readonly byDay?: boolean;
 }
 
 /** The store after a run that read its window completely, as `NaiveImport` files its entries. */
@@ -163,6 +163,9 @@ const lastTwo = mondays.slice(2);
 const january = ["2027-01-18", "2027-01-25"];
 const joined = { family: "MA/12+13", classes: [112, 113] };
 
+/** One added lesson on 5 November. */
+const added = (teacher: string) => row(teacher, "2026-11-05", { status: "Added", ids: [900] });
+
 /** A double lesson of `LC`'s, two entries as one. */
 const double = row("LC", "2026-11-09", { start: 28_800_000, ids: [1001, 1002] });
 
@@ -181,6 +184,11 @@ describe("CourseFiling from run to run", () => {
       name: "keeps a course whole beside a second group in one odd slot",
       rows: [weekly("LC"), [...weekly("LC"), ...beside("LB", ["2026-11-16"])]],
       held: { "MA/12": 4 },
+    },
+    {
+      name: "keeps a course whose teacher comes later, also when a second group starts with them",
+      rows: [weekly(""), parallel],
+      held: { "MA/12": 4, "MA/12/LB": 4, "MA/12/LC": 4 },
     },
     {
       name: "starts groups that meet at once as a course each",
@@ -365,16 +373,58 @@ describe("CourseFiling from run to run", () => {
       },
     },
     {
-      name: "leaves a cancelled lesson's course alone by day, however often a group is beside it",
+      name: "takes a group over beside the other one's cancelled lesson",
       rows: [
-        weekly("LC"),
+        parallel,
+        [
+          ...weekly("LC", mondays.slice(0, 3)),
+          ...weekly("LC", mondays.slice(3), { status: "Cancelled" }),
+          ...beside("LB", mondays.slice(0, 3)),
+          ...beside("LD", mondays.slice(3)),
+        ],
+        [
+          ...weekly("LC", [...mondays.slice(3), "2026-11-30"]),
+          ...beside("LD", [...mondays.slice(3), "2026-11-30"]),
+        ],
+      ],
+      held: { "MA/12/LB": 2, "MA/12/LC": 2 },
+    },
+    {
+      name: "files a moved lesson with its group's new teacher by day",
+      rows: [
+        parallel,
         {
           rows: [
-            ...weekly("LC", mondays, { status: "Cancelled" }),
-            ...beside("LB", mondays.slice(0, 2)),
+            row("LD", "2026-11-03", { ids: [numberOf("2026-11-02")] }),
+            ...weekly("LD", mondays.slice(1)),
+            ...beside("LB"),
           ],
           byDay: true,
         },
+      ],
+      held: { "MA/12/LB": 4, "MA/12/LC": 4 },
+    },
+    {
+      name: "keeps an added lesson of a split course under another teacher",
+      rows: [weekly("LC"), [...parallel, added("LD")], [...parallel, added("LE")]],
+      held: { "MA/12": 5, "MA/12/LB": 4, "MA/12/LC": 4, "MA/12/LE": 1 },
+    },
+    {
+      name: "names no course after a group when another one has the name",
+      rows: [
+        parallel,
+        [...weekly("LD"), ...beside("LB")],
+        [...weekly("LD", february), ...beside("LB", february)],
+        renumbered(weekly("LC", february)),
+      ],
+      held: { "MA/12/LB": 2, "MA/12/LC": 2, "MA/12/LC+": 2 },
+    },
+    {
+      name: "keeps a course that another class joins week by week in a new plan",
+      rows: [
+        weekly("LC"),
+        renumbered([...weekly("LC", mondays.slice(0, 2), joined), ...weekly("LC", lastTwo)]),
+        renumbered(weekly("LC", mondays, joined)),
       ],
       held: { "MA/12": 4 },
     },
@@ -417,14 +467,20 @@ describe("CourseFiling from run to run", () => {
     assert.deepStrictEqual(store({ ...before, filings: [] }, { rows }), before);
   });
 
-  const teachers = ["LA", "LB", "LC", "LD"] as const;
+  /** An entry of a slot: its teacher, `""` for none, and what else the plan says of it. */
+  const entry = Arbitrary.all({
+    teacher: Arbitrary.schema(Schema.Literals(["LA", "LB", "LC", "LD", ""])),
+    status: Arbitrary.schema(Schema.Literals(["Regular", "Regular", "Cancelled", "Added"])),
+    isJoined: Arbitrary.schema(Schema.Boolean),
+    isDouble: Arbitrary.schema(Schema.Boolean),
+  });
 
-  /** A run's eight slots over two Halbjahre, each with up to two teachers at once. */
+  /** A run's eight slots over two Halbjahre, each with up to two entries at once. */
   const plan = Arbitrary.all({
-    slots: Arbitrary.array(
-      Arbitrary.array(Arbitrary.schema(Schema.Literals(teachers)), { maxLength: 2 }),
-      { minLength: 8, maxLength: 8 },
-    ),
+    slots: Arbitrary.array(Arbitrary.array(entry, { maxLength: 2 }), {
+      minLength: 8,
+      maxLength: 8,
+    }),
     /** The run numbers every entry anew. */
     anew: Arbitrary.schema(Schema.Boolean),
     byDay: Arbitrary.schema(Schema.Boolean),
@@ -432,55 +488,88 @@ describe("CourseFiling from run to run", () => {
 
   const dates = [...january, ...february];
 
-  // By an entry's number. A new plan with new numbers leaves only the slot, and there only a group
-  // the Halbjahr doesn't know may be the one that was there before.
+  interface Plan {
+    readonly slots: ReadonlyArray<
+      ReadonlyArray<{
+        readonly teacher: string;
+        readonly status: CourseFiling.Row["status"];
+        readonly isJoined: boolean;
+        readonly isDouble: boolean;
+      }>
+    >;
+    readonly anew: boolean;
+  }
+
+  const rowsOf = ({ slots, anew }: Plan, index: number) =>
+    slots.flatMap((entries, at) =>
+      entries.map(({ teacher, status, isJoined, isDouble }, which) => {
+        const id = (anew ? (index + 1) * 1_000 : 0) + at * 10 + which;
+
+        const more = {
+          start: at < 4 ? 28_800_000 : 41_400_000,
+          status,
+          ids: isDouble ? [id, id + 5] : [id],
+        };
+
+        return row(teacher, dates[at % 4] ?? "", isJoined ? { ...more, ...joined } : more);
+      }),
+    );
+
+  // By an entry's number. A new plan with new numbers leaves only the slot, and there only groups
+  // of the course's family that the Halbjahr doesn't know may be the one that was there before.
   it.prop(
-    "never takes a course's lesson away while its entry, or only a stranger, stands in its slot",
+    "never takes an offered course's lesson away while its entry, or only a stranger, is there",
     { plans: Arbitrary.array(plan, { minLength: 2, maxLength: 5 }) },
     ({ plans }) => {
       let state = SchoolImport.empty;
 
-      for (const [index, { slots, anew, byDay }] of plans.entries()) {
-        const rows = slots.flatMap((taught, at) =>
-          Arr.dedupe(taught).map((teacher, which) =>
-            row(teacher, dates[at % 4] ?? "", {
-              start: at < 4 ? 28_800_000 : 41_400_000,
-              ids: [(anew ? (index + 1) * 1_000 : 0) + at * 10 + which],
-            }),
-          ),
-        );
-
-        const known = new Set(state.filings.map(({ termId, group }) => `${termId} ${group}`));
-        const next = store(state, byDay && index > 0 ? { rows, byDay } : { rows });
+      for (const [index, each] of plans.entries()) {
+        const rows = rowsOf(each, index);
+        const byDay = each.byDay && index > 0;
+        const next = store(state, { rows, byDay });
         const now = new Set(next.lessons.map(({ id }) => id));
+        const offered = new Set<string>(state.offerings.map(({ id }) => id));
+        const refs = new Map(state.links.map((link) => [link.id, link.refs]));
 
-        for (const { id, date, start } of state.lessons) {
-          const there = rows.filter((each) => each.date === date && each.start === start);
+        for (const { id, courseId, date, start } of state.lessons) {
+          const term = date < "2027-02-01" ? first : second;
 
-          const strange = there.every(
-            ({ term, family, teachers: of }) =>
-              !known.has(`${term ?? ""} ${family}/${of.join("+")}`),
+          // Its own group's filing, else one of the groups it shows.
+          const naming = state.filings.filter(
+            (each) => each.termId === term && [each.courseId, ...each.also].includes(courseId),
           );
+
+          const filing = naming.find((each) => each.courseId === courseId) ?? naming[0];
+
+          // A course the Halbjahr doesn't offer can't be chosen, and one that only an added lesson
+          // made isn't remembered: its teacher could otherwise take no group over later.
+          if (!offered.has(CourseOffering.idFor(courseId, term)) || filing === undefined) continue;
 
           const numbers = new Set(
-            state.links.flatMap((link) =>
-              link.id === id
-                ? link.refs.flatMap((ref) => (ref._tag === "Entry" ? ref.ids : []))
-                : [],
-            ),
+            (refs.get(id) ?? []).flatMap((ref) => (ref._tag === "Entry" ? ref.ids : [])),
           );
 
-          const stands = there.some(({ ids }) => ids.some((each) => numbers.has(each)));
-          const stays = stands || (anew && there.length > 0 && strange);
+          for (const { ids, start: at } of rows.filter((each) => each.date === date)) {
+            if (!ids.some((each) => numbers.has(each))) continue;
 
-          assert.isTrue(!stays || now.has(id), id);
+            assert.isTrue(now.has(`${courseId} ${date} ${String(at)}`), id);
+          }
+
+          const there = rows.filter((each) => each.date === date && each.start === start);
+
+          const isStrange = there.every(
+            ({ family, teachers }) =>
+              family === filing.family &&
+              !state.filings.some(
+                (each) => each.termId === term && each.group === `${family}/${teachers.join("+")}`,
+              ),
+          );
+
+          assert.isTrue(!each.anew || there.length === 0 || !isStrange || now.has(id), id);
         }
 
         assert.deepStrictEqual(
-          store(
-            state,
-            byDay && index > 0 ? { rows: rows.toReversed(), byDay } : { rows: rows.toReversed() },
-          ).filings,
+          store(state, { rows: rows.toReversed(), byDay }).filings,
           next.filings,
         );
 
