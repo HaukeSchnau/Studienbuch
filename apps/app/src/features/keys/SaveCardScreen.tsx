@@ -57,7 +57,7 @@ export function SaveCardScreen({
     <AuthShell overTabs>
       {/* Only the tab's memory holds the card on a public computer. */}
       <LeaveWarning active={keepsNothing} />
-      {step === "card" ? (
+      {step === "card" || card.replaced ? (
         <ShowCard accountId={accountId} card={card} onSaved={setStep} onLeft={onLeft} />
       ) : step === "passkey" ? (
         <OfferPasskey accountId={accountId} card={card} onLater={() => setStep("read-back")} />

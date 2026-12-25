@@ -244,8 +244,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
-    // The answer to "Notfallkarte erstellen" was lost, the key step found the card on the server, and
-    // the student pressed again: both wait on the server until one is confirmed (ADR 0055).
+    // The answer to "Notfallkarte erstellen" was lost, and the student pressed again: both wait on the
+    // server until one is confirmed (ADR 0055).
     it.effect("is another one when the student asks again after a lost answer", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -263,7 +263,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         const first = yield* phone.run(outcome(NotebookKeys.replaceCard));
-        yield* phone.run(NotebookKeys.settle);
         const again = yield* phone.run(NotebookKeys.replaceCard);
 
         const cards = yield* sql`

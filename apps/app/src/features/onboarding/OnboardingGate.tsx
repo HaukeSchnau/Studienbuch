@@ -68,7 +68,7 @@ function Gate({
   if (AsyncResult.isFailure(pending)) return <CardTrouble accountId={accountId} />;
 
   // A card the student saved already, as one typed to sign in, waits for the server without a step,
-  // and so does a new one the server may not hold yet.
+  // and one that waits for its read-back shows on the page that made it.
   const card = Option.filter(pending.value, NotebookKeys.inCardStep);
 
   if (Option.isSome(card)) return <SaveCardScreen accountId={accountId} card={card.value} />;

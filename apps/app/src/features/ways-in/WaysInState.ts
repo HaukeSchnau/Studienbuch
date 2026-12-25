@@ -201,7 +201,7 @@ export const takesNew = Atom.family((accountId: string) =>
 
 /**
  * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
- * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * device lacks a notebook key or is a public computer, which may never renew, so only another one
  * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
 export const whyNotNew = Atom.family((accountId: string) =>
