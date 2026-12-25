@@ -65,7 +65,14 @@ when nobody is notified.
 
 If srv-2 may be compromised or is down, keep the record on srv-1 from the start, in the same folder
 there, beside the second copy of the [evidence](#evidence-without-plaintext). The legal thread's own
-repository is on srv-2 too.
+repository is on srv-2 too. If the suspicion comes later, copy `record.md` to srv-1 once and go on
+only there:
+
+```sh
+ssh srv-1 "sudo -n install -d -m 0700 /root/incidents/<incident id>"
+ssh srv-2 "sudo -n cat /root/incidents/<incident id>/record.md" \
+  | ssh srv-1 "sudo -n tee /root/incidents/<incident id>/record.md >/dev/null"
+```
 
 ### The record goes to the legal thread
 
@@ -77,9 +84,10 @@ the thread the record:
 - right after each larger entry;
 - complete, before the incident closes.
 
-The message holds times, facts, effects, actions, numbers and the SHA-256 sums. It never holds an
-account id, a name, an address or an IP address. What needs an id stays in the folder. While srv-2 is
-down the thread can't answer, so send what it missed once srv-2 is back.
+The message holds times, facts, effects, actions, numbers and the SHA-256 sums, and of a receipt its
+time, channel and reference number. It never holds an account id, a name, an address or an IP
+address. What needs an id stays in the folder. While srv-2 is down the thread can't answer, so send
+what it missed once srv-2 is back.
 
 ## What counts as an incident
 
@@ -491,15 +499,25 @@ who asks, in person (Art. 12(6)), and instructs Urbs, which helps it answer with
 Logs expire on their own: srv-2's journal after 9 to 10 days, its copy in vitals' ClickHouse on
 srv-1 after 8, backups after 35. The journal goes sooner when srv-2 logs more than its 6 GB hold;
 fleet's alert `StudienbuchJournalShort` says so. The AVV lets Urbs keep logs longer to
-investigate a concrete incident (Anlage 1). So export what the incident needs before then:
+investigate a concrete incident (Anlage 1). So export what the incident needs before then. Put the
+time of the export into the file's name, so that a later one doesn't overwrite it:
 
 ```sh
 ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json --all \
-  | sudo -n tee /root/incidents/<incident id>/journal.json >/dev/null"
+  | sudo -n tee /root/incidents/<incident id>/journal-<export time>.json >/dev/null"
 ```
 
-Look at the export's first line. If it starts later than the incident, the journal has already
-dropped the beginning, and the copy may still have it. Times are Berlin's:
+Check when the export starts, in UTC, without printing a line of it:
+
+```sh
+ssh srv-2 "sudo -n head -1 /root/incidents/<incident id>/journal-<export time>.json" \
+  | jq -r '.__REALTIME_TIMESTAMP | tonumber / 1000000 | todate'
+```
+
+Take the copy on srv-1 as well when the export starts later than the incident, because the journal has
+then dropped the beginning, and always when srv-2 may be compromised or is down. `<host>` is srv-2, and
+in those two cases srv-1, where the folder is made first. The two hosts aren't independent of
+each other, so compare the two exports. The query's times are Berlin's:
 
 ```sh
 ssh srv-1 "clickhouse client --readonly 1 -q \"SELECT ts, unit, ident, priority, msg FROM vitals.logs
@@ -507,7 +525,7 @@ ssh srv-1 "clickhouse client --readonly 1 -q \"SELECT ts, unit, ident, priority,
     AND ts >= toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
     AND ts < toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
   ORDER BY ts FORMAT JSONEachRow\"" \
-  | ssh srv-2 "sudo -n tee /root/incidents/<incident id>/journal-copy.json >/dev/null"
+  | ssh <host> "sudo -n tee /root/incidents/<incident id>/journal-copy-<export time>.json >/dev/null"
 ```
 
 The copy leaves out the text of lines over 4096 bytes. Beta's route writes no Caddy access log on
@@ -521,8 +539,12 @@ Also copy into the record the output of the checks you ran: `fleet status`, `cal
   evidence is deleted:
 
   ```sh
-  ssh srv-2 "sudo -n sh -c 'cd /root/incidents/<incident id> && find . -type f ! -name record.md -exec sha256sum {} +'"
+  ssh <host> "sudo -n sh -c 'cd /root/incidents/<incident id> && find . -type f ! -name record.md -exec sha256sum {} +'"
   ```
+
+- Never print an export or `record.md`. What an agent prints or types stays in its thread, and the
+  hosts' backups keep that for up to a year. Filter on the host, and print counts and times. Where an
+  id has to be read, read only that.
 
 - Evidence stays on srv-2, in `/root/incidents/<incident id>/`. Never copy it to a laptop, a chat, an
   issue, a pull request or this repository. If srv-2 itself may be compromised, put a second copy in
@@ -535,8 +557,7 @@ Also copy into the record the output of the checks you ran: `fleet status`, `cal
   ```
 
 - `/root/incidents` has no backup on either host, because a backup would keep the evidence for up to a
-  year after the incident closed. That includes `record.md`, so it
-  [goes to the legal thread](#the-record-goes-to-the-legal-thread).
+  year after the incident closed.
 - Never copy the database, a dump, a backup snapshot or a device's data as evidence. Answer a
   question about the database with a query that returns ids and counts, never `data` columns or
   email addresses, and only with the Geschäftsführer's go.
@@ -552,8 +573,9 @@ have caught it sooner as a follow-up, and fix the cause where the code allows.
 
 Then, in this order:
 
-1. Send the Urbs legal thread the complete record, with the SHA-256 sums and the receipts
-   ([what goes into the message](#the-record-goes-to-the-legal-thread)).
+1. Send the Urbs legal thread the complete record, with the SHA-256 sums
+   ([what goes into the message](#the-record-goes-to-the-legal-thread)). If a receipt itself lies in
+   the folder, ask the thread where it goes.
 2. Wait until it confirms that it holds the complete record. Without that, deleting the folder deletes
    the only documentation, which GDPR Art. 33(5) asks Urbs to keep.
 3. Delete the incident's folder on srv-2, the exported logs included, and on the same day the one on
