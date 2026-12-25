@@ -5,11 +5,9 @@ import { useHolding, type HoldOptions } from "./useHolding.ts";
 import { useStableCallback } from "./useStableCallback.ts";
 
 /**
- * Holding a button on the phones (useHold.web.ts on the web). Sliding off ends the hold, and so do a
- * second finger anywhere, a scroll, and the system or another app in front. A double tap of VoiceOver
- * or TalkBack, a switch, the voice and a keyboard only press. iOS leaves the finger with the button
- * when the app itself opens an alert or a sheet over it, and tells nobody, so a page that may do that
- * passes `onlyAsks` meanwhile.
+ * Holding a button on the phones (useHold.web.ts on the web). Sliding off ends it, and so do a second
+ * finger, a scroll, and the system or another app in front. iOS says nothing when the app itself opens
+ * an alert or a sheet over the button, so the page passes `onlyAsks` meanwhile.
  */
 export function useHold(options: HoldOptions) {
   const { part, holding, take, stop, lift, press } = useHolding(options);
