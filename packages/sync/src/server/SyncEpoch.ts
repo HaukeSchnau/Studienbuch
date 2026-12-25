@@ -126,11 +126,7 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
 export class NotStarted extends Schema.TaggedError<NotStarted, { readonly brand: unique symbol }>()(
   "SyncEpoch.NotStarted",
   {},
-) {
-  override get message() {
-    return "The database came back from a backup and prepare hasn't run since. Run prepare first.";
-  }
-}
+) {}
 
 /**
  * The restore this server is closed after, with the last heartbeat in its backup, until `open`.
@@ -145,24 +141,6 @@ export const closed = Effect.gen(function* () {
     ? Option.none()
     : Option.some({ dataUntil: Option.map(Option.fromNullOr(dataUntil), DateTime.fromDateUnsafe) });
 }).pipe(Effect.withSpan("SyncEpoch.closed"));
-
-/** The server is closed after a restore, until an operator opens it (`open`). */
-export class Closed extends Schema.TaggedError<Closed, { readonly brand: unique symbol }>()(
-  "SyncEpoch.Closed",
-  {},
-) {
-  override get message() {
-    return "The server stays closed after a restore until `console restore open --confirm`.";
-  }
-}
-
-/**
- * Fails while no device may connect. `serve` asks before it answers anyone, because the host
- * restarts it without `prepare`.
- */
-export const requireOpen = Effect.gen(function* () {
-  if (Option.isSome(yield* closed)) return yield* Closed.make();
-});
 
 /** Lets the server start again after a restore. */
 export const open = Effect.gen(function* () {

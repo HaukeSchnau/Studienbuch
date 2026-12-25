@@ -1,7 +1,7 @@
 # Restoring a backup of beta's database
 
-Each step that writes needs the Geschäftsführer's go (AGENTS.md, "The four ways to hurt yourself",
-rule 4). Devices keep working offline the whole time, and send what the server lost once it is back.
+Each step that writes needs the Geschäftsführer's go at the time (AGENTS.md, "The four ways to hurt
+yourself", rule 4), and so does every console command on beta, one that only prints included. Devices keep working offline the whole time, and send what the server lost once it is back.
 
 `prepare` notices the restore by itself, tells every device, and keeps the server closed until you
 open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It can do that only if
@@ -64,15 +64,17 @@ the server is stopped first and the whole database comes back, never single tabl
 
 6. **Deploy, which fails on purpose:** `calder rerun --force <the last run of main>`. `prepare`
    notices the restore and stops the deploy, so beta stays closed, also when a push to `main` slips
-   through. Its log says "The database came back from a backup, and the server stays closed":
+   through. The deploy's error says "The database was restored from a backup, so the server stays
+   closed on purpose". Calder repeats the failed deploy by itself and `CalderStepFailing` fires:
+   neither is a fault, and each run finds the same restore again and changes nothing.
 
    ```sh
    ssh srv-2 sudo -n fleet console studienbuch-beta restore open
    ```
 
-   prints the same and opens nothing: when the backup was made, whether changes are lost for good,
-   and how many accounts each school has. If it says that the server isn't closed, `prepare` didn't
-   notice the restore, and the server is running: stop it again (step 2), then go back to step 5.
+   opens nothing and prints when the backup was made, whether changes are lost for good, and how
+   many accounts each school has. If it says that the server isn't closed, `prepare` didn't notice
+   the restore, and the server is running: stop it again (step 2), then go back to step 5.
 
 7. **Get the reopening and the notice to the school approved together** by the Geschäftsführer, with
    the numbers of step 6. The notice goes out by email, with a call. If the Geschäftsführer can't be
@@ -84,7 +86,7 @@ the server is stopped first and the whole database comes back, never single tabl
    ([school-exit.md](school-exit.md), "A restore within 35 days"). If the import was paused in step 1,
    pause it again with `import pause --by <you>`, or it logs in to WebUntis once the server starts.
 
-9. **Open and deploy,** once the notice is out:
+9. **Open and deploy,** once the notice is out and with the Geschäftsführer's go for this command:
 
    ```sh
    ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
@@ -101,11 +103,31 @@ the server is stopped first and the whole database comes back, never single tabl
 
 ## When the server doesn't start
 
-`fleet logs studienbuch-beta` or the deploy's error names one of two reasons:
+The last lines of the deploy's error or of `fleet logs studienbuch-beta` name one of two reasons:
 
-- `SyncEpoch.Closed`: the server waits for step 9.
-- `SyncEpoch.NotStarted`: the database came back and `prepare` hasn't run since, as when someone
-  started the unit by hand. Go on with step 6.
+- "the server stays closed on purpose": it waits for step 9.
+- "`prepare` hasn't noticed yet": the database came back and `prepare` hasn't run since, as when
+  someone started the unit by hand. Go on with step 6.
+
+## When the server closes by mistake
+
+The same error without anyone having restored is a false alarm. No deploy goes through then, but the
+release that runs keeps serving until something restarts it. Devices fetch everything again, and key
+renewals wait 35 days. With the Geschäftsführer's go, open it and deploy again:
+
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
+calder rerun --force <the last run of main>
+```
+
+The console runs the release that deployed last. If that one is from before ADR 0054, as when the
+first deploy with it raises the alarm, it has no `restore` command. Then, as `postgres` on srv-2,
+this opens the server in its place, and must print `UPDATE 1`:
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d fleet-studienbuch-beta -c "update restore_start set opened_at = now()
+  where opened_at is null and epoch like (select id || ':%' from sync_epoch)"
+```
 
 ## Moving the database to another PostgreSQL server
 

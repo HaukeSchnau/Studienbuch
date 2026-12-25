@@ -59,11 +59,14 @@ pkgs.runCommand "studienbuch-server-smoke"
     pg_restore --clean --if-exists --single-transaction --dbname=studienbuch $TMPDIR/night.dump
     refuses() {
       ! timeout 60 $server $1 2>$TMPDIR/refused || fail "$1 passed on a restored database"
-      grep -q "$2" $TMPDIR/refused || fail "$1 stopped for another reason: $(cat $TMPDIR/refused)"
+      # The host shows no more than the last ten lines, which have to say what happened and what to do.
+      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*console restore open" \
+        || fail "$1 stopped without saying why: $(cat $TMPDIR/refused)"
     }
-    refuses serve SyncEpoch.NotStarted
-    refuses prepare SyncEpoch.Closed
-    refuses serve SyncEpoch.Closed
+    refuses serve "hasn't noticed"
+    refuses prepare "stays closed"
+    refuses prepare "stays closed"
+    refuses serve "stays closed"
     timeout 60 $server console restore open --confirm || fail "restore open failed"
     timeout 60 $server prepare || fail "prepare failed on an opened database"
 

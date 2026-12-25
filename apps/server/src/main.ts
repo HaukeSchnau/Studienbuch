@@ -147,7 +147,7 @@ const expiry = ClusterCron.make({
 const serve = Effect.fn("Server.serve")(
   function* (updates: Option.Option<string>) {
     yield* Migrations.requireHead(yield* Migrations.Release);
-    yield* SyncEpoch.requireOpen;
+    yield* RestoreCommand.requireOpen;
 
     return yield* Layer.launch(
       Layer.mergeAll(
@@ -175,7 +175,7 @@ const prepare = Effect.gen(function* () {
   yield* Effect.logInfo(applied.length === 0 ? "The schema is at head" : "Applied migrations").pipe(
     Effect.annotateLogs({ applied }),
   );
-  yield* RestoreCommand.report;
+  yield* RestoreCommand.requireOpen;
   yield* Seed.whenEnabled.pipe(Effect.provide(DemoAccounts.seeding));
 }).pipe(Effect.provide(runtime));
 

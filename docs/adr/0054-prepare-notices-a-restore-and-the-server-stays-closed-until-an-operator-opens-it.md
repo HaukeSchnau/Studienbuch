@@ -14,7 +14,7 @@ So `prepare` recognises a restore itself, and no step by hand is left. Each star
 
 **The server stays closed after a restore.** The Geschäftsführer approves the reopening together with the notice to the school, and devices may connect only once the notice is out. The host would open the server by itself: every push to `main` deploys it, and a restart runs `serve` without `prepare`. So:
 
-- `prepare` fails after a restore until an operator opened it, and the host then never reaches `serve`. Its log says when the backup was made, how many accounts each school has, and whether changes are lost for good because the backup is older than the 7 days devices can send again.
+- `prepare` fails after a restore until an operator opened it, and the host then never reaches `serve`. Calder repeats a failed deploy by itself, so each further run finds the same restore and writes nothing. The error names the restore and the command that opens the server, and the log before it says when the backup was made, how many accounts each school has, and whether changes are lost for good because the backup is older than the 7 days devices can send again.
 - `serve` refuses a database that `prepare` hasn't noticed or nobody opened.
 - `console restore open` prints the same report, and opens the server with `--confirm`.
 

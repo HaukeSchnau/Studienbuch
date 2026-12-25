@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -48,17 +49,40 @@ const closedAfter = Effect.gen(function* () {
   });
 });
 
-/** Ends `prepare` with a report while the server is closed, so the deploy doesn't start it. */
-export const report = Effect.gen(function* () {
+/** `prepare` or `serve` stopped after a restore. Its last log line says why, so nothing repeats it. */
+export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "RestoreCommand.Refused",
+  {},
+) {
+  override readonly [Runtime.errorReported] = false;
+}
+
+/**
+ * Ends `prepare`, so the deploy stops, and `serve`, which the host restarts without `prepare`,
+ * while the server is closed after a restore. The host shows the last ten lines `prepare` printed
+ * as the deploy's error, so what to do comes last. Calder repeats a failed deploy.
+ */
+export const requireOpen = Effect.gen(function* () {
   const facts = yield* closedAfter;
 
   if (Option.isNone(facts)) return;
-  yield* Effect.logWarning(
-    "The database came back from a backup, and the server stays closed",
-  ).pipe(Effect.annotateLogs(facts.value));
+  yield* Effect.logWarning("What the restored backup holds").pipe(Effect.annotateLogs(facts.value));
+  yield* Effect.logError(
+    "The database was restored from a backup, so the server stays closed on purpose. Running this again changes nothing. docs/operations/restore.md says what comes before `console restore open --confirm`",
+  );
 
-  return yield* SyncEpoch.Closed.make();
-});
+  return yield* Refused.make();
+}).pipe(
+  Effect.catchTags({
+    "SyncEpoch.NotStarted": () =>
+      Effect.andThen(
+        Effect.logError(
+          "The database was restored from a backup, and `prepare` hasn't noticed yet. Deploy again, then follow docs/operations/restore.md up to `console restore open --confirm`",
+        ),
+        Refused.make(),
+      ),
+  }),
+);
 
 /** The server isn't closed after a restore. */
 export class NotClosed extends Schema.TaggedError<NotClosed, { readonly brand: unique symbol }>()(

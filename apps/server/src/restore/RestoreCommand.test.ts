@@ -48,10 +48,17 @@ describe.skipIf(Postgres18.socket === null)("RestoreCommand on PostgreSQL 18", (
           // Writes the row anew, as a dump written back does.
           yield* sql`update sync_epoch set id = id`;
           yield* SyncEpoch.start(Option.some(made));
+          const noticed = yield* sql`select * from restore_start order by started_at`;
 
-          expect(yield* outcome(RestoreCommand.report)).toBe("SyncEpoch.Closed");
+          // Calder repeats a failed deploy: no second epoch, the 35 days stay, and so do the facts.
+          for (const heartbeat of [Option.some(now), Option.none()]) {
+            expect(yield* SyncEpoch.start(heartbeat)).toBe(false);
+            expect(yield* outcome(RestoreCommand.requireOpen)).toBe("RestoreCommand.Refused");
+          }
+
+          expect(yield* sql`select * from restore_start order by started_at`).toEqual(noticed);
           expect(yield* outcome(cli(["open"]))).toBe("RestoreCommand.NotConfirmed");
-          expect(yield* outcome(SyncEpoch.requireOpen)).toBe("SyncEpoch.Closed");
+          expect(yield* outcome(RestoreCommand.requireOpen)).toBe("RestoreCommand.Refused");
           expect(yield* TestConsole.logLines).toContain(
             [
               `Backup made: ${DateTime.formatIso(made)}`,
@@ -63,14 +70,13 @@ describe.skipIf(Postgres18.socket === null)("RestoreCommand on PostgreSQL 18", (
 
           yield* cli(["open", "--confirm"]);
 
-          expect(yield* outcome(RestoreCommand.report)).toBe("done");
-          expect(yield* outcome(SyncEpoch.requireOpen)).toBe("done");
+          expect(yield* outcome(RestoreCommand.requireOpen)).toBe("done");
 
           // The opening holds for this restore only, so the next one closes the server again.
           yield* sql`update sync_epoch set id = id`;
           expect(yield* outcome(cli(["open", "--confirm"]))).toBe("SyncEpoch.NotStarted");
           yield* SyncEpoch.start(Option.some(made));
-          expect(yield* outcome(SyncEpoch.requireOpen)).toBe("SyncEpoch.Closed");
+          expect(yield* outcome(RestoreCommand.requireOpen)).toBe("RestoreCommand.Refused");
           yield* cli(["open", "--confirm"]);
         }),
     );

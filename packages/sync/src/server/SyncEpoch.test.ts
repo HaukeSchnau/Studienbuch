@@ -98,9 +98,9 @@ const starts = Effect.map(
   (noticed) => noticed.filter(Boolean).length,
 );
 
-/** Whether `serve` starts, or why not. */
-const serve = Effect.match(SyncEpoch.requireOpen, {
-  onSuccess: () => "starts",
+/** How the server stands on this copy of the database. */
+const server = Effect.match(SyncEpoch.closed, {
+  onSuccess: Option.match({ onNone: () => "open", onSome: () => "closed" }),
   onFailure: ({ _tag }) => _tag,
 });
 
@@ -131,10 +131,10 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
           expect(yield* SyncEpoch.current, "PostgreSQL kept the epoch").toBe(before);
           // Nobody noticed yet: the device believes it holds the next change.
           expect((yield* pull(lena.account, before, cursors)).patches).toEqual([]);
-          expect(yield* serve).toBe("SyncEpoch.NotStarted");
+          expect(yield* server).toBe("SyncEpoch.NotStarted");
           expect([yield* starts, yield* starts]).toEqual([1, 0]);
           expect(yield* SyncEpoch.current).not.toBe(before);
-          expect(yield* serve).toBe("SyncEpoch.Closed");
+          expect(yield* server).toBe("closed");
           expect(yield* SyncEpoch.closed).toEqual(Option.some({ dataUntil: heartbeat }));
 
           yield* SyncEpoch.open;
@@ -142,7 +142,7 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
           expect((yield* Effect.flip(pull(lena.account, before, cursors)))._tag).toBe(
             "Sync.EpochChanged",
           );
-          expect([yield* serve, yield* starts, yield* serve]).toEqual(["starts", 0, "starts"]);
+          expect([yield* server, yield* starts, yield* server]).toEqual(["open", 0, "open"]);
           expect(yield* copy`select from restore_start`).toHaveLength(2);
         }).pipe(
           Effect.provide(
@@ -165,8 +165,8 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
         const sql = yield* SqlClient.SqlClient;
         yield* sql`update restore_start set epoch = epoch || '0'`;
 
-        expect(yield* serve).toBe("SyncEpoch.NotStarted");
-        expect([yield* starts, yield* starts, yield* serve]).toEqual([1, 0, "SyncEpoch.Closed"]);
+        expect(yield* server).toBe("SyncEpoch.NotStarted");
+        expect([yield* starts, yield* starts, yield* server]).toEqual([1, 0, "closed"]);
       }).pipe(Effect.provide(Fixture.database)),
     );
 
@@ -178,7 +178,7 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
         const before = yield* SyncEpoch.current;
         yield* sql`truncate restore_start`;
 
-        expect([yield* starts, yield* starts, yield* serve]).toEqual([1, 0, "SyncEpoch.Closed"]);
+        expect([yield* starts, yield* starts, yield* server]).toEqual([1, 0, "closed"]);
         expect(
           yield* sql`select epoch from restore_start where started_at < now() - interval '35 days'`,
         ).toEqual([{ epoch: before }]);
@@ -193,7 +193,7 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
         yield* sql`alter table restore_start add constraint stops check (data_until is null)`;
 
         expect((yield* Effect.exit(SyncEpoch.start(heartbeat)))._tag).toBe("Failure");
-        expect([yield* SyncEpoch.current, yield* serve]).toEqual([before, "SyncEpoch.NotStarted"]);
+        expect([yield* SyncEpoch.current, yield* server]).toEqual([before, "SyncEpoch.NotStarted"]);
 
         yield* sql`alter table restore_start drop constraint stops`;
 
@@ -207,14 +207,18 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
         const before = yield* SyncEpoch.current;
         const again = yield* starts;
         yield* sql`vacuum (full, freeze)`;
-        const vacuumed = [yield* serve, yield* starts];
-        yield* sql`update restore_start set mark = null, opened_at = null`;
-        const unmarked = [yield* serve, yield* starts, yield* serve];
+        const vacuumed = [yield* server, yield* starts];
+        // As the release before left beta: started once, on 12.12.2026.
+        yield* sql`
+          update restore_start
+          set mark = null, opened_at = null, started_at = '2026-12-12 05:53:46Z'
+        `;
+        const unmarked = [yield* server, yield* starts, yield* server];
 
         expect({ again, vacuumed, unmarked, epoch: yield* SyncEpoch.current }).toEqual({
           again: 0,
-          vacuumed: ["starts", 0],
-          unmarked: ["SyncEpoch.NotStarted", 0, "starts"],
+          vacuumed: ["open", 0],
+          unmarked: ["SyncEpoch.NotStarted", 0, "open"],
           epoch: before,
         });
       }).pipe(Effect.provide(Fixture.database)),
