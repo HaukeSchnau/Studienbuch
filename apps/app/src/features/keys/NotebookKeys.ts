@@ -1575,11 +1575,21 @@ export interface Method {
   readonly since: DateTime.Utc;
 }
 
+/**
+ * What opens the notebook: a card or a passkey, which is what "Abgesichert" means, only devices, or
+ * this device alone. Another device alone secures nothing: it may be an installation that is gone,
+ * and a phone and a laptop in one bag get lost together.
+ */
+export type SecuredBy = "card-or-passkey" | "devices" | "this-device";
+
 export interface Summary {
-  /** Methods that survive losing this device: other devices, passkeys and Notfallkarten. */
-  readonly secured: boolean;
+  readonly securedBy: SecuredBy;
   readonly methods: ReadonlyArray<Method>;
 }
+
+/** Said on "Geräte und Schlüssel" and in Profil where no card and no passkey opens the notebook. */
+export const onlyDevicesOpen =
+  "Nur deine Geräte öffnen dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.";
 
 /** Whether the account holds a Notfallkarte that counts. */
 export const holdsCard = (summary: Summary) =>
@@ -1650,7 +1660,13 @@ export const summary = Effect.gen(function* () {
     methods.push({ kind, thisDevice, since: createdAt });
   }
 
-  return { secured: methods.some((each) => !each.thisDevice), methods } satisfies Summary;
+  const securedBy: SecuredBy = methods.some((each) => each.kind !== "device")
+    ? "card-or-passkey"
+    : methods.some((each) => !each.thisDevice)
+      ? "devices"
+      : "this-device";
+
+  return { securedBy, methods } satisfies Summary;
 });
 
 /**
@@ -1669,7 +1685,8 @@ export const atSignOut = Effect.gen(function* () {
   }
 
   return yield* summary.pipe(
-    Effect.map(({ secured }): AtSignOut => (secured ? "kept" : "lost")),
+    // Another device that opens the notebook counts here: it still holds everything.
+    Effect.map(({ securedBy }): AtSignOut => (securedBy === "this-device" ? "lost" : "kept")),
     Effect.catchTags({ "NotebookKeys.Problem": () => Effect.succeed<AtSignOut>("unknown") }),
   );
 });

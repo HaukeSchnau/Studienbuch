@@ -830,14 +830,14 @@ describe("NotebookKeys", () => {
         const restored = yield* phone.run(NotebookKeys.summary);
 
         assert.deepStrictEqual(
-          [alone, withCard, restored].map(({ secured, methods }) => ({
-            secured,
+          [alone, withCard, restored].map(({ securedBy, methods }) => ({
+            securedBy,
             methods: methods.map(({ kind, thisDevice }) => `${kind}${thisDevice ? " here" : ""}`),
           })),
           [
-            { secured: false, methods: ["device here"] },
-            { secured: true, methods: ["device here", "code"] },
-            { secured: false, methods: ["device here"] },
+            { securedBy: "this-device", methods: ["device here"] },
+            { securedBy: "card-or-passkey", methods: ["device here", "code"] },
+            { securedBy: "this-device", methods: ["device here"] },
           ],
         );
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
@@ -853,7 +853,7 @@ describe("NotebookKeys", () => {
       yield* Ref.set(server.offline, true);
       const offline = yield* phone.run(NotebookKeys.atSignOut);
       yield* Ref.set(server.offline, false);
-      yield* phone.run(createCard);
+      const card = yield* phone.run(createCard);
       const withCard = yield* phone.run(NotebookKeys.atSignOut);
       const { records, wrappers } = yield* Ref.get(server.stored);
 
@@ -864,6 +864,16 @@ describe("NotebookKeys", () => {
       const laptop = yield* device(server);
       yield* laptop.run(NotebookKeys.status);
       const locked = yield* laptop.run(NotebookKeys.atSignOut);
+
+      // The laptop opens the notebook, and the card is gone: the phone may go, but nothing secures it.
+      yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(card)));
+      yield* laptop.run(NotebookKeys.reconcile);
+      yield* Ref.update(server.stored, (held) => ({
+        ...held,
+        wrappers: held.wrappers.filter(({ statement }) => statement.kind !== Wrapper.kindByte.code),
+      }));
+      const twoDevices = yield* phone.run(NotebookKeys.atSignOut);
+      const { securedBy } = yield* phone.run(NotebookKeys.summary);
 
       // A demo account's key comes from the server at every sign-in, and it has no wrapper.
       const demo = yield* fakeServer;
@@ -893,6 +903,8 @@ describe("NotebookKeys", () => {
           withCard,
           cardLost,
           locked,
+          twoDevices,
+          securedBy,
           demoAccount,
           tabletStatus: tabletStatus._tag,
           pending,
@@ -903,6 +915,8 @@ describe("NotebookKeys", () => {
           withCard: "kept",
           cardLost: "lost",
           locked: "kept",
+          twoDevices: "kept",
+          securedBy: "devices",
           demoAccount: "kept",
           tabletStatus: "Offline",
           pending: "unknown",
@@ -1504,9 +1518,9 @@ describe("NotebookKeys", () => {
         {
           stale,
           renewed: latest !== undefined && AccountKey.matches(latest, record1),
-          secured: (yield* phone.run(NotebookKeys.summary)).secured,
+          securedBy: (yield* phone.run(NotebookKeys.summary)).securedBy,
         },
-        { stale: "stale", renewed: true, secured: true },
+        { stale: "stale", renewed: true, securedBy: "card-or-passkey" },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );

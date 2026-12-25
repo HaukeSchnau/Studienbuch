@@ -12,6 +12,7 @@ import { StyleSheet, View } from "react-native";
 
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { WaysInState } from "./WaysInState.ts";
 
 const opens = "Passkey verbunden. Er öffnet dein Notizbuch.";
@@ -35,10 +36,13 @@ export function useLinkedHere() {
 export function LinkPasskey({
   accountId,
   creating,
+  cardProblem,
   onCard,
 }: {
   readonly accountId: string;
   readonly creating: boolean;
+  /** Why "Notfallkarte erstellen" failed. */
+  readonly cardProblem: Option.Option<NotebookKeys.Reason>;
   /** "Notfallkarte erstellen", as the screen below does it. */
   readonly onCard: () => void;
 }) {
@@ -100,7 +104,7 @@ export function LinkPasskey({
           einem neuen Gerät öffnen kann. Klappt das nicht, erstell eine Notfallkarte.
         </Text>
       )}
-      <KeyProblem reason={keyReasonOf(linking)} />
+      <KeyProblem reason={Option.orElse(keyReasonOf(linking), () => cardProblem)} />
       <View style={styles.actions}>
         {onlySignsIn ? card : passkey}
         {onlySignsIn ? passkey : card}
