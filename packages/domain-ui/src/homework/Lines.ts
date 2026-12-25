@@ -56,7 +56,7 @@ export interface State {
   readonly today: CivilTime.PlainDate | undefined;
 }
 
-export const initial = (scope: Scope, seen: Seen = { visible: true, reader: false }): State => ({
+export const initial = (scope: Scope, seen: Seen): State => ({
   scope,
   seen,
   shown: [],
@@ -66,34 +66,25 @@ export const initial = (scope: Scope, seen: Seen = { visible: true, reader: fals
 });
 
 /**
- * The homework as it is now, for the first time or after a change. `undefined` forgets all of it, as
- * when the notebook locks.
+ * The homework as it is now and who looks at it, for the first time or after a change. `undefined`
+ * forgets all of it, as when the notebook locks. With a screen reader on, ticked rows are gone at
+ * once when the student leaves or comes back: nobody stands on them, and timers may stop meanwhile.
  */
 export const read = (
   state: State,
   homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
-): State =>
-  homework === undefined
-    ? initial(state.scope, state.seen)
-    : lay({ ...state, homework, today }, state.homework === undefined);
+  seen = state.seen,
+): State => {
+  if (homework === undefined) return initial(state.scope, seen);
 
-/**
- * The list comes to the front or goes behind another screen or app, or a screen reader goes on or
- * off. Rows held for the reader are gone at once when the student leaves, as timers may stop then.
- */
-export const seenBy = (state: State, seen: Seen): State =>
-  lay(
-    {
-      ...state,
-      seen,
-      shown:
-        holds(state) && !seen.visible
-          ? state.shown.filter(({ key, line }) => key === keyOf(line))
-          : state.shown,
-    },
-    false,
-  );
+  const shown =
+    seen.reader && seen.visible !== state.seen.visible
+      ? state.shown.filter(({ key, line }) => key === keyOf(line))
+      : state.shown;
+
+  return lay({ ...state, homework, today, seen, shown }, state.homework === undefined);
+};
 
 /**
  * With a screen reader on, a ticked row keeps its place and the reader stays on its box, where a

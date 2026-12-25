@@ -42,16 +42,18 @@ export function useHomeworkList({
   scope,
   onToggle,
   onFeel,
-  seen,
+  seen = { visible: true, reader: false },
 }: HomeworkListInput) {
   const [state, setState] = useState(() => Lines.initial(scope, seen));
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (seen !== undefined && !Equal.equals(state.seen, seen)) {
-    setState(Lines.seenBy(state, seen));
-  } else if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
-    setState(Lines.read(state, homework, today));
+  if (
+    state.homework !== homework ||
+    (homework !== undefined && state.today !== today) ||
+    !Equal.equals(state.seen, seen)
+  ) {
+    setState(Lines.read(state, homework, today, seen));
   }
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
