@@ -1,154 +1,83 @@
+import type { CivilTime } from "@stu/core";
+import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
+import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
+import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
-import { Card } from "@stu/ui/Card";
-import { Checkable } from "@stu/ui/Checkable";
-import { Icon } from "@stu/ui/Icon";
-import { Text } from "@stu/ui/Text";
 import { StyleSheet, View } from "react-native";
 
-export interface Homework {
-  readonly id: string;
-  readonly subject: string;
-  readonly slot: Tokens.SubjectSlot;
-  readonly title: string;
-  readonly due: string;
-  readonly done: boolean;
-  /** Saved on the device and waiting for the server, as every change is while offline. */
-  readonly pending: boolean;
-}
-
 /**
- * Stand-in for the app's homework list until M1 builds it in packages/domain-ui: a white card with
- * rows shaped like the Übersicht's lessons, and the sync status as a line under the title, where
- * the app shows "Stand". Ticking calls `onToggle`; the caller owns the state. The legacy app drew
- * homework on a blue panel with navy cards; whether the app keeps that is M1's call.
+ * The app's homework on its blue, to tick or swipe off as on the Übersicht, with the sync status as
+ * a line under the title. The rows are the app's own; they open no page here. The caller owns the
+ * state.
  */
 export function HomeworkCard({
-  items,
+  homework,
+  today,
   status,
   onToggle,
 }: {
-  items: ReadonlyArray<Homework>;
+  readonly homework: ReadonlyArray<HomeworkItem.Source>;
+  readonly today: CivilTime.PlainDate;
   /** The sync status line, such as "Kein Netz". */
-  status: ReactNode;
-  onToggle: (id: string) => void;
+  readonly status: ReactNode;
+  readonly onToggle: (id: string) => void;
 }) {
   const { color } = Theme.useTheme();
 
+  const { lines, layer, onTick, onPass } = useHomeworkList({
+    homework,
+    today,
+    scope: "open",
+    onToggle,
+    // A page has no haptics.
+    onFeel: () => undefined,
+  });
+
   return (
-    <Card>
+    <View style={[styles.card, { backgroundColor: color.panel }]}>
       <View style={styles.header}>
-        <Text variant="title2" style={{ color: color.accent }}>
+        <Text variant="title2" weight="black" style={styles.white}>
           Hausaufgaben
         </Text>
         <View accessibilityLiveRegion="polite" style={styles.status}>
           {status}
         </View>
       </View>
-      {items.map((item) => (
-        <HomeworkRow item={item} key={item.id} onToggle={onToggle} />
+      {lines.map(({ key, line, motion }) => (
+        <HomeworkLine
+          key={key}
+          lineKey={key}
+          line={line}
+          motion={motion}
+          today={today}
+          headed={false}
+          evening={false}
+          onTick={onTick}
+          onPass={onPass}
+        />
       ))}
-    </Card>
-  );
-}
-
-function HomeworkRow({ item, onToggle }: { item: Homework; onToggle: (id: string) => void }) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <Checkable
-      kind="checkbox"
-      checked={item.done}
-      label={`${item.subject}: ${item.title}`}
-      onPress={() => onToggle(item.id)}
-      style={({ pressed }) => [
-        styles.row,
-        { borderTopColor: color.hairline },
-        pressed && { backgroundColor: color.accentTint },
-      ]}
-    >
-      <View style={[styles.bar, { backgroundColor: Tokens.subject[item.slot].fill }]} />
-      <View style={styles.text}>
-        <View style={styles.meta}>
-          <Text variant="footnote" weight="medium" style={{ color: color.inkSoft }}>
-            {item.due}
-          </Text>
-          {item.pending ? (
-            <Text
-              variant="footnote"
-              style={[styles.pending, { backgroundColor: color.warningTint, color: color.warning }]}
-            >
-              Wartet auf Netz
-            </Text>
-          ) : null}
-        </View>
-        <Text variant="title3" style={{ color: item.done ? color.inkSoft : color.accent }}>
-          {item.subject}
-        </Text>
-        <Text
-          variant="subhead"
-          weight="regular"
-          style={[{ color: color.inkSoft }, item.done && styles.struck]}
-        >
-          {item.title}
-        </Text>
-      </View>
-      <View
-        style={[
-          styles.tick,
-          item.done
-            ? { backgroundColor: color.accent, borderColor: color.accent }
-            : { borderColor: color.inkSoft },
-        ]}
-      >
-        {item.done ? <Icon color={color.onAccent} name="check" size={18} /> : null}
-      </View>
-    </Checkable>
+      {layer}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // Clipped, so a row that is swiped stays inside the round corners.
+  card: {
+    borderRadius: Tokens.radius.card,
+    overflow: "hidden",
+    paddingBottom: Tokens.space.lg,
+    minHeight: 290,
+  },
   header: {
     paddingTop: Tokens.space.lg,
-    paddingBottom: Tokens.space.md,
-    paddingHorizontal: Tokens.layout.cardPadding,
+    paddingBottom: Tokens.space.sm,
+    paddingHorizontal: Tokens.layout.margin,
     gap: Tokens.space.xs,
   },
   status: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    minHeight: 64,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: Tokens.space.md,
-    paddingLeft: Tokens.space.xl,
-    paddingRight: Tokens.space.lg,
-  },
-  bar: {
-    position: "absolute",
-    left: 10,
-    top: Tokens.space.lg,
-    bottom: Tokens.space.lg,
-    width: 4,
-    borderRadius: 2,
-  },
-  text: { flex: 1, gap: Tokens.space.xxs },
-  meta: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
-  pending: {
-    overflow: "hidden",
-    borderRadius: Tokens.radius.pill,
-    paddingHorizontal: Tokens.space.sm,
-    paddingVertical: 1,
-  },
-  struck: { textDecorationLine: "line-through" },
-  tick: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  white: { color: "#FFFFFF" },
 });
