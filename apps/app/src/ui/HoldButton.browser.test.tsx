@@ -80,16 +80,18 @@ const show = async (answer = answered) => {
     /** How wide the bar is. */
     bar,
     lose: () => registry.set(offline, true),
-    /** Puts the finger down and waits until the bar grows, so that what ends it has something to end. */
+    /**
+     * Puts the finger down and waits until the bar grows, so that what ends it has something to end. The
+     * clock moves once, by 20 ms, however slow the machine is.
+     */
     hold: async () => {
-      await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
-      await expect
-        .poll(() => {
-          vi.advanceTimersByTime(20);
+      const frames = vi.spyOn(globalThis, "requestAnimationFrame");
 
-          return bar();
-        })
-        .toBeGreaterThan(0);
+      await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
+      await vi.waitFor(() => expect(frames).toHaveBeenCalled());
+      frames.mockRestore();
+      vi.advanceTimersByTime(20);
+      await expect.poll(bar).toBeGreaterThan(0);
     },
     up: () => userEvent.pointer({ keys: "[/MouseLeft]" }),
     [Symbol.asyncDispose]: async () => {
