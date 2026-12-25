@@ -1,4 +1,4 @@
-import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Abitur } from "@stu/core";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { ExamResultForm } from "@stu/domain-ui/grade/ExamResultForm";
@@ -19,6 +19,7 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
@@ -130,7 +131,8 @@ function Result({
   const navigation = useNavigation();
   const haptic = useHaptics();
   const action = GradesState.enterExamResult(accountId);
-  const [saved, reset] = useAtom(action);
+  const saved = useAtomValue(action);
+  const clearSaved = useClearRefusal(action);
   const running = useRunning(action);
   const enter = useAtomSet(action, { mode: "promiseExit" });
 
@@ -208,7 +210,7 @@ function Result({
           if (running() || closing) return;
 
           // What the last save was refused for may no longer hold.
-          if (AsyncResult.isFailure(saved)) reset(Atom.Reset);
+          clearSaved();
 
           turn(to);
         }}

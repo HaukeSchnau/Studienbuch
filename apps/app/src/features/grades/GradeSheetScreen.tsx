@@ -19,6 +19,7 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useKept } from "../../ui/useKept.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
@@ -234,7 +235,8 @@ function Entry({
 }) {
   const navigation = useNavigation();
   const haptic = useHaptics();
-  const [saved, reset] = useAtom(GradesState.save(accountId));
+  const saved = useAtomValue(GradesState.save(accountId));
+  const clearSaved = useClearRefusal(GradesState.save(accountId));
   const saving = useRunning(GradesState.save(accountId));
   const removing = useRunning(GradesState.remove(accountId));
   // One write at a time, or a save could bring back what is being deleted.
@@ -242,7 +244,7 @@ function Entry({
   const save = useAtomSet(GradesState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(GradesState.discard(accountId));
   const [removed, remove] = useAtom(GradesState.remove(accountId), { mode: "promiseExit" });
-  const resetRemoved = useAtomSet(GradesState.remove(accountId));
+  const clearRemoved = useClearRefusal(GradesState.remove(accountId));
   const confirm = useConfirm(true);
   const { touched, closing, send, close } = useEntered(draft);
   const isNew = current === undefined;
@@ -353,9 +355,8 @@ function Entry({
         onChange={(changes) => {
           if (closing) return;
 
-          if (AsyncResult.isFailure(saved)) reset(Atom.Reset);
-
-          if (AsyncResult.isFailure(removed)) resetRemoved(Atom.Reset);
+          clearSaved();
+          clearRemoved();
 
           // The dial ticks by itself.
           if (changes.note === undefined && changes.value === undefined) haptic("tick");
