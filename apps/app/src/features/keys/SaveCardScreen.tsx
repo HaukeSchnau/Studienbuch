@@ -21,6 +21,7 @@ import { Opened, Scene, SceneBody, SkyText } from "../../ui/Scene.tsx";
 import { Stamp } from "../../ui/Stamp.tsx";
 import { StickerChoice } from "../../ui/StickerChoice.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
+import { OwnWayBack } from "../../ui/navigation/OwnWayBack.tsx";
 import { Walk } from "../../ui/Walk.ts";
 import { WayArt } from "../../ui/WayArt.ts";
 import { ProblemBox, ProblemText, reasonOf, Sheet, SkyLink } from "../account/AccountForm.tsx";
@@ -255,6 +256,8 @@ function ShowCard({
   if (replaced) {
     return (
       <Scene
+        // "Geräte und Schlüssel" brings its own main landmark, and a header on iOS.
+        inMain={onLeft !== undefined}
         step="card"
         title="Deine Notfallkarte"
         problem={<KeyProblemBox reason={keyReasonOf(left)} />}
@@ -280,7 +283,9 @@ function ShowCard({
                 onPress={() => leaveFor(() => router.push("/notizbuch-schluessel"))}
               />
             </View>
-          ) : null}
+          ) : (
+            <OwnWayBack />
+          )}
         </SceneBody>
       </Scene>
     );
@@ -528,7 +533,7 @@ function ReadBack({
         >
           <Stamp>{passed ? "stimmt" : undefined}</Stamp>
         </TypedCard>
-        <FetchFromPasswordManager onCard={setCode} disabled={held} />
+        <FetchFromPasswordManager onSky onCard={setCode} disabled={held} />
         <View style={styles.centred}>
           <SkyLink label="Code noch einmal zeigen" disabled={held} onPress={onShowAgain} />
         </View>

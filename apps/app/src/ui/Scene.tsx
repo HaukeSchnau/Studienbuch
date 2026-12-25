@@ -99,7 +99,7 @@ export function Scene({
   const router = useRouter();
   const placed = useInPlaceOfTabs();
   const back = useCanGoBack() && Platform.OS === "ios" && !placed;
-  const stretch = Walk.useStretch(step);
+  const stretch = Walk.useStretch(step, walks);
   const got = Walk.useGot(step);
   const content = useLayout();
   const typing = useFieldInView();
@@ -254,6 +254,14 @@ export function useSaidWait(after = patience) {
  */
 export function SceneWait() {
   return Walk.useUnderway() ? <Waits /> : null;
+}
+
+/**
+ * What stays where a scene was while its page leaves for the tabs. The phones slide the page away, and
+ * without this it would be an empty one.
+ */
+export function SceneLeaves() {
+  return Walk.useShown() ? <Waits /> : null;
 }
 
 function Waits() {
