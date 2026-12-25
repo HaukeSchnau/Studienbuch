@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
@@ -5,7 +6,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
 import { GradeMarker } from "./GradeMarker.tsx";
@@ -222,7 +223,7 @@ function GradeRow({
   return onOpen === undefined ? (
     <View style={rowStyle}>{content}</View>
   ) : (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={[
         `${title.join(", ")}: ${value}`,
@@ -234,7 +235,7 @@ function GradeRow({
       style={({ pressed }) => [...rowStyle, styles.pressable, pressed ? styles.pressed : null]}
     >
       {content}
-    </Pressable>
+    </Press>
   );
 }
 

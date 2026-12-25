@@ -67,7 +67,7 @@ export const isWinter = (name: Name) => name !== "sun";
 
 /**
  * The sticker of a closure called `name` that ends on `until`, in the week from `monday`. Snow is for
- * the winter holidays only, by their name or, where the school calls them "Ferien", by their dates.
+ * the winter holidays, by their name or, as for "Ferien" and "Neujahr", by their dates.
  */
 export const of = (name: string, monday: CivilTime.PlainDate, until: CivilTime.PlainDate): Name => {
   const { month, day } = monday;

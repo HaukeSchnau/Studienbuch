@@ -5,6 +5,7 @@ import { WaysIn as Api } from "@stu/api/WaysIn";
 import { AccountKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Postgres18 } from "@stu/sync/testing";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -1168,6 +1169,21 @@ const withBasis = (rotation: Keys.Rotation, space: string, account: string) =>
     }),
   );
 
+/** The generations of the renewals still kept once the hourly job ran `days` from now. */
+const keptFor = Effect.fnUntraced(function* (account: string, days: number) {
+  const sql = yield* SqlClient.SqlClient;
+  const [clock] = yield* sql<{ readonly now: Date }>`select now()`;
+
+  if (clock === undefined) return yield* Effect.die("PostgreSQL has no clock");
+  yield* KeyStore.forgetKept(DateTime.add(DateTime.fromDateUnsafe(clock.now), { days }));
+
+  const rows = yield* sql<{ readonly generation: number }>`
+    select generation from key_operation where account_id = ${account} order by generation
+  `;
+
+  return rows.map(({ generation }) => generation);
+});
+
 describe.skipIf((Postgres18.socket ?? null) === null)(
   "A renewal sent again after a restore",
   () => {
@@ -1364,6 +1380,15 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           epoch: 2,
           renewals: [],
         },
+        // The second restore goes back to before the first entry again, and a device opens epoch 0 anew.
+        {
+          account: "mia",
+          fill: 85,
+          meanwhile: "opened, restored after a renewal, opened anew",
+          between: 1,
+          epoch: 0,
+          renewals: [1, 2],
+        },
         // The notebook went with its school.
         { account: "max", fill: 70, meanwhile: "gone", between: 0, epoch: undefined, renewals: [] },
       ])(
@@ -1410,15 +1435,21 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             }
 
             if (between > 0) {
-              yield* KeyStoreTesting.backup;
+              const anew = meanwhile.endsWith("anew");
+
+              if (!anew) yield* KeyStoreTesting.backup;
               yield* WaysIn.resend(account, first.browser, sent);
 
               for (let made = 0; made < between; made++) sent.push(yield* renewing(before));
               yield* KeyStoreTesting.restore;
+
+              if (anew) yield* sealedNotebook(account, first.keys, first.record);
             }
 
             const { resent } = yield* WaysIn.resend(account, first.browser, sent);
             const reached = yield* keyEpoch(before.space);
+            // Nobody renews until the renewals sent again are gone, as over the summer holidays.
+            const kept = yield* keptFor(account, 36);
             const opened: Array<number | undefined> = [];
 
             while ((yield* KeyStore.renewalDue(account)) && opened.length < 5) {
@@ -1426,12 +1457,67 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               opened.push(yield* keyEpoch(before.space));
             }
 
-            expect({ outcomes: resent.outcomes, epoch: reached, renewals: opened }).toEqual({
+            yield* keptFor(account, 0);
+
+            const awaited = yield* sql<{ readonly epochs: unknown }>`
+              select awaited_epochs as epochs from key_resent where account_id = ${account}
+            `;
+
+            expect({
+              outcomes: resent.outcomes,
+              epoch: reached,
+              kept,
+              renewals: opened,
+              awaited: awaited.map(({ epochs }) => epochs),
+            }).toEqual({
               outcomes: sent.map(() => "applied"),
               epoch,
+              kept: [],
               renewals,
+              awaited: [{}],
             });
           }),
+      );
+
+      // The job deletes the first renewal 36 days after it, and a device still gets the second at 34.
+      // A restore takes that one back, and once sent again it's kept for 35 days from then on.
+      it.effect("a renewal goes 35 days after the server took it, or took it again", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* KeyStore.restoreStarted;
+          const ada = yield* keyed("ada", 90);
+          const { wrappers } = (yield* WaysIn.list("ada", Option.some(ada.browser))).keys;
+          const first = yield* keeping(ada, wrappers, []);
+          yield* KeyStore.removed("ada");
+          yield* KeyStore.rotateKept("ada", ada.browser, first.rotation);
+          yield* KeyStoreTesting.backup;
+
+          const second = yield* keeping(
+            { keys: first.next, record: first.record },
+            (yield* WaysIn.list("ada", Option.some(ada.browser))).keys.wrappers,
+            [],
+          );
+
+          yield* KeyStore.removed("ada");
+          yield* KeyStore.rotateKept("ada", ada.browser, second.rotation);
+          yield* sql`
+            update key_operation set created_at = now() - make_interval(days => 38 - 2 * generation)
+            where account_id = 'ada'
+          `;
+          const kept = yield* keptFor("ada", 0);
+          const served = Option.getOrThrow(yield* KeyStore.ownSeal("ada", ada.browser)).kept;
+
+          yield* KeyStoreTesting.restore;
+          const { resent } = yield* WaysIn.resend("ada", ada.browser, served);
+
+          expect({
+            kept,
+            served: served.map((each) => each.rotation.record.generation),
+            outcomes: resent.outcomes,
+            at34: (yield* keptFor("ada", 34)).includes(2),
+            at36: yield* keptFor("ada", 36),
+          }).toEqual({ kept: [2], served: [2], outcomes: ["applied"], at34: true, at36: [] });
+        }),
       );
 
       // In the 35 days after a restore, a renewal not sent again waits for a fresh sign-in, which

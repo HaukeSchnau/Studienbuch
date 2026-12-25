@@ -21,10 +21,33 @@ export type Slot = {
   readonly top: number;
   readonly height: number;
 } & (
-  | { readonly kind: "lesson"; readonly cell: WeekItem.Cell }
+  | {
+      readonly kind: "lesson";
+      readonly cell: WeekItem.Cell;
+      /** Others run at its time, so it stands above or below them and not at its time. */
+      readonly shared: boolean;
+    }
   /** "+1": lessons at the time of those above it that found no room. */
   | { readonly kind: "more"; readonly count: number }
 );
+
+/** The times a grid spans. */
+export interface Hours {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** From the earliest to the latest of several weeks' times. */
+export const span = (all: ReadonlyArray<Hours | undefined>): Hours => {
+  const known = all.filter((hours) => hours !== undefined);
+
+  return known.length === 0
+    ? { start: 0, end: 0 }
+    : {
+        start: Math.min(...known.map(({ start }) => start)),
+        end: Math.max(...known.map(({ end }) => end)),
+      };
+};
 
 export interface Layout {
   readonly y: (time: number) => number;
@@ -51,6 +74,8 @@ interface Group {
   readonly start: number;
   readonly end: number;
   /** Top to bottom. */
+  readonly all: ReadonlyArray<WeekItem.Cell>;
+  /** Those of them a narrow column has room for. */
   readonly shown: ReadonlyArray<WeekItem.Cell>;
   readonly hidden: number;
 }
@@ -66,8 +91,11 @@ const downwards: Order.Order<WeekItem.Cell> = Order.combineAll([
 
 const takingPlaceFirst = Order.mapInput(Order.Boolean, isOff);
 
-/** `cells` joined where they overlap, with two of those shown where three or more run at once. */
-const groups = (cells: ReadonlyArray<WeekItem.Cell>): ReadonlyArray<Group> => {
+/**
+ * `cells` joined where they overlap. Where three or more run at once, two of them show, or `every` one
+ * in columns wide enough for lower cells.
+ */
+const groups = (cells: ReadonlyArray<WeekItem.Cell>, every: boolean): ReadonlyArray<Group> => {
   const joined: Array<Array<WeekItem.Cell>> = [];
 
   for (const cell of Arr.sort(cells, downwards)) {
@@ -83,12 +111,15 @@ const groups = (cells: ReadonlyArray<WeekItem.Cell>): ReadonlyArray<Group> => {
     const atOnce = Math.max(...group.map((cell) => cell.lanes));
 
     const shown =
-      atOnce > 2 ? Arr.sort(Arr.sort(group, takingPlaceFirst).slice(0, 2), downwards) : group;
+      atOnce > 2 && !every
+        ? Arr.sort(Arr.sort(group, takingPlaceFirst).slice(0, 2), downwards)
+        : group;
 
     return {
       day: group[0]?.day ?? 0,
       start: Math.min(...group.map((cell) => cell.start)),
       end: Math.max(...group.map((cell) => cell.end)),
+      all: group,
       shown,
       hidden: group.length - shown.length,
     };
@@ -100,18 +131,50 @@ const needed = ({ shown, hidden }: Group, scale: number) =>
     ? Math.max(...shown.map((cell) => CellWords.lowest(cell, scale))) + gap
     : shown.length * (need.shared * scale + gap) + (hidden === 0 ? 0 : need.more * scale + gap);
 
+const minutesOf = ({ start, end }: Hours) => Math.max(end - start, shortestDay) / minute;
+
+/** Where a time stands in a grid `height` points tall. */
+export const scaled = (hours: Hours, height: number) => (time: number) =>
+  ((time - hours.start) / minute / minutesOf(hours)) * height;
+
+/** How far down a running lesson is darker, and whether that ends at now, level with the clock. */
+export interface Shade {
+  readonly height: number;
+  readonly toNow: boolean;
+}
+
+/**
+ * The shade of a lesson with `now` as far down its day, `undefined` unless it runs. One that shares its
+ * time doesn't stand at it, so a shade up to now would leave the lower one as if still to come. It is
+ * darker as a whole.
+ */
+export const shade = (
+  { cell, shared, top, height }: Extract<Slot, { readonly kind: "lesson" }>,
+  now: number | undefined,
+): Shade | undefined => {
+  if (now === undefined || cell.phase !== "now") return undefined;
+
+  return shared
+    ? { height, toNow: false }
+    : { height: Math.min(Math.max(now - top, 0), height), toNow: true };
+};
+
 /**
  * The height a week needs for its words at the text size `scale`, and its lessons placed in the
- * `height` it gets, which is that or more.
+ * `height` it gets, which is that or more. A `full` day shows all of its lessons: it is wide enough to
+ * say them in lower cells, so growing one never changes the week's height.
  */
-export const of = (week: Pick<WeekItem.Week, "hours" | "cells">, scale: number) => {
-  const all = groups(week.cells);
-  const start = week.hours?.start ?? 0;
-  const minutes = Math.max((week.hours?.end ?? 0) - start, shortestDay) / minute;
+export const of = (
+  { hours, cells }: { readonly hours: Hours; readonly cells: ReadonlyArray<WeekItem.Cell> },
+  scale: number,
+  every = false,
+) => {
+  const all = groups(cells, every);
 
+  // Wide columns say three lessons at once in the height that two of them need.
   const perMinute = Math.max(
     0,
-    ...all.map((group) => {
+    ...groups(cells, false).map((group) => {
       const lasts = (group.end - group.start) / minute;
 
       return needed(group, scale) / Math.max(lasts, shortestLesson);
@@ -119,16 +182,19 @@ export const of = (week: Pick<WeekItem.Week, "hours" | "cells">, scale: number) 
   );
 
   return {
-    height: Math.ceil(minutes * perMinute),
-    place: (height: number): Layout => {
-      const y = (time: number) => ((time - start) / minute / minutes) * height;
+    height: Math.ceil(minutesOf(hours) * perMinute),
+    place: (height: number, full: (day: number) => boolean = () => false): Layout => {
+      const y = scaled(hours, height);
 
       // How far down each day is taken. After a lesson of a few minutes, whose line needs more, the
       // next one starts below it.
       const taken = new Map<number, number>();
 
       const placed = (group: Group): ReadonlyArray<Slot> => {
-        const { shown, hidden, day } = group;
+        const { day } = group;
+        const wide = full(day);
+        const shown = wide ? group.all : group.shown;
+        const hidden = wide ? 0 : group.hidden;
         const line = need.line * scale;
         const start = Math.max(y(group.start), taken.get(day) ?? 0);
         const whole = y(group.end) - start - gap;
@@ -136,7 +202,7 @@ export const of = (week: Pick<WeekItem.Week, "hours" | "cells">, scale: number) 
         const free = whole - strip - (shown.length - 1) * gap;
 
         // Several lessons in a few minutes: one button leads to them all.
-        if (shown.length > 1 && free < shown.length * line) {
+        if (!wide && shown.length > 1 && free < shown.length * line) {
           const count = shown.length + hidden;
 
           return [{ kind: "more", day, count, top: start, height: Math.max(whole, line) }];
@@ -154,6 +220,7 @@ export const of = (week: Pick<WeekItem.Week, "hours" | "cells">, scale: number) 
             kind: "lesson",
             day,
             cell,
+            shared: group.all.length > 1,
             top,
             height: isOff(cell) ? offShare : onShare,
           } as const;

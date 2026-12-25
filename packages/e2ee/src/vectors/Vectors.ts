@@ -628,8 +628,14 @@ const describe = (cause: Cause.Cause<unknown>) => {
 
 const decodeFile = Schema.decodeUnknownEffect(File);
 
-/** Runs every case on `suites` against `vectors.json`, one after another so each one's time is its own. */
-export const runOn = Effect.fn("Vectors.runOn")(function* (suites: Suites) {
+/**
+ * Runs every case on `suites` against `vectors.json`, one after another so each one's time is its own.
+ * `between` runs after each case and counts towards none.
+ */
+export const runOn = Effect.fn("Vectors.runOn")(function* (
+  suites: Suites,
+  between: Effect.Effect<void> = Effect.void,
+) {
   const expected = yield* decodeFile(file).pipe(Effect.orDie);
   const byName = new Map(expected.map((entry) => [entry.name, entry.values]));
   const randomized = yield* hedgedOn(suites);
@@ -650,6 +656,7 @@ export const runOn = Effect.fn("Vectors.runOn")(function* (suites: Suites) {
             ? { name, title, status: "passed", detail: exit.value, duration }
             : { name, title, status: "failed", detail: describe(exit.cause), duration },
         ),
+        Effect.tap(() => between),
       );
     },
     { concurrency: 1 },
@@ -657,4 +664,4 @@ export const runOn = Effect.fn("Vectors.runOn")(function* (suites: Suites) {
 });
 
 /** Runs every case on the platform's primitives against `vectors.json`, as the self-test does. */
-export const run = runOn(TestCrypto);
+export const run = (between: Effect.Effect<void>) => runOn(TestCrypto, between);

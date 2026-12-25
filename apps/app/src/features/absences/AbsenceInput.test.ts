@@ -26,8 +26,8 @@ const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27")
 const books = AbsenceBook.terms({
   terms: [summer, winter],
   enrollments: [
-    { termId: winter.id, courseIds: ["ma-1", "de-1", "ku-1"] },
-    { termId: summer.id, courseIds: ["ma-1"] },
+    { termId: winter.id, courseIds: ["ma-1", "de-1", "ku-1"], gradeLevel: 12 },
+    { termId: summer.id, courseIds: ["ma-1"], gradeLevel: 12 },
   ],
   courses: new Map([
     ["ma-1", "Mathematik"],
@@ -37,6 +37,7 @@ const books = AbsenceBook.terms({
   ]),
   ofAge: false,
   codes: new Map(),
+  school: {},
   absences: [
     {
       id: "a",

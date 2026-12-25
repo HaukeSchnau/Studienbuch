@@ -71,7 +71,7 @@ export function Chip({
         {
           borderColor: look.border,
           backgroundColor: look.fill,
-          transform: [{ scale: pressed ? Tokens.motion.press.scale : 1 }],
+          transform: [{ scale: pressed ? Tokens.motion.press.scale.button : 1 }],
         },
       ]}
     >
