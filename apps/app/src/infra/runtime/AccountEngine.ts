@@ -316,6 +316,7 @@ export const engines = Layer.effect(Engines)(
                   mutate: (mutator, args, options) => gated(sync.mutate(mutator, args, options)),
                   mutateOrFile: (mutator, args, filing) =>
                     gated(sync.mutateOrFile(mutator, args, filing)),
+                  mutateAllOrFile: (calls, filing) => gated(sync.mutateAllOrFile(calls, filing)),
                   mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
                   restore: (replaced) => gated(sync.restore(replaced)),
