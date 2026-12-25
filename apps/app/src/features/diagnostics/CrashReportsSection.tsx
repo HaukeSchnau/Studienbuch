@@ -51,7 +51,7 @@ function Report({ report }: { readonly report: Crash.Report }) {
   return (
     <View style={styles.report}>
       <Text variant="headline">{kinds[report.kind]}</Text>
-      <Text variant="footnote" selectable style={styles.code}>
+      <Text variant="footnote" selectable android_hyphenationFrequency="none" style={styles.code}>
         {CrashReportsState.linesOf(report).join("\n")}
       </Text>
     </View>

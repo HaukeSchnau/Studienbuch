@@ -37,7 +37,11 @@ export function Lead({ children }: { readonly children: ReactNode }) {
 
 /** A word in a lead that matters, such as the address a code went to. Everything on the green is white, so a line under it marks it. */
 export function SkyStrong({ children }: { readonly children: string }) {
-  return <SkyText style={styles.skyStrong}>{children}</SkyText>;
+  return (
+    <SkyText android_hyphenationFrequency="none" style={styles.skyStrong}>
+      {children}
+    </SkyText>
+  );
 }
 
 /** What a step asks for or explains in small text, on a sheet of paper on the green. */

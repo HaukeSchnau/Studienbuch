@@ -2,6 +2,7 @@ import { Platform, useWindowDimensions, type TextProps } from "react-native";
 
 import { HeadingFit } from "./HeadingFit.ts";
 import { ScreenWidth } from "./ScreenWidth.ts";
+import { Syllables } from "./Syllables.ts";
 import type { TextWidth } from "./TextWidth.ts";
 import { Tokens } from "./Tokens.ts";
 import { useLayout } from "./useLayout.ts";
@@ -37,7 +38,7 @@ export function useHeadingFit(
   });
 
   const words = Platform.OS === "android" ? breakable(fitted.text) : fitted.text;
-  const plain = text.replaceAll("\u00AD", "");
+  const plain = Syllables.whole(text);
 
   return {
     text: words,

@@ -1,7 +1,6 @@
 import { Hop } from "@stu/ui/Hop";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
-import { StruckText } from "@stu/ui/StruckText";
 import { SwipeRow } from "@stu/ui/SwipeRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -9,13 +8,15 @@ import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import type { CivilTime } from "@stu/core";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
 import { Due } from "./Due.ts";
+import { HomeworkName } from "./HomeworkName.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
 import type { From } from "./useHomeworkList.tsx";
 
@@ -54,9 +55,8 @@ export function TickRow({
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
 
-  const { fontScale } = useWindowDimensions();
-  // By the text alone, as a narrow screen still has room beside the sticker.
-  const large = fontScale >= Tokens.layout.largeTextAtFontScale;
+  // The narrowest phone still has room beside the sticker.
+  const large = useLargeFont();
   const item = HomeworkItem.make(source, today);
   const hops = useChanged(item.done) && item.done;
   const more = source.description !== undefined;
@@ -87,15 +87,9 @@ export function TickRow({
     <>
       {large ? null : sticker}
       <View style={large ? null : styles.text}>
-        <StruckText
-          struck={item.done}
-          pen={white}
-          variant="headline"
-          weight="heavy"
-          style={styles.white}
-        >
+        <HomeworkName struck={item.done} pen={white} style={styles.white}>
           {item.title}
-        </StruckText>
+        </HomeworkName>
         <View style={styles.due}>
           {presses ? <View style={[styles.dot, { backgroundColor: color.panelMark }]} /> : null}
           <Text variant="subhead" weight={presses ? "heavy" : "bold"} style={styles.white}>
