@@ -544,6 +544,44 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
       }),
     );
 
+    it.effect(
+      "a deletion that was held up doesn't go out, since phones no longer wait for it",
+      () =>
+        Effect.gen(function* () {
+          const { lena } = yield* Fixture.school("held-up");
+          const sql = yield* SqlClient.SqlClient;
+          const { hash, ct } = yield* photo("held up");
+          yield* uploadFor(lena, { hash, ct });
+          const [held, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+
+          yield* Effect.forkChild(
+            sql.withTransaction(
+              Effect.andThen(
+                Blobs.lock([hash]),
+                Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(go)),
+              ),
+            ),
+          );
+          yield* Deferred.await(held);
+          const collecting = yield* Blobs.collect(day(40)).pipe(Effect.flip, Effect.forkChild);
+
+          yield* sql`
+          select 1 from pg_locks where locktype = 'advisory' and not granted
+            and database = (select oid from pg_database where datname = current_database())
+        `.pipe(Effect.repeat({ until: (waiting) => waiting.length > 0 }));
+          yield* TestClock.adjust("2 minutes");
+          yield* Deferred.succeed(go, undefined);
+
+          expect(yield* Fiber.join(collecting)).toEqual(Blobs.Incomplete.make({ blobs: 1 }));
+          expect(yield* stored(hash)).toBe(true);
+
+          // The next run sends it.
+          yield* TestClock.adjust("15 minutes");
+          yield* Blobs.collect(day(40));
+          expect(yield* stored(hash)).toBe(false);
+        }),
+    );
+
     it.effect("an upload nobody names goes 32 days after its command, however late it came", () =>
       Effect.gen(function* () {
         const { lena } = yield* Fixture.school("late");

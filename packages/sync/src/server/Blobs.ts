@@ -35,9 +35,12 @@ export const quotaBytes = 1024 * 1024 * 1024;
 
 /**
  * How long a deletion the bucket didn't confirm may still take the object: ten minutes from when the
- * server stops waiting for it, and under one before that, since it is noted before it goes out.
+ * server stops waiting for it, and before that `sendsWithin` and the request itself.
  */
 const removalSettles = Duration.minutes(15);
+
+/** The longest a deletion may take from its note to the bucket. */
+const sendsWithin = Duration.minutes(1);
 
 /** Blobs per statement and per page, so that none takes long. */
 const pageSize = 1_000;
@@ -401,7 +404,15 @@ const claim = Effect.fnUntraced(function* (hash: string, cutoff: Date) {
 const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
   const sql = yield* SqlClient.SqlClient;
 
+  const started = yield* DateTime.now;
+
   if (!(yield* sql.withTransaction(claim(hash, cutoff)))) return false;
+
+  // Held up since the note, it could still land after phones stop waiting. The next run sends it.
+  if (DateTime.isGreaterThan(yield* DateTime.now, DateTime.addDuration(started, sendsWithin))) {
+    return yield* Ports.BucketUnavailable.make();
+  }
+
   yield* bucket.remove(hash);
   yield* sql`delete from blob where hash = ${hash}`;
 
