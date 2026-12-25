@@ -294,36 +294,41 @@ describe("WaysIn", () => {
     );
   });
 
-  it("says that the passkey opens the notebook only as long as one does", () => {
-    const step = (wrappers: ReadonlyArray<string> | null, linkedHere: boolean) =>
+  it("says that a passkey opens the notebook only as long as the one used here does", () => {
+    const step = (links: Readonly<Record<string, ReadonlyArray<string>>>, used?: string) =>
       WaysIn.linkStep(
         {
           rows: {
             ...rows,
             card: Option.none(),
-            passkeys:
-              wrappers === null
-                ? []
-                : rows.passkeys.slice(0, 1).map((row) => ({ ...row, wrappers })),
+            passkeys: rows.passkeys.slice(0, 1).flatMap((row) =>
+              Object.entries(links).map(([credentialId, wrappers]) => ({
+                ...row,
+                credentialId,
+                wrappers,
+              })),
+            ),
           },
           devicesOnly: false,
         },
-        linkedHere,
+        Option.fromUndefinedOr(used),
       );
 
     assert.deepStrictEqual(
       {
-        before: step([], false),
-        used: step(["new"], true),
+        before: step({ mine: [] }),
+        used: step({ mine: ["new"] }, "mine"),
         // The student then removes it on the same page, or a removal elsewhere cuts its link.
-        passkeyRemoved: step(null, true),
-        linkCut: step([], true),
-        linkedElsewhere: step(["new"], false),
+        removed: step({}, "mine"),
+        removedBesideAnother: step({ another: ["other"] }, "mine"),
+        linkCut: step({ mine: [] }, "mine"),
+        linkedElsewhere: step({ mine: ["new"] }),
       },
       {
         before: "ask",
         used: "linked",
-        passkeyRemoved: "nothing",
+        removed: "nothing",
+        removedBesideAnother: "nothing",
         linkCut: "ask",
         linkedElsewhere: "nothing",
       },

@@ -42,6 +42,7 @@ export interface Device extends Base {
 export interface Passkey extends Base {
   readonly kind: "passkey";
   readonly passkey: string;
+  readonly credentialId: string;
   /** When it was added and on which device, and when it last opened the notebook. */
   readonly facts: string;
 }
@@ -159,6 +160,7 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       kind: "passkey",
       key: `passkey:${passkey.id}`,
       passkey: passkey.id,
+      credentialId: passkey.credentialId,
       title: passkeyTitle(passkey),
       facts,
       detail: parts(facts, wrappers.length > 0 ? "öffnet dein Notizbuch" : "meldet dich nur an"),
@@ -326,12 +328,15 @@ export const passkeyUnlinked = ({ rows: all, devicesOnly }: Listed): Option.Opti
 
 /**
  * What "Geräte und Schlüssel" says about a passkey that only signed in: asks the student to use it
- * there, or, once they `linkedHere`, that it opens the notebook, for as long as one does.
+ * there, or that the one `linkedHere`, by its credential, opens the notebook, for as long as it does.
  */
-export const linkStep = (now: Listed, linkedHere: boolean): "ask" | "linked" | "nothing" =>
+export const linkStep = (
+  now: Listed,
+  linkedHere: Option.Option<string>,
+): "ask" | "linked" | "nothing" =>
   Option.isSome(passkeyUnlinked(now))
     ? "ask"
-    : linkedHere && linked(now.rows).length > 0
+    : linked(now.rows).some((row) => Option.contains(linkedHere, row.credentialId))
       ? "linked"
       : "nothing";
 

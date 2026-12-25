@@ -25,7 +25,7 @@ const signsInOnly =
 
 /** What the passkey the student used here can do, in this screen's memory only. */
 export function useLinkedHere() {
-  const [found, setFound] = useState(Option.none<KeysState.NewPasskey>());
+  const [found, setFound] = useState(Option.none<KeysState.UsedPasskey>());
 
   return { found, setFound };
 }
@@ -52,11 +52,15 @@ export function LinkPasskey({
   const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
   const { found, setFound } = useLinkedHere();
-  const onlySignsIn = Option.contains(found, "signs-in-only");
+  const onlySignsIn = Option.exists(found, ({ can }) => can === "signs-in-only");
 
   const step = Option.match(now, {
     onNone: () => "nothing" as const,
-    onSome: (listed) => WaysIn.linkStep(listed, Option.contains(found, "opens")),
+    onSome: (listed) =>
+      WaysIn.linkStep(
+        listed,
+        Option.map(found, ({ credentialId }) => credentialId),
+      ),
   });
 
   if (step === "nothing") return null;

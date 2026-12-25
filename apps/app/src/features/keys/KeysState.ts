@@ -328,7 +328,7 @@ export const unlockWithCode = Atom.family((accountId: string) =>
 
 /**
  * A passkey prompt, which also signs in again, and its PRF output: "Mit Passkey" on a locked
- * device, which fails when the passkey can't open the notebook. Answers what it can do.
+ * device, which fails when the passkey can't open the notebook. Answers which one it was.
  */
 export const withPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
@@ -341,7 +341,10 @@ export const withPasskey = Atom.family((accountId: string) =>
         // Also after a failure: an output the device kept opens the notebook once it's back.
         yield* NotebookKeys.usePasskey(used.credentialId, used.prf);
 
-        return Option.isSome(used.prf) ? ("opens" as const) : ("signs-in-only" as const);
+        return {
+          credentialId: used.credentialId,
+          can: Option.isSome(used.prf) ? "opens" : "signs-in-only",
+        } satisfies UsedPasskey;
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),
@@ -555,6 +558,12 @@ export const confirmCard = Atom.family((accountId: string) =>
 
 /** What a new passkey can do for the notebook. */
 export type NewPasskey = "opens" | "signs-in-only";
+
+/** The passkey the student used in a prompt. */
+export interface UsedPasskey {
+  readonly credentialId: string;
+  readonly can: NewPasskey;
+}
 
 /**
  * "Passkey hinzufügen": registers a passkey and, when it has PRF, a wrapper for it. An

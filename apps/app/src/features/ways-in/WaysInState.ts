@@ -133,15 +133,16 @@ export const shown = Atom.family((accountId: string) =>
 /**
  * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
  * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
- * and not during the first start, which offers the Notfallkarte itself.
+ * and not while `OnboardingGate` shows the first start, which offers the Notfallkarte itself.
  */
 export const unlinkedPasskey = Atom.family((accountId: string) =>
   Atom.make((get) =>
     get(KeysState.onlyDevices) &&
-    Option.exists(
-      AsyncResult.value(get(OnboardingState.reading(accountId))),
-      (reading) => Onboarding.next(reading) === "done",
-    )
+    AsyncResult.match(get(OnboardingState.reading(accountId)), {
+      onInitial: () => false,
+      onFailure: () => true,
+      onSuccess: ({ value }) => Onboarding.next(value) === "done",
+    })
       ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
       : Option.none(),
   ),

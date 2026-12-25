@@ -241,7 +241,7 @@ function Overview({
       ) : (
         <View style={styles.actions}>
           {cardAbove ? null : cardButton}
-          {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
+          {!cardAbove && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
               Deine alte Notfallkarte gilt dann nicht mehr.
             </Text>

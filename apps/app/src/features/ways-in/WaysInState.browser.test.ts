@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -20,6 +21,7 @@ const signsInOnly = {
         kind: "passkey",
         key: "pk",
         passkey: "pk",
+        credentialId: "cred",
         title: "Passkey",
         facts: "",
         detail: "",
@@ -56,7 +58,9 @@ it("the notice about a passkey that only signs in waits for the end of the first
       loading: notice(AsyncResult.initial(true)),
       firstStart: notice(AsyncResult.success(Onboarding.Reading.Waiting())),
       after: notice(AsyncResult.success(Onboarding.Reading.NoSchool())),
+      // As `OnboardingGate`, which then shows the tabs.
+      unreadable: notice(AsyncResult.failure(Cause.die("unreadable"))),
     },
-    { loading: false, firstStart: false, after: true },
+    { loading: false, firstStart: false, after: true, unreadable: true },
   );
 });
