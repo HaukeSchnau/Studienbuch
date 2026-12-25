@@ -15,6 +15,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceClosed } from "./AbsenceClosed.ts";
@@ -41,10 +42,13 @@ export function AbsenceSheetScreen() {
 function AccountSheet({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const reset = useAtomSet(AbsencesState.save(accountId));
+  const running = useRunning(AbsencesState.save(accountId));
 
   // The sheet ends on the list, also when it was opened by its address.
   const close = () => {
-    reset(Atom.Reset);
+    // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
+    // the closing sheet save again.
+    if (!running()) reset(Atom.Reset);
     Navigate.back(router, AbsencesRoutes.list);
   };
 
@@ -143,6 +147,7 @@ function TermForm({
   const [draft, setDraft] = useAtom(AbsencesState.draft({ accountId, termId: term.id }));
   const saved = useAtomValue(AbsencesState.save(accountId));
   const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
+  const running = useRunning(AbsencesState.save(accountId));
   const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
 
   if (!AsyncResult.isSuccess(draft)) {
@@ -214,7 +219,7 @@ function TermForm({
       // A second press while the first save runs would note the absence twice. Not `canSave`:
       // a disabled button loses the focus.
       onSave={() => {
-        if (!saved.waiting) Option.map(valid, (ready) => void submit(ready));
+        if (!running()) Option.map(valid, (ready) => void submit(ready));
       }}
       onCancel={() => void discard(term.id).then(close)}
     />

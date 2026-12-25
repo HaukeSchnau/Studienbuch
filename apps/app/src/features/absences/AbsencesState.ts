@@ -23,7 +23,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -216,14 +216,18 @@ export const screen = Atom.family((accountId: string) =>
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
 export const redo = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
 /** "Verwerfen": lets a refused change go. */
 export const dismiss = Atom.family((accountId: string) =>
   runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)),
+    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)).pipe(
+      AccountEngine.inEngineScope,
+    ),
   ),
 );
 
@@ -283,17 +287,19 @@ const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: r
 
 // From the store itself, not through the draft atom, which writes through an atom of its own that
 // the sheet closing right after would interrupt (as homework's sheet does).
-const dropDraft = (accountId: string, termId: string, get: Atom.FnContext) =>
+const dropDraft = (accountId: string, termId: string, registry: AtomRegistry.AtomRegistry) =>
   Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
     store.remove(AbsenceInput.draftKey(termId)),
   ).pipe(
     Effect.ignore,
-    Effect.andThen(Effect.sync(() => get.set(draft({ accountId, termId }), {}))),
+    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, termId }), {}))),
   );
 
 /**
  * Notes the absence on this device at once; the engine sends it later. The draft goes only if
- * nothing changed since the press, so a change made meanwhile stays for the next sheet.
+ * nothing changed since the press, so a change made meanwhile stays for the next sheet. It runs in
+ * the engine's scope like every write here, so a sheet that closes right after the press neither
+ * loses the absence nor leaves its draft behind.
  */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
@@ -303,7 +309,7 @@ export const save = Atom.family((accountId: string) =>
     readonly valid: AbsenceInput.Valid;
     /** The draft as it was at the press. */
     readonly touched: AbsenceInput.Draft;
-  }>()(({ notebook, id, valid, touched }, get) =>
+  }>()(({ notebook, id, valid, touched }, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
@@ -311,19 +317,20 @@ export const save = Atom.family((accountId: string) =>
         .mutate(Absence.record, { notebook, id: Absence.Id.make(id), ...valid })
         .pipe(Effect.mapError(unsaved));
 
-      const registry = yield* AtomRegistry.AtomRegistry;
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
 
       if (!Option.exists(now, (each) => !AbsenceInput.unchangedSince(touched, each))) {
-        yield* dropDraft(accountId, valid.termId, get);
+        yield* dropDraft(accountId, valid.termId, registry);
       }
-    }),
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** "Abbrechen": drops the term's draft. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((termId, get) => dropDraft(accountId, termId, get)),
+  runtime(accountId).fn<string>()((termId, { registry }) =>
+    AccountEngine.inEngineScope(dropDraft(accountId, termId, registry)),
+  ),
 );
 
 /** Adds a signer's signature on this device at once; the engine sends it later. */
@@ -336,7 +343,7 @@ export const sign = Atom.family((accountId: string) =>
   }>()(({ id, ...args }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
       sync.mutate(Absence.sign, { ...args, id: Absence.Id.make(id) }),
-    ).pipe(Effect.mapError(unsaved)),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
@@ -350,7 +357,7 @@ export const unsign = Atom.family((accountId: string) =>
   }>()(({ id, ...args }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
       sync.mutate(Absence.unsign, { ...args, id: Absence.Id.make(id) }),
-    ).pipe(Effect.mapError(unsaved)),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
@@ -360,6 +367,6 @@ export const remove = Atom.family((accountId: string) =>
     ({ notebook, id }) =>
       Effect.flatMap(SyncClient.Service, (sync) =>
         sync.mutate(Absence.delete, { notebook, id: Absence.Id.make(id) }),
-      ).pipe(Effect.mapError(unsaved)),
+      ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
