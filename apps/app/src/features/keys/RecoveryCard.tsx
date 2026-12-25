@@ -59,97 +59,97 @@ export interface TypedCardProps {
   readonly children?: ReactNode;
 }
 
+/** The code typed onto the card's back, in the card's own type. */
+export function TypedCard({ lead, children, ...field }: TypedCardProps) {
+  return (
+    <CardBack>
+      {lead === undefined ? null : <Text variant="footnote">{lead}</Text>}
+      <TypedField {...field} />
+      {children}
+    </CardBack>
+  );
+}
+
 /**
- * The code typed onto the card's back, in the card's own type. Behind the field lie lines for what is
- * still missing, set in the same type, so both wrap alike and the lines set the field's height.
+ * The field on the card, a component of its own because the paper around it sets its colours. Behind
+ * it lie lines for what is still missing, set in the same type, so both wrap alike and the lines set
+ * the field's height.
  */
-export function TypedCard({
-  lead,
+function TypedField({
   value,
   onChangeText,
   onSubmitEditing,
   readOnly,
   invalid,
-  children,
-}: TypedCardProps) {
+}: Omit<TypedCardProps, "lead" | "children">) {
   const { color } = Theme.useTheme();
   const shown = TypedCode.cardShown(value);
   const typing = useCardTyping(shown, onChangeText);
   const focus = useFocused({});
 
   return (
-    <CardBack>
-      {lead === undefined ? null : <Text variant="footnote">{lead}</Text>}
-      <View style={styles.field}>
+    <View style={styles.field}>
+      <Text
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no"
+        variant="title2"
+        weight="heavy"
+        // The field has none, and a ramp would scale the lines apart from what is typed on them.
+        dynamicTypeRamp={undefined}
+        maxFontSizeMultiplier={typedScale}
+        style={[cardStyles.code, styles.type, styles.typed, styles.lines, { color: color.surface }]}
+      >
+        {shown}
         <Text
-          aria-hidden
-          accessibilityElementsHidden
-          importantForAccessibility="no"
           variant="title2"
-          weight="heavy"
-          // The field has none, and a ramp would scale the lines apart from what is typed on them.
           dynamicTypeRamp={undefined}
           maxFontSizeMultiplier={typedScale}
-          style={[
-            cardStyles.code,
-            styles.type,
-            styles.typed,
-            styles.lines,
-            { color: color.surface },
-          ]}
+          style={[cardStyles.code, styles.type, { color: color.fieldEdge }]}
         >
-          {shown}
-          <Text
-            variant="title2"
-            dynamicTypeRamp={undefined}
-            maxFontSizeMultiplier={typedScale}
-            style={[cardStyles.code, styles.type, { color: color.fieldEdge }]}
-          >
-            {TypedCode.cardMissing(shown)}
-          </Text>
+          {TypedCode.cardMissing(shown)}
         </Text>
-        <TextInput
-          multiline
-          maxFontSizeMultiplier={typedScale}
-          // Enter sends it, as in any field for one value. The web knows only the older name.
-          submitBehavior="blurAndSubmit"
-          blurOnSubmit
-          accessibilityLabel="Code von deiner Notfallkarte"
-          accessibilityHint="Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal."
-          aria-invalid={invalid}
-          value={shown}
-          onChangeText={typing.onChangeText}
-          selection={typing.selection}
-          onSelectionChange={typing.onSelectionChange}
-          onFocus={focus.onFocus}
-          onBlur={focus.onBlur}
-          onSubmitEditing={onSubmitEditing}
-          readOnly={readOnly}
-          autoCapitalize="characters"
-          autoComplete="off"
-          autoCorrect={false}
-          spellCheck={false}
-          selectionColor={color.accent}
-          returnKeyType="go"
-          style={[
-            StyleSheet.absoluteFill,
-            cardStyles.code,
-            styles.type,
-            styles.typed,
-            styles.input,
-            { color: color.ink },
-            // The outline is there from the start: on Android a text field falls back to the system's
-            // padding when it gets its first one.
-            {
-              outlineStyle: "solid",
-              outlineWidth: focus.focused || invalid ? 3 : 0,
-              outlineColor: invalid ? color.danger : color.fieldRing,
-            },
-          ]}
-        />
-      </View>
-      {children}
-    </CardBack>
+      </Text>
+      <TextInput
+        multiline
+        maxFontSizeMultiplier={typedScale}
+        // Enter sends it, as in any field for one value. The web knows only the older name.
+        submitBehavior="blurAndSubmit"
+        blurOnSubmit
+        accessibilityLabel="Code von deiner Notfallkarte"
+        accessibilityHint="Groß- und Kleinschreibung, Leerzeichen und Bindestriche sind egal."
+        aria-invalid={invalid}
+        value={shown}
+        onChangeText={typing.onChangeText}
+        selection={typing.selection}
+        onSelectionChange={typing.onSelectionChange}
+        onFocus={focus.onFocus}
+        onBlur={focus.onBlur}
+        onSubmitEditing={onSubmitEditing}
+        readOnly={readOnly}
+        autoCapitalize="characters"
+        autoComplete="off"
+        autoCorrect={false}
+        spellCheck={false}
+        selectionColor={color.accent}
+        returnKeyType="go"
+        style={[
+          StyleSheet.absoluteFill,
+          cardStyles.code,
+          styles.type,
+          styles.typed,
+          styles.input,
+          { color: color.ink },
+          // The outline is there from the start: on Android a text field falls back to the system's
+          // padding when it gets its first one.
+          {
+            outlineStyle: "solid",
+            outlineWidth: focus.focused || invalid ? 3 : 0,
+            outlineColor: invalid ? color.danger : color.fieldRing,
+          },
+        ]}
+      />
+    </View>
   );
 }
 
