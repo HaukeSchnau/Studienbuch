@@ -90,6 +90,8 @@ export const make = Effect.gen(function* () {
   const quarantined = yield* Ref.make(false);
   // A renewal sent again finds a notebook another device opened since, and leaves one due.
   const reopened = yield* Ref.make(false);
+  // The credentials whose links the last renewals left out (`KeyStore.noteLinks`).
+  const droppedLinks = yield* Ref.make<ReadonlySet<string>>(new Set());
   // A renewal sent again dropped a card made in the time the restore took back.
   const droppedCard = yield* Ref.make(false);
   // What the last `backup` holds.
@@ -231,6 +233,16 @@ export const make = Effect.gen(function* () {
     }
 
     yield* Ref.update(rotations, (all) => [...all, rotation]);
+    yield* Ref.update(
+      droppedLinks,
+      (all) =>
+        new Set([
+          ...all,
+          ...wrappers.flatMap(({ statement }) =>
+            carries(statement) ? [] : [statement.credentialId],
+          ),
+        ]),
+    );
     yield* Ref.set(due, false);
     yield* Ref.set(unbound, []);
 
@@ -322,6 +334,7 @@ export const make = Effect.gen(function* () {
           Effect.service(Caller),
           Ref.get(droppedCard),
           Ref.get(unconfirmed),
+          Ref.get(droppedLinks),
         ],
         { concurrency: 1 },
       ),
@@ -336,6 +349,7 @@ export const make = Effect.gen(function* () {
         session,
         dropped,
         unsaid,
+        leftOut,
       ]) => {
         if (away) return Effect.fail(KeyServer.Unreachable.make());
 
@@ -350,11 +364,14 @@ export const make = Effect.gen(function* () {
             }),
           );
 
+        const linked = new Set(listed.map(({ statement }) => statement.credentialId));
+
         return Effect.succeed(
           Keys.State.make({
             records: hidden ? [] : records,
             wrappers: listed.filter(({ statement }) => !renewal || carries(statement)),
             untilRenewal: listed.filter(({ statement }) => renewal && !carries(statement)),
+            droppedLink: [...leftOut].some((credential) => !linked.has(credential)),
             renewal,
             newPasswordUntil: null,
             droppedCard: dropped,

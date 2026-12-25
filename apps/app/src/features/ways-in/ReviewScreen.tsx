@@ -43,12 +43,11 @@ export function ReviewScreen() {
   });
 }
 
-/** What the done screen says: who holds the new key, what reconnects, whether the card went. */
+/** What the done screen says: who holds the new key, whether the card went. */
 interface Done {
   readonly name: string;
   readonly renewed: boolean;
   readonly keeps: ReadonlyArray<WaysIn.Row>;
-  readonly reconnecting: ReadonlyArray<WaysIn.Passkey>;
   readonly cardRemoved: boolean;
   /** Nothing opens the notebook any more, so no new key comes. */
   readonly lockedOut: boolean;
@@ -213,9 +212,7 @@ function Step({
     row.kind === "unknown" && !devicesOnly
       ? `${row.detail} · kommt danach nicht mehr in dein Notizbuch`
       : row.kind === "passkey" && step.reconnecting.has(row.key)
-        ? [row.facts, "öffnet dein Notizbuch wieder, wenn du ihn hier einmal benutzt"]
-            .filter((part) => part !== "")
-            .join(" · ")
+        ? [row.facts, WaysIn.opensAgain].filter((part) => part !== "").join(" · ")
         : row.kind === "card"
           ? `${row.detail}\nLag sie als PDF oder Foto ${WaysIn.onDevice(lost.title)}? Dann entfern sie und erstell gleich eine neue.`
           : row.detail;
@@ -273,7 +270,6 @@ function Step({
       name: lost.title,
       renewed: !devicesOnly,
       keeps: step.keeps,
-      reconnecting: rows.passkeys.filter((row) => step.reconnecting.has(row.key)),
       cardRemoved: step.choice.card,
       lockedOut,
     };
@@ -457,12 +453,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
           ) : null}
         </Card>
       )}
-      <ReconnectPasskeys
-        accountId={accountId}
-        passkeys={done.reconnecting}
-        dropped
-        whose="Dein Passkey"
-      />
+      <ReconnectPasskeys accountId={accountId} />
       {done.cardRemoved ? (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
           <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">

@@ -135,6 +135,27 @@ export const keyOperation = pgTable(
   ],
 );
 
+/**
+ * The passkeys that opened the notebook when a renewal last left their links out (`KeyStore.renew`),
+ * so the app can ask the student to use each once more. It counts only while no link opens the
+ * notebook with the passkey, so nothing deletes a row before the account goes.
+ */
+export const droppedLink = pgTable(
+  "dropped_link",
+  {
+    accountId: text("account_id").notNull(),
+    /** The passkey's credential id, as `key_wrapper` has it. */
+    credentialId: text("credential_id").notNull(),
+    droppedAt: timestamp("dropped_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.credentialId] }),
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
 /** The accounts a device sent renewals again for since the server started on a restore epoch. */
 export const keyResent = pgTable(
   "key_resent",

@@ -1,3 +1,4 @@
+import { useAtomSet } from "@effect/atom-react";
 import type { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, Ports, SyncClient, SyncQuery } from "@stu/sync/client";
@@ -6,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schedule from "effect/Schedule";
@@ -13,6 +15,7 @@ import * as Schema from "effect/Schema";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -139,7 +142,7 @@ export const shown = Atom.family((accountId: string) =>
 
     return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly, atHand }): Shown => ({
       list,
-      rows: WaysIn.rows(list, byName, at),
+      rows: WaysIn.rows(list, byName, at, devicesOnly),
       devicesOnly,
       atHand,
       takesNew: !list.keys.renewal,
@@ -148,23 +151,49 @@ export const shown = Atom.family((accountId: string) =>
   }),
 );
 
+/** The notices about a passkey the student put away on this device (`WaysIn.PasskeyNotice`). */
+const seenNotices = Atom.family((accountId: string) =>
+  Atom.kvs({
+    runtime: Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    ),
+    key: "passkey-notices-seen",
+    schema: Schema.Array(Schema.String),
+    defaultValue: () => [],
+    mode: "async",
+  }),
+);
+
 /**
- * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
- * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
- * and not while `OnboardingGate` shows the first start, which offers the Notfallkarte itself.
+ * `WaysIn.passkeyNotice` above the tabs. It asks the server for the list only when the last key
+ * round counted a passkey to say something about, and not while `OnboardingGate` shows the first
+ * start, which offers the Notfallkarte itself.
  */
-export const unlinkedPasskey = Atom.family((accountId: string) =>
-  Atom.make((get) =>
-    get(KeysState.onlyDevices) &&
-    AsyncResult.match(get(OnboardingState.reading(accountId)), {
+export const passkeyNotice = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const counts = get(KeysState.onlyDevices) || get(KeysState.droppedLink);
+
+    const started = AsyncResult.match(get(OnboardingState.reading(accountId)), {
       onInitial: () => false,
       onFailure: () => true,
       onSuccess: ({ value }) => Onboarding.next(value) === "done",
-    })
-      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
-      : Option.none(),
-  ),
+    });
+
+    return counts && started
+      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), (now) =>
+          WaysIn.passkeyNotice(now, AsyncResult.value(get(seenNotices(accountId)))),
+        )
+      : Option.none();
+  }),
 );
+
+/** "Später": puts the notice `key` names away for good on this device. */
+export const usePutAway = (accountId: string) => {
+  const set = useAtomSet(seenNotices(accountId));
+
+  return (key: string) =>
+    set((seen) => [...Option.getOrElse(AsyncResult.value(seen), () => []), key]);
+};
 
 /**
  * Whether the screens offer a new card or passkey: not before the review after a restore, nor while

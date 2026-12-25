@@ -25,7 +25,6 @@ import { ReadBackCard } from "./ReadBackCard.tsx";
 import { SaveCardScreen } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
 import { LinkPasskey, useUsedHere } from "../ways-in/LinkPasskey.tsx";
-import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
@@ -130,8 +129,6 @@ function Overview({
   const summary = useAtomValue(KeysState.summary(accountId));
   const takesNew = useAtomValue(WaysInState.takesNew(accountId));
   const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
-  const opened = useOpenedBefore();
-
   const used = useUsedHere();
 
   // From the list this page shows, which is newer than the last key check behind the notice.
@@ -215,7 +212,7 @@ function Overview({
       {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
-      <ConfirmWaysIn accountId={accountId} opened={opened}>
+      <ConfirmWaysIn accountId={accountId}>
         {Option.isSome(whyNotNew) &&
         AsyncResult.isSuccess(summary) &&
         summary.value.securedBy !== "card-or-passkey" ? (
@@ -287,7 +284,6 @@ function Overview({
         {/* Also where the notebook is locked here, which removes devices only. */}
         <WaysInSections
           accountId={accountId}
-          opened={opened}
           asksAbove={step !== "nothing" && takesNew}
           onCard={takesNew ? () => void newCard() : undefined}
         />

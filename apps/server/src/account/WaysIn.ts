@@ -64,6 +64,7 @@ export const devices = Effect.fn("WaysIn.devices")(function* (
 /** The account's passkeys, oldest first, each with its newest seal fetch. */
 const passkeys = Effect.fn("WaysIn.passkeys")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
+  const dropped = yield* KeyStore.droppedLinks(account);
 
   const rows = yield* sql<{
     readonly id: string;
@@ -97,6 +98,7 @@ const passkeys = Effect.fn("WaysIn.passkeys")(function* (account: string) {
       transports: (row.transports ?? "").split(",").filter((transport) => transport !== ""),
       createdAt: dateTime(row.createdAt),
       lastUsed: dateTime(row.lastUsed),
+      linkDroppedAt: dropped.get(row.credentialId) ?? null,
     }),
   );
 });

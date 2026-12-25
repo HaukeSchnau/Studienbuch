@@ -45,6 +45,10 @@ export interface Passkey extends Base {
   readonly credentialId: string;
   /** When it was added and on which device, and when it last opened the notebook. */
   readonly facts: string;
+  /** What names it apart from the student's other passkeys, such as "1Password". */
+  readonly name: Option.Option<string>;
+  /** When a renewal left its link out, until it is used again (`Api.Passkey.linkDroppedAt`). */
+  readonly droppedAt: Option.Option<DateTime.Utc>;
 }
 
 export interface Card extends Base {
@@ -96,13 +100,22 @@ const parts = (...all: ReadonlyArray<string | undefined>) => joined(" · ", ...a
 export const passkeyTitle = (passkey: Api.Passkey) =>
   passkey.provider !== null
     ? `Passkey · ${passkey.provider}`
-    : passkey.deviceType === "singleDevice" &&
-        passkey.transports.some((transport) => ["usb", "nfc", "ble"].includes(transport))
+    : isSecurityKey(passkey)
       ? "Sicherheitsschlüssel"
       : "Passkey";
 
-/** The account's ways in as rows: this device first, then the others by sign-in. */
-export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
+const isSecurityKey = ({ deviceType, transports }: Api.Passkey) =>
+  deviceType === "singleDevice" &&
+  transports.some((transport) => ["usb", "nfc", "ble"].includes(transport));
+
+/** What a row says of a passkey that opens the notebook again once it is used here. */
+export const opensAgain = "öffnet dein Notizbuch wieder, wenn du ihn hier einmal benutzt";
+
+/**
+ * The account's ways in as rows: this device first, then the others by sign-in. Where the notebook
+ * is `locked`, no passkey opens it again by its use there.
+ */
+export const rows = (list: Api.List, names: Names, now: DateTime.Utc, locked = false): Rows => {
   const addedBy = new Map(list.added.map(({ wrapperId, session }) => [wrapperId, session]));
   const listed = list.keys.opening;
   const sessionOf = (wrapper: string) => Option.fromNullishOr(addedBy.get(wrapper));
@@ -172,7 +185,18 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       credentialId: passkey.credentialId,
       title: passkeyTitle(passkey),
       facts,
-      detail: parts(facts, wrappers.length > 0 ? "öffnet dein Notizbuch" : "meldet dich nur an"),
+      name: Option.fromNullishOr(
+        passkey.provider ?? (isSecurityKey(passkey) ? "Sicherheitsschlüssel" : null),
+      ),
+      droppedAt: Option.fromNullishOr(passkey.linkDroppedAt),
+      detail: parts(
+        facts,
+        wrappers.length > 0
+          ? "öffnet dein Notizbuch"
+          : passkey.linkDroppedAt === null || locked
+            ? "meldet dich nur an"
+            : opensAgain,
+      ),
       wrappers,
     };
   });
@@ -286,26 +310,21 @@ export const dropped = (list: Api.List, all: Rows, choice: Chosen): ReadonlySet<
   ]);
 };
 
-/**
- * What of `drops` stays shut after the renewal until the student does something: not the links of
- * the passkey at hand, unless they remove it.
- */
-const shut = (
-  all: Rows,
-  choice: Chosen,
-  drops: ReadonlySet<string>,
-  atHand: Option.Option<string>,
-): ReadonlySet<string> => {
-  const back = new Set(
-    all.passkeys
-      .filter(
-        (row) => Option.contains(atHand, row.credentialId) && !choice.passkeys.has(row.passkey),
-      )
-      .flatMap((row) => row.wrappers),
+/** The passkey at hand by its credential, which the renewal links, unless the student removes it. */
+const linking = (all: Rows, choice: Chosen, atHand: Option.Option<string>) =>
+  Option.filter(atHand, (credentialId) =>
+    all.passkeys.some(
+      (row) => row.credentialId === credentialId && !choice.passkeys.has(row.passkey),
+    ),
   );
 
-  return new Set([...drops].filter((wrapper) => !back.has(wrapper)));
-};
+/**
+ * Whether `row` opens the notebook by itself once the wrappers `left` are gone and the passkey
+ * `links`, by its credential, has a new link.
+ */
+const opens = (row: Row, left: ReadonlySet<string>, links: Option.Option<string>) =>
+  row.wrappers.some((wrapper) => !left.has(wrapper)) ||
+  (row.kind === "passkey" && Option.contains(links, row.credentialId));
 
 /**
  * Whether the removed device, or a device no longer signed in, added any of the row's ways in: a
@@ -332,18 +351,25 @@ export const marked = (list: Api.List, row: Row, removing: ReadonlySet<string>) 
  * The passkeys that keep signing in but lose every link to the notebook in this removal, so they
  * open it again only once used here ("Passkey jetzt verbinden").
  */
-export const reconnecting = (all: Rows, choice: Chosen, drops: ReadonlySet<string>) =>
+export const reconnecting = (
+  all: Rows,
+  choice: Chosen,
+  drops: ReadonlySet<string>,
+  links: Option.Option<string> = Option.none(),
+) =>
   all.passkeys.filter(
     (row) =>
-      !choice.passkeys.has(row.passkey) &&
-      row.wrappers.length > 0 &&
-      row.wrappers.every((wrapper) => drops.has(wrapper)),
+      !choice.passkeys.has(row.passkey) && row.wrappers.length > 0 && !opens(row, drops, links),
   );
 
-/** Whether anything but this device opens the notebook in `all`, leaving out the wrappers `left`. */
-export const opensElsewhere = (all: Rows, left: ReadonlySet<string> = new Set()) =>
+/** Whether anything but this device opens the notebook in `all`, by the terms of `opens`. */
+export const opensElsewhere = (
+  all: Rows,
+  left: ReadonlySet<string> = new Set(),
+  links: Option.Option<string> = Option.none(),
+) =>
   [...all.devices.filter((row) => !row.current), ...all.passkeys, ...Option.toArray(all.card)].some(
-    (row) => row.wrappers.some((wrapper) => !left.has(wrapper)),
+    (row) => opens(row, left, links),
   );
 
 /** What still opens the notebook of a student whose passkey only signs in. */
@@ -379,6 +405,53 @@ export const passkeyUnlinked = ({
     ? Option.none()
     : Option.some(opensElsewhere(all) ? "other-device" : "this-device");
 
+/** The passkeys that open the notebook again once they are used here, where a new link can be made. */
+export const toLinkAgain = ({ rows: all, devicesOnly, takesNew }: Listed) =>
+  devicesOnly || !takesNew
+    ? []
+    : all.passkeys.filter((row) => row.wrappers.length === 0 && Option.isSome(row.droppedAt));
+
+/** What the notice above the tabs says about a passkey that doesn't open the notebook. */
+export interface PasskeyNotice {
+  /** What stays when no passkey and no card opens the notebook. None where one does. */
+  readonly left: Option.Option<LeftToOpen>;
+  /** The passkey that opened it until a renewal. None where the passkeys only ever signed in. */
+  readonly again: Option.Option<{
+    readonly name: Option.Option<string>;
+    /** Names the passkey and the renewal, so the notice comes back only after the next one. */
+    readonly key: string;
+  }>;
+}
+
+/**
+ * The notice while a passkey doesn't open the notebook (`passkeyUnlinked`): it stays where that is
+ * the only way back. Where another passkey or the card opens it, the notice only says so for a
+ * passkey a renewal left out, until the student put it away, who may not hold it now. `seen` are
+ * the notices they put away, none while the device still reads them.
+ */
+export const passkeyNotice = (
+  now: Listed,
+  seen: Option.Option<ReadonlyArray<string>>,
+): Option.Option<PasskeyNotice> => {
+  const left = passkeyUnlinked(now);
+
+  const again = toLinkAgain(now).flatMap(({ passkey, name, droppedAt }) =>
+    Option.toArray(droppedAt).map((at) => ({
+      name,
+      key: `${passkey}:${DateTime.toEpochMillis(at)}`,
+    })),
+  );
+
+  if (Option.isSome(left)) {
+    return Option.some({ left, again: Option.fromNullishOr(again[0]) });
+  }
+
+  return seen.pipe(
+    Option.flatMap((keys) => Option.fromNullishOr(again.find(({ key }) => !keys.includes(key)))),
+    Option.map((passkey) => ({ left, again: Option.some(passkey) })),
+  );
+};
+
 /**
  * What "Geräte und Schlüssel" says about a passkey that only signed in: asks the student to use it
  * there, or that the one `linkedHere`, by its credential, opens the notebook, for as long as it does.
@@ -397,8 +470,12 @@ export const linkStep = (
  * What the question before a removal adds when nothing but this device opens the notebook after it.
  * Where nothing else did before, the removal changes nothing about that.
  */
-export const lastWayElsewhere = (all: Rows, drops: ReadonlySet<string>): Option.Option<string> =>
-  opensElsewhere(all) && !opensElsewhere(all, drops)
+export const lastWayElsewhere = (
+  all: Rows,
+  drops: ReadonlySet<string>,
+  links: Option.Option<string> = Option.none(),
+): Option.Option<string> =>
+  opensElsewhere(all) && !opensElsewhere(all, drops, links)
     ? Option.some(
         "Danach öffnet nur noch dieses Gerät dein Notizbuch. Geht es verloren oder kaputt, sind deine Einträge weg.",
       )
@@ -433,7 +510,8 @@ export const removalWarning = (
     onNone: () => ({ paragraphs: [unchecked("dieses Gerät")], offerCard: false }),
     onSome: ({ list, rows: all, atHand }) => {
       const choice = chosen(all, new Set([key]));
-      const last = lastWayElsewhere(all, shut(all, choice, dropped(list, all, choice), atHand));
+
+      const last = lastWayElsewhere(all, dropped(list, all, choice), linking(all, choice, atHand));
 
       return { paragraphs: Option.toArray(last), offerCard: Option.isSome(last) };
     },
@@ -441,38 +519,6 @@ export const removalWarning = (
 
 /** The passkeys that open the notebook in `all`. One that only ever signed in isn't among them. */
 export const linked = (all: Rows) => all.passkeys.filter((row) => row.wrappers.length > 0);
-
-/**
- * What became of the link `before` had, in a list read later: `kept`, `lost` with a removal, made
- * `again` as after "Passkey jetzt verbinden", or the passkey itself is `gone`.
- */
-export const linkSince = (before: Passkey, now: Rows): "kept" | "lost" | "again" | "gone" => {
-  const row = now.passkeys.find((each) => each.passkey === before.passkey);
-
-  if (row === undefined) return "gone";
-
-  if (row.wrappers.length === 0) return "lost";
-
-  return row.wrappers.some((wrapper) => before.wrappers.includes(wrapper)) ? "kept" : "again";
-};
-
-/**
- * Those of `passkeys` to link again, by the list read last. When a removal `dropped` their links,
- * only a later list says otherwise: one from before it still shows the links, and none may come.
- */
-export const toLinkAgain = (
-  passkeys: ReadonlyArray<Passkey>,
-  now: Option.Option<Rows>,
-  dropped: boolean,
-) =>
-  passkeys.filter((row) => {
-    const link = Option.match(now, {
-      onNone: () => "kept" as const,
-      onSome: (rows) => linkSince(row, rows),
-    });
-
-    return link === "lost" || (dropped && link === "kept");
-  });
 
 /** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
 export const removeLabel = (name: string, others: number) =>
@@ -534,7 +580,7 @@ export const review = (
   const present = new Set(others.flatMap((row) => (tickable(row) ? [row.key] : [])));
   const choice = chosen(all, new Set([...ticks].filter((key) => present.has(key))), [removing]);
   const drops = locked ? new Set<string>() : dropped(list, all, choice);
-  const stayShut = shut(all, choice, drops, atHand);
+  const links = locked ? Option.none<string>() : linking(all, choice, atHand);
 
   // A locked device renews nothing, so only the removed devices' own wrappers go for now.
   const gone = all.devices.filter((row) => choice.sessions.has(row.session));
@@ -543,16 +589,18 @@ export const review = (
   return {
     choice,
     dropped: drops,
-    reconnecting: new Set(locked ? [] : reconnecting(all, choice, stayShut).map((row) => row.key)),
+    reconnecting: new Set(
+      locked ? [] : reconnecting(all, choice, drops, links).map((row) => row.key),
+    ),
     marked: others.filter((row) => marked(list, row, removed)),
     kept: others.filter((row) => !marked(list, row, removed)),
     keeps: others.filter(
-      (row) => row.kind !== "unknown" && row.wrappers.some((wrapper) => !stayShut.has(wrapper)),
+      (row) => row.kind !== "unknown" && opens(row, locked ? ended : drops, links),
     ),
     others:
       choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card || choice.unconfirmed),
     last: !locked
-      ? lastWayElsewhere(all, stayShut)
+      ? lastWayElsewhere(all, drops, links)
       : opensElsewhere(all) && !opensElsewhere(all, ended)
         ? Option.some(lockedOut)
         : Option.none(),

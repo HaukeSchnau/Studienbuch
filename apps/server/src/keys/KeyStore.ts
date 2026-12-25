@@ -610,6 +610,41 @@ const droppedCard = Effect.fn("KeyStore.droppedCard")(function* (account: string
 });
 
 /**
+ * The account's passkeys that opened the notebook until a renewal and weren't used since, by
+ * credential id, with the renewal's time. One that links again, or is gone, no longer counts.
+ */
+export const droppedLinks = Effect.fn("KeyStore.droppedLinks")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly credentialId: string; readonly at: Date }>`
+    select d.credential_id as "credentialId", d.dropped_at as at from dropped_link d
+    join auth_passkey p on p."userId" = d.account_id and p."credentialID" = d.credential_id
+    where d.account_id = ${account} and not exists (
+      select 1 from key_wrapper w
+      where w.account_id = d.account_id and w.kind = ${Wrapper.kindByte.prf}
+        and w.credential_id = d.credential_id
+    )
+  `;
+
+  return new Map(rows.map(({ credentialId, at }) => [credentialId, DateTime.fromDateUnsafe(at)]));
+});
+
+/** Notes in `dropped_link` the links the renewal under way leaves out, before it deletes them. */
+const noteLinks = Effect.fn("KeyStore.noteLinks")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const linked = (yield* listed(account)).flatMap(({ statement }) =>
+    carries(statement) ? [] : [statement.credentialId],
+  );
+
+  yield* sql`
+    insert into dropped_link (account_id, credential_id)
+    select ${account}, credential from unnest(${[...new Set(linked)]}::text[]) as credential
+    on conflict (account_id, credential_id) do update set dropped_at = excluded.dropped_at
+  `;
+});
+
+/**
  * What `Keys.state` answers `session`: the chain, the wrappers and staged cards a renewal seals to,
  * and whether one is due, with the passkey links that open the notebook only until then. A card a
  * renewal by an older server left under an older generation doesn't wait any more (`confirmCard`).
@@ -640,6 +675,7 @@ export const state = Effect.fn("KeyStore.state")(function* (
     records: chain,
     wrappers: renewal ? all.filter(({ statement }) => carries(statement)) : all,
     untilRenewal: renewal ? all.filter(({ statement }) => !carries(statement)) : [],
+    droppedLink: (yield* droppedLinks(account)).size > 0,
     renewal,
     newPasswordUntil: Option.getOrNull(yield* FreshSignIn.newPasswordUntil(account)),
     droppedCard: yield* droppedCard(account),
@@ -1593,6 +1629,7 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
     values (${account}, ${record.generation}, ${yield* recordText(record)})
   `;
 
+  yield* noteLinks(account);
   yield* sql`
     delete from key_wrapper where account_id = ${account} and not (id = any(${kept}::text[]))
   `;
@@ -1806,6 +1843,8 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   });
 
   const keptIds = keep.map((wrapper) => wrapper.statement.id);
+
+  yield* noteLinks(account);
 
   const dropped = yield* sql<{
     readonly id: string;

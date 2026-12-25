@@ -374,6 +374,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* mia.add(replaced, yield* passkey("mia-prf-replaced", "cred", 22, mia.keys));
           yield* sql`delete from auth_session where id = ${replaced}`;
           yield* mia.add(phone, yield* passkey("mia-prf-phone", "cred", 23, mia.keys));
+          // Adding this one never gave an output, so it only ever signed in.
+          yield* passkeyRow("mia", "mia-pk-signs-in", "cred-signs-in");
           const listed = yield* WaysIn.list("mia", Option.some(mia.browser));
 
           // As this release sends it: no link. The one before seals to those of live sessions.
@@ -392,7 +394,18 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             concurrency: 1,
           });
 
-          const after = { wrappers: yield* wrapperIds("mia"), opens: yield* outputs };
+          const waits = Effect.map(WaysIn.list("mia", Option.none()), (now) => ({
+            passkeys: now.passkeys.flatMap((each) =>
+              each.linkDroppedAt === null ? [] : [each.id],
+            ),
+            any: now.keys.droppedLink,
+          }));
+
+          const after = {
+            wrappers: yield* wrapperIds("mia"),
+            opens: yield* outputs,
+            waits: yield* waits,
+          };
 
           yield* KeyStore.addWrapper(
             "mia",
@@ -406,11 +419,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             after,
             passkeys: yield* passkeyIds("mia"),
             used: yield* opens("mia", "cred", 21, record),
+            waits: yield* waits,
           }).toEqual({
             listed: ["mia-device", "mia-prf", "mia-prf-2", "mia-prf-replaced", "mia-prf-phone"],
-            after: { wrappers: ["mia-device"], opens: [[], []] },
-            passkeys: ["mia-pk"],
+            after: {
+              wrappers: ["mia-device"],
+              opens: [[], []],
+              waits: { passkeys: ["mia-pk"], any: true },
+            },
+            passkeys: ["mia-pk", "mia-pk-signs-in"],
             used: [true],
+            waits: { passkeys: [], any: false },
           });
         }),
     );

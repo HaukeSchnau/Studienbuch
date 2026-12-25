@@ -186,7 +186,8 @@ export function Datenschutz() {
         </li>
         <li>
           verschlüsselte Sicherungen Ihrer Schlüssel, die sich nur mit Ihrem Passkey, einem Ihrer
-          Geräte oder Ihrer Notfallkarte öffnen lassen
+          Geräte oder Ihrer Notfallkarte öffnen lassen, mit Angaben dazu, wann und wodurch sie
+          erneuert wurden
         </li>
       </ul>
       <p>

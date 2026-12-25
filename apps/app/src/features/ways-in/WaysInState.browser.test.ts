@@ -27,6 +27,8 @@ const signsInOnly = {
         title: "Passkey",
         facts: "",
         detail: "",
+        name: Option.none(),
+        droppedAt: Option.none(),
         wrappers: [],
       },
     ],
@@ -36,6 +38,7 @@ const signsInOnly = {
   devicesOnly: false,
   takesNew: true,
   at: DateTime.makeUnsafe("2026-12-25T08:00:00Z"),
+  atHand: Option.none(),
 };
 
 // A new account answers the first start, the Notfallkarte included, before anything asks it to
@@ -50,7 +53,7 @@ it("the notice about a passkey that only signs in waits for the end of the first
       ],
     });
 
-    const found = registry.get(WaysInState.unlinkedPasskey(accountId));
+    const found = registry.get(WaysInState.passkeyNotice(accountId));
     registry.dispose();
 
     return Option.isSome(found);

@@ -75,6 +75,9 @@ export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
 /** No passkey and no card opens the notebook, as `reconciled` last found it. */
 export const onlyDevices = AccountState.memory(false);
 
+/** Whether a passkey waits for its use since a renewal, by the same count (`Keys.State.droppedLink`). */
+export const droppedLink = AccountState.memory(false);
+
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
  * entsperren".
@@ -258,7 +261,8 @@ export const reconciled = Atom.family((accountId: string) =>
         });
 
       const count = (state: Keys.State) =>
-        NotebookKeys.opensOnNewDevice(state).pipe(
+        Effect.sync(() => get.set(droppedLink, state.droppedLink)).pipe(
+          Effect.andThen(NotebookKeys.opensOnNewDevice(state)),
           // A keychain that doesn't answer leaves what was known.
           Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
           Effect.ignore,
@@ -305,14 +309,15 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
 
 /**
  * Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`), and wherever
- * only devices opened the notebook: another one may have linked a passkey or made a card since.
+ * only devices opened the notebook or a passkey waited for its use: another device may have linked
+ * it or made a card since.
  */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
   Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
     Effect.when(
       // Asked at each repeat of `watched`.
       Effect.suspend(() =>
-        get.once(onlyDevices)
+        get.once(onlyDevices) || get.once(droppedLink)
           ? Effect.succeed(true)
           : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
       ),

@@ -20,6 +20,7 @@ import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeyServer } from "./KeyServer.ts";
+import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
@@ -72,6 +73,7 @@ const device = (
           newPasswordUntil: null,
           droppedCard: false,
           untilRenewal: [],
+          droppedLink: false,
           restoredTo: null,
         });
 
@@ -189,34 +191,78 @@ it.effect.each([
 // Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
 // above the tabs would stand for as long as it stays online.
 it.effect.each([
-  { onlyDevices: true, runs: true },
-  { onlyDevices: false, runs: false },
-])("counts the ways in again on a look at the page: $onlyDevices", ({ onlyDevices, runs }) =>
+  { onlyDevices: true, droppedLink: false, runs: true },
+  // Its notice says which passkey to use, until the student did so on any device.
+  { onlyDevices: false, droppedLink: true, runs: true },
+  { onlyDevices: false, droppedLink: false, runs: false },
+])(
+  "counts the ways in again on a look at the page: $onlyDevices, $droppedLink",
+  ({ onlyDevices, droppedLink, runs }) =>
+    Effect.gen(function* () {
+      const registry = AtomRegistry.make({
+        initialValues: [
+          [KeysState.runtime(accountId).layer, settledDevice()],
+          [AccountState.current, signedIn, { skipInitialRun: true }],
+          [KeysState.onlyDevices, onlyDevices],
+          [KeysState.droppedLink, droppedLink],
+        ],
+      });
+
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      // Offline here, so a round ends at once.
+      const round = KeysState.reconciled(accountId);
+      registry.mount(round);
+      yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+      let again = false;
+
+      registry.subscribe(round, () => {
+        again = true;
+      });
+
+      yield* AtomRegistry.getResult(registry, KeysState.checkedHere(accountId), {
+        suspendOnWaiting: true,
+      });
+
+      assert.strictEqual(again, runs);
+    }).pipe(Effect.scoped),
+);
+
+// "Geräte und Schlüssel" says that a new key is on its way, and has to stop by itself once it's there.
+it.effect("the list of ways in reads the server again after each key round", () =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make({
       initialValues: [
-        [KeysState.runtime(accountId).layer, settledDevice()],
+        [KeysState.runtime(accountId).layer, settledDevice({ ...offline, connection: "online" })],
         [AccountState.current, signedIn, { skipInitialRun: true }],
-        [KeysState.onlyDevices, onlyDevices],
       ],
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    // Offline here, so a round ends at once.
     const round = KeysState.reconciled(accountId);
+    const list = WaysInState.listed(accountId);
     registry.mount(round);
-    yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
-    let again = false;
+    registry.mount(list);
 
-    registry.subscribe(round, () => {
-      again = true;
+    const settled = Effect.all(
+      [
+        AtomRegistry.getResult(registry, KeysState.status(accountId), { suspendOnWaiting: true }),
+        AtomRegistry.getResult(registry, round, { suspendOnWaiting: true }),
+        // No server answers here, which ends a read as well.
+        Effect.exit(AtomRegistry.getResult(registry, list, { suspendOnWaiting: true })),
+      ],
+      { concurrency: 1 },
+    );
+
+    yield* settled;
+    let reads = 0;
+
+    registry.subscribe(list, (now) => {
+      if (!now.waiting) reads += 1;
     });
+    registry.refresh(round);
+    yield* settled;
 
-    yield* AtomRegistry.getResult(registry, KeysState.checkedHere(accountId), {
-      suspendOnWaiting: true,
-    });
-
-    assert.strictEqual(again, runs);
+    assert.isAbove(reads, 0);
   }).pipe(Effect.scoped),
 );
 

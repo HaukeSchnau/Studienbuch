@@ -56,6 +56,8 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    * to none of them, so a passkey opens the notebook again once it is used after it (`opening`).
    */
   untilRenewal: Schema.Array(Listed).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Whether a passkey that opened the notebook before a renewal wasn't used since (`WaysIn.Passkey`). */
+  droppedLink: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**

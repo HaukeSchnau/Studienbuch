@@ -11,7 +11,6 @@ import { useState, type ReactNode } from "react";
 
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import type { useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { refusalOf } from "./WaysInUi.tsx";
@@ -34,11 +33,9 @@ export function useConfirmWaysIn() {
  */
 export function ConfirmWaysIn({
   accountId,
-  opened,
   children,
 }: {
   readonly accountId: string;
-  readonly opened: ReturnType<typeof useOpenedBefore>;
   readonly children: ReactNode;
 }) {
   const { color } = Theme.useTheme();
@@ -58,15 +55,7 @@ export function ConfirmWaysIn({
   if (!list.fresh) {
     return (
       <>
-        <ConfirmSignIn
-          accountId={accountId}
-          purpose="removes"
-          why={why}
-          onConfirmed={() => {
-            opened.remember(rows);
-            readAgain();
-          }}
-        />
+        <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
         {children}
       </>
     );
@@ -74,7 +63,6 @@ export function ConfirmWaysIn({
 
   const keepAll = async () => {
     state.setSaid(Option.none());
-    opened.remember(rows);
     const choice = WaysIn.chosen(rows, new Set());
 
     const exit = await remove({

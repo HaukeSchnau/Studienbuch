@@ -2820,6 +2820,54 @@ it.effect.each([
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
 
+it.effect("a device whose renewal came second has the first one's key in the same round", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
+    const suite = yield* CryptoSuite.Service;
+    const faster = yield* Ref.make(true);
+
+    const tablet = yield* device({
+      ...server,
+      server: {
+        ...server.server,
+        // The phone renews between the tablet's read and its own renewal.
+        rotate: (rotation) =>
+          Effect.flatMap(Ref.getAndSet(faster, false), (now) =>
+            now
+              ? phone
+                  .run(upkeep())
+                  .pipe(
+                    Effect.provideService(CryptoSuite.Service, suite),
+                    Effect.orDie,
+                    Effect.andThen(server.server.rotate(rotation)),
+                  )
+              : server.server.rotate(rotation),
+          ),
+      },
+    });
+
+    yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
+    yield* tablet.run(upkeep());
+    // Nothing waits here any more that would bring another round.
+    yield* TestClock.adjust(Duration.minutes(Keys.freshSignInMinutes));
+    yield* Ref.set(server.due, true);
+    const stands = yield* tablet.run(upkeep(1));
+
+    assert.deepStrictEqual(
+      {
+        stands,
+        unsettled: yield* tablet.run(NotebookKeys.unsettled),
+        records: (yield* Ref.get(server.stored)).records.length,
+      },
+      { stands: "current", unsettled: false, records: 2 },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
 it.effect("a passkey that unlocked is forgotten once its sign-in can't add a link any more", () =>
   Effect.gen(function* () {
     const server = yield* fakeServer;

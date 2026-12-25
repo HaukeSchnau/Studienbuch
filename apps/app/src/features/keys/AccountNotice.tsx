@@ -1,11 +1,13 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
+import { Tokens } from "@stu/ui/Tokens";
 import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
 import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
@@ -14,6 +16,7 @@ import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import type { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
@@ -67,7 +70,49 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
   });
 }
 
-const passkeySignsInOnly = "Dein Passkey meldet dich an, öffnet dein Notizbuch aber nicht.";
+/** Words approved by the legal thread on 25.12.2026. */
+const passkeyText = ({ left, again }: WaysIn.PasskeyNotice) => {
+  const what = Option.match(again, {
+    onNone: () => "Dein Passkey meldet dich an, öffnet dein Notizbuch aber nicht.",
+    onSome: ({ name }) =>
+      `Dein Notizbuch hat einen neuen Schlüssel. Dein Passkey${Option.match(name, {
+        onNone: () => "",
+        onSome: (called) => ` „${called}“`,
+      })} öffnet es erst wieder, wenn du ihn hier einmal benutzt.`,
+  });
+
+  return Option.contains(left, "this-device")
+    ? `${what} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+    : what;
+};
+
+/** The way to the passkey's row, and "Später" where another way opens the notebook meanwhile. */
+function PasskeyActions({
+  notice: { left, again },
+  onConnect,
+  onLater,
+}: {
+  readonly notice: WaysIn.PasskeyNotice;
+  readonly onConnect: () => void;
+  readonly onLater: (key: string) => void;
+}) {
+  const connect = (
+    <Link
+      label={Option.isSome(again) ? "Passkey verbinden" : "Notizbuch absichern"}
+      onPress={onConnect}
+    />
+  );
+
+  return Option.match(Option.isSome(left) ? Option.none() : again, {
+    onNone: () => connect,
+    onSome: ({ key }) => (
+      <View style={styles.actions}>
+        {connect}
+        <Link label="Später" onPress={() => onLater(key)} />
+      </View>
+    ),
+  });
+}
 
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
@@ -120,7 +165,8 @@ function Notice({
     true,
   );
 
-  const unlinkedPasskey = useAtomValue(WaysInState.unlinkedPasskey(accountId));
+  const passkey = Option.getOrUndefined(useAtomValue(WaysInState.passkeyNotice(accountId)));
+  const putAway = WaysInState.usePutAway(accountId);
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -216,17 +262,14 @@ function Notice({
                               text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
                               action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
-                          : Option.isSome(unlinkedPasskey)
+                          : passkey !== undefined
                             ? {
-                                // Words approved by the legal thread on 25.12.2026.
-                                text:
-                                  unlinkedPasskey.value === "this-device"
-                                    ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
-                                    : passkeySignsInOnly,
+                                text: passkeyText(passkey),
                                 action: (
-                                  <Link
-                                    label="Notizbuch absichern"
-                                    onPress={() => router.push("/notizbuch-schluessel")}
+                                  <PasskeyActions
+                                    notice={passkey}
+                                    onConnect={() => router.push("/notizbuch-schluessel")}
+                                    onLater={putAway}
                                   />
                                 ),
                               }
@@ -238,3 +281,7 @@ function Notice({
 
   return <Banner notice={notice}>{children}</Banner>;
 }
+
+const styles = StyleSheet.create({
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.lg },
+});

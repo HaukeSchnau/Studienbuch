@@ -886,20 +886,24 @@ export const reconcile = guarded(
             ),
             Effect.as("current" as const),
             Effect.catchTags({
-              // Without an answer the device stands as it did before, and tries again (`untilAnswered`).
-              "NotebookKeys.Problem": (refused) =>
-                isUnanswered(refused.reason)
-                  ? Effect.fail(refused)
-                  : Effect.as(
-                      Effect.logWarning("The account's key wasn't renewed", {
-                        reason: refused.reason,
-                      }),
-                      refused.reason === "not-fresh"
-                        ? ("unreviewed" as const)
-                        : refused.reason === "keys-missing"
-                          ? ("keys-missing" as const)
-                          : ("current" as const),
-                    ),
+              "NotebookKeys.Problem": Effect.fnUntraced(function* (refused) {
+                // Without an answer the device stands as it did, and tries again (`untilAnswered`).
+                if (isUnanswered(refused.reason)) return yield* refused;
+
+                yield* Effect.logWarning("The account's key wasn't renewed", {
+                  reason: refused.reason,
+                });
+
+                if (refused.reason === "not-fresh") return "unreviewed" as const;
+
+                if (refused.reason === "keys-missing") return "keys-missing" as const;
+
+                // Another device renewed first, and its key is here for this one.
+                if (refused.reason === "stale")
+                  yield* caughtUp(rootKey.value, (yield* ask).records);
+
+                return "current" as const;
+              }),
             }),
           )
         : "current";
@@ -1551,9 +1555,14 @@ const sendWord = Effect.gen(function* () {
   return Option.some((yield* settle).card);
 });
 
-/** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
+/** Adds a `prf` wrapper for a new passkey, which is at hand from now on. */
 export const addPasskeyWrapper = (credentialId: string, prf: Redacted.Redacted<Uint8Array>) =>
-  guarded(passkeyWrapper(credentialId, prf));
+  guarded(
+    Effect.andThen(
+      passkeyWrapper(credentialId, prf),
+      Effect.flatMap(PasskeyAtHand, (atHand) => atHand.hold({ credentialId, prf })),
+    ),
+  );
 
 /**
  * A passkey's PRF output, from a sign-in or "Mit Passkey". A locked device, or one whose key the
