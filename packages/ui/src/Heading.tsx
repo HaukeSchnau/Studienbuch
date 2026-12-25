@@ -22,7 +22,12 @@ export function Heading({ children, variant, weight, room, style, ...props }: He
 
   const fit = useHeadingFit(
     children,
-    { size: fontSize, line: lineHeight, weight: weightOf(token.weight, weight) },
+    {
+      size: fontSize,
+      line: lineHeight,
+      weight: weightOf(token.weight, weight),
+      maxScale: "maxScale" in token ? token.maxScale : undefined,
+    },
     room,
   );
 

@@ -10,6 +10,8 @@ export interface HeadingType {
   readonly size: number;
   readonly line: number;
   readonly weight: TextWidth.Weight;
+  /** How many times its size the text may grow at most (`Tokens.type`). */
+  readonly maxScale?: number | undefined;
 }
 
 /**
@@ -17,7 +19,11 @@ export interface HeadingType {
  * as wide as its line, which it measures, or pass the line's `room` where the text is only as wide as
  * its words. `style` goes behind the text's own size.
  */
-export function useHeadingFit(text: string, { size, line, weight }: HeadingType, room?: number) {
+export function useHeadingFit(
+  text: string,
+  { size, line, weight, maxScale = Number.POSITIVE_INFINITY }: HeadingType,
+  room?: number,
+) {
   const { fontScale } = useWindowDimensions();
   // A page prerendered without a screen shows the usual size.
   const screen = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
@@ -27,7 +33,7 @@ export function useHeadingFit(text: string, { size, line, weight }: HeadingType,
     size,
     line,
     room: room ?? layout?.width ?? screen - 2 * Tokens.layout.margin,
-    fontScale,
+    fontScale: Math.min(fontScale, maxScale),
   });
 
   const words = Platform.OS === "android" ? breakable(fitted.text) : fitted.text;

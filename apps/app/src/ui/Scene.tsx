@@ -1,5 +1,6 @@
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
+import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
@@ -279,9 +280,9 @@ function Title({ children }: { readonly children: string }) {
       accessibilityLabel={children}
       tabIndex={-1}
     >
-      <Text variant="step" style={[styles.title, width < narrow ? styles.narrowTitle : null]}>
+      <Heading variant="step" style={[styles.title, width < narrow ? styles.narrowTitle : null]}>
         {children}
-      </Text>
+      </Heading>
     </View>
   );
 }

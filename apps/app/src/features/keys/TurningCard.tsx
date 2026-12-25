@@ -1,6 +1,7 @@
 import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
+import { Heading } from "@stu/ui/Heading";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
@@ -104,9 +105,9 @@ export function useGroupGap() {
 export function CardFront({ opens }: { readonly opens: Opens }) {
   return (
     <View style={[cardStyles.side, styles.front]}>
-      <Text variant="title1" weight="black" style={styles.white}>
+      <Heading variant="title1" weight="black" style={styles.white}>
         Notfallkarte
-      </Text>
+      </Heading>
       <Text variant="headline" weight="bold" style={[styles.purpose, styles.white]}>
         {purpose[opens]}
       </Text>
