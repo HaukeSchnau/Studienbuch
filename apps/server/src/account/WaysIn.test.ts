@@ -595,6 +595,79 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         }),
     );
 
+    // "Kurz bestätigen" on Ute's laptop replaces its session while her tablet removes that laptop.
+    it.effect.each([
+      { account: "ute", first: "the removal", link: [], removal: "removed" },
+      // The tablet's list still has the link under the old session, so it reads the list again.
+      { account: "udo", first: "the replacing", link: ["udo-0"], removal: "Keys.Stale" },
+    ])(
+      "a removed device's link never moves on, with $first first",
+      ({ account, first, link, removal }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const tablet = yield* keyed(account, first === "the removal" ? 230 : 235);
+          const old = yield* signedIn(account, 5);
+          yield* passkeyRow(account, `${account}-pk`, `${account}-cred`);
+          yield* tablet.add(old, yield* device(`${account}-laptop`, 231, tablet.keys));
+          yield* tablet.add(
+            old,
+            yield* passkey(`${account}-prf`, `${account}-cred`, 232, tablet.keys),
+          );
+          const { keys } = yield* WaysIn.list(account, Option.some(tablet.browser));
+
+          const { rotation } = yield* keeping(tablet, keys.wrappers, [
+            `${account}-laptop`,
+            `${account}-prf`,
+          ]);
+
+          const next = yield* signedIn(account, 3);
+
+          const remove = outcome(
+            removing(account, tablet.browser, { sessions: [old], rotation: Option.some(rotation) }),
+          );
+
+          const replace = KeyStore.authSteps.sessionReplaced(account, { from: old, to: next });
+
+          const lock = AccountLock.hold(account, "update");
+
+          const removed = yield* first === "the removal"
+            ? Effect.map(DatabaseTesting.behind(lock, remove, replace), ([one]) => one)
+            : Effect.map(DatabaseTesting.behind(lock, replace, remove), ([, other]) => other);
+
+          const links = yield* sql<{ readonly session: string }>`
+          select created_by_session as session from key_wrapper
+          where account_id = ${account} and id = ${`${account}-prf`}
+        `;
+
+          expect({
+            removal: Exit.isSuccess(removed) ? removed.value : "failed",
+            link: links.map(({ session }) => session),
+          }).toEqual({ removal, link: link.map(() => next) });
+        }),
+    );
+
+    it.effect("a link that moved to a device's new session still goes with that device", () =>
+      Effect.gen(function* () {
+        const tablet = yield* keyed("uwa", 240);
+        const old = yield* signedIn("uwa", 5);
+        yield* passkeyRow("uwa", "uwa-pk", "uwa-cred");
+        yield* tablet.add(old, yield* passkey("uwa-prf", "uwa-cred", 242, tablet.keys));
+        const next = yield* signedIn("uwa", 3);
+        yield* KeyStore.authSteps.sessionReplaced("uwa", { from: old, to: next });
+        const moved = (yield* WaysIn.list("uwa", Option.some(tablet.browser))).added;
+        const { keys } = yield* WaysIn.list("uwa", Option.some(tablet.browser));
+        const { rotation } = yield* keeping(tablet, keys.wrappers, ["uwa-prf"]);
+
+        expect({
+          moved: moved.find(({ wrapperId }) => wrapperId === "uwa-prf")?.session,
+          removal: yield* outcome(
+            removing("uwa", tablet.browser, { sessions: [next], rotation: Option.some(rotation) }),
+          ),
+          wrappers: yield* wrapperIds("uwa"),
+        }).toEqual({ moved: next, removal: "removed", wrappers: ["uwa-device"] });
+      }),
+    );
+
     it.effect("counts an address as a way in only with its password", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;

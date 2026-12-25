@@ -13,19 +13,25 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { RemoveLink, WayRow, refusalOf } from "./WaysInUi.tsx";
 
 /**
- * The removal waiting for a fresh sign-in, and what the last one said, in this screen's memory
- * only.
+ * The removal waiting for a fresh sign-in, what the last one said, and the passkeys that opened the
+ * notebook before it, in this screen's memory only.
  */
 export function useSectionsState() {
   const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState(Option.none<string>());
+  const [linked, setLinked] = useState<ReadonlyArray<WaysIn.Passkey>>([]);
 
-  return { waiting, setWaiting, said, setSaid };
+  // The first list counts: a confirmation or a removal may take links away.
+  const remember = (rows: WaysIn.Rows) =>
+    setLinked((known) => (known.length > 0 ? known : WaysIn.linked(rows)));
+
+  return { waiting, setWaiting, said, setSaid, linked, remember };
 }
 
 /** What the question before removing a passkey or the card says. */
@@ -75,6 +81,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
+    state.remember(rows);
     const choice = WaysIn.chosen(rows, new Set([row.key]));
     const dropped = WaysIn.dropped(list, rows, choice);
     const exit = await remove({ list, choice, dropped, renew: true });
@@ -165,6 +172,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
           </Alert>
         ),
       })}
+      <ReconnectPasskeys accountId={accountId} passkeys={state.linked} whose="Dein Passkey" />
       {confirm.dialog}
     </>
   );

@@ -164,20 +164,29 @@ describe("WaysIn", () => {
     });
   });
 
-  it("counts a passkey as linked again only by a link the removal didn't list", () => {
-    const relinked = (wrapper: string) => ({
+  it("tells a passkey that lost its link from one that never opened the notebook", () => {
+    const having = (wrappers: ReadonlyArray<string>): WaysIn.Rows => ({
       ...rows,
-      passkeys: rows.passkeys.map((row) => ({ ...row, wrappers: [wrapper] })),
+      passkeys: rows.passkeys
+        .filter((row) => row.passkey === "pk-1pw")
+        .map((row) => ({ ...row, wrappers })),
     });
 
-    const lost = rows.passkeys.filter((row) => row.passkey === "pk-1pw");
+    const [before] = WaysIn.linked(having(["thief"]));
 
     assert.deepStrictEqual(
-      // The list from before the removal, the one after it, and the one after its next use.
-      [rows, { ...rows, passkeys: [] }, relinked("new")].map((now) =>
-        lost.map((row) => WaysIn.linkedAgain(row, now)),
-      ),
-      [[false], [false], [true]],
+      {
+        // Only signs in, so nothing says that it opens the notebook "wieder".
+        neverLinked: WaysIn.linked(having([])),
+        since: [
+          having(["thief"]),
+          having([]),
+          having(["new"]),
+          having(["thief", "new"]),
+          { ...rows, passkeys: [] },
+        ].map((now) => before && WaysIn.linkSince(before, now)),
+      },
+      { neverLinked: [], since: ["kept", "lost", "again", "kept", "gone"] },
     );
   });
 
