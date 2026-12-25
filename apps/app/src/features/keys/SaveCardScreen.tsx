@@ -113,7 +113,6 @@ function ShowCard({
   const pdf = useCardPdf();
   const router = useRouter();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
-  const replaced = card.replaced || Option.contains(keyReasonOf(sent), "no-match");
 
   const leaveFor = (next: (() => void) | undefined) =>
     void leave(card).then((exit) => (Exit.isSuccess(exit) ? next?.() : undefined));
@@ -131,7 +130,7 @@ function ShowCard({
 
   // Another card counts by now, perhaps an older one the student typed elsewhere, or none does. So
   // the page names the one code it knows about.
-  if (replaced) {
+  if (card.replaced) {
     return (
       <>
         <AuthHeading>Deine Notfallkarte</AuthHeading>
