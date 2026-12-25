@@ -609,8 +609,25 @@ export interface MissedDay<A> {
   readonly inPart: boolean;
 }
 
-const lessonsOn = (row: Pick<Row, "courses">, date: CivilTime.PlainDate) =>
-  row.courses.flatMap(({ lessons: each }) => each.filter((day) => sameDay(day, date))).length;
+/** How many of the course's lessons the absence missed on `date`. */
+const lessonsOn = (
+  { courses }: Pick<Row, "courses">,
+  courseId: string,
+  date: CivilTime.PlainDate,
+) =>
+  courses
+    .filter((each) => each.courseId === courseId)
+    .flatMap(({ lessons: each }) => each.filter((day) => sameDay(day, date))).length;
+
+/**
+ * How many lessons the absences missed on `date`. Two that hold a course that day hold the same
+ * lessons, as when two devices noted it, so the course counts once, by the absence with the most.
+ */
+const missedOn = (absences: ReadonlyArray<Pick<Row, "courses">>, date: CivilTime.PlainDate) =>
+  Arr.dedupe(absences.flatMap(({ courses }) => courses.map(({ courseId }) => courseId))).reduce(
+    (sum, course) => sum + Math.max(...absences.map((each) => lessonsOn(each, course, date))),
+    0,
+  );
 
 /**
  * The days on which the absences missed lessons, each day once, in order. A second absence on a day
@@ -625,20 +642,24 @@ export const missedDays = <A extends Pick<Row, "courses" | "partDays">>(
   );
 
   return Arr.sort(dates, CivilTime.order).flatMap((date) => {
-    const on = absences.filter((absence) => lessonsOn(absence, date) > 0);
+    const on = absences.filter((absence) => missedOn([absence], date) > 0);
 
     return Arr.isReadonlyArrayNonEmpty(on)
       ? [
           {
             date,
             absences: on,
-            lessons: on.reduce((sum, absence) => sum + lessonsOn(absence, date), 0),
+            lessons: missedOn(on, date),
             inPart: on.every(({ partDays = [] }) => partDays.some((day) => sameDay(day, date))),
           },
         ]
       : [];
   });
 };
+
+/** How many lessons the absences missed, over all their courses. */
+export const lessonsOf = (absences: ReadonlyArray<Pick<Row, "courses">>): number =>
+  missedDays(absences).reduce((sum, day) => sum + day.lessons, 0);
 
 /** On how many days the absences missed lessons, as legacy's "an 2 Tagen". */
 export const days = (absences: ReadonlyArray<Pick<Row, "courses">>): number =>

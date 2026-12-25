@@ -560,7 +560,7 @@ export const handlers = AccountDeletion.Rpcs.toLayer(
       ),
     );
 
-    // A failing database fails "delete" as a defect, without a reason the device could act on.
+    // A failing database fails "delete" as a defect. `routes/Busy.ts` answers one that may go again.
     return AccountDeletion.Rpcs.of({
       "AccountDeletion.delete": Effect.fn("Deletion.delete")(
         function* (_, { headers }) {

@@ -98,13 +98,11 @@ export const endsOn = Atom.family((accountId: string) =>
 );
 
 export interface Status extends Offline.Shown {
-  /**
-   * The device doesn't hold the notebook's key: it is `Locked`, `Offline` or `NotHere`, or its status
-   * failed (`NotebookKeys.unlocked`).
-   */
+  /** The server said that this device doesn't hold the notebook's key (`NotebookKeys.locked`). */
   readonly locked: boolean;
   /**
-   * The device holds the notebook's key and its first rows have all arrived. Until then the
+   * The device holds the notebook's key and its first rows have all arrived. Until then, and
+   * while the server gives no answer about the key (`AccountNotice` says so), the
    * notebook's rows stay sealed or hold only its oldest, and a list would say there is no more, so
    * the screens show none.
    */
@@ -182,11 +180,11 @@ const arriving = Atom.family((accountId: string) =>
  */
 export const status = Atom.family((accountId: string) =>
   Atom.make((get): Status => {
-    const unlocked = NotebookKeys.unlocked(get(KeysState.status(accountId)));
+    const key = get(KeysState.status(accountId));
 
     return {
-      locked: Option.contains(unlocked, false),
-      readable: Option.contains(unlocked, true) && !get(arriving(accountId)),
+      locked: NotebookKeys.locked(key),
+      readable: Option.contains(NotebookKeys.unlocked(key), true) && !get(arriving(accountId)),
       ...Offline.read(
         AsyncResult.value(get(connection(accountId))),
         Account.access(get(AccountState.current)) === "ended",

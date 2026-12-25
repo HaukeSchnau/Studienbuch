@@ -11,6 +11,7 @@ import { StyleSheet, View } from "react-native";
 import { DateChoice } from "../calendar/DateChoice.tsx";
 import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
+import { NewerText } from "../refusal/NewerText.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 
@@ -37,6 +38,8 @@ export interface CourseChoice {
   readonly mark: SubjectMark.Mark;
 }
 
+type TextField = "title" | "description";
+
 export interface HomeworkFormProps {
   /** "Hausaufgabe hinzufügen" or "Hausaufgabe bearbeiten". */
   readonly heading: string;
@@ -49,6 +52,10 @@ export interface HomeworkFormProps {
   readonly today: CivilTime.PlainDate;
   /** "Speichern" stays disabled until the values decode. */
   readonly canSave: boolean;
+  /** Texts another device changed since the student began typing, by field (`NewerText`). */
+  readonly newer?: { readonly [field in TextField]?: string } | undefined;
+  readonly onTake?: ((field: TextField) => void) | undefined;
+  readonly onKeep?: ((field: TextField) => void) | undefined;
   /** Why this device refused the last save, as a sentence. */
   readonly problem?: string | undefined;
   readonly onSave: () => void;
@@ -67,12 +74,24 @@ export function HomeworkForm({
   days,
   today,
   canSave,
+  newer = {},
+  onTake,
+  onKeep,
   problem,
   onSave,
   onCancel,
 }: HomeworkFormProps) {
   const { color } = Theme.useTheme();
   const set = onChange;
+
+  const newerText = (field: TextField) =>
+    newer[field] === undefined ? null : (
+      <NewerText
+        text={newer[field]}
+        onTake={() => onTake?.(field)}
+        onKeep={() => onKeep?.(field)}
+      />
+    );
 
   return (
     <View style={styles.form}>
@@ -104,6 +123,7 @@ export function HomeworkForm({
           </View>
         )}
       </View>
+      {newerText("title")}
       <Field
         pill
         label="Titel"
@@ -112,6 +132,7 @@ export function HomeworkForm({
         maxLength={Homework.titleMaxLength}
         returnKeyType="next"
       />
+      {newerText("description")}
       <Field
         pill
         multiline

@@ -15,6 +15,7 @@ const pages = [
   "/datenschutz",
   "/datenschutz/igs-lilienthal-app",
   "/datenformate",
+  "/barrierefreiheit",
 ];
 
 const shell = "/_shell";

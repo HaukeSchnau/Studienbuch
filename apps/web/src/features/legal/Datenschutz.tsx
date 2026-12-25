@@ -220,9 +220,11 @@ export function Datenschutz() {
       <h3>Wiederherstellung</h3>
       <p>
         Ein neues Gerät erhält Ihre Schlüssel über ein Gerät, das Sie schon nutzen, über einen
-        Passkey oder über die Notfallkarte, die die App beim Einrichten ausgibt. Gehen alle drei
-        verloren, können wir Ihre verschlüsselten Inhalte nicht wiederherstellen, weil wir keine
-        Kopie Ihrer Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
+        Passkey oder über die Notfallkarte, die die App beim Einrichten ausgibt. Manche Passkeys
+        können nur anmelden und das Studienbuch nicht öffnen. Die App sagt Ihnen das, und Sie
+        brauchen dann eine Notfallkarte oder ein weiteres Gerät. Gehen alle drei verloren, können
+        wir Ihre verschlüsselten Inhalte nicht wiederherstellen, weil wir keine Kopie Ihrer
+        Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
       </p>
       <p>
         Ohne E-Mail-Adresse meldet die Notfallkarte Sie auch an. Wer die Karte hat, kommt in Ihr

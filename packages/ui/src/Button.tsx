@@ -97,6 +97,9 @@ export function Button({
     <Press
       ref={ref}
       accessibilityRole="button"
+      // Said outright, because TalkBack reads nothing but "busy" for a busy button named by its text,
+      // and VoiceOver would add the spinner to the name.
+      accessibilityLabel={label}
       aria-busy={busy}
       disabled={busy || disabled}
       hitSlop={
@@ -118,7 +121,7 @@ export function Button({
       ]}
     >
       {busy ? (
-        <ActivityIndicator color={look.foreground} />
+        <ActivityIndicator aria-hidden color={look.foreground} />
       ) : icon === undefined ? null : (
         <Icon name={icon} color={look.foreground} size={small ? 18 : 20} />
       )}

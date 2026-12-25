@@ -142,6 +142,128 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           }),
       );
 
+      it.effect(
+        "a passkey counts as a way in once it opened the notebook, not once it signed in",
+        () =>
+          Effect.gen(function* () {
+            const account = "lea";
+            yield* AppServerTesting.student(account);
+            yield* AppServerTesting.passkeyRow(account, "own");
+
+            const laptop = yield* AppServerTesting.device(
+              account,
+              yield* KeyStoreTesting.signedIn(account, 0),
+            );
+
+            yield* laptop.online;
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+
+            /** What the notice above the tabs goes by: the key state the device's own steps read. */
+            const opensNew = Effect.gen(function* () {
+              let answer = Option.none<boolean>();
+
+              yield* laptop.run(
+                NotebookKeys.upkeep(
+                  () => Effect.void,
+                  (state) =>
+                    NotebookKeys.opensOnNewDevice(state).pipe(
+                      Effect.map((opens) => {
+                        answer = Option.some(opens);
+                      }),
+                      Effect.orDie,
+                    ),
+                ),
+              );
+
+              return answer;
+            });
+
+            const use = (output: Option.Option<Redacted.Redacted<Uint8Array>>) =>
+              laptop.run(NotebookKeys.usePasskey(`${account}-cred-own`, output));
+
+            const before = yield* opensNew;
+            yield* use(Option.none());
+            const signedIn = yield* opensNew;
+            yield* use(Option.some(prf(7)));
+            const linked = yield* opensNew;
+
+            expect({ before, signedIn, linked }).toEqual({
+              before: Option.some(false),
+              signedIn: Option.some(false),
+              linked: Option.some(true),
+            });
+          }),
+      );
+
+      it.effect.each([
+        { account: "oda", passkey: false, warns: true, after: "locked" },
+        // The phone linked the passkey, and that link stays until a device renews the key.
+        { account: "nea", passkey: true, warns: false, after: "opened" },
+      ])(
+        "a locked device says when it removes the last thing that opens the notebook: a passkey is left $passkey",
+        ({ account, passkey, warns, after }) =>
+          Effect.gen(function* () {
+            yield* AppServerTesting.student(account);
+            const lost = yield* KeyStoreTesting.signedIn(account, 1);
+            const phone = yield* AppServerTesting.device(account, lost);
+            yield* phone.online;
+            yield* phone.run(NotebookKeys.settle);
+            yield* phone.settled;
+            const own = `${account}-cred-own`;
+
+            if (passkey) {
+              yield* AppServerTesting.passkeyRow(account, "own");
+              yield* phone.run(NotebookKeys.addPasskeyWrapper(own, prf(7)));
+            }
+
+            const laptop = yield* AppServerTesting.device(
+              account,
+              yield* KeyStoreTesting.signedIn(account, 0),
+            );
+
+            yield* laptop.online;
+
+            const read = Effect.gen(function* () {
+              const list = yield* Effect.flatMap(WaysInServer.Service, (ways) => ways.list);
+
+              return { list, rows: Rows.rows(list, names, yield* DateTime.now) };
+            });
+
+            const { list, rows } = yield* laptop.run(read);
+            const step = Rows.review(list, rows, lost, new Set(), true);
+
+            yield* laptop.run(
+              Effect.flatMap(WaysInServer.Service, (ways) =>
+                ways.remove({ sessions: [...step.choice.sessions], passkeys: [], card: false }),
+              ),
+            );
+
+            const opens = yield* laptop.run(
+              NotebookKeys.usePasskey(own, passkey ? Option.some(prf(7)) : Option.none()).pipe(
+                Effect.as("opened"),
+                Effect.catchTags({ "NotebookKeys.Problem": () => Effect.succeed("locked") }),
+              ),
+            );
+
+            const left = yield* laptop.run(read);
+
+            expect({
+              before: Rows.opensElsewhere(rows),
+              warns: Option.isSome(step.last),
+              after: opens,
+              phoneListed: left.rows.devices.some((row) => row.session === lost),
+              elsewhere: Rows.opensElsewhere(left.rows),
+            }).toEqual({
+              before: true,
+              warns,
+              after,
+              phoneListed: false,
+              elsewhere: passkey,
+            });
+          }),
+      );
+
       /** The session the student's own passkey link belongs to, and whether it lives. */
       const linkOf = (account: string) =>
         Effect.flatMap(

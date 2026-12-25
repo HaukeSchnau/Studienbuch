@@ -18,6 +18,7 @@ export * as Deletion from "./Deletion.ts";
 
 export const Reason = Schema.Literals([
   "offline",
+  "busy",
   "not-fresh",
   "signed-out",
   "demo",
@@ -75,6 +76,7 @@ export const leaving = <R>(leave: Effect.Effect<void, Problem | Unchanged, R>) =
   );
 
 export const sentence: Record<Reason, string> = {
+  busy: "Unser Server hat gerade sehr viel zu tun. Dein Konto ist noch nicht gelöscht. Versuch es gleich noch einmal.",
   offline:
     "Zum Löschen braucht dein Gerät eine Verbindung zum Server. Versuch es noch einmal, wenn du online bist.",
   "not-fresh": "Bestätige kurz, dass du es bist, dann geht es weiter.",
@@ -118,6 +120,7 @@ export const deleteAccount = Effect.fn("Deletion.deleteAccount")(function* <R>(
       Effect.as<DeletionServer.Ending>("accountDeleted"),
       Effect.catchTags({
         "DeletionServer.Unreachable": () => Effect.fail(Problem.make({ reason: "offline" })),
+        "Busy.TryAgain": () => Effect.fail(Problem.make({ reason: "busy" })),
         "AccountDeletion.NotFresh": () => Effect.fail(Problem.make({ reason: "not-fresh" })),
         "AccountDeletion.DemoAccount": () => Effect.fail(Problem.make({ reason: "demo" })),
         // The server deleted the account before, and its answer was lost or the device couldn't

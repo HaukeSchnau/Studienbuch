@@ -812,10 +812,11 @@ describe("Absence.missed", () => {
       is: ["2"],
     },
   ])("shows $rule", ({ rows, is }) => {
-    const absences = rows.map((text) => {
+    // Each absence of another course: one device never holds a course twice on a day.
+    const absences = rows.map((text, index) => {
       const [first = "", second = ""] = text.split(" | ");
       const [day = "", ...more] = first.split(" ");
-      const courses = [missedIn(mathE, day, ...more)] as const;
+      const courses = [missedIn(index === 0 ? mathE : german, day, ...more)] as const;
 
       return second === "" ? { courses } : { courses, partDays: [date(second)] as const };
     });
@@ -861,5 +862,32 @@ describe("Absence.missed", () => {
         courses: [missedIn(mathE, "2026-11-16", "2026-11-16"), missedIn(german, "2026-11-17")],
       }),
     ).toBe(3);
+  });
+});
+
+// Two devices that note one day while one of them is offline both send a new row, and neither sees the
+// other's before (`Replication.round`), so `absence.record` can't refuse the second.
+describe("a lesson two absences hold", () => {
+  const monday = { courses: [missedIn(mathE, "2026-11-16", "2026-11-16")] } as const;
+
+  const again = {
+    courses: [
+      missedIn(mathE, "2026-11-16", "2026-11-16"),
+      missedIn(german, "2026-11-16", "2026-11-17"),
+    ],
+  } as const;
+
+  it("counts once, in the total and on its day", () => {
+    expect(Absence.lessonsOf([monday, again])).toBe(4);
+    expect(Absence.days([monday, again])).toBe(2);
+    expect(Absence.missedDays([monday, again]).map((day) => day.lessons)).toEqual([3, 1]);
+  });
+
+  it("changes nothing for absences that share none", () => {
+    const tuesday = { courses: [missedIn(mathE, "2026-11-17")] } as const;
+
+    expect(Absence.lessonsOf([monday, tuesday])).toBe(
+      Absence.lessons(monday) + Absence.lessons(tuesday),
+    );
   });
 });

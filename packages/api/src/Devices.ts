@@ -1,6 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Busy } from "./Busy.ts";
 
 // "Geräte": the devices signed in to the account, one per session, and removing one. A device's
 // name is encrypted notebook content (`DeviceName`), so the server answers ids and times only.
@@ -58,4 +59,4 @@ export const Rpcs = RpcGroup.make(
     payload: { id: Schema.String },
     error: Schema.Union([SignedOut, NotFresh, NotFound, DemoAccount]),
   }),
-);
+).middleware(Busy.Answer);

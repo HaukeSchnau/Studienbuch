@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
+import { Busy } from "@stu/api/Busy";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as RpcTest from "effect/rpc/RpcTest";
@@ -18,14 +20,15 @@ const heard = (
     Effect.flatMap((client) => DeletionServer.over(client).endedBy(Redacted.make("token"))),
     Effect.result,
     Effect.map((result) => (result._tag === "Success" ? result.success : result.failure._tag)),
-    Effect.provide(
+    Effect.provide([
+      Layer.succeed(Busy.Answer, (effect) => effect),
       AccountDeletion.Rpcs.toLayer({
         "AccountDeletion.delete": () => Effect.void,
         "AccountDeletion.deleted": () => Effect.die("only the release before endedBy asks"),
         "AccountDeletion.endedBy": () => endedBy,
         "AccountDeletion.whyEnded": () => whyEnded,
       }),
-    ),
+    ]),
     Effect.scoped,
   );
 

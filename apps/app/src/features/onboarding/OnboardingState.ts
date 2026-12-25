@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Onboarding } from "./Onboarding.ts";
@@ -236,12 +237,11 @@ export const draftFor = (
 
 const kept = (key: string) =>
   Atom.family((accountId: string) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key,
       schema: Draft,
-      defaultValue: () => emptyDraft,
-      mode: "async",
+      empty: emptyDraft,
     }),
   );
 
