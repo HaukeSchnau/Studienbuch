@@ -41,7 +41,7 @@ type LiteralField<E> = E extends { readonly _tag: infer Tag extends string }
   : never;
 
 const busy = {
-  pr: 489,
+  pr: 505,
   oldClients:
     "They read it as a defect, as they read the server's own before: the step fails, and the student presses again.",
 } as const;
