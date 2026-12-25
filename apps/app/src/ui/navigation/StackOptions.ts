@@ -42,3 +42,29 @@ export const useSheet = () => {
           contentStyle: { backgroundColor: fitted ? color.sheet : color.surface },
         };
 };
+
+/**
+ * The options of a sheet as tall as its content, whose head stands over its edge (ui/HeadedSheet.tsx).
+ * The system's sheet is see-through, and the page draws its card and its grabber.
+ */
+export const useHeadedSheet = () => {
+  const sheet = useSheet();
+
+  return (title: string) => ({
+    ...sheet(title),
+    ...(Platform.OS === "web"
+      ? undefined
+      : {
+          sheetAllowedDetents: "fitToContents" as const,
+          sheetGrabberVisible: false,
+          sheetCornerRadius: 0,
+          sheetElevation: 0,
+          // Android leaves the sheet half below the screen when its content grows just as it opens, as
+          // it does once the lesson is read. Without an animation of its own a new height is there.
+          sheetResizeAnimationEnabled: false,
+          contentStyle: { backgroundColor: "rgba(0, 0, 0, 0)" },
+          // Without it iOS puts its glass behind what is see-through.
+          unstable_nativeProps: { sheetBackgroundEffect: "color" as const },
+        }),
+  });
+};

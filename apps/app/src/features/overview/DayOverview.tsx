@@ -3,22 +3,22 @@ import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { HolidaySky } from "@stu/domain-ui/timetable/HolidaySky";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
+import { PerchesContext } from "@stu/ui/usePerch";
 import { Tokens } from "@stu/ui/Tokens";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
-import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useWindowDimensions, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { BrowserWarning } from "../keys/BrowserWarning.tsx";
-import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
+import { LessonFlight } from "../timetable/LessonFlight.ts";
 import { OverviewState } from "./OverviewState.ts";
 
 /** The day on the Übersicht's wave, each lesson opening its sheet. */
 export function DayOverview({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
+  const { perches, open } = LessonFlight.useLessonPlaces();
   const haptic = useHaptics();
   const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
@@ -28,22 +28,28 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
   return Option.match(agenda, {
     onNone: () => null,
     onSome: ({ day, stand, lastCourses }) => (
-      // Phones send a touch and browsers a pointer. The keys and a mouse on its way send the marker.
-      <View onTouchStart={touched} onPointerDown={touched}>
-        <DayWave
-          day={day}
-          note={<BrowserWarning accountId={accountId} />}
-          stand={stand}
-          lastCourses={lastCourses}
-          wide={wide}
-          onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
-          onTake={() => haptic("light")}
-          onLesson={() => {
-            haptic("tick");
-            touched();
-          }}
-        />
-      </View>
+      <PerchesContext value={perches}>
+        {/* Phones send a touch and browsers a pointer. The keys and a mouse on its way send the marker. */}
+        <View onTouchStart={touched} onPointerDown={touched}>
+          <DayWave
+            day={day}
+            note={<BrowserWarning accountId={accountId} />}
+            stand={stand}
+            lastCourses={lastCourses}
+            wide={wide}
+            onOpen={(id) => {
+              const stop = day.stops.find((each) => each.id === id);
+
+              if (stop?.kind === "lesson") open(stop);
+            }}
+            onTake={() => haptic("light")}
+            onLesson={() => {
+              haptic("tick");
+              touched();
+            }}
+          />
+        </View>
+      </PerchesContext>
     ),
   });
 }
@@ -90,7 +96,7 @@ export const useSnowfall = () => {
 
 /** The same day as a list, at large text sizes. */
 export function DayListOverview({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
+  const { perches, open } = LessonFlight.useLessonPlaces();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
@@ -99,14 +105,20 @@ export function DayListOverview({ accountId }: { readonly accountId: string }) {
   return card === undefined ? (
     note
   ) : (
-    <DayList
-      items={card.items}
-      notice={card.notice}
-      note={note}
-      stand={stand}
-      lastCourses={lastCourses}
-      onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
-    />
+    <PerchesContext value={perches}>
+      <DayList
+        items={card.items}
+        notice={card.notice}
+        note={note}
+        stand={stand}
+        lastCourses={lastCourses}
+        onOpen={(id) => {
+          const item = card.items.find((each) => each.id === id);
+
+          if (item?.kind === "lesson") open(item);
+        }}
+      />
+    </PerchesContext>
   );
 }
 

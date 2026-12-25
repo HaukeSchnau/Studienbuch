@@ -1,7 +1,7 @@
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
-import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
-import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { LessonSticker } from "../subject/LessonSticker.tsx";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
@@ -110,19 +110,11 @@ function Lesson({
         running ? { backgroundColor: subject[mark.slot].fill } : null,
       ]}
     >
-      <View style={phase === "past" ? styles.quiet : null}>
-        {mark.art === undefined ? (
-          <SubjectBlob
-            drawing={undefined}
-            label={mark.letters}
-            tint={off === undefined ? subject[mark.slot].tint : color.hairline}
-            ink={off === undefined ? subject[mark.slot].text : color.inkSoft}
-            seed={mark.seed}
-            size={sticker}
-          />
-        ) : (
-          <SubjectSticker art={mark.art} size={sticker} grey={off !== undefined} />
-        )}
+      {/* A place as wide as its sticker, also in a column. */}
+      <View style={styles.art}>
+        <Perch id={lesson.id} quiet={phase === "past" ? 0.6 : 1}>
+          <LessonSticker mark={mark} off={off !== undefined} size={sticker} />
+        </Perch>
       </View>
       <View style={stacked ? null : styles.text}>
         <Text
@@ -222,8 +214,8 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.card,
   },
   stacked: { flexDirection: "column", gap: Tokens.space.xs },
+  art: { width: sticker },
   pressable: { cursor: "pointer" },
-  quiet: { opacity: 0.6 },
   text: { flex: 1 },
   struck: { textDecorationLine: "line-through" },
   note: {

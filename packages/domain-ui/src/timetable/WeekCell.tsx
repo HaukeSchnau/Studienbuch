@@ -1,4 +1,5 @@
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
 import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
@@ -205,27 +206,25 @@ function Name({
 }
 
 /** The subject's sticker, or its letters where it has none. */
-function Art({ cell: { mark, off, phase }, letters, size }: Looks & { readonly size: number }) {
+function Art({ cell, letters, size }: Looks & { readonly size: number }) {
   const { color } = Theme.useTheme();
-
-  // Letters are quiet by their colour alone: paler still, nobody could read them.
-  if (mark.art === undefined) {
-    return (
-      <SubjectBlob
-        drawing={undefined}
-        label={mark.letters}
-        tint={color.surface}
-        ink={letters}
-        seed={mark.seed}
-        size={size}
-      />
-    );
-  }
+  const { id, mark, off } = cell;
 
   return (
-    <View style={off === undefined ? (phase === "past" ? styles.pastArt : null) : styles.offArt}>
-      <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
-    </View>
+    <Perch id={id} quiet={LessonColors.quiet(cell)}>
+      {mark.art === undefined ? (
+        <SubjectBlob
+          drawing={undefined}
+          label={mark.letters}
+          tint={color.surface}
+          ink={letters}
+          seed={mark.seed}
+          size={size}
+        />
+      ) : (
+        <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
+      )}
+    </Perch>
   );
 }
 
@@ -311,8 +310,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.26)",
   },
   now: { borderBottomWidth: edgeOfNow, borderBottomColor: "#FFFFFF" },
-  offArt: { opacity: 0.55 },
-  pastArt: { opacity: 0.6 },
   name: { alignSelf: "flex-start" },
   // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
   // cell's size, lost in bold text; iOS and browsers draw about 1 pt. Once Android draws that too,
