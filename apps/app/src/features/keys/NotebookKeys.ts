@@ -829,6 +829,12 @@ export type Reconciled =
   /** None of the chain's generations is the device's key. */
   | "mismatch";
 
+/** Hears how `reconcile` found the device, before another key step may change that. */
+export const Stood = Context.Reference<(stands: Reconciled) => Effect.Effect<void>>(
+  "@stu/app/features/keys/NotebookKeys/Stood",
+  { defaultValue: () => () => Effect.void },
+);
+
 /**
  * Makes sure the server holds this device's generation 0, and its device wrapper under the session
  * it holds now, whose seal alone reaches it, after a lost answer, a restore or a new session. Sends
@@ -904,7 +910,7 @@ export const reconcile = guarded(
     return stands === "current" && state.droppedCard
       ? "card-dropped"
       : (stands satisfies Reconciled);
-  }),
+  }).pipe(Effect.tap((stands) => Effect.flatMap(Stood, (tell) => tell(stands)))),
 );
 
 /**
@@ -1619,7 +1625,8 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* ({
   });
 
   const card = { code, endsAtSaved, unsaved: true };
-  yield* writeCard(card, signsIn ? "replacing to sign in" : "replacing");
+  const promised = Option.exists(last, (held) => held.signsIn);
+  yield* writeCard(card, signsIn || promised ? "replacing to sign in" : "replacing");
 
   const made =
     (yield* onServer(code, keys, state)) === "waiting"
@@ -1629,7 +1636,7 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* ({
   // An account without a card has none to keep until a read-back, whatever login a restore left it.
   const readBack = made === "staged" && !first;
 
-  if (!readBack) yield* writeCard(card);
+  yield* readBack ? writeCard(card, "replacing to sign in") : writeCard(card);
 
   const replaces = state.wrappers.some(
     ({ statement, confirmed }) => statement.kind === Wrapper.kindByte.code && confirmed,
@@ -1642,7 +1649,7 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* ({
  * The new card the device already holds and the student doesn't have yet, which comes again, or
  * nothing would show it any more. Not one that counts by now, as when its code was typed elsewhere:
  * the student wants that one replaced. Nor one that only opens where one that `signsIn` is wanted, or
- * the reverse: what its screen and PDF said about it would no longer be true.
+ * the reverse.
  */
 const unfinished = Effect.fn("NotebookKeys.unfinished")(function* (
   keys: AccountKey.Keys,
@@ -1657,18 +1664,17 @@ const unfinished = Effect.fn("NotebookKeys.unfinished")(function* (
   if (Option.isNone(held)) return held;
   const there = yield* onServer(held.value.code, keys, state);
 
-  const other = signsIn ? there === "waiting" : held.value.signsIn;
+  // Its screen and its PDF said that it signs in. One that is still staged only the server can judge.
+  const other = signsIn ? there === "waiting" : held.value.signsIn && there !== "staged";
 
   return there === "confirmed" || other ? Option.none() : held;
 });
 
-const dropHeld = guarded(
-  Effect.gen(function* () {
-    const held = yield* pendingCard;
+const dropHeld = Effect.gen(function* () {
+  const held = yield* pendingCard;
 
-    if (Option.isSome(held)) yield* dropCard(held.value.code);
-  }),
-);
+  if (Option.isSome(held)) yield* dropCard(held.value.code);
+});
 
 /**
  * `step`, once more after a renewal that is due, which the server wants first. After a password
@@ -1681,18 +1687,19 @@ const isStale = (error: unknown): error is Problem => isProblem(error) && error.
 
 /** `makeCard`, also while a renewal is due. */
 const newCardAfterRenewal = (card: CardFor) => {
-  const once = guarded(makeCard(card));
+  const once = makeCard(card);
 
-  // The card the device held was removed or replaced since, so the next one is really new. That may
-  // have made the renewal due, so this comes inside.
-  return afterRenewal(
-    once.pipe(
-      Effect.catchTags({
-        "NotebookKeys.Problem": (refused) =>
-          refused.reason === "no-match" ? Effect.andThen(dropHeld, once) : Effect.fail(refused),
-      }),
-    ),
+  // The card the device held was removed or replaced since, or shall sign in, so the next one is
+  // really new. Under one `Guard`: a card another step made in between isn't the one to drop.
+  // Replacing may have made the renewal due, so this comes inside.
+  const make = once.pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        refused.reason === "no-match" ? Effect.andThen(dropHeld, once) : Effect.fail(refused),
+    }),
   );
+
+  return afterRenewal(guarded(make));
 };
 
 /**
@@ -1905,7 +1912,7 @@ export interface PendingCard {
    * its read-back. No step shows it.
    */
   readonly replacing: boolean;
-  /** A `replacing` card that shall sign in (`replaceCardToSignIn`), which its PDF says. */
+  /** A `replacing` card that signs in once typed back, as its screen and its PDF say. */
   readonly signsIn: boolean;
   /**
    * The student said that they have the card, and only later the server answered that another one was

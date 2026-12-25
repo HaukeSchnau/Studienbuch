@@ -1017,6 +1017,18 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
   );
 });
 
+/** Whether a card with this login waits for its read-back on any of the account's devices. */
+const isStaged = Effect.fn("KeyStore.isStaged")(function* (account: string, digest: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from pending_card p join auth_session s on s.id = p.session_id
+    where s."userId" = ${account} and p.login = ${digest}
+  `;
+
+  return row !== undefined;
+});
+
 /** What the app says about a new card. */
 export interface NewCard {
   /** It says later that the student has the card (`confirmCard`). The app one release back doesn't. */
@@ -1054,6 +1066,11 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 
       const digest = yield* CardLogins.digest(login);
       const takesOver = yield* CardLogins.signsIn(account);
+
+      // Its screen and its PDF said that it signs in, and it wouldn't: the app makes a new one.
+      if (!signsIn && !takesOver && (yield* isStaged(account, digest))) {
+        return yield* Keys.Invalid.make({ reason: "statement" });
+      }
 
       if (!signsIn && !takesOver && !confirms) {
         yield* store(account, session, wrapper, Option.none(), false);

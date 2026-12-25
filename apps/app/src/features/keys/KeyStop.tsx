@@ -23,17 +23,17 @@ export function KeyStop({
   reason,
 }: {
   readonly accountId: string;
-  readonly reason: NotebookKeys.Reason;
+  readonly reason: Option.Option<NotebookKeys.Reason>;
 }) {
   const router = useRouter();
   const entryWaits = AsyncResult.value(useAtomValue(KeysState.entryWaits(accountId)));
-  const restoredTo = AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId)));
 
-  // The notice above the tabs says so by the same sign (`AccountNotice`).
-  if (reason === "elsewhere" && Option.contains(entryWaits, true)) {
+  // The notice above the tabs says so by the same sign (`AccountNotice`), with the day of the backup.
+  // This page may show without it, so the sentence refers to no day.
+  if (Option.contains(reason, "elsewhere") && Option.contains(entryWaits, true)) {
     return (
       <>
-        <ProblemBox>{Kept.confirmElsewhere(Option.flatten(restoredTo))}</ProblemBox>
+        <ProblemBox>{Kept.confirmElsewhere(Option.none())}</ProblemBox>
         <Link label="Hilfe holen" {...Links.press(help)} />
       </>
     );
@@ -41,8 +41,8 @@ export function KeyStop({
 
   return (
     <>
-      <KeyProblemBox reason={Option.some(reason)} />
-      {reason === "locked" ? (
+      <KeyProblemBox reason={reason} />
+      {Option.contains(reason, "locked") ? (
         <Link label="Notizbuch entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
       ) : null}
     </>

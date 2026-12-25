@@ -458,6 +458,22 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
     get.registry.refresh(reconciled(accountId));
   });
 
+/**
+ * A step that may renew the key first. The notice above the tabs hears at once how the device stands:
+ * the page below says by the same sign what the student does first (`KeyStop`). Not once another
+ * account or none holds the device.
+ */
+export const mayRenew = (accountId: string, get: Atom.FnContext) =>
+  Effect.provideService(NotebookKeys.Stood, (found) =>
+    Effect.sync(() => {
+      const signed = Option.flatten(AsyncResult.value(get.registry.get(AccountState.current)));
+
+      if (Option.exists(signed, (now) => now.accountId === accountId)) {
+        get.registry.set(stands, found);
+      }
+    }),
+  );
+
 // The confirmations that sign in again run as the device's one attempt (`Account.attempt`), with
 // the sign-in screens. A second call of the same one must meet that refusal rather than interrupt
 // the first, so their atoms run `concurrent`.
@@ -649,7 +665,10 @@ export const cardWaits = Atom.family((accountId: string) =>
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCard.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -659,7 +678,10 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
  */
 export const createSignInCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCardToSignIn.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -674,7 +696,7 @@ export const createFirstCard = Atom.family((accountId: string) =>
         return Option.none<Redacted.Redacted>();
 
       return Option.some((yield* NotebookKeys.firstCard).text);
-    }).pipe(Effect.ensuring(refresh(accountId, get))),
+    }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -821,7 +843,11 @@ export const readBack = Atom.family((accountId: string) =>
  */
 export const confirmCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
-    (typed, get) => NotebookKeys.confirmCard(typed).pipe(Effect.ensuring(refresh(accountId, get))),
+    (typed, get) =>
+      NotebookKeys.confirmCard(typed).pipe(
+        mayRenew(accountId, get),
+        Effect.ensuring(refresh(accountId, get)),
+      ),
     oneAttempt,
   ),
 );

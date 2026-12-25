@@ -54,7 +54,11 @@ export function ReadBackCard({
             So weißt du, dass du ihn richtig aufgeschrieben hast. Erst dann gilt die{" "}
             {replaces ? "neue Karte" : "Karte"}. {then}
           </Text>
-          <ReadBackForm action={KeysState.confirmCard(accountId)} onChecked={onDone} />
+          <ReadBackForm
+            accountId={accountId}
+            action={KeysState.confirmCard(accountId)}
+            onChecked={onDone}
+          />
         </Card>
         <View style={styles.again}>
           <Link label="Code noch einmal zeigen" variant="subhead" onPress={() => setStep("card")} />

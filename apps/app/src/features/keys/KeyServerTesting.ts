@@ -401,6 +401,15 @@ export const make = Effect.gen(function* () {
         ({ statement }) => statement.kind === Wrapper.kindByte.code && !unsaid.has(statement.id),
       );
 
+      const waits = Option.exists(
+        yield* Ref.get(staged),
+        (card) => card.login === Redacted.value(login),
+      );
+
+      if (!signsIn && !(yield* Ref.get(cardOnly)) && waits) {
+        return yield* Keys.Invalid.make({ reason: "statement" });
+      }
+
       // As `KeyStore.newCard` for an app that confirms: beside the others, unless one signs in.
       if (!signsIn && (!(yield* Ref.get(cardOnly)) || !counting)) {
         yield* Ref.set(stored, { records, wrappers: withWrapper(wrappers, wrapper) });

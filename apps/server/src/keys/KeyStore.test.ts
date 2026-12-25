@@ -1143,8 +1143,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const confirmed = yield* now;
 
-          // Later, another account's student leaves such a card before typing it back, and
-          // "Notfallkarte erstellen" makes it count without a login. Then nothing waits any more.
+          // Later, another account's student leaves such a card before typing it back. It never
+          // counts without a login, and once "Notfallkarte erstellen" made another, nothing waits.
           yield* SchoolTesting.account("tina");
           const tina = yield* firstDevice("tina", 260);
           const tinas = yield* signedIn("tina", 0);
@@ -1159,7 +1159,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const left = yield* cardFrom("tina-card-1", 261, tina.keys);
           yield* KeyStore.newCard("tina", tinas, left, loginOf(261), { signsIn: true });
-          const counts = yield* KeyStore.newCard("tina", tinas, left, loginOf(261));
+          const same = yield* Effect.flip(KeyStore.newCard("tina", tinas, left, loginOf(261)));
+          const other = yield* cardFrom("tina-card-3", 263, tina.keys);
+          const counts = yield* KeyStore.newCard("tina", tinas, other, loginOf(263));
           const stillStaged = (yield* KeyStore.state("tina", Option.some(tinas))).staged.length;
           yield* sql`delete from key_renewal where account_id = 'tina'`;
 
@@ -1167,7 +1169,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const next = yield* cardFrom("tina-card-2", 262, tina.keys);
           yield* KeyStore.newCard("tina", tinas, next, loginOf(262), { signsIn: true });
 
-          const waits = yield* KeyStore.newCard("tina", tinas, next, loginOf(262), {
+          const sameWaits = yield* Effect.flip(
+            KeyStore.newCard("tina", tinas, next, loginOf(262), { confirms: true }),
+          );
+
+          const last = yield* cardFrom("tina-card-4", 264, tina.keys);
+
+          const waits = yield* KeyStore.newCard("tina", tinas, last, loginOf(264), {
             confirms: true,
           });
 
@@ -1177,6 +1185,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             waiting,
             ended,
             confirmed,
+            same: [same._tag, sameWaits._tag],
             counts: [counts, stillStaged],
             waits: [waits, (yield* KeyStore.state("tina", Option.some(tinas))).staged.length],
           }).toEqual({
@@ -1185,6 +1194,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             waiting: before,
             ended: [],
             confirmed: { opens: ["romy-card-2"], signsIn: true, sessions: both, due: true },
+            same: ["Keys.Invalid", "Keys.Invalid"],
             counts: ["added", 0],
             waits: ["added", 0],
           });

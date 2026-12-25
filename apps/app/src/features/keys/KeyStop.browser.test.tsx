@@ -1,6 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -11,7 +10,6 @@ import { KeysState } from "./KeysState.ts";
 import type { NotebookKeys } from "./NotebookKeys.ts";
 
 const accountId = "lena";
-const backup = Option.some(DateTime.makeUnsafe("2026-12-20T03:00:00Z"));
 
 // The review of the devices happens here, or on the device that holds the keys this one lacks.
 it.each<{
@@ -29,7 +27,7 @@ it.each<{
   {
     reason: "elsewhere",
     entryWaits: true,
-    says: "Öffne Studienbuch auf dem anderen Gerät, das du seitdem benutzt hast,",
+    says: "Öffne Studienbuch auf dem anderen Gerät, das du zuletzt benutzt hast,",
     leads: ["Hilfe holen"],
   },
   {
@@ -54,13 +52,12 @@ it.each<{
           AsyncResult.success(entryWaits),
           { skipInitialRun: true },
         ],
-        [KeysState.restoredTo(accountId), AsyncResult.success(backup), { skipInitialRun: true }],
       ],
     });
 
     await using view = await render(
       <RegistryContext value={registry}>
-        <KeyStop accountId={accountId} reason={reason} />
+        <KeyStop accountId={accountId} reason={Option.some(reason)} />
       </RegistryContext>,
     );
 

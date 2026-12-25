@@ -744,7 +744,7 @@ function Confirmed({
                 why.at === "address" ? (
                   <Problem reason={Option.some(why.reason)} />
                 ) : (
-                  <KeyStop accountId={accountId} reason={why.reason} />
+                  <KeyStop accountId={accountId} reason={Option.some(why.reason)} />
                 ),
             })}
           </>

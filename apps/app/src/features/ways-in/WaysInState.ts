@@ -13,7 +13,6 @@ import * as Schema from "effect/Schema";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
-import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -107,9 +106,8 @@ export const listed = Atom.family((accountId: string) =>
 export const withoutAddress = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
     AddressRemoval.left.pipe(
+      KeysState.mayRenew(accountId, get),
       Effect.provide(waysInServer),
-      AccountEngine.inEngineScope,
-      // It may have renewed the key, or found out why it can't, which the notice above says too.
       Effect.ensuring(Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
     ),
   ),
