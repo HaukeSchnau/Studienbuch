@@ -75,6 +75,9 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["action on warningTint", palette.action, palette.warningTint, body],
     ["ink on sky", palette.ink, palette.sky, body],
     ["noteInk on note", palette.noteInk, palette.note, body],
+    ["onExam on exam", palette.onExam, palette.exam, body],
+    // The snow under the wave keeps the light ink in both schemes.
+    ["light ink on snowGround", Tokens.color.light.ink, palette.snowGround, body],
     ["onHomework on homework", palette.onHomework, palette.homework, body],
     // A field fills with the canvas and sits on a card.
     ["fieldEdge on surface", palette.fieldEdge, palette.surface, edge],

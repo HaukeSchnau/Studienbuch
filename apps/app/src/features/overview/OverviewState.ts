@@ -1,6 +1,15 @@
-import { CivilTime, type HomeworkDates, type Notebook, type School, Timetable } from "@stu/core";
+import {
+  CivilTime,
+  DateText,
+  type HomeworkDates,
+  type Notebook,
+  type School,
+  Timetable,
+} from "@stu/core";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
+import { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -21,8 +30,6 @@ export interface Overview extends HomeworkState.Screen {
   readonly name: Option.Option<string>;
   /** `None` until the device has read the notebook, or when the account has none. */
   readonly panel: Option.Option<Panel>;
-  /** The lessons of the day the card shows. `None` when the device couldn't read them. */
-  readonly agenda: Option.Option<Agenda>;
   /** The school's end once it has given notice, for the banner that asks to save the entries. */
   readonly ending: Option.Option<NotebookSchool.Ending>;
 }
@@ -37,8 +44,9 @@ export interface Panel {
   readonly items: ReadonlyArray<HomeworkItem.Item> | undefined;
 }
 
-/** The hero's line and the card, with the Stand in its foot once it is old. */
+/** The day on the wave and the same day as a list, with the Stand under it once it is old. */
 export interface Agenda extends AgendaItem.Agenda {
+  readonly day: DayLine.Day;
   readonly stand: AgendaItem.Stand | undefined;
 }
 
@@ -46,44 +54,109 @@ export interface Agenda extends AgendaItem.Agenda {
  * The day `Timetable.shown` picks at `now`, in words, with the Stand once it is old and the
  * `homework` the device can read on its lessons.
  */
-export const agenda = (
+export const agendaAt = (
   held: TimetableState.Reading,
   now: School.Now,
   disconnected: boolean,
   homework: ReadonlyArray<HomeworkDates.OfCourse>,
 ): Agenda => {
-  const shown = AgendaItem.agenda(Timetable.shown(held.plan, now), held.names, now, homework);
+  const shown = Timetable.shown(held.plan, now);
+  const list = AgendaItem.agenda(shown, held.names, now, homework);
 
   return {
-    ...shown,
+    ...list,
+    day: DayLine.day(held.plan, shown, held.names, now, homework),
     stand:
-      shown.card === undefined
+      list.card === undefined
         ? undefined
         : AgendaItem.staleStand(held.observedAt, now, disconnected),
   };
 };
 
+// The week's lessons decide its free periods, so the read starts on its Monday.
+const timetable = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.map(get(DeviceStatus.today(accountId)), (today) => {
+      const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
+
+      return get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
+    }),
+  ),
+);
+
+/**
+ * The account's day, again as each minute begins. It has an atom of its own, so the minute redraws
+ * the day and nothing else on the screen. Without lessons it could read, the day has only its name.
+ * `None` until the device has read its clock and the notebook.
+ */
+export const agenda = Atom.family((accountId: string) =>
+  Atom.make((get): Option.Option<Agenda> => {
+    const current = get(HomeworkState.screen(accountId));
+    const now = get(DeviceStatus.now(accountId));
+    const held = Option.flatMap(get(timetable(accountId)), AsyncResult.value);
+
+    if (Option.isNone(current) || Option.isNone(now)) return Option.none();
+
+    const { reading, disconnected } = current.value;
+
+    return Option.some(
+      held.pipe(
+        Option.flatten,
+        Option.match({
+          onNone: () => ({
+            heading: DateText.long(now.value.date),
+            card: undefined,
+            day: DayLine.unknown(now.value.date),
+            stand: undefined,
+          }),
+          onSome: (value) =>
+            agendaAt(
+              value,
+              now.value,
+              disconnected,
+              Option.match(reading, { onNone: () => [], onSome: ({ homework }) => homework }),
+            ),
+        }),
+      ),
+    );
+  }),
+);
+
+/**
+ * The list's heading when it shows another day than today, "Das steht morgen an:". Today's list needs
+ * none. It changes with the day and not with the minute.
+ */
+export const heading = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.match(get(agenda(accountId)), {
+      onNone: () => undefined,
+      onSome: ({ heading: named, day }) =>
+        day.stops.length > 0 && day.other === undefined ? undefined : named,
+    }),
+  ),
+);
+
+/** The snow of the winter holidays. */
+export const shower = Atom.make<Shower.Shower>({ ...Shower.initial });
+
 /**
  * The Übersicht of the account, `None` until the device has read who the student is and its
- * timetable, so neither the greeting nor the hero's line changes as the screen appears. A read that
- * failed shows it without the name, or without the lessons.
+ * timetable, so neither the greeting nor the day changes as the screen appears. A read that failed
+ * shows it without the name, or without the lessons.
  */
 export const overview = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Overview> => {
     const name = Onboarding.greeting(get(OnboardingState.reading(accountId)));
     const current = get(HomeworkState.screen(accountId));
-    const now = get(DeviceStatus.now(accountId));
+    const lessons = get(timetable(accountId));
 
-    if (Option.isNone(name) || Option.isNone(current) || Option.isNone(now)) {
+    if (Option.isNone(name) || Option.isNone(current) || Option.isNone(lessons)) {
       return Option.none();
     }
 
-    const { today, readable, reading, disconnected } = current.value;
-    // The week's lessons decide its free periods, so the read starts on its Monday.
-    const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
-    const timetable = get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
+    if (AsyncResult.isInitial(lessons.value)) return Option.none();
 
-    if (AsyncResult.isInitial(timetable)) return Option.none();
+    const { today, readable, reading } = current.value;
 
     return Option.some({
       ...current.value,
@@ -93,18 +166,6 @@ export const overview = Atom.family((accountId: string) =>
         notebook: value.notebook,
         items: readable ? HomeworkItem.panel(value.homework, today) : undefined,
       })),
-      agenda: timetable.pipe(
-        AsyncResult.value,
-        Option.flatten,
-        Option.map((held) =>
-          agenda(
-            held,
-            now.value,
-            disconnected,
-            Option.match(reading, { onNone: () => [], onSome: (value) => value.homework }),
-          ),
-        ),
-      ),
     });
   }),
 );

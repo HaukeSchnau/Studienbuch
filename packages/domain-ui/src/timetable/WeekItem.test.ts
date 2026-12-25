@@ -240,7 +240,7 @@ describe("WeekItem.week", () => {
 
 describe("WeekItem words", () => {
   it.each([
-    { label: "A", name: "KW 47, A-Woche" },
+    { label: "A", name: "KW 47, A-\u2060Woche" },
     { label: "Woche 2", name: "KW 47, Woche 2" },
     { label: undefined, name: "KW 47" },
   ])("names the week with the label $label", ({ label, name }) => {
