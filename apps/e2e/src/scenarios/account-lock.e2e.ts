@@ -45,6 +45,12 @@ RunSchool.test(
       await expect(Homework.rows(device, before)).toHaveCount(1);
     }
 
+    // Profil answers without a session too: its rows ask the server nothing over and over.
+    await a.getByRole("link", { name: "Profil", exact: true }).click();
+    await a.getByRole("button", { name: /^Diagnose/ }).click();
+    await expect(a.getByText(account, { exact: true })).toBeVisible();
+    await a.goto("/app/");
+
     await Homework.add(a, during);
     await expect(Homework.rows(a, during)).toHaveCount(1);
 

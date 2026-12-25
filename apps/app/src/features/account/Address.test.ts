@@ -215,6 +215,37 @@ describe("Address", () => {
     }),
   );
 
+  // `AddressState.reading` reads again when the standing changes, and here the read fails in the same
+  // tick, so one that publishes what it didn't change starts itself over for good.
+  it.effect("publishes nothing when an ended session has nothing new to say", () =>
+    Effect.gen(function* () {
+      const run = yield* device;
+      const { layer } = yield* AuthServerTesting.make([noa]);
+
+      const published = yield* Effect.gen(function* () {
+        yield* signIn("noa");
+        yield* SessionStore.Service.use((store) => store.ended(Redacted.make("token-noa")));
+        yield* Address.read;
+
+        const { standing } = yield* Address.Service;
+        const heard = yield* Ref.make<ReadonlyArray<string>>([]);
+
+        yield* SubscriptionRef.changes(standing).pipe(
+          Stream.runForEach(({ known }) => Ref.update(heard, (all) => [...all, known._tag])),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Address.read;
+        yield* Address.read;
+        yield* Effect.yieldNow;
+
+        return yield* Ref.get(heard);
+      }).pipe(run, Effect.provide(layer));
+
+      // What it holds as the listening starts, and nothing after.
+      assert.deepStrictEqual(published, ["Unanswered"]);
+    }),
+  );
+
   it.effect("keeps the wait in memory only on a public computer", () =>
     Effect.gen(function* () {
       const run = yield* device;
