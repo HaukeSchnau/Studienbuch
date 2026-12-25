@@ -1,12 +1,16 @@
 import { RegistryContext } from "@effect/atom-react";
 import { RecoveryCode } from "@stu/e2ee";
 import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Redacted from "effect/Redacted";
 
 import { render } from "../../infra/testing/render.tsx";
 import { AccountState } from "../account/AccountState.ts";
+import { KeysState } from "./KeysState.ts";
+import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveCardScreen } from "./SaveCardScreen.tsx";
 
 // With two slips at home the student has to know which one is dead.
@@ -36,4 +40,64 @@ it("the page of a card that no longer counts names its code", async () => {
   await expect
     .element(view.getByText(/Wirf nur den Zettel mit diesem Code weg\.$/u))
     .toBeInTheDocument();
+});
+
+// "Geräte und Schlüssel" has a main landmark of its own, which a second one inside it would hide.
+it("on the keys' own page a card that no longer counts adds no main landmark", async () => {
+  const code = Redacted.make(new Uint8Array(16).fill(7));
+
+  await using view = await render(
+    <RegistryContext value={AtomRegistry.make()}>
+      <SaveCardScreen
+        accountId="lena"
+        passed={false}
+        card={{
+          code,
+          text: RecoveryCode.text(code),
+          endsAtSaved: true,
+          unsaved: true,
+          replacing: false,
+          replaced: true,
+        }}
+        onLeft={() => {}}
+      />
+    </RegistryContext>,
+  );
+
+  await expect.element(view.getByRole("button", { name: "Weiter" })).toBeVisible();
+  expect(view.getByRole("main").elements()).toHaveLength(0);
+});
+
+// The device tried the card on a key it can't open, and the server had said nothing about the card.
+// Here every key step of the device ends that way.
+it("a card the device can't open the key with isn't called a dead one", async () => {
+  const code = Redacted.make(new Uint8Array(16).fill(8));
+  const noMatch = NotebookKeys.Problem.make({ reason: "no-match" });
+
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
+      [KeysState.runtime("lena").layer, Layer.effectDiscard(Effect.fail(noMatch))],
+    ],
+  });
+
+  await using view = await render(
+    <RegistryContext value={registry}>
+      <SaveCardScreen
+        accountId="lena"
+        passed={false}
+        card={{
+          code,
+          text: RecoveryCode.text(code),
+          endsAtSaved: false,
+          unsaved: true,
+          replacing: false,
+          replaced: false,
+        }}
+      />
+    </RegistryContext>,
+  );
+
+  await expect.element(view.getByRole("button", { name: /^Ich habe ihn/u })).toBeInTheDocument();
+  await expect.element(view.getByText(/Wirf nur den Zettel/u)).not.toBeInTheDocument();
 });

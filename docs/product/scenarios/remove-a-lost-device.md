@@ -8,14 +8,14 @@ Confidence: established
 
 Geräte und Schlüssel in Profil lists every device signed in to the student's account. Removing
 another device shows what keeps working first, then signs it out at once and gives the notebook a
-new key, which the Notfallkarte, passkeys and the other devices the student keeps open without
-being present. The removed device keeps working offline, and wipes what the account left on it as
+new key, which the Notfallkarte and the other devices the student keeps open without being
+present. The passkey that confirmed the removal opens it too. The removed device keeps working offline, and wipes what the account left on it as
 soon as it reaches the server again within 13 months, then says why. A device removed by mistake
 signs in again and opens the notebook, old and new entries alike, with the Notfallkarte or a
 passkey.
 
-A passkey that only the removed device had linked still signs in, but opens the notebook again only
-once the student used it on a kept device. Where the notebook is locked, only devices can be
+Any other passkey still signs in, but opens the notebook again only once the student used it on a
+kept device. Where the notebook is locked, only devices can be
 removed: they are signed out at once, and the new key follows as soon as a device with the open
 notebook renews it.
 

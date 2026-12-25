@@ -15,7 +15,7 @@ import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
+import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { RemoveLink, WayRow, refusalOf, unlistedText } from "./WaysInUi.tsx";
@@ -50,12 +50,10 @@ const question = (row: WaysIn.Passkey | WaysIn.Card, waits: boolean) =>
  */
 export function WaysInSections({
   accountId,
-  opened,
   asksAbove,
   onCard,
 }: {
   readonly accountId: string;
-  readonly opened: ReturnType<typeof useOpenedBefore>;
   /** The page speaks about the passkey above (`LinkPasskey`), so the list doesn't ask as well. */
   readonly asksAbove: boolean;
   /**
@@ -102,7 +100,6 @@ export function WaysInSections({
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
-    opened.remember(rows);
     const choice = WaysIn.chosen(rows, new Set([row.key]));
     const dropped = WaysIn.dropped(list, rows, choice);
     const exit = await remove({ list, choice, dropped, renew: true });
@@ -209,9 +206,7 @@ export function WaysInSections({
           </Alert>
         ),
       })}
-      {asksAbove ? null : (
-        <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
-      )}
+      {asksAbove ? null : <ReconnectPasskeys accountId={accountId} />}
       {confirm.dialog}
     </>
   );

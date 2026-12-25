@@ -6,7 +6,8 @@ import type { ReactNode } from "react";
 
 import { AccountState } from "./AccountState.ts";
 import { Leave } from "../../ui/navigation/Leave.tsx";
-import { SceneWait } from "../../ui/Scene.tsx";
+import { ToTabs } from "../../ui/navigation/ToTabs.tsx";
+import { SceneLeaves, SceneWait } from "../../ui/Scene.tsx";
 import { SchoolEndedScreen } from "./SchoolEndedScreen.tsx";
 import { StorageFailedScreen } from "./StorageFailedScreen.tsx";
 
@@ -48,8 +49,8 @@ export function SignedOut({ children }: { readonly children: ReactNode }) {
   // The way stays on screen until the app's first gate has it.
   return (
     <>
-      <SceneWait />
-      <Redirect href="/" />
+      <SceneLeaves />
+      <ToTabs />
     </>
   );
 }

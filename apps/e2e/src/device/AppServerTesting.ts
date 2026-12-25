@@ -44,6 +44,7 @@ import { Listener, Spaces, SyncServer } from "@stu/sync/server";
 import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import { serializeSignedCookie } from "better-call";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -53,6 +54,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Redacted from "effect/Redacted";
 import * as RpcClient from "effect/rpc/RpcClient";
@@ -84,6 +86,25 @@ const calls = RpcServer.layerHttp({
   protocol: "http",
 }).pipe(Layer.provide([KeyCalls.handlers, WaysIn.handlers, Busy.layer, Api.serialization]));
 
+/** Every mail the server sent, also the ones it sends after its answer. */
+export class Mailbox extends Context.Service<Mailbox, Queue.Queue<Mail.Message>>()(
+  "@stu/e2e/device/AppServerTesting/Mailbox",
+) {}
+
+const mail = Layer.effect(Mail.Service)(
+  Effect.gen(function* () {
+    const { send } = yield* Mail.Service;
+    const mailbox = yield* Mailbox;
+
+    return Mail.Service.of({
+      send: (message) => Effect.tap(send(message), Queue.offer(mailbox, message)),
+    });
+  }),
+).pipe(
+  Layer.provide(Mail.layer),
+  Layer.provideMerge(Layer.effect(Mailbox)(Queue.unbounded<Mail.Message>())),
+);
+
 /** The key calls, the ways in and sync as `serve` runs them, on a prepared database. */
 export const server = Layer.unwrap(
   Effect.gen(function* () {
@@ -110,7 +131,7 @@ export const server = Layer.unwrap(
       Layer.provideMerge(engine),
       Layer.provideMerge(HttpServerTesting.layer),
       Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
-      Layer.provideMerge(Mail.layer),
+      Layer.provideMerge(mail),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
       Layer.provideMerge(

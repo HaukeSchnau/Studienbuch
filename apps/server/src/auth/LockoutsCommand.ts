@@ -195,7 +195,7 @@ const remove = Effect.fn("LockoutsCommand.remove")(function* (options: {
       "Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each wipes its entries and unsent changes when it connects again, and says it was removed from the account.",
       ...(due
         ? [
-            "Its key renewal is due. The first of its other devices that holds the key renews it, leaving out the removed devices and the passkey links of sessions that ended. Until then its encrypted changes wait.",
+            "Its key renewal is due. The first of its other devices that holds the key renews it, leaving out the removed devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait.",
           ]
         : []),
     ].join("\n"),

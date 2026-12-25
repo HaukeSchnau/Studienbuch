@@ -99,7 +99,9 @@ export const handlers = Keys.Rpcs.toLayer(
       ),
       "Keys.fetchSeals": Effect.fn("KeyCalls.fetchSeals")(
         function* ({ method }, { headers }) {
-          return yield* KeyStore.fetchSeals((yield* caller(headers)).accountId, method);
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return yield* KeyStore.fetchSeals(accountId, sessionId, method);
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

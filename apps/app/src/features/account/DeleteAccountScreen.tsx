@@ -105,7 +105,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   };
 
   return (
-    <HeroScreen title="Konto löschen" back="/profil" bar={{}}>
+    <HeroScreen title="Konto löschen" back="/profil" bar={{}} field>
       {isGone ? null : <What accountId={accountId} />}
       {waiting ? (
         <ConfirmSignInHere

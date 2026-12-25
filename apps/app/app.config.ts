@@ -111,6 +111,8 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
           monochromeImage: "./assets/android-icon-monochrome.png",
         },
       },
+      // The page's language is in public/index.html. `lang` here would do the same, but it moves the
+      // native fingerprint, and store builds take no update made for another one.
       web: { output: "single", favicon: "./assets/favicon.png" },
       plugins: [
         // `/_sitemap` would list every route, the Sync Lab's too. It stays off on the dev instance

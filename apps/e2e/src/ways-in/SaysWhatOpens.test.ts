@@ -75,8 +75,8 @@ const withCard = (card: NotebookKeys.NewCard) =>
 
 /** A Notfallkarte the student made on `device` and wrote down. */
 const savedCard = (device: Device) =>
-  Effect.tap(device.run(NotebookKeys.replaceCard), ({ text }) =>
-    device.run(NotebookKeys.cardSaved(text)),
+  Effect.tap(device.run(NotebookKeys.replaceCard), (card) =>
+    device.run(NotebookKeys.cardSaved(card.text)),
   );
 
 /** "Entfernen" on the passkey's or the card's row, as `WaysInState.remove` sends it. */
@@ -159,6 +159,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Signing out says what sti
         }),
     );
 
+    // The laptop's renewal gives the passkey it just used a link of its own.
     it.effect("after an operator removed the lost phone that had made the passkey", () =>
       Effect.gen(function* () {
         const phone = yield* firstPhone("ria");
@@ -170,8 +171,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Signing out says what sti
         yield* laptop.settled;
 
         expect(yield* compared("ria", [laptop], [withPasskey("ria")])).toEqual({
-          says: ["lost"],
-          opens: false,
+          says: ["kept"],
+          opens: true,
         });
       }),
     );
@@ -205,22 +206,31 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Signing out says what sti
       }),
     );
 
-    it.effect("after a password reset", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const phone = yield* firstPhone("wim");
-        yield* addPasskey("wim", phone);
-        // What Better Auth and `onPasswordReset` do.
-        yield* sql`delete from auth_session where "userId" = 'wim'`;
-        yield* KeyStore.authSteps.removed("wim");
-        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("wim", 0));
-        yield* phone.settled;
+    // Until the student used their passkey here, nothing they have opens the notebook elsewhere.
+    it.effect.each([
+      { account: "wim", again: "password", says: "lost", opens: false },
+      { account: "xia", again: "passkey", says: "kept", opens: true },
+    ] as const)(
+      "after a password reset and a sign-in by $again",
+      ({ account, again, says, opens }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const phone = yield* firstPhone(account);
+          yield* addPasskey(account, phone);
+          // What Better Auth and `onPasswordReset` do.
+          yield* sql`delete from auth_session where "userId" = ${account}`;
+          yield* KeyStore.authSteps.removed(account);
+          yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 0));
 
-        expect(yield* compared("wim", [phone], [withPasskey("wim")])).toEqual({
-          says: ["kept"],
-          opens: true,
-        });
-      }),
+          if (again === "passkey") yield* phone.run(Effect.ignore(withPasskey(account)));
+          yield* phone.run(NotebookKeys.settle);
+          yield* phone.settled;
+
+          expect(yield* compared(account, [phone], [withPasskey(account)])).toEqual({
+            says: [says],
+            opens,
+          });
+        }),
     );
 
     it.effect("after a removal whose answer got lost", () =>

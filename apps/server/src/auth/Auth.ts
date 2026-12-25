@@ -19,6 +19,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Hex from "effect/encoding/Hex";
 import * as FiberSet from "effect/FiberSet";
 import * as Cookies from "effect/http/Cookies";
 import * as Headers from "effect/http/Headers";
@@ -85,10 +86,11 @@ type KeyStep<A = void> = (
   account: string,
 ) => Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>;
 
-/** A key step that also hears the SHA-256 of each ended session's token. */
+/** A key step that also hears the SHA-256 of each ended session's token, and whose step it was. */
 type EndedStep = (
   account: string,
   ended?: ReadonlyArray<string>,
+  by?: string | null,
 ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 
 /**
@@ -151,7 +153,11 @@ export interface Callbacks {
    * Rejects a request without one, and, with the code back, one that failed.
    */
   readonly proven: (account: string, request: Request | undefined) => Promise<Proven>;
-  readonly sessionDeleted: (sessionId: string) => void;
+  /** Better Auth deleted the session, for `request` where a request of a device's did. */
+  readonly sessionDeleted: (
+    session: { readonly id: string; readonly token: string },
+    request: Request | undefined,
+  ) => void;
   /** Ends a new session and rejects when its account's lock doesn't admit `way` (`Lockouts`). */
   readonly sessionCreated: (
     session: { readonly userId: string; readonly token: string },
@@ -159,8 +165,16 @@ export interface Callbacks {
   ) => Promise<void>;
   /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
-  /** A new password ended the account's other sessions (`KeySteps.removed`), and its address hears so. */
-  readonly passwordChanged: (account: string) => Promise<void>;
+  /**
+   * `request` set a new password, which ended the account's other sessions (`KeySteps.removed`) and
+   * a change of its address that waits for its code, and the address hears so. `session` is the one
+   * the change began, which a reset doesn't.
+   */
+  readonly passwordChanged: (
+    account: string,
+    request: Request | undefined,
+    session: string | null,
+  ) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
   readonly isDemoAddress: (email: string) => Promise<boolean>;
@@ -326,7 +340,7 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
       // A forgotten password may be a stolen one, so the reset ends every session of the account.
       // A thief's passkey stays; the reset mail lists the account's passkeys instead.
       revokeSessionsOnPasswordReset: true,
-      onPasswordReset: ({ user }) => callbacks.passwordChanged(user.id),
+      onPasswordReset: ({ user }, request) => callbacks.passwordChanged(user.id, request, null),
       password: settings.password,
       onExistingUserSignUp: ({ user }) => callbacks.signedUpAgain(user.email, user.emailVerified),
     },
@@ -470,7 +484,9 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
         if (context.path === "/change-password") {
           const changed = context.context.newSession;
 
-          return changed === null ? Promise.resolve() : callbacks.passwordChanged(changed.user.id);
+          return changed === null
+            ? Promise.resolve()
+            : callbacks.passwordChanged(changed.user.id, context.request, changed.session.id);
         }
 
         const reservation = context.headers?.get(Access.reservationHeader) ?? null;
@@ -510,7 +526,10 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
             Promise.resolve({ data: { ipAddress: null, way: wayName(wayOf(context)) } }),
           after: (session, context) => callbacks.sessionCreated(session, wayOf(context)),
         },
-        delete: { after: (session) => Promise.resolve(callbacks.sessionDeleted(session.id)) },
+        delete: {
+          after: (session, context) =>
+            Promise.resolve(callbacks.sessionDeleted(session, context?.request)),
+        },
       },
     },
     // Flows Studienbuch doesn't offer. A verification code reaches only an unconfirmed address,
@@ -1235,6 +1254,31 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
     return "proven" satisfies Proven;
   });
 
+  // The tokens of the sessions a request ended, until its password step keeps their hashes.
+  const endedBy = new WeakMap<Request, ReadonlyArray<string>>();
+
+  const passwordChanged = Effect.fn("Auth.passwordChanged")(function* (
+    account: string,
+    request: Request | undefined,
+    session: string | null,
+  ) {
+    const tokens = request === undefined ? [] : (endedBy.get(request) ?? []);
+
+    const hashes = yield* Effect.forEach(
+      tokens,
+      (token) => Effect.map(crypto.digest("SHA-256", new TextEncoder().encode(token)), Hex.encode),
+      { concurrency: 1 },
+    ).pipe(Effect.orDie);
+
+    yield* keys.removed(account, hashes, session);
+
+    const [user] = yield* sql<{ readonly email: string }>`
+      select email from auth_user where id = ${account}
+    `;
+
+    if (user !== undefined) yield* EmailCodes.drop(user.email);
+  });
+
   const passkeysOf = (email: string) =>
     Effect.map(
       sql<{ readonly createdAt: Date }>`
@@ -1320,8 +1364,10 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
         // Better Auth used up the code, which a failure gives back for the device's retry.
         return run(prove(account, proof).pipe(Effect.tapCause(() => giveCodeBack(proof, 0))));
       },
-      sessionDeleted: (sessionId) => {
-        PubSub.publishUnsafe(deleted, sessionId);
+      sessionDeleted: ({ id, token }, request) => {
+        PubSub.publishUnsafe(deleted, id);
+
+        if (request !== undefined) endedBy.set(request, [...(endedBy.get(request) ?? []), token]);
       },
       // Better Auth's own pool and delete, whose hook tells the resolver (`sessionDeleted`).
       sessionCreated: ({ userId, token }, way) =>
@@ -1351,11 +1397,11 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                   ),
               ),
         ),
-      passwordChanged: (account) => {
+      passwordChanged: (account, request, session) => {
         // Whatever becomes of the rest, the password has changed. No request waits for the mailer.
         background(provided(PasswordNotice.send(account)));
 
-        return run(keys.removed(account));
+        return run(passwordChanged(account, request, session));
       },
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
