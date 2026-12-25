@@ -7,7 +7,6 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { View } from "react-native";
 import { userEvent } from "vite-plus/test/browser";
 
-import { fakeTimers } from "../infra/testing/fake-timers.ts";
 import { reduceMotion } from "../infra/testing/reduce-motion.ts";
 import { render } from "../infra/testing/render.tsx";
 
@@ -56,6 +55,47 @@ function Page({
   );
 }
 
+/**
+ * The time and the frames a hold counts, which move only by `advance`. Vitest's own fake timers also
+ * move while it waits for the browser, so on a busy machine a hold ran to its end by itself.
+ */
+const heldClock = () => {
+  let time = 0;
+  let id = 0;
+  const waiting = new Map<number, FrameRequestCallback>();
+
+  const mocks = [
+    vi.spyOn(performance, "now").mockImplementation(() => time),
+    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((frame) => {
+      id += 1;
+      waiting.set(id, frame);
+
+      return id;
+    }),
+    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((each) => {
+      waiting.delete(Number(each));
+    }),
+  ];
+
+  return {
+    /** Whether something waits for the next frame, as a hold under way does. */
+    runs: () => waiting.size > 0,
+    advance: (ms: number) => {
+      for (let left = ms; left > 0; left -= 16) {
+        const due = [...waiting.values()];
+
+        time += 16;
+        waiting.clear();
+
+        for (const frame of due) frame(time);
+      }
+    },
+    [Symbol.dispose]: () => {
+      for (const mock of mocks) mock.mockRestore();
+    },
+  };
+};
+
 const answered = () => Promise.resolve();
 
 /** The question stays open. */
@@ -76,7 +116,7 @@ const show = async (answer = answered, onlyAsks = false) => {
 
   await expect.element(button).toBeVisible();
 
-  const clock = fakeTimers();
+  const clock = heldClock();
 
   const bar = () =>
     button.element().querySelector('[style*="scaleX"]')?.getBoundingClientRect().width ?? 0;
@@ -89,22 +129,16 @@ const show = async (answer = answered, onlyAsks = false) => {
     bar,
     lose: () => registry.set(offline, true),
     cover: () => registry.set(covered, true),
-    /**
-     * Puts the finger down and waits until the bar grows, so that what ends it has something to end.
-     * Answers `until`, which moves the clock to so many ms after that, because every wait moves it too.
-     */
+    advance: clock.advance,
+    runs: clock.runs,
+    /** Longer than it has to be held. */
+    long: () => clock.advance(5000),
+    /** Puts the finger down and waits until the bar grows, so that what ends it has something to end. */
     hold: async () => {
-      const frames = vi.spyOn(globalThis, "requestAnimationFrame");
-
       await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
-      await vi.waitFor(() => expect(frames).toHaveBeenCalled());
-      frames.mockRestore();
-      const start = clockNow();
-
-      vi.advanceTimersByTime(20);
+      await expect.poll(clock.runs).toBe(true);
+      clock.advance(208);
       await expect.poll(bar).toBeGreaterThan(0);
-
-      return (ms: number) => vi.advanceTimersByTime(Math.max(0, start + ms - clockNow()));
     },
     up: () => userEvent.pointer({ keys: "[/MouseLeft]" }),
     [Symbol.asyncDispose]: async () => {
@@ -114,34 +148,28 @@ const show = async (answer = answered, onlyAsks = false) => {
   };
 };
 
-/** The held clock's time, which every wait moves. */
-const clockNow = () => Number(vi.getMockedSystemTime());
-
-/** Longer than it has to be held. */
-const long = () => vi.advanceTimersByTime(5000);
-
 it("acts once when it is held to the end, and its release asks nothing", async () => {
   await using page = await show();
 
-  const until = await page.hold();
-  until(1000);
+  await page.hold();
+  page.advance(1000);
   expect(page.said).toEqual(["taken"]);
 
-  long();
+  page.long();
   expect(page.said).toEqual(["taken", "held"]);
 
   await page.up();
-  long();
+  page.long();
   expect(page.said).toEqual(["taken", "held"]);
 });
 
 it("asks when it is let go early", async () => {
   await using page = await show();
 
-  const until = await page.hold();
-  until(1000);
+  await page.hold();
+  page.advance(1000);
   await page.up();
-  long();
+  page.long();
 
   expect(page.said).toEqual(["taken", "asked"]);
 });
@@ -151,9 +179,9 @@ it("does nothing when the finger slides off", async () => {
 
   await page.hold();
   await userEvent.pointer({ target: page.view.getByRole("button", { name: "Daneben" }) });
-  long();
+  page.long();
   await page.up();
-  long();
+  page.long();
 
   expect(page.said).toEqual(["taken"]);
 });
@@ -202,7 +230,7 @@ it.each([
 
   await page.hold();
   end(page.button.element());
-  long();
+  page.long();
 
   expect(page.said).toEqual(["taken"]);
   await page.up();
@@ -214,7 +242,7 @@ it("does nothing once the button is gone, as when the connection is lost", async
   await page.hold();
   page.lose();
   await expect.element(page.button).not.toBeInTheDocument();
-  long();
+  page.long();
 
   expect(page.said).toEqual(["taken"]);
   await userEvent.pointer({
@@ -228,8 +256,16 @@ it("ends the hold when something of the app's own comes over the button", async 
 
   await page.hold();
   page.cover();
-  await expect.poll(page.bar, { interval: 0 }).toBeGreaterThan(0);
-  await vi.advanceTimersByTimeAsync(5000);
+
+  // It runs back as soon as the button knows.
+  await expect
+    .poll(() => {
+      page.advance(48);
+
+      return page.bar();
+    })
+    .toBe(0);
+  page.long();
   expect(page.said).toEqual(["taken"]);
 
   await page.up();
@@ -244,9 +280,9 @@ it.each([
 
   page.button.element().focus();
   await userEvent.keyboard(down);
-  long();
+  page.long();
   await userEvent.keyboard(up);
-  long();
+  page.long();
 
   expect(page.said).toEqual(["asked"]);
 });
@@ -255,7 +291,7 @@ it("asks when it is pressed without a finger, as by a screen reader or the voice
   await using page = await show();
 
   page.button.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  long();
+  page.long();
 
   expect(page.said).toEqual(["asked"]);
 });
@@ -264,7 +300,7 @@ it("only asks with a screen reader on, however long the finger rests", async () 
   await using page = await show(answered, true);
 
   await userEvent.pointer({ keys: "[MouseLeft>]", target: page.button });
-  long();
+  page.long();
   expect(page.said).toEqual([]);
 
   await page.up();
@@ -291,11 +327,11 @@ const finger = (button: Element, isPrimary = true) => {
 
   return {
     down: () => pointer("pointerdown"),
-    lift: () => {
+    lift: async () => {
       pointer("pointerup");
       leave();
-      // The browser may send the touch's end in a task of its own.
-      vi.advanceTimersByTime(1);
+      // The browser may send the touch's end in a task of its own, and this takes a few.
+      await userEvent.keyboard("{Shift}");
       end();
     },
     off: () => {
@@ -318,17 +354,12 @@ it.each([
   touch.down();
 
   if (held === true) {
-    await expect
-      .poll(() => {
-        vi.advanceTimersByTime(200);
-
-        return page.said;
-      })
-      .toEqual(["taken", "held"]);
+    await expect.poll(page.runs).toBe(true);
+    page.long();
   }
 
-  touch.lift();
-  long();
+  await touch.lift();
+  page.long();
 
   expect(page.said).toEqual(said);
 });
@@ -344,7 +375,7 @@ it("asks nothing when a finger slides off after a click", async () => {
 
   touch.down();
   touch.off();
-  long();
+  page.long();
 
   expect(page.said).toEqual(["taken", "asked", "taken"]);
 });
@@ -355,7 +386,7 @@ it("can't be held while the question is open", async () => {
   await page.hold();
   await page.up();
   await userEvent.pointer({ keys: "[MouseLeft>]", target: page.button });
-  long();
+  page.long();
   await page.up();
 
   expect(page.said).toEqual(["taken", "asked"]);
