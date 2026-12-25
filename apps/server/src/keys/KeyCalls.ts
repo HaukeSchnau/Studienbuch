@@ -119,12 +119,8 @@ export const handlers = Keys.Rpcs.toLayer(
       "Keys.resend": Effect.fn("KeyCalls.resend")(
         function* ({ operations }, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
-          const { resent, ended } = yield* WaysIn.resend(accountId, sessionId, operations);
 
-          // Each renewal committed on its own, so the sockets of what it ended close now.
-          yield* auth.ended(ended);
-
-          return resent;
+          return yield* WaysIn.resend(accountId, sessionId, operations, auth.ended);
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

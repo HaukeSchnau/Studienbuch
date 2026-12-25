@@ -12,6 +12,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
@@ -223,6 +224,21 @@ const readByReleased = (
 
     return yield* Schema.decodeEffect(Schema.toCodecJson(Rpc.exitSchema(read)))(json);
   });
+
+/** `WaysIn.resend`, with the sessions it told of. */
+const resending = Effect.fnUntraced(function* (
+  account: string,
+  session: string,
+  operations: ReadonlyArray<Keys.Kept>,
+) {
+  const told = yield* Ref.make<ReadonlyArray<string>>([]);
+
+  const resent = yield* WaysIn.resend(account, session, operations, (ended) =>
+    Ref.update(told, (all) => [...all, ...ended]),
+  );
+
+  return { resent, ended: yield* Ref.get(told) };
+});
 
 describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18", () => {
   layer(
@@ -1073,18 +1089,15 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
         // A device opened the notebook in the restored time, which neither renewal has a box for.
         yield* sealedNotebook("uwe", uwe.keys, uwe.record);
 
-        const outOfOrder = yield* WaysIn.resend("uwe", uwe.browser, [two.kept.value]);
-        const byPhone = yield* WaysIn.resend("uwe", phone, [one.kept.value]);
+        const outOfOrder = yield* resending("uwe", uwe.browser, [two.kept.value]);
+        const byPhone = yield* resending("uwe", phone, [one.kept.value]);
         const dueAfter = yield* KeyStore.renewalDue("uwe");
 
         const listed = (yield* WaysIn.list("uwe", Option.some(phone))).keys.wrappers;
         const toItself = yield* keeping({ keys: first.next, record: first.record }, listed, []);
         const renewByPhone = yield* outcome(KeyStore.rotateKept("uwe", phone, toItself.rotation));
 
-        const byBrowser = yield* WaysIn.resend("uwe", uwe.browser, [
-          one.kept.value,
-          two.kept.value,
-        ]);
+        const byBrowser = yield* resending("uwe", uwe.browser, [one.kept.value, two.kept.value]);
 
         expect({
           outOfOrder: outOfOrder.resent.outcomes,
@@ -1102,6 +1115,80 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           sessions: [uwe.browser],
         });
       }),
+    );
+
+    // Each renewal commits on its own. The app sends the same ones again after a busy answer, without
+    // asking the server first which of them went through.
+    it.effect(
+      "a second renewal that fails leaves the first one's sessions told, and the same call again finishes",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const kai = yield* keyed("kai", 130);
+          const laptop = yield* signedIn("kai", 1);
+          const phone = yield* signedIn("kai", 2);
+          yield* kai.add(laptop, yield* device("kai-laptop", 131, kai.keys));
+          yield* kai.add(phone, yield* device("kai-phone", 132, kai.keys));
+          yield* KeyStoreTesting.backup;
+
+          const listed = Effect.map(
+            WaysIn.list("kai", Option.some(kai.browser)),
+            ({ keys }) => keys.wrappers,
+          );
+
+          const first = yield* keeping(kai, yield* listed, ["kai-laptop"]);
+
+          const one = yield* removing("kai", kai.browser, {
+            sessions: [laptop],
+            rotation: Option.some(first.rotation),
+          });
+
+          const second = yield* keeping({ keys: first.next, record: first.record }, yield* listed, [
+            "kai-phone",
+          ]);
+
+          const two = yield* removing("kai", kai.browser, {
+            sessions: [phone],
+            rotation: Option.some(second.rotation),
+          });
+
+          const renewals = [one.kept, two.kept].flatMap(Option.toArray);
+          yield* KeyStoreTesting.restore;
+
+          yield* sql.unsafe(`
+            create function second_fails() returns trigger language plpgsql
+            as $$ begin raise exception 'the database went away'; end $$
+          `);
+          yield* sql.unsafe(`
+            create trigger second_fails before insert on account_key for each row
+            when (new.account_id = 'kai' and new.generation = 2) execute function second_fails()
+          `);
+
+          const told = yield* Ref.make<ReadonlyArray<string>>([]);
+
+          const halfway = yield* outcome(
+            WaysIn.resend("kai", kai.browser, renewals, (ended) =>
+              Ref.update(told, (all) => [...all, ...ended]),
+            ),
+          );
+
+          yield* sql`drop function second_fails() cascade`;
+          const again = yield* resending("kai", kai.browser, renewals);
+
+          expect({
+            halfway,
+            told: yield* Ref.get(told),
+            again: { outcomes: again.resent.outcomes, ended: again.ended },
+            generations: (yield* KeyStore.state("kai", Option.none())).records.length,
+            sessions: yield* sessionIds("kai"),
+          }).toEqual({
+            halfway: "SqlError",
+            told: [laptop],
+            again: { outcomes: ["applied", "applied"], ended: [phone] },
+            generations: 3,
+            sessions: [kai.browser],
+          });
+        }),
     );
 
     // A renewal on the restored chain came first, with a fresh sign-in. The one the restore took back
@@ -1131,7 +1218,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           rotation: Option.some(other.rotation),
         });
 
-        const resent = yield* WaysIn.resend("vera", vera.browser, [kept.value]);
+        const resent = yield* resending("vera", vera.browser, [kept.value]);
 
         expect(resent.resent.outcomes).toEqual(["fork"]);
       }),
@@ -1227,10 +1314,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
           // Lena makes a new card in the time the restore took back, which the renewal never saw.
           yield* lena.add(lena.browser, yield* cardFrom("lena-card-new", 15, lena.keys));
-          const first = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
-          const again = yield* WaysIn.resend("lena", lena.browser, [kept.value]);
+          const first = yield* resending("lena", lena.browser, [kept.value]);
+          const again = yield* resending("lena", lena.browser, [kept.value]);
 
-          const forged = yield* WaysIn.resend("lena", lena.browser, [
+          const forged = yield* resending("lena", lena.browser, [
             Keys.Kept.make({
               rotation: kept.value.rotation,
               ended: kept.value.ended,
@@ -1349,7 +1436,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             const before = yield* working;
             yield* KeyStoreTesting.restore;
 
-            if (sentAgain) yield* WaysIn.resend(account, first.browser, [kept]);
+            if (sentAgain) yield* resending(account, first.browser, [kept]);
             const restored = yield* working;
             yield* replace(cards.next, sentAgain ? renewed.next : first.keys);
 
@@ -1444,7 +1531,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           // Ina just signed in on her browser, but she reviewed nothing.
           const fresh = yield* outcome(KeyStore.rotateKept("ina", ina.browser, renewed.rotation));
 
-          const resent = yield* WaysIn.resend("ina", ina.browser, [kept.value]);
+          const resent = yield* resending("ina", ina.browser, [kept.value]);
 
           const newer = yield* keeping(
             { keys: renewed.next, record: renewed.record },
@@ -1569,7 +1656,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               const anew = meanwhile.endsWith("anew");
 
               if (!anew) yield* KeyStoreTesting.backup;
-              yield* WaysIn.resend(account, first.browser, sent);
+              yield* resending(account, first.browser, sent);
 
               for (let made = 0; made < between; made++) sent.push(yield* renewing(before));
               yield* KeyStoreTesting.restore;
@@ -1577,7 +1664,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               if (anew) yield* sealedNotebook(account, first.keys, first.record);
             }
 
-            const { resent } = yield* WaysIn.resend(account, first.browser, sent);
+            const { resent } = yield* resending(account, first.browser, sent);
             const reached = yield* keyEpoch(before.space);
             // Nobody renews until the renewals sent again are gone, as over the summer holidays.
             const kept = yield* keptFor(account, 36);
@@ -1639,7 +1726,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
           const served = Option.getOrThrow(yield* KeyStore.ownSeal("ada", ada.browser)).kept;
 
           yield* KeyStoreTesting.restore;
-          const { resent } = yield* WaysIn.resend("ada", ada.browser, served);
+          const { resent } = yield* resending("ada", ada.browser, served);
 
           expect({
             kept,

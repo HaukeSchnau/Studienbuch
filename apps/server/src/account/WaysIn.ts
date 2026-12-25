@@ -362,26 +362,24 @@ const isCard = Effect.fn("WaysIn.isCard")(function* (account: string, card: stri
 });
 
 /**
- * Sends again renewals a restore took back (`Keys.resend`), oldest first, a transaction each, up
- * to the first the server doesn't take (`KeyStore.judge`). Each ends its sessions again but the
- * caller's, deletes its passkeys, and drops the card's login unless that card is gone or the last
- * way in, before `KeyStore.replay`. Answers the outcomes, wrappers deleted and sessions ended.
+ * Sends again renewals a restore took back (`Keys.resend`), oldest first, a transaction each, up to
+ * the first the server doesn't take (`KeyStore.judge`), and keeps a card that is the last way in.
+ * `tell` hears of the sessions each one ended once it commits, also when a later one fails.
  */
 export const resend = Effect.fn("WaysIn.resend")(function* (
   account: string,
   session: string,
   operations: ReadonlyArray<Keys.Kept>,
+  tell: (ended: ReadonlyArray<string>) => Effect.Effect<void>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const receipts = yield* Receipts.Service;
   const outcomes: Array<Keys.Outcome> = [];
   const dropped: Array<string> = [];
-  const ended: Array<string> = [];
 
   for (const kept of operations) {
     const answer: {
       readonly outcome: Keys.Outcome;
-      readonly ended?: ReadonlyArray<string>;
       readonly dropped?: ReadonlyArray<string>;
     } = yield* sql
       .withTransaction(
@@ -428,8 +426,9 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
           }
 
           const lost = yield* KeyStore.replay(account, kept, judged, cardGoes);
+          yield* sql.afterCommit(tell(gone));
 
-          return { outcome: "applied", ended: gone, dropped: lost } as const;
+          return { outcome: "applied", dropped: lost } as const;
         }),
       )
       .pipe(
@@ -442,11 +441,10 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
     outcomes.push(answer.outcome);
 
     if (answer.outcome !== "applied") break;
-    ended.push(...(answer.ended ?? []));
     dropped.push(...(answer.dropped ?? []));
   }
 
-  return { resent: Keys.Resent.make({ outcomes, dropped }), ended };
+  return Keys.Resent.make({ outcomes, dropped });
 });
 
 export const handlers = Api.Rpcs.toLayer(
