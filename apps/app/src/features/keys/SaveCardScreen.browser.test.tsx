@@ -37,3 +37,29 @@ it("the page of a card that no longer counts names its code", async () => {
     .element(view.getByText(/Wirf nur den Zettel mit diesem Code weg\.$/u))
     .toBeInTheDocument();
 });
+
+// "Geräte und Schlüssel" has a main landmark of its own, which a second one inside it would hide.
+it("on the keys' own page a card that no longer counts adds no main landmark", async () => {
+  const code = Redacted.make(new Uint8Array(16).fill(7));
+
+  await using view = await render(
+    <RegistryContext value={AtomRegistry.make()}>
+      <SaveCardScreen
+        accountId="lena"
+        passed={false}
+        card={{
+          code,
+          text: RecoveryCode.text(code),
+          endsAtSaved: true,
+          unsaved: true,
+          replacing: false,
+          replaced: true,
+        }}
+        onLeft={() => {}}
+      />
+    </RegistryContext>,
+  );
+
+  await expect.element(view.getByRole("button", { name: "Weiter" })).toBeVisible();
+  expect(view.getByRole("main").elements()).toHaveLength(0);
+});

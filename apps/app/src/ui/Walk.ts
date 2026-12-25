@@ -32,17 +32,22 @@ const stretch = 0.27;
 
 /**
  * The stretch that ends at `step`: where the last scene left the backpack, and where it goes. Without a
- * step it stays where it is, as while the app reads what comes next.
+ * step it stays where it is, as while the app reads what comes next. A scene off the way, `walks`
+ * false and without a step, shows none of it and leaves it as it was.
  */
-export function useStretch(step: Step | undefined) {
+export function useStretch(step: Step | undefined, walks = true) {
   const registry = use(RegistryContext);
   const [left] = useState(() => registry.get(reached));
   const to = step === undefined ? Option.getOrElse(left, () => steps.code) : steps[step];
   const from = Option.getOrElse(left, () => to - stretch);
 
-  useEffect(() => registry.set(reached, Option.some(to)), [registry, to]);
+  const off = step === undefined && !walks;
 
-  return { from, to };
+  useEffect(() => {
+    if (!off) registry.set(reached, Option.some(to));
+  }, [registry, to, off]);
+
+  return off ? { from: 0, to: 0 } : { from, to };
 }
 
 const got = Atom.make(Option.none<{ readonly art: string; readonly step: Step }>()).pipe(

@@ -97,7 +97,7 @@ export function Scene({
   const router = useRouter();
   const placed = useInPlaceOfTabs();
   const back = useCanGoBack() && Platform.OS === "ios" && !placed;
-  const stretch = Walk.useStretch(step);
+  const stretch = Walk.useStretch(step, walks);
   const got = Walk.useGot(step);
   const content = useLayout();
   const typing = useFieldInView();
