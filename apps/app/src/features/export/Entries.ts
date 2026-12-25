@@ -1,5 +1,4 @@
 import {
-  Absence,
   CivilTime,
   CourseHistory,
   DateText,
@@ -249,7 +248,7 @@ const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
 
 // One that no longer counts stays out: on paper nothing would tell it from one that does.
 const signature = ({ whose, drawn, status }: SignerLine) =>
-  drawn === undefined || status === "Again"
+  drawn === undefined || status !== "Signed"
     ? []
     : [
         {
@@ -262,16 +261,14 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   const held = source.absences;
   const courses = [...source.courses];
 
-  const names = {
-    ofAge: held.ofAge,
+  const read = {
+    ...held,
+    enrollments: CourseHistory.taken(held.enrollments, held.kept),
     courses: new Map(courses.map(([id, { subject }]) => [id, subject])),
     codes: new Map(courses.map(([id, { code }]) => [id, code])),
   };
 
-  const terms = AbsenceBook.terms({
-    ...held,
-    enrollments: CourseHistory.taken(held.enrollments, held.kept),
-  }).filter((term) => term.absences.length > 0);
+  const terms = AbsenceBook.terms(read).filter((term) => term.absences.length > 0);
 
   return [
     block("heading", "Fehlzeiten"),
@@ -290,7 +287,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
             CivilTime.order(absence.days.start, absence.days.end) === 0
               ? date(absence.days.start)
               : `${date(absence.days.start)} bis ${date(absence.days.end)}`
-          } · ${absence.reason}${Absence.excused(absence, held.ofAge) ? " · entschuldigt" : ""}`,
+          } · ${absence.reason}${AbsenceBook.line(absence, read).excused ? " · entschuldigt" : ""}`,
         ),
         block(
           "note",
@@ -302,7 +299,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
             .join(", "),
           1,
         ),
-        ...AbsenceBook.line(absence, names).signers.flatMap(signature),
+        ...AbsenceBook.line(absence, read).signers.flatMap(signature),
       ]),
     ]),
   ];

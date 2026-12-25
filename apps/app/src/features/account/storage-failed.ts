@@ -5,7 +5,10 @@ import * as Option from "effect/Option";
  * can't restart itself there, so the student does. `storage-failed.web.ts` is the browser's.
  */
 export const storageFailed = {
-  problem: "Studienbuch kommt gerade nicht an den Schlüsselbund dieses Geräts.",
+  problem: {
+    keychain: "Studienbuch kommt gerade nicht an den Schlüsselbund dieses Geräts.",
+    database: "Studienbuch kommt gerade nicht an seine Daten.",
+  },
   hint: "Schließ Studienbuch ganz und öffne es neu. Hilft das nicht, starte das Gerät neu.",
   reload: Option.none<() => void>(),
 };

@@ -8,7 +8,8 @@ Confidence: established
 
 A minor's absence needs the parent's signature, then that of the teacher of each course it missed, all
 drawn on the student's device, and it is excused only while all are there. A teacher's signature counts only under the
-parent's signature it was drawn under. Either one can be removed again. Nothing in the app says that
+parent's signature it was drawn under. Either one can be removed again. Below the Jahrgang
+the school sets, the class teacher signs once in place of the courses' teachers. Nothing in the app says that
 a signature proves who drew it.
 
 ## Example
@@ -28,6 +29,7 @@ Then the absence is no longer excused, and the teachers have to sign again
 | Parent confirmation alone is insufficient | After the parent signature the list shows only `Lehrkräfte` as missing, and after the first teacher `1 von 2 Lehrkräften`     |
 | Teacher confirmation is next              | The signatures page shows the parent's signature and offers `Unterschreiben lassen` for each course's teacher                 |
 | All signatures complete the journey       | The list shows `Entschuldigt` after a relaunch, and every signature can be seen                                               |
+| The class teacher signs below the limit   | An absence in a Halbjahr of Jahrgang 10 shows `Klassenlehrkraft` as missing, and one signature of theirs excuses it           |
 | A changed parent signature reopens it     | Once the parent's signature is removed, the teachers' count no more, also when two devices did both at once                   |
 
 ## State
