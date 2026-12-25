@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
+import { Replaced } from "../client/Replaced.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Attachments } from "../definition/Attachments.ts";
 import type { Sync as Definition } from "../definition/Sync.ts";
@@ -2104,8 +2105,14 @@ export const run = (workload: Workload) =>
         case "Collect": {
           yield* advance(Duration.zero);
 
-          for (const each of devices) unseen.decided(each.id, yield* cards(each));
           yield* (yield* Calendar).skip(collectAfter);
+          const oldest = (yield* Clock.currentTimeMillis) - Replaced.keepFor;
+
+          for (const each of devices) {
+            const gone = (yield* cards(each)).filter(({ at }) => at < oldest);
+            unseen.decided(each.id, gone);
+          }
+
           yield* backUp;
 
           return yield* world.server(Effect.flatMap(DateTime.now, Blobs.collect)).pipe(
