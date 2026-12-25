@@ -78,7 +78,7 @@ export const opened = (lock: Lock): Lock =>
 
 /** Whether the notebook opens now: not behind the system's sheet, where nobody would see it. */
 export const opens = (lock: Lock): boolean =>
-  lock.phase === "opening" && Option.contains(lock.foreground, true);
+  lock.phase === "opening" && !Option.contains(lock.foreground, false);
 
 /** What the app shows: `loading` while it doesn't know yet whether the lock is on. */
 export type View = "loading" | Lock["phase"];

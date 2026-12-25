@@ -2,7 +2,6 @@ import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Drop } from "@stu/ui/Drop";
-import { Shake } from "@stu/ui/Shake";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -146,19 +145,17 @@ function ClosedNotebook({
   if (size < 64) return null;
 
   return (
-    <Shake times={failures}>
-      <NotebookCover
-        opened={opens}
-        delay={after.cover}
-        height={height}
-        over={<NotebookLock size={size} up={(height - label) / 2} falls={opens} />}
-      >
-        {/* A picture of the title above it. Grown with the text, the word would no longer fit. */}
-        <Text variant="title1" weight="black" allowFontScaling={false} style={styles.name}>
-          Studienbuch
-        </Text>
-      </NotebookCover>
-    </Shake>
+    <NotebookCover
+      opened={opens}
+      delay={after.cover}
+      height={height}
+      over={<NotebookLock size={size} up={(height - label) / 2} falls={opens} shakes={failures} />}
+    >
+      {/* A picture of the title above it. Grown with the text, the word would no longer fit. */}
+      <Text variant="title1" weight="black" allowFontScaling={false} style={styles.name}>
+        Studienbuch
+      </Text>
+    </NotebookCover>
   );
 }
 
@@ -174,14 +171,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: Tokens.layout.margin,
   },
-  // On a tablet the button stays near the notebook.
-  column: { flexGrow: 1, width: "100%", maxWidth: 448, maxHeight: 860 },
+  column: { flexGrow: 1, justifyContent: "center", width: "100%", maxWidth: 448 },
   // One line at 390 points.
   title: { color: "#FFFFFF", fontSize: 28, lineHeight: 36, letterSpacing: -0.8 },
   // Two lines, so the notebook stays put when a short sentence takes the place of a long one.
   line: { minHeight: 50, marginTop: Tokens.space.xs },
-  // What the words leave over. The lock falls across the button below.
-  room: { flexGrow: 1, flexShrink: 1, flexBasis: 0, zIndex: 1, marginVertical: Tokens.space.lg },
+  // What the words leave over, and on a tablet no more, so the button stays near the notebook. The
+  // lock falls across the button.
+  room: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    maxHeight: 560,
+    zIndex: 1,
+    marginVertical: Tokens.space.lg,
+  },
   name: { textAlign: "center" },
   foot: { gap: Tokens.space.sm },
   signOut: { alignItems: "center" },

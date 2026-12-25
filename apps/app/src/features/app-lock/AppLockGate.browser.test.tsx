@@ -157,18 +157,33 @@ it.effect("no route is mounted before the owner confirmed, and then under the no
 );
 
 // On iOS the system's sheet takes the app off screen, and the answer can come before the app is back.
-it.effect("the notebook waits for the app to come back, and a long way there locks again", () =>
+it.effect("the lock waits for the app to come back, and a long way there locks again", () =>
   Effect.gen(function* () {
-    const { registry, drawn, move, prompt, prompts, lock, app, shows } = yield* locked("gate-away");
+    const { registry, drawn, move, prompt, prompts, lock, app, shows, press } =
+      yield* locked("gate-away");
+
     const clock = vi.spyOn(Date, "now").mockReturnValue(0);
     yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()));
 
+    const foreground = (is: boolean) =>
+      Effect.andThen(
+        move(is),
+        Effect.promise(() => expect.poll(() => registry.get(AppLockState.foreground)).toBe(is)),
+      );
+
+    // A try that fails there shakes the lock only once someone sees it.
     const first = yield* prompt;
-    yield* move(false);
-    yield* Effect.promise(() =>
-      expect.poll(() => registry.get(AppLockState.foreground)).toBe(false),
-    );
-    yield* Deferred.succeed(first, undefined);
+    yield* foreground(false);
+    yield* Deferred.fail(first, failed);
+    yield* shows("Entsperren hat nicht geklappt. Versuch es noch mal.");
+    expect(registry.get(AppLockState.failures)).toBe(0);
+    yield* foreground(true);
+    expect(registry.get(AppLockState.failures)).toBe(1);
+
+    yield* press("Entsperren");
+    const second = yield* prompt;
+    yield* foreground(false);
+    yield* Deferred.succeed(second, undefined);
     yield* Effect.promise(() => expect.element(app).toBeInTheDocument());
 
     expect({

@@ -190,20 +190,28 @@ const confirmed = (prompt: string) =>
   Effect.flatMap(DeviceOwner.Service, (owner) => owner.confirm(prompt));
 
 /** How many tries failed since it locked. A cancelled one isn't a try. */
-export const failures = Atom.make(0);
+const failed = Atom.make(0);
+
+/**
+ * The same for the lock's shake. On iOS the answer can come while the system's sheet still hides the
+ * app, so what failed there counts once the app is back.
+ */
+export const failures = Atom.make((get): number =>
+  get(foreground) ? get(failed) : Option.getOrElse(get.self<number>(), () => 0),
+);
 
 /** "Entsperren": asks for the owner, then opens until the app is away longer than the grace. */
 export const unlock = device.fn<void>()((_, get) =>
   Effect.gen(function* () {
     yield* confirmed("Studienbuch entsperren").pipe(
       Effect.tapError(({ reason }) =>
-        reason === "cancelled" ? Effect.void : Atom.update(failures, (count) => count + 1),
+        reason === "cancelled" ? Effect.void : Atom.update(failed, (count) => count + 1),
       ),
     );
 
     const at = yield* Clock.currentTimeMillis;
 
-    get.set(failures, 0);
+    get.set(failed, 0);
     get.set(lock, (current) => AppLock.confirmed(current, at, "opening"));
   }),
 );
