@@ -313,6 +313,24 @@ export const linkSince = (before: Passkey, now: Rows): "kept" | "lost" | "again"
   return row.wrappers.some((wrapper) => before.wrappers.includes(wrapper)) ? "kept" : "again";
 };
 
+/**
+ * Those of `passkeys` to link again, by the list read last. When a removal `dropped` their links,
+ * only a later list says otherwise: one from before it still shows the links, and none may come.
+ */
+export const toLinkAgain = (
+  passkeys: ReadonlyArray<Passkey>,
+  now: Option.Option<Rows>,
+  dropped: boolean,
+) =>
+  passkeys.filter((row) => {
+    const link = Option.match(now, {
+      onNone: () => "kept" as const,
+      onSome: (rows) => linkSince(row, rows),
+    });
+
+    return link === "lost" || (dropped && link === "kept");
+  });
+
 /** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
 export const removeLabel = (name: string, others: number) =>
   others === 0 ? `${name} entfernen` : `${name} und ${others} weitere entfernen`;

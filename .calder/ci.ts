@@ -227,6 +227,7 @@ const tests = [
       "**/*.test.ts",
       "!apps/app/**",
       "!apps/server/**",
+      "!apps/e2e/**",
       "!packages/sync/**",
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
