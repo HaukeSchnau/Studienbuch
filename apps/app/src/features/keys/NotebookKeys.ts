@@ -1725,10 +1725,9 @@ export const confirmCard = (typed: string) =>
         const login = yield* cardLogin(code);
         const confirm = server.confirmCard(login);
 
-        // "Kurz bestätigen" ends the session it replaces, and the card that session staged goes
-        // with it, as does one a renewal by an older server left under the old key. A fresh session
-        // stages this device's card again, as "Notfallkarte erstellen" would, so the code the
-        // student wrote down still counts.
+        // A staged card moves along when "Kurz bestätigen" replaces its session. Where the server
+        // lost it all the same, as with a session that ended, a fresh session stages it again, so
+        // the code the student wrote down still counts.
         const stagedAgain = Effect.gen(function* () {
           const { keys } = yield* current;
           const wrapper = yield* wrap("code", code, keys, { place: "card", id });
@@ -1929,7 +1928,7 @@ const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" = "held")
  * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
  * read-back's sign-in doesn't end the card step. A sign-up writes it before the device keeps the
  * session. A new card that waits for its read-back stays when the old one signs in for "Kurz
- * bestätigen" on a device with the key, so the student gets the code they wrote down again.
+ * bestätigen" on a device with the key, so its page can stage it again (`confirmCard`).
  */
 export const holdCard = Effect.fn("NotebookKeys.holdCard")(function* (card: CardIn) {
   const held = yield* pendingCard;
@@ -2027,11 +2026,11 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
       if (Option.isNone(refused)) yield* done;
 
-      // A card another one retired never fits again. The card step says so: at the button while the
-      // student hasn't saved it, by itself once they have. One that fails otherwise goes now rather
-      // than at every step.
-      if (Option.isSome(refused) && useless.has(refused.value) && !card.unsaved) {
-        yield* refused.value === "no-match" ? writeCard(card, "replaced") : dropCard(card.code);
+      // A card another one retired, or the student removed, never fits again, and the card step says
+      // so. One that fails otherwise goes now rather than at every step.
+      if (Option.contains(refused, "no-match")) yield* writeCard(card, "replaced");
+      else if (Option.isSome(refused) && useless.has(refused.value) && !card.unsaved) {
+        yield* dropCard(card.code);
       }
 
       return settled(now, refused);

@@ -27,6 +27,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useRunning } from "../../ui/useRunning.ts";
+import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { KeyStop } from "../keys/KeyStop.tsx";
@@ -282,6 +283,7 @@ function NewAddress({
   const sending = useRunning(AddressState.request);
   const forget = useForgetAnswer(AddressState.request);
   const [after, setAfter] = useAfterSignIn<"request">();
+  const whileShown = useWhileShown();
   const { email } = typed;
 
   const submit = async () => {
@@ -350,10 +352,10 @@ function NewAddress({
           accountId={accountId}
           purpose="address"
           why={reasonToConfirm}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void submit();
-          }}
+          })}
         />
       ) : null}
     </Step>
@@ -382,6 +384,7 @@ function WaitingForCode({
   const code = useCode(forget);
   const { password, setPassword } = useCredentials();
   const [after, setAfter] = useAfterSignIn<"confirm" | "resend">();
+  const whileShown = useWhileShown();
 
   // A confirmation without an answer may have set its password, so the next try sends that one.
   const unanswered = useUnanswered<string>();
@@ -432,12 +435,12 @@ function WaitingForCode({
           // The code itself needs no fresh sign-in, only a session.
           purpose={after.value === "confirm" ? "signs-in" : "address"}
           why={asksPassword ? why.add : why.change}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
 
             if (after.value === "confirm") void submit();
             else void sendAgain().then((went) => (went ? newCode() : undefined));
-          }}
+          })}
         />
       </Step>
     );
@@ -537,7 +540,7 @@ function SavedUnder({ email }: { readonly email: string }) {
 }
 
 /** What the question before a removal can say would be left. */
-type Left = Exclude<WaysIn.WithoutAddress, "later">;
+type Left = Exclude<WaysIn.WithoutAddress, "later" | "none">;
 
 /** What the student said yes to: this address goes, by what the question said would be left. */
 interface Agreed {
@@ -596,8 +599,7 @@ const question = (email: string, left: Left): ReadonlyArray<string> => {
         `${by(email)} mit deiner Notfallkarte. ${notice}`,
       ];
     case "card":
-    case "none":
-      return [`${by(email)} mit deiner Notfallkarte oder deinem Passkey. ${notice}`];
+      return [`${by(email)} mit deiner Notfallkarte. ${notice}`];
   }
 };
 
@@ -623,6 +625,7 @@ function Confirmed({
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
   useEndsWithPage(WaysInState.withoutAddress(accountId));
   useEndsWithPage(KeysState.createSignInCard(accountId));
+  const whileShown = useWhileShown();
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
@@ -665,6 +668,8 @@ function Confirmed({
     if (Exit.isFailure(asked)) return failed(asked, earlier);
 
     const left = asked.value;
+
+    if (left === "none") return stop("last-way-in");
 
     // The student typed a card back that should sign in, and the server took it without a login.
     if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {
@@ -761,10 +766,10 @@ function Confirmed({
           accountId={accountId}
           purpose="address"
           why={why.remove}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void go(after.value.agreed);
-          }}
+          })}
         />
       ) : null}
       {confirm.dialog}

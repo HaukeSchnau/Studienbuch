@@ -8,6 +8,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
@@ -16,7 +17,9 @@ import { StyleSheet, View } from "react-native";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
+import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
+import { AccountState } from "../account/AccountState.ts";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
 import {
@@ -99,8 +102,19 @@ function Keys({ accountId }: { readonly accountId: string }) {
     Option.filter((card) => card.replaced),
   );
 
-  if (Option.isSome(replaced) && Option.isNone(screen.card)) {
-    return <SaveCardScreen accountId={accountId} card={replaced.value} />;
+  const showsAnother = Option.exists(
+    Option.all([replaced, screen.card]),
+    ([old, card]) => Redacted.value(old.text) !== Redacted.value(card.text),
+  );
+
+  if (Option.isSome(replaced) && !showsAnother) {
+    return (
+      <SaveCardScreen
+        accountId={accountId}
+        card={replaced.value}
+        onLeft={() => screen.setCard(Option.none())}
+      />
+    );
   }
 
   return Option.match(screen.card, {
@@ -155,6 +169,7 @@ function Overview({
   });
 
   useEndsWithPage(KeysState.createRecoveryCode(accountId));
+  const whileShown = useWhileShown();
 
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
 
@@ -215,7 +230,12 @@ function Overview({
   );
 
   const confirmation = (
-    <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={retry} />
+    <ConfirmSignIn
+      accountId={accountId}
+      purpose="adds"
+      why={whyAdds}
+      onConfirmed={whileShown(retry)}
+    />
   );
 
   return (
@@ -466,6 +486,10 @@ function NewCard({
   const [released, release] = useAtom(KeysState.cardSaved(accountId), { mode: "promiseExit" });
   // Another page made a newer card, and "Notfallkarte erstellen" is on the page before this one.
   const gone = Option.contains(keyReasonOf(released), "not-staged");
+  const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => false);
+  const risk = KeysState.useRisk();
+  // Any other device shows it again on the card step, until the student has it.
+  const onlyNow = keepsNothing || risk === "window";
 
   return (
     <HeroScreen title="Deine Notfallkarte" subtitle={newCardLead}>
@@ -473,8 +497,9 @@ function NewCard({
         <CardCode text={text} />
       </Card>
       <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-        Du siehst den Code nur jetzt. Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein
-        Screenshot: Fotos sieht jeder, der dein entsperrtes Gerät hat.
+        {onlyNow ? "Du siehst den Code nur jetzt. " : null}
+        Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein Screenshot: Fotos sieht jeder,
+        der dein entsperrtes Gerät hat.
       </Text>
       {again ? (
         <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>

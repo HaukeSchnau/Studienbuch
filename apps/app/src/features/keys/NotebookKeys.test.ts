@@ -2108,11 +2108,19 @@ describe("NotebookKeys", () => {
       yield* Ref.set(server.cardOnly, true);
       const phone = yield* device(server);
       yield* phone.run(NotebookKeys.status);
-      yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeysTesting.cardSaved));
+
+      const first = yield* phone.run(
+        Effect.tap(NotebookKeys.firstCard, () => NotebookKeysTesting.cardSaved),
+      );
+
       const loginNow = Effect.map(Ref.get(server.cardLogin), Option.getOrUndefined);
       const old = yield* loginNow;
       const made = yield* phone.run(NotebookKeys.replaceCard);
       const confirm = phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+      // The old card answers "Kurz bestätigen" on another page meanwhile.
+      const oldCode = yield* phone.run(NotebookKeys.typedCard(Redacted.value(first.text)));
+      const signedIn = { code: oldCode, endsAtSaved: false, unsaved: false };
+      yield* phone.run(Effect.andThen(NotebookKeys.holdCard(signedIn), NotebookKeys.settle));
       yield* Ref.set(server.staged, Option.none());
 
       // Past the confirmation's 10 minutes the card can't be staged again, and nothing changed.

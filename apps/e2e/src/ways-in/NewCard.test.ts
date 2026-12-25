@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
+import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
 import { Wrapper } from "@stu/e2ee";
@@ -96,6 +97,18 @@ const opensElsewhere = Effect.fnUntraced(function* (
 
 const opened = { said: "done", homework: ["Seite 42"] };
 const closed = { said: "no-match", homework: [] };
+
+/** What Better Auth and `onPasswordReset` do, before the sign-in with the new password. */
+const resetsPassword = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql.withTransaction(
+    Effect.andThen(
+      sql`delete from auth_session where "userId" = ${account}`,
+      KeyStore.authSteps.removed(account),
+    ),
+  );
+});
 
 /** Whether "Geräte und Schlüssel" counts a Notfallkarte on the device. */
 const countsCard = (device: Device) =>
@@ -258,6 +271,29 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
+    // Two slips from one device: the older one counts once typed somewhere, so the page has to name
+    // the code to throw away. "Heb die neue auf" kept the wrong one.
+    it.effect("is the one to throw away once the student typed an older one elsewhere", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("ilka");
+        const phone = yield* started("ilka", yield* signedIn("ilka", 5));
+        const older = yield* phone.run(NotebookKeys.replaceCard);
+        const newer = yield* phone.run(NotebookKeys.replaceCard);
+        const typed = yield* opensElsewhere("ilka", 3, older);
+        // No press yet: the page says so as soon as the device knows.
+        yield* phone.run(NotebookKeys.settle);
+        const named = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
+
+        expect({
+          typed,
+          says: yield* cardStep(phone),
+          names: Redacted.value(named.text) === Redacted.value(newer.text),
+          older: yield* opensElsewhere("ilka", 2, older),
+          newer: yield* opensElsewhere("ilka", 1, newer),
+        }).toEqual({ typed: opened, says: "replaced", names: true, older: opened, newer: closed });
+      }),
+    );
+
     // Unconfirmed often means on paper: the student wrote the code down and closed the app.
     it.effect(
       "leaves one the student only wrote down opening, though its own answer got lost",
@@ -288,10 +324,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
     );
 
     // The student left the new code without a press. A card that counts by now, as they typed it
-    // elsewhere, is the one they want replaced; one they removed is gone.
+    // elsewhere, is the one they want replaced; one they removed is gone; and one from before a
+    // password reset may be known to whoever the reset was against.
     it.effect.each([
       { account: "enya", since: "typed elsewhere" },
       { account: "erna", since: "removed" },
+      { account: "ella", since: "left before a password reset" },
     ])("is a new one after the last was $since", ({ account, since }) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -300,7 +338,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const last = yield* phone.run(NotebookKeys.replaceCard);
 
         if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
-        else yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+        else if (since === "removed") {
+          yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+        } else {
+          yield* resetsPassword(account);
+          yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 0));
+          const own = `${account}-cred-own`;
+          yield* phone.run(NotebookKeys.afterConfirmation(own, Option.some(output)));
+        }
 
         yield* phone.run(NotebookKeys.settle);
         const next = yield* phone.run(NotebookKeys.replaceCard);
@@ -311,6 +356,47 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           next: yield* opensElsewhere(account, 4, next),
           last: yield* opensElsewhere(account, 2, last),
         }).toEqual({ another: true, next: opened, last: closed });
+      }),
+    );
+
+    // A staged card shows in no list and moves along with "Kurz bestätigen", so a code somebody read
+    // over the student's shoulder came back as the new one.
+    it.effect("that takes over the sign-in is another one after the last was left", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("jule");
+        const phone = yield* started("jule", yield* signedIn("jule", 5));
+        const first = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(first.text)));
+        yield* phone.settled;
+        const last = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.confirm(yield* KeyStoreTesting.signedIn("jule", 0));
+        yield* phone.run(withPasskey("jule"));
+        yield* phone.settled;
+        const next = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+        yield* phone.settled;
+
+        const leads = Effect.fnUntraced(function* (minutes: number, card: NotebookKeys.NewCard) {
+          const code = yield* phone.run(NotebookKeys.typedCard(Redacted.value(card.text)));
+          const login = yield* phone.run(NotebookKeys.cardLogin(code));
+
+          return {
+            signsIn: Option.isSome(yield* CardLogins.owner(Redacted.value(login))),
+            opens: yield* opensElsewhere("jule", minutes, card),
+          };
+        });
+
+        expect({
+          readBack: last.readBack,
+          another: Redacted.value(next.text) !== Redacted.value(last.text),
+          next: yield* leads(3, next),
+          last: yield* leads(2, last),
+        }).toEqual({
+          readBack: true,
+          another: true,
+          next: { signsIn: true, opens: opened },
+          last: { signsIn: false, opens: closed },
+        });
       }),
     );
 
@@ -441,19 +527,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
     // wanted the password, and "Passwort vergessen?" came only after signing out, which took the key.
     it.effect("can be made on the only device right after a password reset", () =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         yield* AppServerTesting.student("yara");
         const phone = yield* signedIn("yara", 30);
         yield* written("yara", phone);
         const stale = yield* phone.run(outcome(NotebookKeys.replaceCard));
 
-        // What Better Auth and `onPasswordReset` do, then the sign-in with the new password.
-        yield* sql.withTransaction(
-          Effect.andThen(
-            sql`delete from auth_session where "userId" = 'yara'`,
-            KeyStore.authSteps.removed("yara"),
-          ),
-        );
+        yield* resetsPassword("yara");
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("yara", 0));
         yield* phone.run(NotebookKeys.settle);
 
