@@ -28,12 +28,11 @@ export function useHold(options: HoldOptions) {
   }, [leave]);
 
   const handlers: PressableProps = {
-    onPressIn: (event) => {
-      if (isAlone(event)) take();
-    },
-    // While the button has the finger, it hears of every other one on the page too.
+    // Comes once for each finger that goes down, also elsewhere on the page while the button has the
+    // first one. `onPressIn` comes again when a finger that slid off returns.
     onResponderStart: (event) => {
-      if (!isAlone(event)) stop();
+      if (isAlone(event)) take();
+      else stop();
     },
     onPressOut: lift,
     onPress: press,

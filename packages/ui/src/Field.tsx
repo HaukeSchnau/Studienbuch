@@ -80,6 +80,15 @@ export function Field({
         ? color.hairline
         : color.fieldEdge;
 
+  // An invalid field is already outlined in red, so the focus thickens the outline. The padding gives
+  // back the extra points, so the text stays where it is.
+  const thickness =
+    invalid && focus.focused
+      ? border.invalidFocused
+      : invalid || focus.focused
+        ? border.emphasised
+        : border.normal;
+
   return (
     <View style={[styles.field, pill ? styles.pillField : null]}>
       <Text
@@ -90,19 +99,14 @@ export function Field({
         {label}
       </Text>
       <View style={styles.box}>
-        <TextInput
-          ref={ref}
-          accessibilityLabel={label}
-          accessibilityHint={hint}
-          aria-invalid={invalid}
-          aria-describedby={hint === undefined ? undefined : hintId}
-          placeholderTextColor={color.inkSoft}
-          selectionColor={color.accent}
-          {...input}
-          onFocus={focus.onFocus}
-          onBlur={focus.onBlur}
+        {/* The frame wears the edge, the fill and the ring: on Android a text field falls back to the
+            system's padding whenever its own background changes. It is always a view of its own: the
+            lift would otherwise make it one at the tap, and the input would move into it and lose the
+            focus. */}
+        <View
+          collapsable={false}
           style={[
-            styles.input,
+            styles.frame,
             input.multiline === true ? styles.multiline : null,
             pill
               ? [
@@ -110,7 +114,6 @@ export function Field({
                   {
                     backgroundColor: color.fieldFill,
                     borderColor: focus.focused ? ring : color.fieldEdge,
-                    color: color.ink,
                     boxShadow: focus.focused
                       ? `0 0 0 3px ${ring}`
                       : invalid
@@ -118,33 +121,50 @@ export function Field({
                         : "none",
                   },
                   focus.focused ? styles.pillFocused : null,
-                  trailing === undefined ? null : styles.pillTrailing,
                 ]
               : line
                 ? [
                     styles.line,
                     {
                       borderColor: invalid ? color.danger : color.ink,
-                      color: color.ink,
                       boxShadow: focus.focused ? `0 0 0 3px ${ring}` : "none",
                     },
                   ]
-                : [
-                    invalid && focus.focused
-                      ? styles.invalidFocused
-                      : invalid || focus.focused
-                        ? styles.emphasised
-                        : null,
-                    {
-                      backgroundColor: readOnly ? "transparent" : color.canvas,
-                      borderColor: edge,
-                      color: readOnly ? color.inkSoft : color.ink,
-                    },
-                  ],
+                : {
+                    borderWidth: thickness,
+                    backgroundColor: readOnly ? "transparent" : color.canvas,
+                    borderColor: edge,
+                  },
             focus.focused ? focusOutline : null,
-            inputStyle,
           ]}
-        />
+        >
+          <TextInput
+            ref={ref}
+            accessibilityLabel={label}
+            accessibilityHint={hint}
+            aria-invalid={invalid}
+            aria-describedby={hint === undefined ? undefined : hintId}
+            placeholderTextColor={color.inkSoft}
+            selectionColor={color.accent}
+            {...input}
+            onFocus={focus.onFocus}
+            onBlur={focus.onBlur}
+            style={[
+              styles.input,
+              pill
+                ? [styles.pillInput, trailing === undefined ? null : styles.pillTrailing]
+                : line
+                  ? styles.lineInput
+                  : {
+                      paddingHorizontal: Tokens.space.lg - (thickness - border.normal),
+                      paddingVertical: Tokens.space.md - (thickness - border.normal),
+                    },
+              input.multiline === true ? styles.topAligned : null,
+              { color: readOnly && !pill && !line ? color.inkSoft : color.ink },
+              inputStyle,
+            ]}
+          />
+        </View>
         {trailing === undefined ? null : <View style={styles.trailing}>{trailing}</View>}
       </View>
       {hint === undefined && counter === undefined ? null : (
@@ -189,8 +209,6 @@ export function useFocused({ onFocus, onBlur }: Pick<TextInputProps, "onFocus" |
   };
 }
 
-// A thicker outline would shift the text, so the padding gives back the extra points.
-const padding = Tokens.space.lg;
 const border = { normal: 1, emphasised: 2, invalidFocused: 3 } as const;
 
 /**
@@ -205,31 +223,25 @@ export const focusOutline = {
 
 const styles = StyleSheet.create({
   field: { gap: Tokens.space.xs },
-  input: {
-    // The edge shows the focus, so the browser's own ring would only cover it.
-    outlineStyle: "solid",
-    outlineWidth: 0,
+  frame: {
     minHeight: Tokens.layout.minTarget + 4,
     borderRadius: Tokens.radius.field,
     borderWidth: border.normal,
-    paddingHorizontal: padding,
+  },
+  input: {
+    flexGrow: 1,
+    // The frame shows the focus, so the browser's own ring would only cover it.
+    outlineStyle: "solid",
+    outlineWidth: 0,
+    // The browser fills an autofilled field to its own corners.
+    borderRadius: Tokens.radius.field,
+    paddingHorizontal: Tokens.space.lg,
     paddingVertical: Tokens.space.md,
     fontFamily: Theme.fontFamily,
     fontSize: Tokens.type.body.size,
     fontWeight: Tokens.type.body.weight,
   },
-  multiline: { minHeight: 112, textAlignVertical: "top" },
-  emphasised: {
-    borderWidth: border.emphasised,
-    paddingHorizontal: padding - (border.emphasised - border.normal),
-    paddingVertical: Tokens.space.md - (border.emphasised - border.normal),
-  },
-  // An invalid field is already outlined in red, so the focus thickens the outline.
-  invalidFocused: {
-    borderWidth: border.invalidFocused,
-    paddingHorizontal: padding - (border.invalidFocused - border.normal),
-    paddingVertical: Tokens.space.md - (border.invalidFocused - border.normal),
-  },
+  multiline: { minHeight: 112 },
   box: { justifyContent: "center" },
   trailing: { position: "absolute", right: Tokens.space.md, pointerEvents: "none" },
   hint: { flexDirection: "row", justifyContent: "space-between", gap: Tokens.space.md },
@@ -237,18 +249,18 @@ const styles = StyleSheet.create({
   // The old web's Field and Input: text-sm label, h-12 pill, text-xs hint, gap-2.
   pillField: { gap: Tokens.space.sm },
   pillLabel: { fontSize: 14, lineHeight: 20 },
-  pill: {
-    minHeight: Tokens.layout.minTarget,
-    borderRadius: Tokens.radius.pill,
-    paddingHorizontal: Tokens.space.lg,
-    fontSize: 16,
-  },
+  pill: { minHeight: Tokens.layout.minTarget, borderRadius: Tokens.radius.pill },
+  topAligned: { textAlignVertical: "top" },
+  pillInput: { borderRadius: Tokens.radius.pill, fontSize: 16 },
   // The drawing's form on paper: a thick rule under 21 points of heavy type.
   line: {
     minHeight: Tokens.layout.minTarget,
     borderWidth: 0,
     borderBottomWidth: 3,
     // Safari draws rounded corners as a hairline round the whole field once the paper is tilted.
+    borderRadius: 0,
+  },
+  lineInput: {
     borderRadius: 0,
     paddingHorizontal: Tokens.space.xs,
     paddingVertical: Tokens.space.sm,

@@ -1,3 +1,4 @@
+import { useAtomSet } from "@effect/atom-react";
 import type { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
 import { DeviceDatabase, DeviceSchema, Ports, SyncClient, SyncQuery } from "@stu/sync/client";
@@ -6,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schedule from "effect/Schedule";
@@ -13,9 +15,13 @@ import * as Schema from "effect/Schema";
 
 import { ApiProtocol } from "../../infra/api/ApiProtocol.ts";
 import { thisDeviceName } from "../../infra/device/this-device.ts";
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NewPasswordWait } from "../keys/NewPasswordWait.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
@@ -70,6 +76,10 @@ const stored = Atom.family((accountId: string) =>
   )(),
 );
 
+const atHand = Effect.flatMap(NotebookKeys.PasskeyAtHand, (passkey) => passkey.get).pipe(
+  Effect.map(Option.map(({ credentialId }) => credentialId)),
+);
+
 /**
  * Every way in as the server lists it, read after this device sent its own wrapper, so a renewal
  * built from the list keeps it, as after "Kurz bestätigen" replaced its session (`devicesOnly`
@@ -97,7 +107,7 @@ export const listed = Atom.family((accountId: string) =>
 
       const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
 
-      return { list, at: yield* DateTime.now, devicesOnly };
+      return { list, at: yield* DateTime.now, devicesOnly, atHand: yield* atHand };
     }).pipe(Effect.provide(waysInServer));
   }),
 );
@@ -118,6 +128,8 @@ export interface Shown extends WaysIn.Listed {
   readonly list: Api.List;
   /** When the server answered. */
   readonly at: DateTime.Utc;
+  /** The credential of the passkey at hand, which links itself again (`PasskeyAtHand`). */
+  readonly atHand: Option.Option<string>;
 }
 
 /** The ways in as rows (`WaysIn.rows`), this device first. */
@@ -133,24 +145,39 @@ export const shown = Atom.family((accountId: string) =>
       bySession: (session) => Option.fromNullishOr(names.get(DeviceName.idOf(session))),
     };
 
-    return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly }): Shown => ({
+    return AsyncResult.map(get(listed(accountId)), ({ list, at, devicesOnly, atHand }): Shown => ({
       list,
-      rows: WaysIn.rows(list, byName, at),
+      rows: WaysIn.rows(list, byName, at, devicesOnly),
       devicesOnly,
+      atHand,
       takesNew: !list.keys.renewal,
       at,
     }));
   }),
 );
 
+/** The notices about a passkey the student put away on this device (`WaysIn.PasskeyNotice`). */
+const seenNotices = Atom.family((accountId: string) =>
+  Atom.kvs({
+    runtime: Atom.runtime(
+      KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId))),
+    ),
+    key: "passkey-notices-seen",
+    schema: Schema.Array(Schema.String),
+    defaultValue: () => [],
+    mode: "async",
+  }),
+);
+
 /**
  * The list for the notice above the tabs and the Übersicht's warning. It asks the server for it only
- * when no passkey and no card opens the notebook, and not while `OnboardingGate` shows the first
- * start, which offers the Notfallkarte itself. The server opens a demo account's on every device.
+ * when the last key round counted something to say: no passkey and no card opens the notebook, or a
+ * passkey waits for its use. Not while `OnboardingGate` shows the first start, which offers the
+ * Notfallkarte itself, and not for a demo account, whose notebook the server opens on every device.
  */
-const unsecured = Atom.family((accountId: string) =>
+const noticed = Atom.family((accountId: string) =>
   Atom.make((get) =>
-    get(KeysState.onlyDevices) &&
+    (get(KeysState.onlyDevices) || get(KeysState.droppedLink)) &&
     !get(AccountState.current).pipe(
       AsyncResult.value,
       Option.flatten,
@@ -166,21 +193,61 @@ const unsecured = Atom.family((accountId: string) =>
   ),
 );
 
-/** `WaysIn.passkeyUnlinked`, as after a removal cut the passkey off (ADR 0043). */
-export const unlinkedPasskey = Atom.family((accountId: string) =>
-  Atom.make((get) => Option.flatMap(get(unsecured(accountId)), WaysIn.passkeyUnlinked)),
+/** `WaysIn.passkeyNotice` above the tabs, as after a renewal left the passkey out (ADR 0043). */
+export const passkeyNotice = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.flatMap(get(noticed(accountId)), (now) =>
+      WaysIn.passkeyNotice(now, AsyncResult.value(get(seenNotices(accountId)))),
+    ),
+  ),
 );
+
+/** "Später": puts the notice `key` names away for good on this device. */
+export const usePutAway = (accountId: string) => {
+  const set = useAtomSet(seenNotices(accountId));
+
+  return (key: string) =>
+    set((seen) => [...Option.getOrElse(AsyncResult.value(seen), () => []), key]);
+};
+
+/**
+ * Why new entries wait for "Kurz bestätigen" here (`NewPasswordWait.renewal`), and whether only the
+ * passkey helps, as a public computer has no key a new session could add. `None` while nothing waits
+ * and until the device knows what to say.
+ */
+export const unconfirmed = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    if (get(KeysState.stands) !== "unconfirmed") return Option.none();
+    const until = get(KeysState.renewalWaitsUntil);
+    const publicComputer = get(AccountState.keepsNothing);
+
+    const storage = AsyncResult.flatMap(publicComputer, (each) =>
+      get(StoragePersistence.state(each)),
+    );
+
+    return Option.map(
+      Option.all([AsyncResult.value(storage), get(DeviceStatus.today(accountId))]),
+      ([state, today]) => ({
+        why: NewPasswordWait.renewal({ until, today, keeps: state !== "memory only" }),
+        byPasskey: Option.isSome(until) || Option.contains(AsyncResult.value(publicComputer), true),
+      }),
+    );
+  }),
+);
+
+/** Where "Kurz bestätigen" comes first, and the page says so itself (`ConfirmWaysIn`). */
+const confirmsFirst = new Set<NotebookKeys.Reconciled>(["unreviewed", "unconfirmed"]);
 
 /**
  * Whether the Übersicht warns that this browser may delete the notebook: nothing else opens it, as
- * after the student skipped the Notfallkarte. Not beside `unlinkedPasskey`, whose notice says it too.
+ * after the student skipped the Notfallkarte. Not beside `passkeyNotice`, which says it too.
  */
 export const browserWarns = Atom.family((accountId: string) =>
   Atom.make(
     (get) =>
       get(KeysState.risk) === "browser" &&
-      Option.exists(get(unsecured(accountId)), WaysIn.opensOnlyHere) &&
-      Option.isNone(get(unlinkedPasskey(accountId))),
+      Option.exists(get(noticed(accountId)), WaysIn.opensOnlyHere) &&
+      Option.isNone(get(passkeyNotice(accountId))),
   ),
 );
 
@@ -191,7 +258,7 @@ export const browserWarns = Atom.family((accountId: string) =>
 export const takesNew = Atom.family((accountId: string) =>
   Atom.make(
     (get) =>
-      get(KeysState.stands) !== "unreviewed" &&
+      !confirmsFirst.has(get(KeysState.stands)) &&
       Option.match(AsyncResult.value(get(shown(accountId))), {
         onNone: () => true,
         onSome: (listed) => listed.takesNew,
@@ -201,14 +268,14 @@ export const takesNew = Atom.family((accountId: string) =>
 
 /**
  * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
- * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * device lacks a notebook key or is a public computer, which may never renew, so only another one
  * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
 export const whyNotNew = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const stands = get(KeysState.stands);
 
-    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
+    if (get(takesNew(accountId)) || confirmsFirst.has(stands)) return Option.none();
     const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
 
     return Option.some(
@@ -230,7 +297,11 @@ export const check = Atom.family((accountId: string) =>
       const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
       const names = { here: thisDeviceName(), bySession: () => Option.none() };
 
-      return { list, rows: WaysIn.rows(list, names, yield* DateTime.now) };
+      return {
+        list,
+        rows: WaysIn.rows(list, names, yield* DateTime.now),
+        atHand: yield* atHand,
+      };
     }).pipe(Effect.timeout("3 seconds"), Effect.provide(waysInServer)),
   ),
 );
@@ -261,8 +332,15 @@ export const remove = Atom.family((accountId: string) =>
 
       if (!renew) return yield* server.remove(removal);
 
-      yield* NotebookKeys.removeRenewing(list.keys, dropped, (rotation) =>
-        server.removeRenewing(removal, rotation),
+      yield* NotebookKeys.removeRenewing(
+        list.keys,
+        dropped,
+        (rotation) => server.removeRenewing(removal, rotation),
+        new Set(
+          list.passkeys
+            .filter(({ id }) => choice.passkeys.has(id))
+            .map(({ credentialId }) => credentialId),
+        ),
       );
 
       const kept = list.keys.wrappers
@@ -273,7 +351,8 @@ export const remove = Atom.family((accountId: string) =>
       yield* NotebookKeys.renewReviewed(new Set(kept), (rotation) =>
         server.removeRenewing({ sessions: [], passkeys: [], card: false }, rotation),
       ).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("A renewal after a review waits", cause)),
+        Effect.andThen(NotebookKeys.relinkAtHand),
+        Effect.catchCause((cause) => Effect.logWarning("A step after a review waits", cause)),
       );
     }).pipe(
       Effect.provide(waysInServer),

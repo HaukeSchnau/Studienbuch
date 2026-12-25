@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
@@ -32,6 +33,13 @@ export class Passkey extends Schema.Class<Passkey, { readonly brand: unique symb
   createdAt: Schema.NullOr(Schema.DateTimeUtc),
   /** When a new device last opened the notebook with it (`Keys.fetchSeals`). */
   lastUsed: Schema.NullOr(Schema.DateTimeUtc),
+  /**
+   * When the notebook got a new key this passkey doesn't open yet, though it opened the one before.
+   * `null` once it was used where the notebook is open, and for one that only ever signed in.
+   */
+  linkDroppedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 }) {}
 
 /** The account's Notfallkarte, beyond the wrappers `List.keys` lists. */

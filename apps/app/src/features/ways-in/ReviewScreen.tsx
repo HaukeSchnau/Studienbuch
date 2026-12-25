@@ -44,12 +44,11 @@ export function ReviewScreen() {
   });
 }
 
-/** What the done screen says: who holds the new key, what reconnects, whether the card went. */
+/** What the done screen says: who holds the new key, whether the card went. */
 interface Done {
   readonly name: string;
   readonly renewed: boolean;
   readonly keeps: ReadonlyArray<WaysIn.Row>;
-  readonly reconnecting: ReadonlyArray<WaysIn.Passkey>;
   readonly cardRemoved: boolean;
   /** Nothing opens the notebook any more, so no new key comes. */
   readonly lockedOut: boolean;
@@ -137,7 +136,12 @@ function Step({
 
   if (state.confirming) {
     return (
-      <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
+      <HeroScreen
+        title="Gerät entfernen"
+        subtitle="Kurz bestätigen"
+        back="/notizbuch-schluessel"
+        field
+      >
         <ConfirmSignIn
           accountId={accountId}
           purpose="removes"
@@ -154,7 +158,7 @@ function Step({
 
   if (!AsyncResult.isSuccess(shown)) {
     return (
-      <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
+      <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel" field>
         {AsyncResult.isFailure(shown) ? (
           <Card padded>
             <KeyProblem
@@ -173,7 +177,7 @@ function Step({
     );
   }
 
-  const { list, rows, devicesOnly, at } = shown.value;
+  const { list, rows, devicesOnly, at, atHand } = shown.value;
   const lost = rows.devices.find((row) => row.session === removing && !row.current);
 
   // A removal whose answer was lost, or one from another device. Which, and what keeps the key, the
@@ -184,6 +188,7 @@ function Step({
         title="Gerät entfernen"
         subtitle="Diese Anmeldung ist beendet"
         back="/notizbuch-schluessel"
+        field
       >
         <Card padded>
           <Text variant="subhead">
@@ -197,13 +202,18 @@ function Step({
 
   if (!list.fresh) {
     return (
-      <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
+      <HeroScreen
+        title="Gerät entfernen"
+        subtitle="Kurz bestätigen"
+        back="/notizbuch-schluessel"
+        field
+      >
         <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );
   }
 
-  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, loss);
+  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, loss, atHand);
   const lockedOut = devicesOnly && Option.isSome(step.last);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
   const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
@@ -215,9 +225,7 @@ function Step({
     row.kind === "unknown" && !devicesOnly
       ? `${row.detail} · kommt danach nicht mehr in dein Notizbuch`
       : row.kind === "passkey" && step.reconnecting.has(row.key)
-        ? [row.facts, "öffnet dein Notizbuch wieder, wenn du ihn hier einmal benutzt"]
-            .filter((part) => part !== "")
-            .join(" · ")
+        ? [row.facts, WaysIn.opensAgain].filter((part) => part !== "").join(" · ")
         : row.kind === "card"
           ? `${row.detail}\nLag sie als PDF oder Foto ${WaysIn.onDevice(lost.title)}? Dann entfern sie und erstell gleich eine neue.`
           : row.detail;
@@ -274,12 +282,7 @@ function Step({
     const outcome: Done = {
       name: lost.title,
       renewed: !devicesOnly,
-      keeps: [...rows.devices, ...rows.passkeys, ...WaysIn.cards(rows)].filter(
-        (row) =>
-          row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
-          !(row.kind === "device" && step.choice.sessions.has(row.session)),
-      ),
-      reconnecting: rows.passkeys.filter((row) => step.reconnecting.has(row.key)),
+      keeps: step.keeps,
       cardRemoved: step.choice.card,
       lockedOut,
     };
@@ -326,6 +329,7 @@ function Step({
       title={`${lost.title} entfernen`}
       subtitle="Prüf, was weiter funktioniert"
       back="/notizbuch-schluessel"
+      field
     >
       <Card padded>
         <WayRow row={lost} struck />
@@ -340,7 +344,7 @@ function Step({
           <Text variant="headline">
             {devicesOnly
               ? "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet. Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist."
-              : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommt nur, was du unten behältst."}
+              : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommen deine Geräte und deine Notfallkarte, die du unten behältst. Hat ein Passkey dein Notizbuch bisher geöffnet, benutz ihn danach hier einmal, dann öffnet er es wieder."}
           </Text>
         )}
         {Option.match(step.last, {
@@ -463,12 +467,7 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
           ) : null}
         </Card>
       )}
-      <ReconnectPasskeys
-        accountId={accountId}
-        passkeys={done.reconnecting}
-        dropped
-        whose={`Dein Passkey ${WaysIn.fromDevice(done.name)}`}
-      />
+      <ReconnectPasskeys accountId={accountId} />
       {done.cardRemoved ? (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
           <Heading variant="title2" style={{ color: color.warning }} accessibilityRole="header">

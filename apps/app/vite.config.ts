@@ -81,6 +81,25 @@ const firefox = playwright({
   },
 });
 
+// Playwright's Firefox pages share one window focus, so with several open a press can vanish before it
+// reaches its page, or a hover ends early. The screens' tests (`.tsx`) therefore open one page at a
+// time. The data tests (`.ts`) press nothing and run side by side. No test runs again on a failure.
+const firefoxInstances = [
+  {
+    browser: "firefox" as const,
+    name: "browser (firefox)",
+    provider: firefox,
+    include: ["src/**/*.browser.test.tsx"],
+    fileParallelism: false,
+  },
+  {
+    browser: "firefox" as const,
+    name: "browser (firefox, data)",
+    provider: firefox,
+    include: ["src/**/*.browser.test.ts"],
+  },
+];
+
 export default defineConfig({
   test: {
     // Firefox serves every page's storage from its parent process, where pages queue: at 12 pages
@@ -150,7 +169,7 @@ export default defineConfig({
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
             instances:
               process.env.CI === "true"
-                ? [{ browser: "chromium" }, { browser: "firefox", provider: firefox }]
+                ? [{ browser: "chromium" }, ...firefoxInstances]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
           },

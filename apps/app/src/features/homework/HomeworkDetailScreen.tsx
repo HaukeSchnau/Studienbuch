@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { heroTop } from "../../ui/HeroScreen.tsx";
+import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
@@ -69,6 +69,7 @@ function Page({
   const { color } = Theme.useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const top = useHeroTop(Tokens.space.lg);
   const onFeel = useHaptics();
   const toggle = useToggle(accountId);
   const remove = useAtomSet(HomeworkState.remove(accountId));
@@ -149,10 +150,7 @@ function Page({
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: heroTop(insets.top, Tokens.space.lg) },
-        ]}
+        contentContainerStyle={[styles.content, { paddingTop: top }]}
       >
         <View style={styles.column}>
           <View style={styles.bar}>

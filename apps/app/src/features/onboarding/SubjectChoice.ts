@@ -188,3 +188,20 @@ export const toggle = (
 /** The choice without the subject. `None` where it has to stay. */
 export const leave = (choices: Choices, chosen: Chosen, subject: Subject): Option.Option<Chosen> =>
   allowed(choices, chosen, without(chosen, subject.courses), subject);
+
+/**
+ * Whether none of the subject's courses can be taken, as beside a chosen Prüfungsfach of its group. One
+ * that is taken and can't be left isn't barred: the press that took it keeps the focus.
+ */
+export const isBarred = (choices: Choices, chosen: Chosen, subject: Subject): boolean =>
+  taken(subject, chosen).length === 0 &&
+  subject.courses.every((course) => Option.isNone(take(choices, chosen, subject, course)));
+
+/**
+ * The course's own subject, where the courses under one sticker are of differently named ones, such as
+ * "Katholische Religion" under "RE".
+ */
+export const ownSubject = (subject: Subject, course: Course): Option.Option<string> =>
+  subject.courses.some((each) => Onboarding.label(each) !== Onboarding.label(course))
+    ? Option.some(Onboarding.label(course))
+    : Option.none();

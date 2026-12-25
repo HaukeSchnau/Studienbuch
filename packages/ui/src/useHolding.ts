@@ -38,9 +38,7 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
   };
 
   const stop = () => {
-    const { down, held } = hold.current;
-
-    if (down) show({ down: false, held });
+    if (hold.current.down) show({ ...hold.current, down: false });
   };
 
   const watch = useEffectEvent((passed: number) => {

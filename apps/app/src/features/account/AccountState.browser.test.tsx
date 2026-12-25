@@ -69,12 +69,30 @@ const seed = Effect.gen(function* () {
   `;
 });
 
+/** Signs out whatever the device holds. */
+const signOut = (registry: AtomRegistry.AtomRegistry) =>
+  Effect.gen(function* () {
+    registry.set(AccountState.signOut, Option.none());
+    yield* AtomRegistry.getResult(registry, AccountState.signOut, { suspendOnWaiting: true });
+  });
+
+/**
+ * Starts the test signed out, and leaves the device so, pass or fail: every test here shares the
+ * browser's storage.
+ */
+const signedOutAround = (registry: AtomRegistry.AtomRegistry) =>
+  Effect.andThen(
+    Effect.addFinalizer(() => Effect.orDie(signOut(registry))),
+    signOut(registry),
+  );
+
 // On a shared phone, the next person to sign in must not meet the last student's name: sign-out
 // leaves nothing of the account in the app's memory, also when the same account comes back.
 it.effect("signing out leaves the student's name nowhere, so signing in again starts afresh", () =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    yield* signedOutAround(registry);
 
     const device = Atom.runtime(AccountEngine.device);
 
@@ -298,13 +316,6 @@ const reasonOf = (
     : Option.none();
 };
 
-/** Signs out whatever the device holds, as a test before may leave its account in this browser. */
-const signOut = (registry: AtomRegistry.AtomRegistry) =>
-  Effect.gen(function* () {
-    registry.set(AccountState.signOut, Option.none());
-    yield* AtomRegistry.getResult(registry, AccountState.signOut, { suspendOnWaiting: true });
-  });
-
 // A second press while a sign-in runs: by default an atom's new call interrupts its running one,
 // which let a second request go out. The first runs on, and the second meets the device's attempt.
 it.effect("a second call of a running sign-in is refused, and the first runs to its end", () =>
@@ -314,7 +325,7 @@ it.effect("a second call of a running sign-in is refused, and the first runs to 
     const { asked, answer, signIn } = yield* answeredSignIn;
     yield* serverAnswers(registry, { signIn });
     registry.mount(AccountState.current);
-    yield* signOut(registry);
+    yield* signedOutAround(registry);
     registry.mount(AccountState.signIn);
 
     const credentials = { email: "twice-tom@example.org", password: "geheim-genug" };
@@ -329,8 +340,6 @@ it.effect("a second call of a running sign-in is refused, and the first runs to 
       second: reasonOf(registry, AccountState.signIn),
       requests: 1 + (yield* Queue.size(asked)),
     };
-
-    yield* signOut(registry);
 
     assert.deepStrictEqual(result, { second: Option.some("busy"), requests: 1 });
   }).pipe(Effect.scoped),
@@ -354,7 +363,7 @@ it.effect("a public sign-up hands its card over though its button was pressed ag
     });
 
     registry.mount(AccountState.current);
-    yield* signOut(registry);
+    yield* signedOutAround(registry);
     registry.set(publicComputer, true);
 
     const reservation = Access.Reservation.make({
@@ -397,7 +406,7 @@ it.effect("an account's confirmation is refused while a sign-in from the screens
       passkeySignInOptions: Effect.andThen(Queue.offer(asked, "passkey"), Effect.never),
     });
     registry.mount(AccountState.current);
-    yield* signOut(registry);
+    yield* signedOutAround(registry);
 
     const credentials = { email: "busy-ben@example.org", password: "geheim-genug" };
     const accountId = "busy-ben";
@@ -455,8 +464,6 @@ it.effect("an account's confirmation is refused while a sign-in from the screens
 
     unmountConfirm();
     unmountPasskey();
-    yield* signOut(registry);
-
     assert.deepStrictEqual(
       { confirmation, passkeyConfirmation, requests },
       { confirmation: "busy", passkeyConfirmation: "busy", requests: 1 },
@@ -480,7 +487,7 @@ it.effect("sign-out wins over a sign-in that hangs, and the late answer keeps no
     });
 
     registry.mount(AccountState.current);
-    yield* signOut(registry);
+    yield* signedOutAround(registry);
     yield* Ref.set(ended, []);
 
     const credentials = { email: "late-lia@example.org", password: "geheim-genug" };
@@ -577,7 +584,7 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
     });
 
     registry.mount(AccountState.current);
-    yield* signOut(registry);
+    yield* signedOutAround(registry);
 
     // Cleo is signed in on this device, and her session ended, so "Abmelden" is there too.
     yield* AtomRegistry.getResult(
@@ -635,8 +642,6 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
     yield* Effect.promise(() =>
       expect.element(view.getByText(Account.sentence["signed-out"])).not.toBeInTheDocument(),
     );
-    yield* signOut(registry);
-
     assert.deepStrictEqual(held, Option.some("second"));
   }).pipe(Effect.scoped),
 );

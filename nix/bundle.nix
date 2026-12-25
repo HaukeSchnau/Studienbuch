@@ -61,6 +61,9 @@ let
       ".bench.ts"
     ];
 
+  # The app's tests alone read this file; Metro builds the app. The web's vite.config.ts builds it.
+  testSetup = root + "/apps/app/vite.config.ts";
+
   sourceFor =
     dir:
     fs.toSource {
@@ -70,7 +73,9 @@ let
           (root + "/package.json")
           (root + "/tsconfig.base.json")
         ]
-        ++ map (dir: fs.fileFilter (file: !isTest file) (root + "/${dir}")) (withWorkspaceDeps dir)
+        ++ map (dir: fs.difference (fs.fileFilter (file: !isTest file) (root + "/${dir}")) testSetup) (
+          withWorkspaceDeps dir
+        )
       );
     };
 

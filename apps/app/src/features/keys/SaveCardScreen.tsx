@@ -21,6 +21,7 @@ import { Opened, Scene, SceneBody, SkyText } from "../../ui/Scene.tsx";
 import { Stamp } from "../../ui/Stamp.tsx";
 import { StickerChoice } from "../../ui/StickerChoice.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
+import { OwnWayBack } from "../../ui/navigation/OwnWayBack.tsx";
 import { Walk } from "../../ui/Walk.ts";
 import { WayArt } from "../../ui/WayArt.ts";
 import { ProblemBox, ProblemText, reasonOf, Sheet, SkyLink } from "../account/AccountForm.tsx";
@@ -163,7 +164,7 @@ export function SaveCardScreen({
     <>
       {/* Only the tab's memory holds the card on a public computer. */}
       <LeaveWarning active={keepsNothing} />
-      {step === "card" ? (
+      {step === "card" || card.replaced ? (
         <ShowCard accountId={accountId} card={card} seen={seen} onSaved={setStep} onLeft={onLeft} />
       ) : step === "passkey" ? (
         <OfferPasskey accountId={accountId} card={card} onLater={() => setStep("read-back")} />
@@ -234,7 +235,6 @@ function ShowCard({
   const pdf = useCardPdf();
   const router = useRouter();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
-  const replaced = card.replaced || Option.contains(keyReasonOf(sent), "no-match");
 
   const leaveFor = (next: (() => void) | undefined) =>
     void leave(card).then((exit) => (Exit.isSuccess(exit) ? next?.() : undefined));
@@ -252,9 +252,11 @@ function ShowCard({
 
   // Another card counts by now, perhaps an older one the student typed elsewhere, or none does. So
   // the page names the one code it knows about.
-  if (replaced) {
+  if (card.replaced) {
     return (
       <Scene
+        // "Geräte und Schlüssel" brings its own main landmark, and a header on iOS.
+        inMain={onLeft !== undefined}
         step="card"
         title="Deine Notfallkarte"
         problem={<KeyProblemBox reason={keyReasonOf(left)} />}
@@ -280,7 +282,9 @@ function ShowCard({
                 onPress={() => leaveFor(() => router.push("/notizbuch-schluessel"))}
               />
             </View>
-          ) : null}
+          ) : (
+            <OwnWayBack />
+          )}
         </SceneBody>
       </Scene>
     );
@@ -528,7 +532,7 @@ function ReadBack({
         >
           <Stamp>{passed ? "stimmt" : undefined}</Stamp>
         </TypedCard>
-        <FetchFromPasswordManager onCard={setCode} disabled={held} />
+        <FetchFromPasswordManager onSky onCard={setCode} disabled={held} />
         <View style={styles.centred}>
           <SkyLink label="Code noch einmal zeigen" disabled={held} onPress={onShowAgain} />
         </View>

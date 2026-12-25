@@ -82,12 +82,22 @@ export const useAccountId = (): Option.Option<string> =>
 /**
  * How the last `reconciled` found the device's key (`NotebookKeys.Reconciled`). What a `mismatch`
  * seals would be refused, and only support can sort that out. While `unreviewed`, the device's
- * encrypted changes wait for the student's review ("Kurz bestätigen").
+ * encrypted changes wait for the student's review, and while `unconfirmed` for a sign-in (both
+ * "Kurz bestätigen").
  */
 export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
 
 /** No passkey and no card opens the notebook, as `reconciled` last found it. */
 export const onlyDevices = AccountState.memory(false);
+
+/**
+ * `Keys.State.renewalWaitsUntil` as the last round that left the device `unconfirmed` read it. A
+ * reset or another try sets it again.
+ */
+export const renewalWaitsUntil = AccountState.memory(Option.none<DateTime.Utc>());
+
+/** Whether a passkey waits for its use since a renewal, by the same count (`Keys.State.droppedLink`). */
+export const droppedLink = AccountState.memory(false);
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -272,17 +282,21 @@ export const reconciled = Atom.family((accountId: string) =>
         });
 
       const count = (state: Keys.State) =>
-        NotebookKeys.opensOnNewDevice(state).pipe(
+        Effect.sync(() => get.set(droppedLink, state.droppedLink)).pipe(
+          Effect.andThen(NotebookKeys.opensOnNewDevice(state)),
           // A keychain that doesn't answer leaves what was known.
           Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
           Effect.ignore,
         );
 
+      const waits = (until: Option.Option<DateTime.Utc>) =>
+        Effect.sync(() => get.set(renewalWaitsUntil, until));
+
       // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count)),
+        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count, waits)),
       ).pipe(Effect.option);
 
       const holds = get(retrying(accountId));
@@ -319,14 +333,15 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
 
 /**
  * Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`), and wherever
- * only devices opened the notebook: another one may have linked a passkey or made a card since.
+ * only devices opened the notebook or a passkey waited for its use: another device may have linked
+ * it or made a card since.
  */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
   Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
     Effect.when(
       // Asked at each repeat of `watched`.
       Effect.suspend(() =>
-        get.once(onlyDevices)
+        get.once(onlyDevices) || get.once(droppedLink)
           ? Effect.succeed(true)
           : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
       ),
@@ -462,7 +477,7 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
 /**
  * A step that may renew the key first. The notice above the tabs hears at once how the device stands:
  * the page below says by the same sign what the student does first (`KeyStop`). Not once another
- * account or none holds the device.
+ * account or none holds the device, and not of a wait, whose end only the next round reads.
  */
 export const mayRenew =
   (accountId: string, get: Atom.FnContext) =>
@@ -478,7 +493,10 @@ export const mayRenew =
               AsyncResult.value(get.registry.get(AccountState.current)),
             );
 
-            if (Option.exists(signed, (now) => now.accountId === accountId)) {
+            if (
+              found !== "unconfirmed" &&
+              Option.exists(signed, (now) => now.accountId === accountId)
+            ) {
               get.registry.set(stands, found);
             }
           }),

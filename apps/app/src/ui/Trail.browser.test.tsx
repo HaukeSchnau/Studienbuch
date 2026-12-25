@@ -164,6 +164,18 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
   const last = view.getByRole("button", { name: "Stunde 260" });
 
   await expect.element(last).toBeVisible();
+
+  // Once in CI the marker went back though the mouse lay still, and nothing said what sent it. A
+  // failure below now names it.
+  const left: Array<string> = [];
+
+  marker.element().parentElement?.addEventListener("pointerleave", (event) => {
+    const { clientX, clientY, pointerId, relatedTarget: to } = event;
+    const target = to instanceof Element ? to.outerHTML.slice(0, 80) : "no element";
+
+    left.push(`pointer ${String(pointerId)} at ${String(clientX)},${String(clientY)} to ${target}`);
+  });
+
   await userEvent.hover(last);
   await expect.poll(() => seen).toEqual(["part 4"]);
 
@@ -173,7 +185,12 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
     return left + width / 2;
   };
 
-  await expect.poll(() => middle(marker.element())).toBeCloseTo(middle(last.element()), 0);
+  await expect
+    .poll(() => ({
+      left,
+      there: Math.abs(middle(marker.element()) - middle(last.element())) < 0.5,
+    }))
+    .toEqual({ left: [], there: true });
 
   await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
   await expect.poll(() => seen).toEqual(["part 4", "back"]);

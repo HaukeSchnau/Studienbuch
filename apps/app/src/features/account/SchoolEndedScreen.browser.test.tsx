@@ -376,6 +376,8 @@ const heldHere = Effect.fn("Test.heldHere")(function* (
   registry: AtomRegistry.AtomRegistry,
   accountId: string,
 ) {
+  // Every test here shares the browser's storage, so the account goes with the test, pass or fail.
+  yield* Effect.addFinalizer(() => Effect.orDie(here(registry, AccountState.wipeHeld(accountId))));
   yield* here(registry, signIn(accountId));
   yield* here(registry, seed(accountId, { endsOn: passed, opened: true }));
   yield* here(
@@ -497,10 +499,15 @@ it.effect("the app lock stands before the step, and opens on it", () =>
           .map((each) => each.textContent),
       );
 
+    const titled = (name: string) =>
+      Effect.promise(() => expect.element(view.getByRole("heading", { name })).toBeVisible());
+
+    yield* titled("Studienbuch ist gesperrt");
     yield* Effect.promise(() =>
       expect.poll(shown).toEqual(["Studienbuch ist gesperrt", "Entsperren"]),
     );
     registry.set(AppLockState.on(accountId), false);
+    yield* titled("Studienbuch ist an deiner Schule beendet.");
     yield* Effect.promise(() =>
       expect
         .poll(shown)

@@ -448,32 +448,44 @@ interface PasskeyOutput {
 }
 
 /**
- * The passkey that unlocked this device, until no renewal is due any more that could drop its link
- * (`relink`). In memory only: an app that stops before that loses it, and nothing links the passkey
- * again until its next use here.
+ * The passkey the student used on this device last, for as long as that sign-in may add a link
+ * (`Keys.freshSignInMinutes`) and no other one took its place, so it links itself again after a
+ * renewal dropped its link (`relink`). In memory only: after a restart it takes its next use here.
  */
-export class UnlockedWith extends Context.Service<
-  UnlockedWith,
+export class PasskeyAtHand extends Context.Service<
+  PasskeyAtHand,
   {
     readonly get: Effect.Effect<Option.Option<PasskeyOutput>>;
-    /** Holds the output while its sign-in may still add a link (`Keys.freshSignInMinutes`). */
     readonly hold: (output: PasskeyOutput) => Effect.Effect<void>;
     readonly forget: Effect.Effect<void>;
   }
->()("@stu/app/features/keys/NotebookKeys/UnlockedWith") {}
+>()("@stu/app/features/keys/NotebookKeys/PasskeyAtHand") {}
 
 /** What the key steps of one account share while its notebook is open here, never two accounts. */
-export const guard = Layer.effect(UnlockedWith)(
+export const guard = Layer.effect(PasskeyAtHand)(
   Effect.gen(function* () {
-    const held = yield* Ref.make(Option.none<PasskeyOutput>());
+    const { token } = yield* Ports.Session;
+
+    const held = yield* Ref.make(
+      Option.none<{
+        readonly output: PasskeyOutput;
+        readonly usedIn: Option.Option<Redacted.Redacted>;
+      }>(),
+    );
+
     const timer = yield* FiberHandle.make();
     const forget = Ref.set(held, Option.none());
     yield* Effect.addFinalizer(() => forget);
 
-    return UnlockedWith.of({
-      get: Ref.get(held),
-      hold: Effect.fn("NotebookKeys.UnlockedWith.hold")(function* (output) {
-        yield* Ref.set(held, Option.some(output));
+    return PasskeyAtHand.of({
+      get: Effect.zipWith(Ref.get(held), token, (all, now) =>
+        all.pipe(
+          Option.filter(({ usedIn }) => SessionStore.sameToken(usedIn, now)),
+          Option.map(({ output }) => output),
+        ),
+      ),
+      hold: Effect.fn("NotebookKeys.PasskeyAtHand.hold")(function* (output) {
+        yield* Ref.set(held, Option.some({ output, usedIn: yield* token }));
         const limit = Duration.minutes(Keys.freshSignInMinutes);
         yield* FiberHandle.run(timer, Effect.delay(forget, limit));
       }),
@@ -552,8 +564,9 @@ const older = Effect.fn("NotebookKeys.older")(function* (
 
 /**
  * Sends this device's wrapper at `keys` unless the server lists one for its seed under this
- * session, the only one whose seal reaches it (`Keys.ownSeal`). One under a session the device no
- * longer uses, as after "Kurz bestätigen" whose sign-out failed, stays until that session ends.
+ * session, the only one whose seal reaches it (`Keys.ownSeal`), and answers whether it holds one
+ * now. One under a session the device no longer uses, as after "Kurz bestätigen" whose sign-out
+ * failed, stays until that session ends.
  */
 const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
   keys: AccountKey.Keys,
@@ -566,27 +579,31 @@ const ownWrapper = Effect.fn("NotebookKeys.ownWrapper")(function* (
     ({ statement, own }) => own && sameBytes(statement.publicKey, mine.publicKey),
   );
 
-  if (listed) return;
+  if (listed) return true;
 
-  yield* (yield* KeyServer.Service)
+  return yield* (yield* KeyServer.Service)
     .addWrapper(yield* wrap("device", seed, keys), Option.none())
     .pipe(
+      Effect.as(true),
       Effect.catchTags({
         ...fromServer,
         // This session added its device's wrapper already, under another seed, or a server from
         // before `own` marks none.
-        "Keys.Invalid": () => Effect.logWarning("The server took no device wrapper"),
-        "Keys.Stale": () => Effect.logWarning("The account renewed its key"),
+        "Keys.Invalid": () =>
+          Effect.as(Effect.logWarning("The server took no device wrapper"), false),
+        // The account renewed its key, or a renewal is due that this session is older than.
+        "Keys.Stale": () =>
+          Effect.as(Effect.logWarning("The server takes no device wrapper yet"), false),
         "Keys.NotFresh": Effect.die,
       }),
     );
 });
 
 /**
- * The next generation of `keys`, sealed to every wrapper and staged card `state` lists that the
+ * The next generation of `keys`, sealed to every device, card and staged card `state` lists that the
  * newest generation endorses, except the `dropped` wrappers, with a box for each sealed space's
- * next key epoch (`SyncClient.renewal`). Fails `noWayIn` when no way in would keep it, and
- * `keys-missing` while the notebook's keys aren't all here.
+ * next key epoch (`SyncClient.renewal`). Fails `keys-missing` while the notebook's keys aren't all
+ * here, and `noWayIn` when no way in would keep it.
  */
 const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
   keys: AccountKey.Keys,
@@ -606,8 +623,6 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     const sealed: Array<Keys.Sealed> = [];
 
     for (const statement of statements) {
-      // The server opens a seal to it too, so it gets none, even from a server that lists it.
-      if (yield* Wrapper.fromEmptyPrf(statement)) continue;
       const kept = yield* Effect.result(Wrapper.reendorse(statement, newest, next));
 
       if (Result.isSuccess(kept)) {
@@ -621,24 +636,36 @@ const nextKey = Effect.fn("NotebookKeys.nextKey")(function* (
     return sealed;
   });
 
-  // The wrappers are the server's list: a way in the thief added before the removal, or one a server
-  // endorsed with a stolen key of this generation, gets the new key too unless `dropped` names it
-  // (ADR 0026, ADR 0043).
+  // The devices and the card are the server's list, which the student sees and removes from (ADR
+  // 0026). A passkey link says nothing about which passkey made it, so none gets the new key: the
+  // passkey at hand gets a new link instead (ADR 0043).
   const wrappers = yield* sealTo(
-    state.wrappers.map(({ statement }) => statement).filter(({ id }) => !dropped.has(id)),
+    state.wrappers
+      .map(({ statement }) => statement)
+      .filter(({ id, kind }) => kind !== Wrapper.kindByte.prf && !dropped.has(id)),
   );
-
-  if (wrappers.length === 0) return yield* noWayIn(state);
 
   const staged = yield* sealTo(state.staged);
   const rekeyed = yield* (yield* Keyring).rekey(next, record);
 
   if (Option.isNone(rekeyed)) return yield* problem("keys-missing");
 
+  // Read last: `rekey` waits for a sync round, and somebody else may have signed in meanwhile.
+  const atHand = yield* (yield* PasskeyAtHand).get;
+
+  const links = Option.isNone(atHand)
+    ? []
+    : [yield* wrap("prf", atHand.value.prf, next, { credentialId: atHand.value.credentialId })];
+
+  if (wrappers.length + links.length === 0) return yield* noWayIn(state);
+  const sealed = new Set(wrappers.map(({ statement }) => statement.id));
+
   return {
     next,
+    /** Whether a device or a confirmed card keeps the key, whatever becomes of the new link. */
+    stays: state.wrappers.some((each) => each.confirmed && sealed.has(each.statement.id)),
     records: [...state.records, record],
-    rotation: Keys.Rotation.make({ record, wrappers, staged, ...rekeyed.value }),
+    rotation: Keys.Rotation.make({ record, wrappers, staged, links, ...rekeyed.value }),
   };
 });
 
@@ -683,6 +710,7 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
     return Option.none<AccountKey.Keys>();
   }
 
+  if (state.renewalWaitsUntil !== null) return yield* problem("elsewhere");
   const built = yield* nextKey(keys, state, new Set());
 
   const kept = yield* server.rotate(built.rotation).pipe(
@@ -690,7 +718,11 @@ const renew = Effect.fn("NotebookKeys.renew")(function* (keys: AccountKey.Keys) 
       ...fromServer,
       "Keys.Stale": () => Effect.fail(problem("stale")),
       "Keys.NotFresh": () => Effect.fail(problem("not-fresh")),
-      "Keys.Invalid": Effect.die,
+      // The server left the new link out, as when the sign-in got too old for one meanwhile, or as a
+      // server of the release before does. Then nothing is left that surely opens the notebook: no
+      // way in at all, or a card nobody confirmed in place of a passkey's link.
+      "Keys.Invalid": (refused) =>
+        built.stays ? Effect.die(refused) : Effect.fail(noWayIn(state)),
     }),
   );
 
@@ -728,15 +760,20 @@ const resend = Effect.fn("NotebookKeys.resend")(function* (state: Keys.State) {
 const renewalsAtOnce = 10;
 
 /**
- * Renews until none is due. After a restore, one renewal can leave the next one due: each brings a
- * notebook one key epoch closer to the newest one its devices hold.
+ * Renews until none is due, and answers the newest keys. After a restore, one renewal can leave the
+ * next one due: each brings a notebook one key epoch closer to the newest one its devices hold.
  */
 const renewUntilDone = Effect.fn("NotebookKeys.renewUntilDone")(function* (keys: AccountKey.Keys) {
-  let held = Option.some(keys);
+  let newest = keys;
 
-  for (let made = 0; made < renewalsAtOnce && Option.isSome(held); made += 1) {
-    held = yield* renew(held.value);
+  for (let made = 0; made < renewalsAtOnce; made += 1) {
+    const next = yield* renew(newest);
+
+    if (Option.isNone(next)) break;
+    newest = next.value;
   }
+
+  return newest;
 });
 
 /**
@@ -756,11 +793,13 @@ export const ownWrapperNow = guarded(
  * Removes ways in through `send`, which carries the renewal of this device's key built from
  * `state` without the `dropped` wrappers (`WaysIn.removeKept`), and keeps the new key once that went
  * through. After a lost answer, `reconcile` picks the new key up from this device's own seal.
+ * `passkeys` are the credentials of those that go, so one of them at hand gets no new link.
  */
 export const removeRenewing = <E, R>(
   state: Keys.State,
   dropped: ReadonlySet<string>,
   send: (rotation: Keys.Rotation) => Effect.Effect<Keys.Kept, E, R>,
+  passkeys: ReadonlySet<string> = new Set(),
 ) =>
   guarded(
     Effect.gen(function* () {
@@ -770,12 +809,20 @@ export const removeRenewing = <E, R>(
       const keys = yield* ownKeys(rootKey.value, state.records);
 
       if (Option.isNone(keys)) return yield* problem("stale");
+      const atHand = yield* PasskeyAtHand;
 
-      // As on a public computer, which has no wrapper, opened with the lost phone's passkey. A card
-      // the student hasn't confirmed keeps no way in, as nobody may have its code.
-      if (
-        state.wrappers.every(({ statement, confirmed }) => dropped.has(statement.id) || !confirmed)
-      ) {
+      if (Option.exists(yield* atHand.get, ({ credentialId }) => passkeys.has(credentialId))) {
+        yield* atHand.forget;
+      }
+
+      // As on a public computer, which has no wrapper. A card the student hasn't confirmed keeps no
+      // way in, as nobody may have its code.
+      const stays = state.wrappers.some(
+        ({ statement, confirmed }) =>
+          confirmed && statement.kind !== Wrapper.kindByte.prf && !dropped.has(statement.id),
+      );
+
+      if (!stays && Option.isNone(yield* atHand.get)) {
         return yield* noWayIn(state);
       }
 
@@ -785,7 +832,7 @@ export const removeRenewing = <E, R>(
     }),
   );
 
-/** Hears the key state `reconcile` read, unless the step may still change what opens the notebook. */
+/** Hears the key state `reconcile` read before it renewed. */
 const Read = Context.Reference<(state: Keys.State) => Effect.Effect<void>>(
   "@stu/app/features/keys/NotebookKeys/Read",
   { defaultValue: () => () => Effect.void },
@@ -820,6 +867,11 @@ export type Reconciled =
   | "current"
   /** A due renewal waits for the student's review of the ways in. */
   | "unreviewed"
+  /**
+   * A due renewal waits for the student's sign-in here: after a reset by the passkey, or by the clock
+   * (`Keys.State.renewalWaitsUntil`), and for a new one where this session's device isn't listed.
+   */
+  | "unconfirmed"
   /** A due renewal waits for another device, which holds a notebook key this one lacks. */
   | "keys-missing"
   /** A renewal sent again dropped the Notfallkarte, and the student makes a new one. */
@@ -851,8 +903,7 @@ export const reconcile = guarded(
     const found = yield* ask;
     const state = (yield* resend(found)) ? yield* ask : found;
 
-    // A renewal or a waiting passkey may.
-    if (!state.renewal && Option.isNone(yield* pendingPasskey)) yield* (yield* Read)(state);
+    yield* (yield* Read)(state);
 
     if (state.records.length === 0) {
       if (Option.isNone(seed)) return "current" satisfies Reconciled;
@@ -879,33 +930,45 @@ export const reconcile = guarded(
 
     if (!kept) return "mismatch" satisfies Reconciled;
 
-    if (Option.isSome(seed)) yield* ownWrapper(keys.value, seed.value, state);
+    const held = Option.isNone(seed) || (yield* ownWrapper(keys.value, seed.value, state));
 
     const stands =
       state.renewal && !(yield* demoSignIn)
         ? yield* renewUntilDone(keys.value).pipe(
+            Effect.tap((newest) =>
+              held || Option.isNone(seed) ? Effect.void : ownWrapper(newest, seed.value, state),
+            ),
             Effect.as("current" as const),
             Effect.catchTags({
-              // Without an answer the device stands as it did before, and tries again (`untilAnswered`).
-              "NotebookKeys.Problem": (refused) =>
-                isUnanswered(refused.reason)
-                  ? Effect.fail(refused)
-                  : Effect.as(
-                      Effect.logWarning("The account's key wasn't renewed", {
-                        reason: refused.reason,
-                      }),
-                      refused.reason === "not-fresh"
-                        ? ("unreviewed" as const)
-                        : refused.reason === "keys-missing"
-                          ? ("keys-missing" as const)
-                          : ("current" as const),
-                    ),
+              "NotebookKeys.Problem": Effect.fnUntraced(function* (refused) {
+                // Without an answer the device stands as it did, and tries again (`untilAnswered`).
+                if (isUnanswered(refused.reason)) return yield* refused;
+
+                yield* Effect.logWarning("The account's key wasn't renewed", {
+                  reason: refused.reason,
+                });
+
+                if (refused.reason === "not-fresh") return "unreviewed" as const;
+
+                if (refused.reason === "keys-missing") return "keys-missing" as const;
+
+                // A public computer has no key of its own, so only the passkey helps there.
+                if (
+                  refused.reason === "elsewhere" &&
+                  (state.untilRenewal.length > 0 || !(yield* Device.PublicComputer))
+                ) {
+                  return "unconfirmed" as const;
+                }
+
+                // Another device renewed first, and its key is here for this one.
+                if (refused.reason === "stale")
+                  yield* caughtUp(rootKey.value, (yield* ask).records);
+
+                return "current" as const;
+              }),
             }),
           )
         : "current";
-
-    // A passkey that signed in while a renewal was due links itself again now.
-    yield* settlePasskey(Status.Unlocked());
 
     return stands === "current" && state.droppedCard
       ? "card-dropped"
@@ -933,6 +996,8 @@ export const renewFirst = Effect.gen(function* () {
   switch (yield* around(reconcile)) {
     case "unreviewed":
       return yield* problem("unreviewed");
+    case "unconfirmed":
+      return yield* problem("not-fresh");
     case "keys-missing":
       return yield* problem("elsewhere");
     case "behind":
@@ -967,15 +1032,16 @@ export const unsettled = Effect.gen(function* () {
   return state.renewal || Option.isNone(yield* (yield* Keyring).held(newest.generation));
 });
 
+/** Where the account's newest key hasn't reached the device, which unlocks again to get it. */
+const lacksNewest = new Set<Reconciled>(["behind", "mismatch"]);
+
 /**
  * Keeps the renewals the server still has, for a device `reconcile` found on the server's chain:
  * the server's would replace those of another chain. It takes no `Guard`, so no other key step
  * waits for it.
  */
 export const keepServed = (stands: Reconciled) =>
-  stands === "mismatch" || stands === "behind"
-    ? Effect.void
-    : Effect.flatMap(Keyring, (keyring) => keyring.keepServed);
+  lacksNewest.has(stands) ? Effect.void : Effect.flatMap(Keyring, (keyring) => keyring.keepServed);
 
 /** How often a key step goes again: while the server holds entries, or after it gave no answer. */
 export const again = Schedule.min([
@@ -1124,9 +1190,9 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
 const keyStatus = Effect.gen(function* () {
   if (Option.isSome(yield* heldRootKey)) return Status.Unlocked();
 
-  const { records, wrappers } = yield* (yield* KeyServer.Service).state;
+  const { records, opening } = yield* (yield* KeyServer.Service).state;
 
-  const opens = (kind: number) => wrappers.some(({ statement }) => statement.kind === kind);
+  const opens = (kind: number) => opening.some(({ statement }) => statement.kind === kind);
 
   // A first device whose init answer was lost finds its own record there, and sends it again.
   if (records.length > 0 && Option.isNone(yield* heldPending)) {
@@ -1194,6 +1260,15 @@ const reasonFor = (kind: "prf" | "code", worst: Option.Option<E2ee.Failure>): Re
   return kind === "prf" ? "passkey-no-match" : "no-match";
 };
 
+const dropPasskey = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+  secrets.remove("pending-passkey"),
+);
+
+const forgetPasskey = Effect.andThen(
+  dropPasskey,
+  Effect.flatMap(PasskeyAtHand, (atHand) => atHand.forget),
+);
+
 /**
  * Tries every wrapper the server sent for the method, and keeps the first key that checks out. A
  * chain that leaves the device's pin checks out for none (`Wrapper.recover`).
@@ -1220,7 +1295,14 @@ const recoverWith = Effect.fn("NotebookKeys.recoverWith")(function* (
       Wrapper.recover(kind, secret, account, statement, seal, seals.records, pin),
     );
 
-    if (Result.isSuccess(opened)) return yield* adopt(opened.success, seals.records);
+    if (Result.isSuccess(opened)) {
+      yield* adopt(opened.success, seals.records);
+
+      // Nothing shows that a passkey's output kept here belongs to a passkey that opens it.
+      if (kind === "code") yield* forgetPasskey;
+
+      return;
+    }
 
     if (Option.isNone(worst) || severity(opened.failure) > severity(worst.value)) {
       worst = Option.some(opened.failure);
@@ -1318,6 +1400,7 @@ const refusedCard = {
   "Keys.Invalid": () => Effect.fail(problem("no-match")),
 };
 
+/** Links the passkey that gave `prf`, and answers whether it did or found it linked already. */
 const passkeyWrapper = Effect.fn("NotebookKeys.passkeyWrapper")(function* (
   credentialId: string,
   prf: Redacted.Redacted<Uint8Array>,
@@ -1335,12 +1418,14 @@ const passkeyWrapper = Effect.fn("NotebookKeys.passkeyWrapper")(function* (
   );
 
   // The server takes no way in before the renewal, which may also drop a link it lists now: a
-  // review ends the session that made it. So the output waits for the renewal (`settlePasskey`).
+  // review ends the session that made it. So the output waits for the renewal (`relink`).
   if (state.renewal) return yield* problem("renewal-due");
 
-  if (known || ofPasskey.length >= Keys.wrappersPerPasskey) return;
+  if (known || ofPasskey.length >= Keys.wrappersPerPasskey) return false;
 
   yield* add(yield* wrap("prf", prf, keys, { credentialId }));
+
+  return true;
 });
 
 // A card or passkey that can't open this account's notebook is no use to keep; any other refusal
@@ -1355,9 +1440,10 @@ const decodePendingPasskey = Schema.decodeEffect(PendingPasskey);
 const encodePendingPasskey = Schema.encodeEffect(PendingPasskey);
 
 /**
- * A passkey's PRF output the device still has work for: a wrapper the server doesn't hold yet, or
- * a locked notebook it opens, as after a sign-in or sign-up whose key step went offline. The next
- * key step does it without another prompt (`settlePasskey`).
+ * A passkey's PRF output that may open the locked notebook here, or start its first key, once the
+ * server answers, as after a sign-in or sign-up whose key step went offline. The next key step does
+ * it without another prompt (`settlePasskey`). Only a device without the key stores one: an unlocked
+ * one goes by its memory (`PasskeyAtHand`) and trusts no stored one.
  */
 const pendingPasskey = Effect.flatMap(
   Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
@@ -1365,19 +1451,39 @@ const pendingPasskey = Effect.flatMap(
     onNone: () => Effect.succeedNone,
     // Only this module writes it, so a value that doesn't parse is a defect.
     onSome: (bytes) =>
-      decodePendingPasskey(textDecoder.decode(bytes)).pipe(Effect.orDie, Effect.asSome),
+      decodePendingPasskey(textDecoder.decode(bytes)).pipe(
+        Effect.orDie,
+        Effect.map(({ credentialId, prf }): PasskeyOutput => ({
+          credentialId,
+          prf: Redacted.make(prf),
+        })),
+        Effect.asSome,
+      ),
   }),
 );
 
-const holdPasskey = Effect.fn("NotebookKeys.holdPasskey")(function* (
-  credentialId: string,
-  prf: Redacted.Redacted<Uint8Array>,
-) {
+/** Holds a passkey's output for this key step and the ones after it, wherever the device stands. */
+const holdPasskey = Effect.fn("NotebookKeys.holdPasskey")(function* (output: PasskeyOutput) {
+  yield* (yield* PasskeyAtHand).hold(output);
+
+  if (Option.isSome(yield* heldRootKey)) return;
+
   const text = yield* Effect.orDie(
-    encodePendingPasskey({ credentialId, prf: Redacted.value(prf) }),
+    encodePendingPasskey({
+      credentialId: output.credentialId,
+      prf: Redacted.value(output.prf),
+    }),
   );
 
   yield* (yield* Ports.DeviceSecrets).set("pending-passkey", textEncoder.encode(text));
+});
+
+/** The output `holdPasskey` holds. Asked before a step that may open the notebook here. */
+const waitingPasskey = Effect.gen(function* () {
+  if (Option.isNone(yield* heldRootKey)) return yield* pendingPasskey;
+  yield* dropPasskey;
+
+  return yield* (yield* PasskeyAtHand).get;
 });
 
 /** Keeps a sign-in's passkey output for the next key step, also one after a restart. */
@@ -1387,40 +1493,34 @@ export const keepPasskey = (
 ) =>
   Option.match(prf, {
     onNone: () => Effect.void,
-    onSome: (output) => guarded(holdPasskey(credentialId, output)),
+    onSome: (output) => guarded(holdPasskey({ credentialId, prf: output })),
   });
 
-const dropPasskey = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
-  secrets.remove("pending-passkey"),
-);
-
 /**
- * Puts a passkey's output that waits here to work at `now`: a locked device opens the notebook
+ * Puts a passkey's output that `waits` here to work at `now`: a locked device opens the notebook
  * with it, an unlocked one sends its wrapper, or opens with it after the account renewed its key
  * elsewhere. It stays until that worked or never can, and no prompt is needed again.
  */
-const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: Status) {
-  const waiting = yield* pendingPasskey;
+const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (
+  now: Status,
+  waits: Option.Option<PasskeyOutput>,
+) {
   const settled = (status: Status, reason = Option.none<Reason>()) => ({ status, passkey: reason });
 
-  if (Option.isNone(waiting)) return settled(now);
+  if (Option.isNone(waits)) return settled(now);
+  const { credentialId, prf } = waits.value;
 
   // An older build kept a PRF output of any length. One no wrapper takes would fail every step.
-  if (waiting.value.prf.length !== Wrapper.secretLength.prf) {
+  if (Redacted.value(prf).length !== Wrapper.secretLength.prf) {
     yield* dropPasskey;
 
     return settled(now);
   }
 
-  const { credentialId } = waiting.value;
-  const prf = Redacted.make(waiting.value.prf);
-
-  const unlock = Effect.gen(function* () {
-    yield* recoverWith("prf", prf, Keys.Passkey.make({ credentialId }));
-    yield* (yield* UnlockedWith).hold({ credentialId, prf });
-
-    return Status.Unlocked();
-  });
+  const unlock = Effect.as(
+    recoverWith("prf", prf, Keys.Passkey.make({ credentialId })),
+    Status.Unlocked(),
+  );
 
   const work = Effect.gen(function* () {
     switch (now._tag) {
@@ -1446,7 +1546,8 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
     }),
   );
 
-  if (Option.isNone(result.passkey) || useless.has(result.passkey.value)) yield* dropPasskey;
+  if (Option.exists(result.passkey, (reason) => useless.has(reason))) yield* forgetPasskey;
+  else if (result.status._tag === "Unlocked") yield* dropPasskey;
 
   return result;
 });
@@ -1455,47 +1556,50 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
 const beforeRenewal = new Set<Reason>(["renewal-due", "stale"]);
 
 /**
- * Links the passkey that unlocked this device again after a renewal dropped its link (ADR 0047). It
- * `waits` while that renewal is still to come; a public computer, which may never renew, doesn't.
+ * Links the passkey at hand again after another device's renewal; this device's own carries the new
+ * link (`nextKey`). It `waits` while that renewal is still to come; a public computer, which may
+ * never renew, doesn't, and keeps no output past this step.
  */
 const relink = (stands: Reconciled) =>
   guarded(
     Effect.gen(function* () {
-      const unlockedWith = yield* UnlockedWith;
-      const held = yield* unlockedWith.get;
+      const atHand = yield* PasskeyAtHand;
+      const held = yield* atHand.get;
 
       if (Option.isNone(held)) return "done" as const;
 
       if (stands !== "current" && stands !== "card-dropped") return "waits" as const;
 
-      const refused = yield* passkeyWrapper(held.value.credentialId, held.value.prf).pipe(
-        Effect.as(Option.none<Reason>()),
+      const linked = yield* passkeyWrapper(held.value.credentialId, held.value.prf).pipe(
+        Effect.map((added) => (added ? ("linked" as const) : ("done" as const))),
         Effect.catchTags({
-          "NotebookKeys.Problem": (problem) =>
-            isUnanswered(problem.reason)
-              ? Effect.fail(problem)
-              : Effect.succeedSome(problem.reason),
+          "NotebookKeys.Problem": Effect.fnUntraced(function* (refused) {
+            if (isUnanswered(refused.reason)) return yield* refused;
+
+            if (beforeRenewal.has(refused.reason)) return "waits" as const;
+
+            yield* Effect.logWarning("The passkey at hand wasn't linked again", {
+              reason: refused.reason,
+            });
+            yield* atHand.forget;
+
+            return "done" as const;
+          }),
         }),
       );
 
-      const waits = Option.exists(refused, (reason) => beforeRenewal.has(reason));
+      if (!(yield* Device.PublicComputer)) return linked;
+      yield* atHand.forget;
 
-      if (waits && !(yield* Device.PublicComputer)) return "waits" as const;
-
-      if (Option.isSome(refused)) {
-        yield* Effect.logWarning("The passkey that unlocked wasn't linked again", {
-          reason: refused.value,
-        });
-      }
-
-      yield* unlockedWith.forget;
-
-      return Option.isNone(refused) ? ("linked" as const) : ("done" as const);
+      return linked === "waits" ? "done" : linked;
     }),
   );
 
+/** `relink` right after this device's own removal, so the list read after it shows the link. */
+export const relinkAtHand = relink("current");
+
 /** Where a device waits for what only another step, or the student, brings. */
-const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
+const waiting = new Set<Reconciled>(["unreviewed", "unconfirmed", "keys-missing"]);
 
 /**
  * One round of a device's key upkeep: `reconcile`, whose answer `report` hears, then what follows
@@ -1508,12 +1612,21 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   count: (
     state: Keys.State,
   ) => Effect.Effect<void, never, CryptoSuite.Service | Ports.DeviceSecrets> = () => Effect.void,
+  /** Hears `Keys.State.renewalWaitsUntil` in every round that leaves the device `unconfirmed`. */
+  waits: (until: Option.Option<DateTime.Utc>) => Effect.Effect<void> = () => Effect.void,
 ) {
   const read = yield* Ref.make(Option.none<Keys.State>());
 
   const stands = yield* reconcile.pipe(
     Effect.provideService(Read, (state) => Ref.set(read, Option.some(state))),
   );
+
+  const before = yield* Ref.get(read);
+
+  // First, so no screen says that entries wait without knowing until when.
+  if (stands === "unconfirmed") {
+    yield* waits(Option.flatMap(before, (state) => Option.fromNullOr(state.renewalWaitsUntil)));
+  }
 
   yield* report(stands);
   yield* keepServed(stands);
@@ -1522,16 +1635,20 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   const link = yield* relink(stands);
 
   if (link === "linked") yield* report(stands);
-  const word = yield* sendWord;
+  // Without the newest key the card could only fetch its seal again, which an account may do a few
+  // times a day (`Keys.fetchesPerDay`). A press of the student and unlocking still do.
+  const word = lacksNewest.has(stands) ? Option.none() : yield* sendWord;
 
   if (Option.isSome(word)) yield* report(stands, word.value);
 
   // Until a due renewal is through, the server leaves out links that still open the notebook.
   if (waiting.has(stands)) return true;
 
-  // A link or a card sent since counts only in a state read after it.
+  // What this round renewed, linked or sent counts only in a state read after it.
   const last =
-    link === "linked" || Option.isSome(word) ? Option.none<Keys.State>() : yield* Ref.get(read);
+    link === "linked" || Option.isSome(word)
+      ? Option.none<Keys.State>()
+      : Option.filter(before, (state) => !state.renewal);
 
   const state = Option.isSome(last)
     ? last.value
@@ -1552,9 +1669,14 @@ const sendWord = Effect.gen(function* () {
   return Option.some((yield* settle).card);
 });
 
-/** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
+/** Adds a `prf` wrapper for a new passkey, which is at hand from now on. */
 export const addPasskeyWrapper = (credentialId: string, prf: Redacted.Redacted<Uint8Array>) =>
-  guarded(passkeyWrapper(credentialId, prf));
+  guarded(
+    Effect.andThen(
+      passkeyWrapper(credentialId, prf),
+      Effect.flatMap(PasskeyAtHand, (atHand) => atHand.hold({ credentialId, prf })),
+    ),
+  );
 
 /**
  * A passkey's PRF output, from a sign-in or "Mit Passkey". A locked device, or one whose key the
@@ -1575,8 +1697,9 @@ const applyPasskey = Effect.fn("NotebookKeys.usePasskey")(function* (
       // Held before anything goes out, so a step the network stopped goes on at the next key
       // step, even before the account's first key exists (`settlePasskey`). The status comes
       // from the server, as an account without a key yet has no wrapper the output could open.
-      yield* holdPasskey(credentialId, prf.value);
-      const settled = yield* settlePasskey(yield* keyStatus);
+      const output: PasskeyOutput = { credentialId, prf: prf.value };
+      yield* holdPasskey(output);
+      const settled = yield* settlePasskey(yield* keyStatus, Option.some(output));
 
       if (Option.isSome(settled.passkey)) return yield* problem(settled.passkey.value);
     }),
@@ -1983,6 +2106,15 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
   const done = card.unsaved ? Effect.void : dropCard(card.code);
   const recover = recoverWith("code", card.code, Keys.RecoveryCode.make({}));
 
+  // That the card doesn't open the renewed key is this device's finding, and the server may never
+  // have got it. Only the server retires a card, so it waits here and goes out after the renewal.
+  const recoverNewest = recover.pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        Effect.fail(refused.reason === "no-match" ? problem("renewal-due") : refused),
+    }),
+  );
+
   const settled = (status: Status, reason = Option.none<Reason>()): CardSettled => ({
     status,
     card: reason,
@@ -2017,7 +2149,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
         // Behind a renewal elsewhere, the card opens the newest key first, and then counts.
         Effect.catchTags({
           "NotebookKeys.Problem": orRecover(
-            card.unsaved ? recover : Effect.andThen(recover, counts(card.code)),
+            card.unsaved ? recoverNewest : Effect.andThen(recoverNewest, counts(card.code)),
           ),
         }),
         Effect.as(Option.none<Reason>()),
@@ -2026,8 +2158,8 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
       if (Option.isNone(refused)) yield* done;
 
-      // A card another one retired, or the student removed, never fits again, and the card step says
-      // so. One that fails otherwise goes now rather than at every step.
+      // The server retired it, for another card or because the student removed it, and the card step
+      // says so. One that fails otherwise goes now rather than at every step.
       if (Option.contains(refused, "no-match")) yield* writeCard(card, "replaced");
       else if (Option.isSome(refused) && useless.has(refused.value) && !card.unsaved) {
         yield* dropCard(card.code);
@@ -2063,6 +2195,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 });
 
 const settleNow = Effect.gen(function* () {
+  const passkey = yield* waitingPasskey;
   const now = yield* keyStatus;
   const card = yield* pendingCard;
 
@@ -2070,7 +2203,13 @@ const settleNow = Effect.gen(function* () {
     ? ({ status: now, card: Option.none() } satisfies CardSettled)
     : yield* settleCard(now, card.value);
 
-  return { ...settled, ...(yield* settlePasskey(settled.status)) } satisfies Settled;
+  // The card opened the notebook, which forgot the passkey (`recoverWith`).
+  const byCard = now._tag === "Locked" && settled.status._tag === "Unlocked";
+
+  return {
+    ...settled,
+    ...(yield* settlePasskey(settled.status, byCard ? Option.none() : passkey)),
+  } satisfies Settled;
 });
 
 /**
@@ -2178,7 +2317,7 @@ export const opensOnNewDevice = Effect.fn("NotebookKeys.opensOnNewDevice")(funct
 
   if (newest === undefined) return false;
 
-  for (const { statement, confirmed } of state.wrappers) {
+  for (const { statement, confirmed } of state.opening) {
     if (statement.kind === Wrapper.kindByte.device || !confirmed) continue;
 
     if (yield* Effect.orElseSucceed(Wrapper.verify(statement, newest), () => false)) return true;
@@ -2207,7 +2346,7 @@ export const summary = Effect.gen(function* () {
 
   const methods: Array<Method> = [];
 
-  for (const { statement, createdAt, confirmed } of state.wrappers) {
+  for (const { statement, createdAt, confirmed } of state.opening) {
     const kind = kinds.find((each) => Wrapper.kindByte[each] === statement.kind);
 
     const endorsed =

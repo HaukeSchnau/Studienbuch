@@ -68,12 +68,12 @@ export function useHold(options: HoldOptions) {
       if (event.isPrimary && event.button === 0) take();
     },
     onPointerMove: ({ nativeEvent: event, currentTarget }) => {
-      // The mouse let go where the page didn't hear it, or a browser goes on sending a finger's moves
-      // to the button it began on.
+      // The mouse let go where the page didn't hear it or has another button down too, or a browser goes
+      // on sending a finger's moves to the button it began on.
       const button: unknown = currentTarget;
       const isBeside = button instanceof Element && !isOver(button, event);
 
-      if (event.buttons === 0 || isBeside) stop();
+      if (event.buttons !== 1 || isBeside) stop();
     },
     onPointerUp: () => {
       lifted.current = lift();

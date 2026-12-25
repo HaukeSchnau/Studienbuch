@@ -116,7 +116,7 @@ export function Datenschutz() {
       </p>
       <p>
         Die Verschlüsselung schützt Ihre Inhalte, wenn Daten von unseren Servern abfließen oder
-        jemand unbefugt auf sie zugreift. Sie hat drei Grenzen. Zwei davon gelten für jede
+        jemand unbefugt auf sie zugreift. Sie hat vier Grenzen. Zwei davon gelten für jede
         vergleichbare App: Wir liefern die App selbst aus, im Browser bei jedem Aufruf, und eine
         absichtlich veränderte App könnte Inhalte vor der Verschlüsselung abgreifen. Und auf einem
         entsperrten Gerät sind die Inhalte so lesbar wie in jeder anderen App.
@@ -128,6 +128,19 @@ export function Datenschutz() {
         Ihre Einträge deshalb lesen. Auf einem Computer, den auch andere nutzen, wählen Sie deshalb
         „Öffentlicher Computer“ (siehe „Speicherung auf dem Gerät“). Die Apps für iPhone und Android
         verwahren den Schlüssel im geschützten Schlüsselspeicher des Geräts.
+      </p>
+      <p>
+        Die vierte Grenze betrifft verlorene Geräte. Entfernen Sie ein Gerät in der App, erhält Ihr
+        Studienbuch neue Schlüssel, und die Schlüssel des entfernten Geräts öffnen neue Einträge
+        nicht mehr. Prüfen Sie dabei die Liste aller Zugänge. Entfernen Sie dort, was Sie nicht
+        kennen, und ersetzen Sie Ihre Notfallkarte, wenn jemand anderes sie haben könnte. Ein
+        fremdes Gerät und eine solche Karte öffnen sonst auch künftige Einträge. Mit einem fremden
+        Passkey kann sich jemand weiter in Ihrem Konto anmelden, dort etwa Ihre Kurse sehen oder das
+        Konto löschen und in manchen Fällen auch Einträge lesen. Wer unsere Server kontrolliert und
+        zugleich die Schlüssel des verlorenen Geräts hat, könnte außerdem lesen, was Sie danach auf
+        einem neu eingerichteten oder länger nicht verbundenen Gerät eintragen. Hatte jemand beides
+        schon, bevor Sie das Gerät entfernt haben, könnte diese Person alles lesen, was Sie danach
+        auf irgendeinem Gerät eintragen, ohne dass Sie es in der Liste erkennen.
       </p>
 
       <h3>Verarbeitete Daten</h3>
@@ -160,8 +173,9 @@ export function Datenschutz() {
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
           Notfallkarte zu öffnen, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey
-          auch dessen Kennung. Damit begrenzen wir diese Abrufe auf 20 am Tag, und auf Ihre Anfrage
-          nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen stammen.
+          auch dessen Kennung. Damit begrenzen wir diese Abrufe je Anmeldung auf 20 am Tag, und auf
+          Ihre Anfrage nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen
+          stammen.
         </li>
         <li>
           beim Versand von Konto-E-Mails die Empfängeradresse, den Nachrichteninhalt und technische
@@ -182,7 +196,8 @@ export function Datenschutz() {
         </li>
         <li>
           verschlüsselte Sicherungen Ihrer Schlüssel, die sich nur mit Ihrem Passkey, einem Ihrer
-          Geräte oder Ihrer Notfallkarte öffnen lassen
+          Geräte oder Ihrer Notfallkarte öffnen lassen, mit Angaben dazu, wann und wodurch sie
+          erneuert wurden
         </li>
       </ul>
       <p>
@@ -204,10 +219,10 @@ export function Datenschutz() {
       </p>
       <p>
         Ein Konto kann länger bestehen als ein einzelner Schulzugang. Die E-Mail-Adresse dient der
-        Anmeldung, Bestätigung und Wiederherstellung; sie wird nicht als Nachweis einer
-        Schulzugehörigkeit verwendet. Die Schule erhält von uns keine Zuordnung zwischen Zugangscode
-        und Konto oder E-Mail-Adresse, es sei denn, sie verlangt bei Vertragsende ausdrücklich auch
-        diese Daten.
+        Anmeldung, der Bestätigung, der Wiederherstellung und Hinweisen zu Ihrem Konto; sie wird
+        nicht als Nachweis einer Schulzugehörigkeit verwendet. Die Schule erhält von uns keine
+        Zuordnung zwischen Zugangscode und Konto oder E-Mail-Adresse, es sei denn, sie verlangt bei
+        Vertragsende ausdrücklich auch diese Daten.
       </p>
       <p>
         Zugangscodes enthalten nur die Schule, keinen Namen und keine Klasse. Ihren Namen tragen Sie
