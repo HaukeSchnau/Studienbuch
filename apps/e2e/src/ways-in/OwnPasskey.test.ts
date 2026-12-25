@@ -164,15 +164,15 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               let answer = Option.none<boolean>();
 
               yield* laptop.run(
-                NotebookKeys.reconcile.pipe(
-                  Effect.provideService(NotebookKeys.Seen, (state) =>
+                NotebookKeys.upkeep(
+                  () => Effect.void,
+                  (state) =>
                     NotebookKeys.opensOnNewDevice(state).pipe(
                       Effect.map((opens) => {
                         answer = Option.some(opens);
                       }),
                       Effect.orDie,
                     ),
-                  ),
                 ),
               );
 

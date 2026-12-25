@@ -116,7 +116,7 @@ it.effect.each([
     offer(registry);
     registry.mount(KeysState.status(accountId));
 
-    // The step takes what the sign-in left, which runs it once more.
+    // The step clears what the sign-in left, and must not run again for that and lose the reason.
     yield* Effect.forEach(
       [Offered.prf, Offered.card],
       (offered) =>

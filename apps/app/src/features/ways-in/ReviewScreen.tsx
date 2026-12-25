@@ -128,7 +128,7 @@ function Step({
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
-  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const takesNew = useAtomValue(WaysInState.takesNew(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
@@ -290,7 +290,7 @@ function Step({
 
     if (Exit.isSuccess(exit)) return state.setDone(Option.some(outcome));
 
-    const refusal = refusalOf(exit.cause, !unreviewed);
+    const refusal = refusalOf(exit.cause, takesNew);
 
     if (refusal._tag === "NotFresh") return state.setConfirming(true);
 
@@ -343,7 +343,7 @@ function Step({
               <Text variant="headline" style={{ color: color.warning }}>
                 {text}
               </Text>
-              {devicesOnly ? null : (
+              {devicesOnly || !takesNew ? null : (
                 <Button
                   label="Notfallkarte erstellen"
                   kind="quiet"

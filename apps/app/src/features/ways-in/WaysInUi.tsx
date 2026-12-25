@@ -140,7 +140,7 @@ export const changed = Refusal.Changed({
 
 /**
  * How a failed removal reads; a fresh sign-in shows its own step instead. `takesNew`: whether the
- * server takes a new passkey or card now, which it doesn't before a review after a restore.
+ * server takes a new passkey or card now (`WaysInState.takesNew`).
  */
 export const refusalOf = (cause: Cause.Cause<unknown>, takesNew: boolean): Refusal => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));

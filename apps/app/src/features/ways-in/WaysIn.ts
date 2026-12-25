@@ -307,19 +307,30 @@ export const opensElsewhere = (all: Rows, left: ReadonlySet<string> = new Set())
 /** What still opens the notebook of a student whose passkey only signs in. */
 export type LeftToOpen = "this-device" | "other-device";
 
-/** One read of the list as rows. `devicesOnly`: the notebook is locked or behind here. */
+/** One read of the list as rows. */
 export interface Listed {
   readonly rows: Rows;
+  /** The notebook is locked or behind here, so this device removes devices only. */
   readonly devicesOnly: boolean;
+  /**
+   * The server takes a new card or passkey link. While a renewal is due it doesn't, and leaves out
+   * passkey links that still open the notebook.
+   */
+  readonly takesNew: boolean;
 }
 
 /**
  * Whether the account's passkeys only sign in and no card opens the notebook either, and what does.
- * Not on a device that can't open it, as nothing can be linked there. The other device may be one
+ * Not where nothing can be linked: on a device that can't open it, or while a renewal is due. The other device may be one
  * the student doesn't have any more: the server lists an installation that is gone for up to 90 days.
  */
-export const passkeyUnlinked = ({ rows: all, devicesOnly }: Listed): Option.Option<LeftToOpen> =>
+export const passkeyUnlinked = ({
+  rows: all,
+  devicesOnly,
+  takesNew,
+}: Listed): Option.Option<LeftToOpen> =>
   devicesOnly ||
+  !takesNew ||
   all.passkeys.length === 0 ||
   linked(all).length > 0 ||
   Option.exists(all.card, (card) => card.wrappers.length > 0)

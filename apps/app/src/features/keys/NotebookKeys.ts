@@ -719,13 +719,11 @@ export const removeRenewing = <E, R>(
     }),
   );
 
-/**
- * Hears the key state each `reconcile` read, so a screen that only counts the ways in asks the
- * server for nothing more.
- */
-export const Seen = Context.Reference<
-  (state: Keys.State) => Effect.Effect<void, never, CryptoSuite.Service | Ports.DeviceSecrets>
->("@stu/app/features/keys/NotebookKeys/Seen", { defaultValue: () => () => Effect.void });
+/** Hears the key state `reconcile` read, unless the step may still change what opens the notebook. */
+const Read = Context.Reference<(state: Keys.State) => Effect.Effect<void>>(
+  "@stu/app/features/keys/NotebookKeys/Read",
+  { defaultValue: () => () => Effect.void },
+);
 
 /**
  * Renews until none is due, through `send`, which names no way in to remove: what a review renewed
@@ -780,7 +778,9 @@ export const reconcile = guarded(
     const ask = (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
     const found = yield* ask;
     const state = (yield* resend(found)) ? yield* ask : found;
-    yield* (yield* Seen)(state);
+
+    // A renewal or a waiting passkey may.
+    if (!state.renewal && Option.isNone(yield* pendingPasskey)) yield* (yield* Read)(state);
 
     if (state.records.length === 0) {
       if (Option.isNone(seed)) return "current" satisfies Reconciled;
@@ -1377,12 +1377,21 @@ const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
 
 /**
  * One round of a device's key upkeep: `reconcile`, whose answer `report` hears, then what follows
- * from it. Answers whether another round has work left that nothing else tells the device about.
+ * from it. `count` hears the key state the round left, for a screen that counts the ways in. Answers
+ * whether another round has work left that nothing else tells the device about.
  */
 export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   report: (stands: Reconciled) => Effect.Effect<void>,
+  count: (
+    state: Keys.State,
+  ) => Effect.Effect<void, never, CryptoSuite.Service | Ports.DeviceSecrets> = () => Effect.void,
 ) {
-  const stands = yield* reconcile;
+  const read = yield* Ref.make(Option.none<Keys.State>());
+
+  const stands = yield* reconcile.pipe(
+    Effect.provideService(Read, (state) => Ref.set(read, Option.some(state))),
+  );
+
   yield* report(stands);
   yield* keepServed(stands);
 
@@ -1390,6 +1399,15 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   const link = yield* relink(stands);
 
   if (link === "linked") yield* report(stands);
+
+  // Not while a renewal is due: until then the server leaves out links that still open the notebook.
+  const last = link === "linked" ? Option.none<Keys.State>() : yield* Ref.get(read);
+
+  const state = Option.isSome(last)
+    ? last.value
+    : yield* (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
+
+  if (!state.renewal) yield* count(state);
 
   return link === "waits" || waiting.has(stands);
 });

@@ -258,14 +258,18 @@ describe("WaysIn", () => {
       unknown: [],
     };
 
-    const unlinked = (all: Partial<WaysIn.Rows>, devicesOnly = false) =>
-      WaysIn.passkeyUnlinked({ rows: { ...here, ...all }, devicesOnly });
+    const unlinked = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<WaysIn.Listed> = {},
+    ) => WaysIn.passkeyUnlinked({ rows: { ...here, ...all }, devicesOnly, takesNew });
 
     assert.deepStrictEqual(
       {
         signsInOnly: unlinked({ passkeys: passkey([]) }),
         // Locked, or behind a renewal: nothing can be linked before it opens.
-        notOpenHere: unlinked({ passkeys: passkey([]) }, true),
+        notOpenHere: unlinked({ passkeys: passkey([]) }, { devicesOnly: true }),
+        // The list leaves out a link that still opens the notebook, as after an operator's lock.
+        renewalDue: unlinked({ passkeys: passkey([]) }, { takesNew: false }),
         usedHereAndSignsInOnly: unlinked({
           passkeys: passkey([], "25.12.2026"),
         }),
@@ -284,6 +288,7 @@ describe("WaysIn", () => {
       {
         signsInOnly: Option.some("this-device"),
         notOpenHere: Option.none(),
+        renewalDue: Option.none(),
         usedHereAndSignsInOnly: Option.some("this-device"),
         linked: Option.none(),
         card: Option.none(),
@@ -311,6 +316,7 @@ describe("WaysIn", () => {
             ),
           },
           devicesOnly: false,
+          takesNew: true,
         },
         Option.fromUndefinedOr(used),
       );

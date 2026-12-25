@@ -245,7 +245,7 @@ export const reconciled = Atom.family((accountId: string) =>
           get.registry.refresh(summary(accountId));
         });
 
-      const seen = (state: Keys.State) =>
+      const count = (state: Keys.State) =>
         NotebookKeys.opensOnNewDevice(state).pipe(
           // A keychain that doesn't answer leaves what was known.
           Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
@@ -256,9 +256,7 @@ export const reconciled = Atom.family((accountId: string) =>
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(
-          NotebookKeys.upkeep(flag).pipe(Effect.provideService(NotebookKeys.Seen, seen)),
-        ),
+        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count)),
       ).pipe(Effect.option);
 
       const holds = get(retrying(accountId));

@@ -9,6 +9,7 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
 
@@ -91,6 +92,22 @@ const lockedOut = Effect.fnUntraced(function* (
   yield* Lockouts.unlock(account);
 });
 
+/** One key round, and what it counted: whether a passkey or card opens the notebook. */
+const counted = Effect.gen(function* () {
+  const answers = yield* Ref.make<ReadonlyArray<boolean>>([]);
+
+  yield* NotebookKeys.upkeep(
+    () => Effect.void,
+    (state) =>
+      NotebookKeys.opensOnNewDevice(state).pipe(
+        Effect.flatMap((opens) => Ref.update(answers, (all) => [...all, opens])),
+        Effect.orDie,
+      ),
+  );
+
+  return yield* Ref.get(answers);
+});
+
 describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operator's lock", () => {
   layer(AppServerTesting.server, { excludeTestServices: true })((it) => {
     it.effect("opens the first new device, and after its renewal the second one too", () =>
@@ -98,13 +115,16 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
         yield* lockedOut("lia");
         const first = yield* signedIn("lia", 0);
         const said = yield* first.run(unlock("lia"));
+        // The renewal drops the link and the same round brings it back, so nobody hears it was gone.
+        const counts = yield* first.run(counted);
         yield* first.settled;
 
         expect({
           said,
+          counts,
           renewalDue: yield* KeyStore.renewalDue("lia"),
           second: yield* onANewDevice("lia", 1),
-        }).toEqual({ said: "opened", renewalDue: false, second: opened });
+        }).toEqual({ said: "opened", counts: [true], renewalDue: false, second: opened });
       }),
     );
 
@@ -113,14 +133,23 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
         yield* lockedOut("mio");
         const library = yield* signedIn("mio", 0, { publicComputer: true });
         const said = yield* library.run(unlock("mio"));
+        // The list leaves the link out until a renewal, which only another device makes.
+        const counts = yield* library.run(counted);
         yield* library.settled;
 
         expect({
           said,
+          counts,
           renewalDue: yield* KeyStore.renewalDue("mio"),
           first: yield* onANewDevice("mio", 1),
           second: yield* onANewDevice("mio", 2),
-        }).toEqual({ said: "opened", renewalDue: true, first: opened, second: opened });
+        }).toEqual({
+          said: "opened",
+          counts: [],
+          renewalDue: true,
+          first: opened,
+          second: opened,
+        });
       }),
     );
 

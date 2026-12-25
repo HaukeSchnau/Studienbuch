@@ -98,6 +98,7 @@ function Overview({
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
   const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const takesNew = useAtomValue(WaysInState.takesNew(accountId));
   const opened = useOpenedBefore();
 
   const used = useUsedHere();
@@ -180,7 +181,16 @@ function Overview({
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
-        {unreviewed ? null : confirmAbove ? (
+        {!takesNew ? (
+          // During the review the page says itself what to do first.
+          !unreviewed &&
+          AsyncResult.isSuccess(summary) &&
+          summary.value.securedBy !== "card-or-passkey" ? (
+            <Card padded title="Notizbuch absichern">
+              <Text variant="subhead">{NotebookKeys.sentence.elsewhere}</Text>
+            </Card>
+          ) : null
+        ) : confirmAbove ? (
           // The confirmation shows where the student pressed.
           confirmation
         ) : (
@@ -232,7 +242,7 @@ function Overview({
                   </Text>
                 </View>
               </View>
-              {securedBy === "devices" && step !== "ask" && !confirmAbove && !unreviewed ? (
+              {securedBy === "devices" && step !== "ask" && !confirmAbove && takesNew ? (
                 <>
                   <KeyProblem reason={cardProblem} />
                   {cardButton}
@@ -245,12 +255,12 @@ function Overview({
         <WaysInSections
           accountId={accountId}
           opened={opened}
-          asksAbove={step !== "nothing" && !unreviewed}
-          onCard={unreviewed ? undefined : () => void newCard()}
+          asksAbove={step !== "nothing" && takesNew}
+          onCard={takesNew ? () => void newCard() : undefined}
         />
       </ConfirmWaysIn>
       {/* The actions need the device's key, which the summary waits for. */}
-      {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
+      {!AsyncResult.isSuccess(summary) || !takesNew ? null : Option.isSome(screen.waiting) ? (
         confirmAbove ? null : (
           confirmation
         )

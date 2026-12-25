@@ -125,6 +125,7 @@ export const shown = Atom.family((accountId: string) =>
       list,
       rows: WaysIn.rows(list, byName, at),
       devicesOnly,
+      takesNew: !list.keys.renewal,
       at,
     }));
   }),
@@ -145,6 +146,21 @@ export const unlinkedPasskey = Atom.family((accountId: string) =>
     })
       ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
       : Option.none(),
+  ),
+);
+
+/**
+ * Whether the screens offer a new card or passkey: not before the review after a restore, nor while
+ * another renewal is due (`WaysIn.Listed.takesNew`). A list that didn't load hides nothing.
+ */
+export const takesNew = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      get(KeysState.stands) !== "unreviewed" &&
+      Option.match(AsyncResult.value(get(shown(accountId))), {
+        onNone: () => true,
+        onSome: (listed) => listed.takesNew,
+      }),
   ),
 );
 
