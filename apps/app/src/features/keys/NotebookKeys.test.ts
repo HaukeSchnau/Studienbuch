@@ -585,7 +585,6 @@ describe("NotebookKeys", () => {
           endsAtSaved: false,
           unsaved: true,
           replacing: false,
-          signsIn: false,
           replaced: false,
         };
 
