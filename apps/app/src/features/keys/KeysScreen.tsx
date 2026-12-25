@@ -205,11 +205,26 @@ function Overview({
   };
 
   // The list needs the server, so this says what only the device knows.
-  const unheard = useAtomValue(KeysState.pendingCard(accountId)).pipe(
+  const pending = useAtomValue(KeysState.pendingCard(accountId)).pipe(
     AsyncResult.value,
     Option.flatten,
-    Option.exists(NotebookKeys.isUnheard),
+    Option.filter(NotebookKeys.isUnheard),
   );
+
+  // Entries that wait for "Kurz bestätigen" ask for it first (`ConfirmWaysIn`).
+  const entriesWait = Option.isSome(useAtomValue(WaysInState.unconfirmed(accountId)));
+  const unheard = entriesWait ? Option.none() : pending;
+
+  /** The code once more, for the word that came too late (`NotebookKeys.PendingCard`). */
+  const showAgain = (text: Redacted.Redacted) =>
+    screen.setCard(
+      Option.some({
+        text,
+        readBack: false,
+        replaces: AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value),
+        again: false,
+      }),
+    );
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =
@@ -244,7 +259,16 @@ function Overview({
       back="/profil"
       field
     >
-      {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
+      {Option.match(unheard, {
+        onNone: () => null,
+        onSome: ({ late, text }) => (
+          <UnheardCard
+            accountId={accountId}
+            replaces={screen.replaces}
+            onConfirmed={late ? Option.some(whileShown(() => showAgain(text))) : Option.none()}
+          />
+        ),
+      })}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId}>
@@ -380,26 +404,33 @@ function Overview({
 
 /**
  * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
- * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
+ * sign-in got too old for that meanwhile: then `onConfirmed` shows the code again, if it came `late`
+ * (`NotebookKeys.PendingCard`). `replaces` says that an older card still counts.
  */
 export function UnheardCard({
   accountId,
   replaces,
+  onConfirmed,
 }: {
   readonly accountId: string;
   readonly replaces: boolean;
+  readonly onConfirmed: Option.Option<() => void>;
 }) {
   const reason = useAtomValue(KeysState.cardProblem);
   const again = useAtomRefresh(KeysState.status(accountId));
-  const waits = "Deine neue Notfallkarte ist noch nicht bestätigt.";
 
-  if (Option.contains(reason, "not-fresh")) {
+  if (Option.isSome(onConfirmed) || Option.contains(reason, "not-fresh")) {
     return (
       <>
         <Card padded>
-          <Text variant="subhead">{waits}</Text>
+          <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
         </Card>
-        <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={again} />
+        <ConfirmSignIn
+          accountId={accountId}
+          purpose="adds"
+          why={whyAdds}
+          onConfirmed={Option.getOrElse(onConfirmed, () => again)}
+        />
       </>
     );
   }
@@ -414,7 +445,11 @@ export function UnheardCard({
   return (
     <Card padded>
       <Text variant="subhead">
-        {[waits, until, ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : [])].join(" ")}
+        {[
+          NotebookKeys.unconfirmedCard,
+          until,
+          ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : []),
+        ].join(" ")}
       </Text>
     </Card>
   );

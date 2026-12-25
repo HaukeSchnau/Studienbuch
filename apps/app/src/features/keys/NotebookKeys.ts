@@ -1661,7 +1661,8 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
 
 /**
  * Sends the student's word on a new card (`cardSaved`) that the server hasn't heard, as when it was
- * busy and the device stayed online. Answers why it still doesn't count, if anything was sent.
+ * busy and the device stayed online. Of one that came too late it only hears whether the card still
+ * waits there (`settleCard`). Answers why the card doesn't count yet, if the server was asked.
  */
 const sendWord = Effect.gen(function* () {
   if (!Option.exists(yield* pendingCard, isUnheard)) return Option.none();
@@ -1961,13 +1962,17 @@ const counts = (code: Redacted.Redacted<Uint8Array>) =>
 
 /**
  * Whoever types a card's code has it, so one that waits counts from now on. The code did its work
- * already, so a server that doesn't take the word leaves the card waiting.
+ * already, so a server that doesn't take the word leaves the card waiting. Answers why it didn't.
  */
 const typedCounts = (code: Redacted.Redacted<Uint8Array>) =>
   counts(code).pipe(
+    Effect.as(Option.none<Reason>()),
     Effect.catchTags({
       "NotebookKeys.Problem": ({ reason }) =>
-        Effect.logInfo("The typed card doesn't count yet", { reason }),
+        Effect.as(
+          Effect.logInfo("The typed card doesn't count yet", { reason }),
+          Option.some(reason),
+        ),
     }),
   );
 
@@ -1996,22 +2001,31 @@ export interface PendingCard {
    * confirmed first. The card step says so until the student read it (`leaveCard`).
    */
   readonly replaced: boolean;
+  /**
+   * The student said that they have the card when their sign-in was too old for it to count. It counts
+   * once they say so again, with the code in view (`cardSaved`).
+   */
+  readonly late: boolean;
 }
 
 /** Whether the student has the card, and the server hasn't heard so yet. */
 export const isUnheard = (card: PendingCard) => !card.unsaved && !card.replacing && !card.replaced;
 
+/** Said on "Geräte und Schlüssel" and above the tabs of a card whose word the server hasn't taken. */
+export const unconfirmedCard = "Deine neue Notfallkarte ist noch nicht bestätigt.";
+
 /** Whether the card step shows the card: the student hasn't saved it yet, or another one counts. */
 export const inCardStep = (card: PendingCard) => card.replaced || (card.unsaved && !card.replacing);
 
 /** A card the device takes in; its text follows from the code. */
-export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced">;
+export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced" | "late">;
 
 const codeLength = 16;
 const endsAtSavedFlag = 1;
 const unsavedFlag = 2;
 const replacingFlag = 4;
 const replacedFlag = 8;
+const lateFlag = 16;
 
 // `pending-card` holds the card's 16 bytes and a byte of flags.
 export const pendingCard = Effect.map(
@@ -2029,11 +2043,12 @@ export const pendingCard = Effect.map(
       unsaved: (flags & unsavedFlag) !== 0,
       replacing: (flags & replacingFlag) !== 0,
       replaced: (flags & replacedFlag) !== 0,
+      late: (flags & lateFlag) !== 0,
     });
   }),
 );
 
-const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" = "held") =>
+const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" = "held") =>
   Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
     secrets.set(
       "pending-card",
@@ -2042,10 +2057,17 @@ const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" = "held")
         (card.endsAtSaved ? endsAtSavedFlag : 0) |
           (card.unsaved ? unsavedFlag : 0) |
           (as === "replacing" ? replacingFlag : 0) |
-          (as === "replaced" ? replacedFlag : 0),
+          (as === "replaced" ? replacedFlag : 0) |
+          (as === "late" ? lateFlag : 0),
       ]),
     ),
   );
+
+/**
+ * Keeps a card whose word came when the sign-in was too old. The student says it again with the code
+ * in view (`PendingCard.late`).
+ */
+const tooLate = (card: CardIn) => writeCard(card, "late");
 
 /**
  * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
@@ -2103,7 +2125,9 @@ type CardSettled = Omit<Settled, "passkey">;
  * the card until that worked and the student saved it.
  */
 const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, card: PendingCard) {
-  const done = card.unsaved ? Effect.void : dropCard(card.code);
+  // The server hears that the card exists, and only on the student's word that it counts.
+  const unsaid = card.unsaved || card.late;
+  const done = unsaid ? Effect.void : dropCard(card.code);
   const recover = recoverWith("code", card.code, Keys.RecoveryCode.make({}));
 
   // That the card doesn't open the renewed key is this device's finding, and the server may never
@@ -2144,12 +2168,12 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
   switch (now._tag) {
     case "Unlocked": {
       const refused = yield* Effect.flatMap(current, ({ keys, state }) =>
-        sendCard(card, keys, state),
+        sendCard({ code: card.code, unsaved: unsaid }, keys, state),
       ).pipe(
         // Behind a renewal elsewhere, the card opens the newest key first, and then counts.
         Effect.catchTags({
           "NotebookKeys.Problem": orRecover(
-            card.unsaved ? recoverNewest : Effect.andThen(recoverNewest, counts(card.code)),
+            unsaid ? recoverNewest : Effect.andThen(recoverNewest, counts(card.code)),
           ),
         }),
         Effect.as(Option.none<Reason>()),
@@ -2161,9 +2185,9 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
       // The server retired it, for another card or because the student removed it, and the card step
       // says so. One that fails otherwise goes now rather than at every step.
       if (Option.contains(refused, "no-match")) yield* writeCard(card, "replaced");
-      else if (Option.isSome(refused) && useless.has(refused.value) && !card.unsaved) {
+      else if (Option.isSome(refused) && useless.has(refused.value) && !unsaid) {
         yield* dropCard(card.code);
-      }
+      } else if (Option.contains(refused, "not-fresh") && !unsaid) yield* tooLate(card);
 
       return settled(now, refused);
     }
@@ -2175,8 +2199,10 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
       );
 
       if (Option.isNone(refused)) {
-        if (!card.unsaved) yield* typedCounts(card.code);
-        yield* done;
+        const word = unsaid ? Option.none<Reason>() : yield* typedCounts(card.code);
+
+        if (Option.contains(word, "not-fresh")) yield* tooLate(card);
+        else yield* done;
 
         return settled(Status.Unlocked());
       }
@@ -2224,9 +2250,9 @@ export const takeCard = (card: CardIn) => guarded(Effect.andThen(holdCard(card),
 
 /**
  * The student has the card with the code `text`, which their page showed: the card step ends, and the
- * card counts once the server heard so. The device keeps it until then, so a press without a
- * connection goes out later (`settle`). Another page may have made a newer card meanwhile, which
- * nobody said they have, and only a read-back confirms a `replacing` one: neither counts by this.
+ * card counts once the server heard so, which may be later (`settle`) or take another press (`tooLate`).
+ * Another page may have made a newer card meanwhile, which nobody said they have, and only a read-back
+ * confirms a `replacing` one: neither counts by this.
  */
 export const cardSaved = (text: Redacted.Redacted) =>
   guarded(

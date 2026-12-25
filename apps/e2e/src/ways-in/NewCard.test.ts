@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
+import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
@@ -549,35 +550,86 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
 
     // A password reset elsewhere ended the session that made the card, and the new one is no longer
     // fresh when the student presses.
-    it.effect("whose press needs a fresh sign-in says so, and counts after one", () =>
+    // The older card retires with the word, so that takes a fresh sign-in and the code in view.
+    it.effect.each([
+      { account: "dora", press: "comes" },
+      { account: "enno", press: "found no connection and arrives" },
+    ] as const)(
+      "whose press $press too late counts with another press after a fresh sign-in",
+      ({ account, press }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* AppServerTesting.student(account);
+          const phone = yield* started(account, yield* onAndOff(account, 5));
+          yield* phone.run(NotebookKeys.replaceCard);
+          yield* sql`delete from auth_session where id = ${`${account}-5`}`;
+          yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 60));
+          yield* phone.settled;
+          yield* phone.offline(press !== "comes");
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          yield* phone.offline(false);
+
+          const look = Effect.gen(function* () {
+            yield* phone.settled;
+            const held = yield* phone.run(NotebookKeys.pendingCard);
+
+            return {
+              late: Option.exists(held, (card) => card.late),
+              counts: yield* countsCard(phone),
+              step: yield* cardStep(phone),
+            };
+          });
+
+          const late = yield* look;
+          yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 0));
+          const signedInAgain = yield* look;
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+
+          expect({ late, signedInAgain, pressed: yield* look }).toEqual({
+            late: { late: true, counts: false, step: "nothing" },
+            signedInAgain: { late: true, counts: false, step: "nothing" },
+            pressed: { late: false, counts: true, step: "nothing" },
+          });
+        }),
+    );
+
+    it.effect("whose press came too late is the one to throw away once it is removed", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* AppServerTesting.student("dora");
-        const phone = yield* started("dora", yield* signedIn("dora", 5));
+        yield* AppServerTesting.student("fritz");
+        const phone = yield* started("fritz", yield* signedIn("fritz", 5));
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* sql`delete from auth_session where id = 'dora-5'`;
-        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 60));
-        yield* phone.settled;
+        yield* sql`
+          update auth_session set "createdAt" = now() - interval '1 hour' where "userId" = 'fritz'
+        `;
         yield* phone.run(NotebookKeysTesting.cardSaved);
-        const heard = MutableRef.make(Option.none<NotebookKeys.Reason>());
+        const laptop = yield* signedIn("fritz", 0);
+        yield* laptop.run(withPasskey("fritz"));
+        yield* laptop.run(
+          Effect.gen(function* () {
+            const ways = yield* WaysInServer.Service;
+            const { keys } = yield* ways.list;
 
-        yield* phone.run(
-          NotebookKeys.upkeep((_, card) =>
-            Effect.sync(() => {
-              if (card !== undefined) MutableRef.set(heard, card);
-            }),
-          ),
+            const cards = keys.wrappers
+              .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+              .map(({ statement }) => statement.id);
+
+            yield* NotebookKeys.removeRenewing(keys, new Set(cards), (rotation) =>
+              ways.removeRenewing(
+                { sessions: [], passkeys: [], card: false, unconfirmed: true },
+                rotation,
+              ),
+            );
+          }),
         );
+        yield* laptop.settled;
+        yield* phone.settled;
+        const held = yield* phone.run(NotebookKeys.pendingCard);
 
-        const why = MutableRef.get(heard);
-        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 0));
-        yield* phone.run(NotebookKeys.settle);
-
-        expect({ why, after: yield* countsCard(phone), step: yield* cardStep(phone) }).toEqual({
-          why: Option.some("not-fresh"),
-          after: true,
-          step: "nothing",
-        });
+        expect({
+          late: Option.exists(held, (card) => card.late),
+          step: yield* cardStep(phone),
+        }).toEqual({ late: false, step: "replaced" });
       }),
     );
 

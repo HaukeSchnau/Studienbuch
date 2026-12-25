@@ -29,7 +29,15 @@ it("the page of a card that no longer counts names its code", async () => {
       <SaveCardScreen
         accountId="lena"
         passed={false}
-        card={{ code, text, endsAtSaved: true, unsaved: true, replacing: false, replaced: true }}
+        card={{
+          code,
+          text,
+          endsAtSaved: true,
+          unsaved: true,
+          replacing: false,
+          replaced: true,
+          late: false,
+        }}
       />
     </RegistryContext>,
   );
@@ -58,6 +66,7 @@ it("on the keys' own page a card that no longer counts adds no main landmark", a
           unsaved: true,
           replacing: false,
           replaced: true,
+          late: false,
         }}
         onLeft={() => {}}
       />
@@ -93,6 +102,7 @@ it("a card the device can't open the key with isn't called a dead one", async ()
           unsaved: true,
           replacing: false,
           replaced: false,
+          late: false,
         }}
       />
     </RegistryContext>,

@@ -90,8 +90,8 @@ function PasskeyActions({
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
  * here to "Notizbuch entsperren", a renewal that waits for the student's review to the list (before
- * the older notebook key it leaves), a key the account doesn't know, an older one or a change this
- * build can't run to support.
+ * the older notebook key it leaves), and so does a card whose word came too late. A key the account
+ * doesn't know, an older one or a change this build can't run leads to support.
  */
 function Notice({
   accountId,
@@ -116,11 +116,11 @@ function Notice({
 
   const notHere = Option.exists(AsyncResult.value(status), (now) => now._tag === "NotHere");
 
+  const card = Option.flatten(AsyncResult.value(useAtomValue(KeysState.pendingCard(accountId))));
   // The card step says itself what keeps it waiting.
-  const cardStep = AsyncResult.value(useAtomValue(KeysState.pendingCard(accountId))).pipe(
-    Option.flatten,
-    Option.exists(NotebookKeys.inCardStep),
-  );
+  const cardStep = Option.exists(card, NotebookKeys.inCardStep);
+  // The step ended, and only a new sign-in lets the card count.
+  const cardWaits = Option.exists(card, (each) => each.late);
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const stands = useAtomValue(KeysState.stands);
@@ -234,22 +234,33 @@ function Notice({
                               text: Kept.stuck(kept),
                               action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
-                          : passkey !== undefined
+                          : cardWaits
                             ? {
-                                text: passkeyText(passkey, risk),
+                                // Before the passkey's: until then the card this one replaces counts.
+                                text: NotebookKeys.unconfirmedCard,
                                 action: (
-                                  <PasskeyActions
-                                    notice={passkey}
-                                    onConnect={() => router.push("/notizbuch-schluessel")}
-                                    onLater={putAway}
+                                  <Link
+                                    label="Kurz bestätigen"
+                                    onPress={() => router.push("/notizbuch-schluessel")}
                                   />
                                 ),
                               }
-                            : kept === "private window"
+                            : passkey !== undefined
                               ? {
-                                  text: NotebookKeys.privateWindow,
+                                  text: passkeyText(passkey, risk),
+                                  action: (
+                                    <PasskeyActions
+                                      notice={passkey}
+                                      onConnect={() => router.push("/notizbuch-schluessel")}
+                                      onLater={putAway}
+                                    />
+                                  ),
                                 }
-                              : undefined;
+                              : kept === "private window"
+                                ? {
+                                    text: NotebookKeys.privateWindow,
+                                  }
+                                : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

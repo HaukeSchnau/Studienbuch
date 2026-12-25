@@ -589,6 +589,7 @@ describe("NotebookKeys", () => {
           unsaved: true,
           replacing: false,
           replaced: false,
+          late: false,
         };
 
         assert.deepStrictEqual(
