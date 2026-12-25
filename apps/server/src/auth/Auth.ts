@@ -50,6 +50,7 @@ import { AccountAddress } from "./AccountAddress.ts";
 import { EmailCodes } from "./EmailCodes.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { PasswordNotice } from "./PasswordNotice.ts";
 import { Requests } from "./Requests.ts";
 import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -158,7 +159,7 @@ export interface Callbacks {
   ) => Promise<void>;
   /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
-  /** A new password ended the account's other sessions (`KeySteps.removed`). */
+  /** A new password ended the account's other sessions (`KeySteps.removed`), and its address hears so. */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
@@ -1338,7 +1339,12 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                   ),
               ),
         ),
-      passwordChanged: (account) => run(keys.removed(account)),
+      passwordChanged: (account) => {
+        // Whatever becomes of the rest, the password has changed. No request waits for the mailer.
+        background(provided(PasswordNotice.send(account)));
+
+        return run(keys.removed(account));
+      },
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },
