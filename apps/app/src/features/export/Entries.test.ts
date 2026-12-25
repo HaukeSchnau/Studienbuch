@@ -73,6 +73,7 @@ const source: Entries.Source = {
     terms: [winter, earlier],
     enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-0"] }],
+    carried: [],
     offerings: [],
     lastRead: Option.none(),
     courses: new Map([
@@ -122,6 +123,7 @@ const source: Entries.Source = {
     terms: [earlier, winter],
     enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
+    carried: [],
     courses: new Map(),
     ofAge: false,
     codes: new Map(),
@@ -230,6 +232,33 @@ it("names a course's teachers under a Halbjahr only from lessons inside it", () 
     ["Mathematik (MA-E1)"],
   );
   assert.include(lines.slice(current), "Mathematik (MA-E1) · Lehrkraft: Müller");
+});
+
+it("lists a Halbjahr the student never answered for with the last courses, and not as entered afterwards", () => {
+  const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27", "2026");
+  const last = { termId: summer.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] };
+
+  const heading = (day: string, lastRead: string) =>
+    texts(
+      Entries.document({
+        ...source,
+        now: { ...source.now, date: date(day) },
+        grades: {
+          ...source.grades,
+          terms: [winter, earlier, summer],
+          carried: [last],
+          lastRead: Option.some(date(lastRead)),
+        },
+      }),
+    ).lines.filter((line) => line.startsWith(summer.row.name));
+
+  assert.deepStrictEqual(heading("2027-01-31", "2027-01-31"), []);
+  assert.deepStrictEqual(heading("2027-02-01", "2027-02-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
+  assert.deepStrictEqual(heading("2027-08-01", "2027-08-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
 });
 
 it("says in the footer when the device last synced at the school's time, and that it was still pulling", () => {

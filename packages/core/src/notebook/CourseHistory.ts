@@ -2,7 +2,7 @@
  * The notebook's own copy of each Kurswahl, encrypted. The server deletes a year's Kurswahlen once
  * it is over (M5.18), and the copy keeps past terms in Noten and the Abitur projection. The app
  * copies the Kurswahlen it holds (`keep`), the student enters an ended term that had none
- * (`record`, `remove`), and readers take `taken`.
+ * (`record`, `remove`), and readers take `takenBy`.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
@@ -10,6 +10,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
+import type { CivilTime } from "../civil-time/CivilTime.ts";
+import type { Course } from "../school/Course.ts";
+import { CourseOffering } from "../school/CourseOffering.ts";
 import { Term } from "../school/Term.ts";
 import { Enrollment } from "./Enrollment.ts";
 import { Notebook } from "./Notebook.ts";
@@ -207,10 +210,7 @@ export const unkept = <A extends Kept>(
 ): ReadonlyArray<A> =>
   enrollments.filter((enrollment) => !kept.some((each) => same(each, enrollment)));
 
-/**
- * Each term's Kurswahl while the notebook holds it, and its copy in `kept` once the server deleted
- * it: the terms Noten and the Abitur projection count.
- */
+/** Each term's Kurswahl while the notebook holds it, and its copy in `kept` once it is deleted. */
 export const taken = <A extends { readonly termId: string }, K extends { readonly termId: string }>(
   enrollments: ReadonlyArray<A>,
   kept: ReadonlyArray<K>,
@@ -219,23 +219,125 @@ export const taken = <A extends { readonly termId: string }, K extends { readonl
   ...kept.filter((each) => !enrollments.some(({ termId }) => termId === each.termId)),
 ];
 
+/** What a device holds of the notebook's courses, for {@link takenBy}. */
+export interface Held<A, K, C> {
+  readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
+  /** The Kurswahlen, one per term at most. */
+  readonly enrollments: ReadonlyArray<A>;
+  /** The history's copies and recorded terms. */
+  readonly kept: ReadonlyArray<K>;
+  /** The rows of the terms without a choice that follow one of {@link taken} (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<C>;
+}
+
 /**
- * The term's Kurswahl in the notebook, or its copy once the server deleted it ({@link taken}). The
- * server's `Tx` can't read the history, so only encrypted tables' mutators call it.
+ * The courses of each term as Noten, Fehlzeiten and the export read them on `today`: {@link taken},
+ * and the last choice for a Halbjahr that has begun without one. Before its first day it would
+ * stand there empty, so only the timetable looks ahead. `filed` are the reader's own entries.
+ */
+export const takenBy = <
+  A extends { readonly termId: string },
+  K extends { readonly termId: string },
+  C extends { readonly termId: string },
+>(
+  { terms, enrollments, kept, carried }: Held<A, K, C>,
+  today: CivilTime.PlainDate,
+  filed: ReadonlyArray<{ readonly termId: string }>,
+): ReadonlyArray<A | K | C> => {
+  const holds = (termId: string) => (each: { readonly termId: string }) => each.termId === termId;
+
+  // The year's end deletes the Kurswahlen, and a copy of the last one carries on into what the student
+  // used. An empty Halbjahr may be from before that, so Noten asks for its courses.
+  const years = new Set(
+    terms.flatMap(({ id, row }) => (enrollments.some(holds(id)) ? [row.schoolYearId] : [])),
+  );
+
+  return taken(
+    taken(enrollments, kept),
+    carried.filter(({ termId }) =>
+      terms.some(
+        ({ id, row }) =>
+          id === termId &&
+          Term.hasBegun(row, today) &&
+          (years.has(row.schoolYearId) || filed.some(holds(id))),
+      ),
+    ),
+  );
+};
+
+/** The notebook's choices: its Kurswahlen, and the copies of those the server deleted. */
+const choices = Effect.fn("CourseHistory.choices")(function* (notebook: Notebook.Id) {
+  const tx = yield* Tx.Service;
+  const enrollments = yield* tx.list(Enrollment.Row, notebook);
+  const history = yield* tx.get(Row, notebook, Sync.idIn(Row, notebook));
+
+  return taken(
+    enrollments.map(({ row }) => row),
+    Option.match(history, { onNone: () => [], onSome: (row) => row.enrollments }),
+  );
+});
+
+/** The term's row in `Enrollment.carried`, as if it had no choice of its own. */
+const carriedInto = Effect.fn("CourseHistory.carriedInto")(function* (
+  notebook: Notebook.Id,
+  termId: Term.Id,
+) {
+  const tx = yield* Tx.Service;
+  const held = yield* tx.get(Notebook.Row, notebook, notebook);
+
+  if (Option.isNone(held)) return Option.none();
+
+  const others = (yield* choices(notebook)).filter((each) => each.termId !== termId);
+  const terms = yield* tx.list(Term.Row, held.value.schoolId);
+
+  const offerings = yield* tx.list(CourseOffering.Row, held.value.schoolId, {
+    index: "termId",
+    equals: termId,
+  });
+
+  return Arr.findFirst(
+    Enrollment.carried(
+      others,
+      terms,
+      offerings.map(({ row }) => row),
+    ),
+    (each) => each.termId === termId,
+  );
+});
+
+/**
+ * The term's Kurswahl in the notebook, its copy once the server deleted it ({@link taken}), or the
+ * last one for a Halbjahr without any. The server's `Tx` can't read the history, so only encrypted
+ * tables' mutators call it.
  */
 export const takenIn = Effect.fn("CourseHistory.takenIn")(function* (
   notebook: Notebook.Id,
   termId: Term.Id,
 ) {
-  const tx = yield* Tx.Service;
-  const enrollment = yield* tx.get(Enrollment.Row, notebook, termId);
-  const history = yield* tx.get(Row, notebook, Sync.idIn(Row, notebook));
+  const own = Arr.findFirst(yield* choices(notebook), (each) => each.termId === termId);
 
-  return Arr.findFirst(
-    taken(
-      Option.toArray(enrollment),
-      Option.match(history, { onNone: () => [], onSome: (row) => row.enrollments }),
-    ),
-    (each) => each.termId === termId,
-  );
+  return Option.isSome(own) ? own : yield* carriedInto(notebook, termId);
+});
+
+/**
+ * The first of `courseIds` that a new entry of the term can't name: one the student neither takes in
+ * it, as `takes` from {@link takenIn} says, nor took last Halbjahr while it is still offered. An
+ * entry made before the student answered replays on the answer once that arrives, and stays when it
+ * drops the course.
+ */
+export const notTaken = Effect.fn("CourseHistory.notTaken")(function* (
+  notebook: Notebook.Id,
+  termId: Term.Id,
+  takes: Option.Option<Kept>,
+  courseIds: ReadonlyArray<Course.Id>,
+) {
+  const outside = (row: Option.Option<Kept>, ids: ReadonlyArray<Course.Id>) =>
+    ids.filter((id) => !Option.exists(row, (each) => each.courseIds.includes(id)));
+
+  const others = outside(takes, courseIds);
+
+  // Most entries end here, without reading the term's offerings.
+  return others.length === 0
+    ? Option.none()
+    : Arr.head(outside(yield* carriedInto(notebook, termId), others));
 });

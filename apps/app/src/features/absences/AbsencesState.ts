@@ -4,6 +4,7 @@ import {
   CivilTime,
   Course,
   CourseHistory,
+  CourseOffering,
   Enrollment,
   Notebook,
   NotebookProfile,
@@ -33,6 +34,7 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
@@ -54,8 +56,10 @@ export interface Reading extends AbsenceBook.Source {
   readonly notebook: Notebook.Id;
   /** The absence changes the server or this device refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
-  /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
+  /** The notebook's copies of its Kurswahlen, which `CourseHistory.takenBy` falls back to. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
+  /** The courses of a Halbjahr without a Kurswahl (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<Enrollment.Row>;
   readonly looks: AbsenceBook.Desk["looks"];
 }
 
@@ -133,6 +137,11 @@ const read = Effect.gen(function* () {
     terms,
     enrollments,
     kept,
+    carried: yield* CarriedCourses.read({
+      schoolId: notebook.schoolId,
+      chosen: CourseHistory.taken(enrollments, kept),
+      terms,
+    }),
     absences,
     // A minor until the student says otherwise, as the onboarding's answer starts.
     ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
@@ -177,6 +186,7 @@ const query = SyncQuery.read({
     Subject.Row,
     Term.Row,
     Enrollment.Row,
+    CourseOffering.Row,
     CourseHistory.Row,
     NotebookProfile.Row,
     Absence.Row,
@@ -199,18 +209,19 @@ export interface Screen extends DeviceStatus.Status {
 
 /**
  * What the screens show of `held`. Without the notebook's key, no absences or refused changes (the
- * device may hold them decrypted from before it locked). With it, each term's Kurswahl or its copy
- * (`CourseHistory.taken`), so a past term keeps its absences. A waiting marker shows only offline,
- * as homework's does: online, a change settles within a second.
+ * device may hold them decrypted from before it locked). With it, the courses taken by `today`
+ * (`CourseHistory.takenBy`). A waiting marker shows only offline, as homework's does: online, a
+ * change settles within a second.
  */
-const shown = (
+export const shown = (
   held: Reading,
   device: Pick<DeviceStatus.Status, "readable" | "disconnected">,
+  today: CivilTime.PlainDate,
 ): Reading =>
   device.readable
     ? {
         ...held,
-        enrollments: CourseHistory.taken(held.enrollments, held.kept),
+        enrollments: CourseHistory.takenBy(held, today, held.absences),
         absences: held.absences.map((each) =>
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
@@ -234,7 +245,7 @@ export const screen = Atom.family((accountId: string) =>
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held.value, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device, today.value)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );

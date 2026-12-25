@@ -142,7 +142,9 @@ const halbjahr = (term: Gradebook.TermBook, source: Source): ReadonlyArray<Pdf.B
       [
         term.name,
         `Jahrgang ${String(term.gradeLevel)}`,
-        ...(term.editable ? ["nachgetragen"] : []),
+        ...(source.grades.kept.some(({ termId }) => termId === term.id) && term.editable
+          ? ["nachgetragen"]
+          : []),
       ].join(" · "),
     ),
     ...term.courses.flatMap((course) => [
@@ -263,7 +265,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
 
   const read = {
     ...held,
-    enrollments: CourseHistory.taken(held.enrollments, held.kept),
+    enrollments: CourseHistory.takenBy(held, source.now.date, held.absences),
     courses: new Map(courses.map(([id, { subject }]) => [id, subject])),
     codes: new Map(courses.map(([id, { code }]) => [id, code])),
   };
@@ -321,7 +323,7 @@ export const document = (source: Source): Pdf.Document => {
     ...Option.toArray(source.facts.school),
   ];
 
-  const books = Gradebook.terms(source.grades);
+  const books = Gradebook.terms(source.grades, source.now.date);
 
   const footer = [
     `Erstellt am ${moment(source.now)} auf diesem Gerät; dabei wurde nichts gesendet.`,

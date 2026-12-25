@@ -127,8 +127,8 @@ export const Row = Sync.table("Absence", {
 export type Row = Sync.Row<typeof Row>;
 
 /**
- * The course isn't in the term's course choice, or in the notebook's copy of it once the server
- * deleted the term's Kurswahl (`CourseHistory.takenIn`).
+ * The student doesn't take the course in the term, as its course choice, the notebook's copy of it or,
+ * for a Halbjahr without one, the last choice says (`CourseHistory.notTaken`).
  */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
@@ -184,14 +184,16 @@ const insert = Effect.fn("Absence.insert")(function* (
   notes: Pick<Row, "exams" | "partDays">,
 ) {
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
 
-  const notChosen = courses.find(
-    ({ courseId }) => !Option.exists(enrollment, (each) => each.courseIds.includes(courseId)),
+  const notChosen = yield* CourseHistory.notTaken(
+    notebook,
+    row.termId,
+    yield* CourseHistory.takenIn(notebook, row.termId),
+    courses.map(({ courseId }) => courseId),
   );
 
-  if (notChosen !== undefined) {
-    return yield* CourseNotChosen.make({ courseId: notChosen.courseId, termId: row.termId });
+  if (Option.isSome(notChosen)) {
+    return yield* CourseNotChosen.make({ courseId: notChosen.value, termId: row.termId });
   }
 
   const ofTerm = yield* tx.list(Row, notebook, { index: "termId", equals: row.termId });

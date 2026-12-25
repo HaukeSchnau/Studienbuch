@@ -17,7 +17,7 @@ import {
 } from "@stu/core";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
-import { eq, gte, inArray } from "drizzle-orm";
+import { eq, gte } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,6 +27,7 @@ import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
 
 // The school's timetable as the device holds it, for the Übersicht's card, Meine Woche, the lesson
 // sheet, homework and Fehlzeiten: the student's lessons from a date on with their courses and exams, and the school's
@@ -61,7 +62,6 @@ const decode = {
   exam: DeviceSchema.decodeView(Exam.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
-  offering: DeviceSchema.decodeView(CourseOffering.Row),
   weekLabel: DeviceSchema.decodeView(WeekLabel.Row),
 };
 
@@ -125,30 +125,12 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
-  // For most of the year no lesson falls in such a term, and the offerings are never read.
-  const following = Enrollment.following(enrollments, terms).filter(({ term }) =>
-    lessons.some(({ date }) => CivilTime.contains(term.row.dates, date)),
+  // For most of the year no lesson falls in such a term.
+  const carried = yield* CarriedCourses.read(
+    { schoolId: notebook.schoolId, chosen: enrollments, terms },
+    ({ dates }) => lessons.some(({ date }) => CivilTime.contains(dates, date)),
   );
 
-  const offerings =
-    following.length === 0
-      ? []
-      : inSchool(
-          yield* Effect.flatMap(
-            db
-              .select()
-              .from(Device.CourseOffering)
-              .where(
-                inArray(
-                  Device.CourseOffering.termId,
-                  following.map(({ term }) => term.id),
-                ),
-              ),
-            decode.offering,
-          ),
-        );
-
-  const carried = Enrollment.carried(enrollments, terms, offerings);
   const taken = [...enrollments, ...carried];
 
   const chosen = (row: Pick<Lesson.Row, "courseId" | "date">) =>

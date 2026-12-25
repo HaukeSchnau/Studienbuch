@@ -13,7 +13,7 @@ export interface Facts {
   /** From the encrypted profile, which a locked device can't read. */
   readonly name: Option.Option<string>;
   readonly school: Option.Option<string>;
-  /** From the course choice for today's term, so there is none between terms. */
+  /** From the course choice for today's term, else the last one's, so there is none between terms. */
   readonly gradeLevel: Option.Option<School.GradeLevel>;
   readonly schoolClass: Option.Option<string>;
   /** The required elective groups the course choice leaves open (`Onboarding.missing`). */
@@ -35,7 +35,8 @@ export const facts = (reading: AsyncResult.AsyncResult<Onboarding.Reading, unkno
   if (Option.isNone(now) || now.value._tag !== "Ready") return none;
 
   const { profile, schoolName, term } = now.value.snapshot;
-  const enrollment = Option.flatMap(term, (choices) => choices.enrollment);
+  const chosen = Option.flatMap(term, (choices) => choices.enrollment);
+  const enrollment = Option.flatMap(term, Onboarding.earlier);
 
   return {
     name: Option.filter(Option.fromNullishOr(profile.displayName?.trim()), (name) => name !== ""),
@@ -49,7 +50,7 @@ export const facts = (reading: AsyncResult.AsyncResult<Onboarding.Reading, unkno
         ),
       ),
     ),
-    missing: Option.match(Option.all([term, enrollment]), {
+    missing: Option.match(Option.all([term, chosen]), {
       onNone: () => [],
       onSome: ([choices, row]) => Onboarding.missing(choices, row),
     }),

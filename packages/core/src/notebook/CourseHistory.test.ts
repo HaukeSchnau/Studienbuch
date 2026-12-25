@@ -181,6 +181,58 @@ describe("CourseHistory.taken", () => {
   });
 });
 
+describe("CourseHistory.takenBy", () => {
+  const inYear = (id: Term.Id, start: string, end: string) => ({
+    id,
+    row: {
+      schoolYearId: Fixture.schoolYear,
+      name: id,
+      dates: { start: Fixture.date(start), end: Fixture.date(end) },
+    },
+  });
+
+  const held = {
+    terms: [inYear(term, "2026-08-01", "2027-01-31"), inYear(nextTerm, "2027-02-01", "2027-07-31")],
+    enrollments: [winter],
+    kept: [],
+    carried: [{ ...winter, termId: nextTerm }],
+  };
+
+  it.each([
+    { name: "leaves the next Halbjahr out before it begins", today: "2027-01-31", taken: [winter] },
+    {
+      name: "reads it with the last Kurswahl from its first day",
+      today: "2027-02-01",
+      taken: [winter, { ...winter, termId: nextTerm }],
+    },
+    {
+      name: "prefers what the student recorded for it once it was over",
+      today: "2027-08-02",
+      kept: [summer],
+      taken: [winter, summer],
+    },
+    {
+      name: "keeps it by the winter's copy once the Kurswahlen are deleted, if something is filed in it",
+      today: "2027-09-01",
+      enrollments: [],
+      kept: [winter],
+      filed: [{ termId: nextTerm }],
+      taken: [winter, { ...winter, termId: nextTerm }],
+    },
+    {
+      name: "leaves out one that follows a copy and holds nothing, for Noten to ask about",
+      today: "2027-09-01",
+      enrollments: [],
+      kept: [winter],
+      taken: [winter],
+    },
+  ])("$name", ({ today, enrollments = held.enrollments, kept = [], filed = [], taken }) => {
+    expect(
+      CourseHistory.takenBy({ ...held, enrollments, kept }, Fixture.date(today), filed),
+    ).toEqual(taken);
+  });
+});
+
 /** The import's Stand after it last read WebUntis at the UTC instant `observedAt`. */
 const stand = (observedAt: string) => (db: MemoryTx.Database) =>
   Fixture.write(db, ImportStatus.Row, Fixture.school, [
