@@ -258,8 +258,9 @@ export interface ImportInput {
   /** What the last run left, so ids stay stable. Covers and unattributed entries are empty. */
   readonly previous: Option.Option<ImportResult>;
   /**
-   * Whether this is the nightly run, which alone creates courses and offerings. A daytime run
-   * updates the lessons of courses `previous` knows and leaves any other entry unattributed.
+   * Whether this is the nightly run, which alone creates and offers the courses students choose. A
+   * daytime run updates the lessons of courses `previous` knows, creates events and outings, and
+   * leaves any other entry unattributed.
    */
   readonly nightly: boolean;
 }
@@ -340,7 +341,7 @@ export const widen = (
 
 /**
  * The state from `today` on: no lesson before it, and no course without a subject, an event or an
- * outing, with no lesson left. The next nightly run that reads an entry of such a course makes it
+ * outing, with no lesson left. The next run that reads an entry of such a course makes it
  * again under the same id, and one an older rule filed never reaches a first publish.
  */
 export const ahead = (state: ImportResult, today: string): ImportResult => {
