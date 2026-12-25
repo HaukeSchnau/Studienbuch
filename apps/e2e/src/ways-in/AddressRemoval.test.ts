@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { Accounts } from "@stu/api/Accounts";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { AddressRemoval } from "@stu/app/src/features/ways-in/AddressRemoval.ts";
 import { WaysIn } from "@stu/app/src/features/ways-in/WaysIn.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
@@ -70,7 +71,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Taking the address off", 
 
         yield* homework("7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55", "Seite 42");
         const old = (yield* phone.run(NotebookKeys.replaceCard)).text;
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         yield* phone.settled;
 
         /** Another device: what `open` opens there. */
@@ -174,7 +175,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Taking the address off", 
         yield* phone.run(NotebookKeys.settle);
         yield* phone.settled;
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         yield* phone.settled;
 
         const laptop = yield* AppServerTesting.device(

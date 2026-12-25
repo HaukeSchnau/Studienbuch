@@ -10,7 +10,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
-import { CardCode, signInCardLead } from "./KeysUi.tsx";
+import { anotherCode, CardCode, signInCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
@@ -29,12 +29,15 @@ export function ReadBackCard({
   accountId,
   text,
   replaces = true,
+  again,
   then,
   onDone,
 }: {
   readonly accountId: string;
   readonly text: Redacted.Redacted;
   readonly replaces?: boolean;
+  /** An older code waits, too (`NotebookKeys.NewCard`). */
+  readonly again: boolean;
   readonly then: string;
   readonly onDone: () => void;
 }) {
@@ -75,6 +78,7 @@ export function ReadBackCard({
       <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
         Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein Screenshot: Fotos sieht jeder,
         der dein entsperrtes Gerät hat.
+        {again ? ` ${anotherCode}` : null}
         {replaces
           ? " Bis du ihn gleich einmal abgetippt hast, gilt deine alte Notfallkarte weiter."
           : null}

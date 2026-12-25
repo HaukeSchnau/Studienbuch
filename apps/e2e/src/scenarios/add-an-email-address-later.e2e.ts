@@ -93,13 +93,12 @@ RunSchool.test(
     await Address.signIn(b, email, first);
     await expect(b.getByText("Dein Notizbuch ist gesperrt").first()).toBeVisible();
 
-    // The student leaves before typing the new card back: the address stays, and the card waits.
+    // The student leaves before typing the new card back: the address stays, and nothing changed.
     const left = await Address.removeWithNewCard(a);
     await Address.shows(a, email);
 
     const card = await Address.removeWithNewCard(a);
-    expect(card).toBe(left);
-    expect(card).not.toBe(old);
+    expect(new Set([old, left, card]).size).toBe(3);
     await a.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
     await Student.readBack(a, card);
     await expect(

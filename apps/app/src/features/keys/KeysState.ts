@@ -670,23 +670,18 @@ export const cardWaits = Atom.family((accountId: string) =>
   ),
 );
 
-// Each new card below ends with the page that asked for it, so an abandoned one can't take the place
-// of the card another page shows.
-
 /**
  * "Notfallkarte erstellen" (`NotebookKeys.replaceCard`): the new code's text, which the screen
  * shows until the student saved it (`cardSaved`) or typed it back (`confirmCard`). Fails with
  * "not-fresh" when the sign-in is older than `Keys.freshSignInMinutes`.
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
-  runtime(accountId)
-    .fn<void>()((_, get) =>
-      NotebookKeys.replaceCard.pipe(
-        mayRenew(accountId, get),
-        Effect.ensuring(refresh(accountId, get)),
-      ),
-    )
-    .pipe(Atom.setIdleTTL(0)),
+  runtime(accountId).fn<void>()((_, get) =>
+    NotebookKeys.replaceCard.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
+  ),
 );
 
 /**
@@ -694,14 +689,12 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
  * `createRecoveryCode`.
  */
 export const createSignInCard = Atom.family((accountId: string) =>
-  runtime(accountId)
-    .fn<void>()((_, get) =>
-      NotebookKeys.replaceCardToSignIn.pipe(
-        mayRenew(accountId, get),
-        Effect.ensuring(refresh(accountId, get)),
-      ),
-    )
-    .pipe(Atom.setIdleTTL(0)),
+  runtime(accountId).fn<void>()((_, get) =>
+    NotebookKeys.replaceCardToSignIn.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
+  ),
 );
 
 /**
@@ -709,16 +702,14 @@ export const createSignInCard = Atom.family((accountId: string) =>
  * card by now, as one the student's other device made meanwhile, which a new card would retire.
  */
 export const createFirstCard = Atom.family((accountId: string) =>
-  runtime(accountId)
-    .fn<void>()((_, get) =>
-      Effect.gen(function* () {
-        if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
-          return Option.none<Redacted.Redacted>();
+  runtime(accountId).fn<void>()((_, get) =>
+    Effect.gen(function* () {
+      if (NotebookKeys.holdsCard(yield* NotebookKeys.summary))
+        return Option.none<Redacted.Redacted>();
 
-        return Option.some((yield* NotebookKeys.firstCard).text);
-      }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
-    )
-    .pipe(Atom.setIdleTTL(0)),
+      return Option.some((yield* NotebookKeys.firstCard).text);
+    }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
+  ),
 );
 
 /**
@@ -800,10 +791,10 @@ export const leaveCard = Atom.family((accountId: string) =>
   ),
 );
 
-/** The student has the card: the card step ends (`NotebookKeys.cardSaved`). */
+/** The student has the card with this text: the card step ends (`NotebookKeys.cardSaved`). */
 export const cardSaved = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    Effect.andThen(NotebookKeys.cardSaved, refresh(accountId, get)),
+  runtime(accountId).fn<Redacted.Redacted>()((text, get) =>
+    Effect.andThen(NotebookKeys.cardSaved(text), refresh(accountId, get)),
   ),
 );
 
@@ -852,7 +843,8 @@ export const readBack = Atom.family((accountId: string) =>
               problem.reason === "offline" ? Effect.void : Effect.fail(problem),
           }),
         );
-        yield* NotebookKeys.cardSaved;
+
+        if (Option.isSome(held)) yield* NotebookKeys.cardSaved(held.value.text);
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),

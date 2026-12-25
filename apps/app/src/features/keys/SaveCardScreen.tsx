@@ -8,6 +8,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 
@@ -42,9 +43,12 @@ export function useCardStep() {
 export function SaveCardScreen({
   accountId,
   card,
+  onLeft,
 }: {
   readonly accountId: string;
   readonly card: NotebookKeys.PendingCard;
+  /** On "Geräte und Schlüssel" itself: the student read that the card doesn't count any more. */
+  readonly onLeft?: () => void;
 }) {
   const [step, setStep] = useCardStep();
   const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => false);
@@ -54,9 +58,9 @@ export function SaveCardScreen({
       {/* Only the tab's memory holds the card on a public computer. */}
       <LeaveWarning active={keepsNothing} />
       {step === "card" ? (
-        <ShowCard accountId={accountId} card={card} onSaved={setStep} />
+        <ShowCard accountId={accountId} card={card} onSaved={setStep} onLeft={onLeft} />
       ) : step === "passkey" ? (
-        <OfferPasskey accountId={accountId} onLater={() => setStep("read-back")} />
+        <OfferPasskey accountId={accountId} card={card} onLater={() => setStep("read-back")} />
       ) : (
         <ReadBack accountId={accountId} onShowAgain={() => setStep("card")} />
       )}
@@ -89,9 +93,11 @@ function ShowCard({
   accountId,
   card,
   onSaved,
+  onLeft,
 }: {
   readonly accountId: string;
   readonly card: NotebookKeys.PendingCard;
+  readonly onLeft: (() => void) | undefined;
   readonly onSaved: (next: "passkey" | "read-back") => void;
 }) {
   const { color } = Theme.useTheme();
@@ -105,8 +111,12 @@ function ShowCard({
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
   const [left, leave] = useAtom(KeysState.leaveCard(accountId), { mode: "promiseExit" });
   const pdf = useCardPdf();
+  const router = useRouter();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
   const replaced = card.replaced || Option.contains(keyReasonOf(sent), "no-match");
+
+  const leaveFor = (next: (() => void) | undefined) =>
+    void leave(card).then((exit) => (Exit.isSuccess(exit) ? next?.() : undefined));
 
   const saved = async () => {
     const exit = await send();
@@ -115,28 +125,41 @@ function ShowCard({
 
     const next = NotebookKeys.afterSaved(card, keepsNothing);
 
-    if (next === "done") await release();
+    if (next === "done") await release(card.text);
     else onSaved(next);
   };
 
-  // The server retired this card for a newer one, which the student saw on the device that made it.
+  // Another card counts by now, perhaps an older one the student typed elsewhere, or none does. So
+  // the page names the one code it knows about.
   if (replaced) {
     return (
       <>
         <AuthHeading>Deine Notfallkarte</AuthHeading>
-        <Lead>
-          Auf einem anderen Gerät hast du inzwischen eine neue Notfallkarte erstellt. Diese hier
-          gilt deshalb nicht mehr. Heb die neue auf.
-        </Lead>
         <Form>
+          <CardCode text={card.text} />
+          {/* Words cleared on 25.12.2026. */}
+          <Text variant="subhead">
+            Dieser Code gilt nicht mehr, etwa weil inzwischen eine andere Notfallkarte bestätigt
+            oder diese hier entfernt wurde. Wirf nur den Zettel mit diesem Code weg.
+          </Text>
+          <Text variant="subhead">
+            Kommt dir das seltsam vor, schau danach unter „Geräte und Schlüssel“ nach.
+          </Text>
           <KeyProblemBox reason={keyReasonOf(left)} />
           <Button
             kind="action"
             label="Weiter"
             block
             busy={left.waiting}
-            onPress={() => void leave(card)}
+            onPress={() => leaveFor(onLeft)}
           />
+          {onLeft === undefined ? (
+            <Link
+              label="Geräte und Schlüssel"
+              disabled={left.waiting}
+              onPress={() => leaveFor(() => router.push("/notizbuch-schluessel"))}
+            />
+          ) : null}
         </Form>
       </>
     );
@@ -204,9 +227,11 @@ function ShowCard({
 
 function OfferPasskey({
   accountId,
+  card,
   onLater,
 }: {
   readonly accountId: string;
+  readonly card: NotebookKeys.PendingCard;
   readonly onLater: () => void;
 }) {
   const [added, addPasskey] = useAtom(KeysState.addPasskey(accountId), { mode: "promiseExit" });
@@ -219,7 +244,7 @@ function OfferPasskey({
   const add = async () => {
     const exit = await addPasskey();
 
-    if (Exit.isSuccess(exit) && exit.value === "opens") await release();
+    if (Exit.isSuccess(exit) && exit.value === "opens") await release(card.text);
   };
 
   if (Option.contains(AsyncResult.value(added), "signs-in-only")) {

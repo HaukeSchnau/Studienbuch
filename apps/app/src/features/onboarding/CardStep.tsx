@@ -14,6 +14,7 @@ import { StyleSheet, View } from "react-native";
 import { Form, Lead, ProblemBox } from "../account/AccountForm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblemBox, keyReasonOf, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { WithoutCard } from "../keys/WithoutCard.ts";
@@ -86,6 +87,8 @@ function Offer({
   const [created, create] = useAtom(KeysState.createFirstCard(accountId), {
     mode: "promiseExit",
   });
+
+  useEndsWithPage(KeysState.createFirstCard(accountId));
 
   const retry = useAtomRefresh(KeysState.summary(accountId));
   const unknown = AsyncResult.isFailure(summary);
