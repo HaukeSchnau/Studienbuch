@@ -4,6 +4,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useConfetti } from "@stu/ui/useConfetti";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import type { CivilTime } from "@stu/core";
+import * as Equal from "effect/Equal";
 import { type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import type { View } from "react-native";
 
@@ -21,10 +22,8 @@ export interface HomeworkListInput {
   /** Marks a homework done, or opens it again. */
   readonly onToggle: (id: string, done: boolean) => void;
   readonly onFeel: Feel;
-  /** Whether the list's screen is the one in front (`Lines.read`). */
-  readonly visible?: boolean;
-  /** Whether a screen reader is on (`Lines.held`). */
-  readonly reader?: boolean;
+  /** Who looks at it. Absent on the landing page. */
+  readonly seen?: Lines.Seen;
 }
 
 /** The view a moment is thrown from. */
@@ -43,29 +42,24 @@ export function useHomeworkList({
   scope,
   onToggle,
   onFeel,
-  visible = true,
-  reader = false,
+  seen,
 }: HomeworkListInput) {
-  const [state, setState] = useState(() => Lines.initial(scope));
+  const [state, setState] = useState(() => Lines.initial(scope, seen));
   const { burst, layer } = useConfetti();
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
-    setState(Lines.read(state, homework, today, visible));
+  if (seen !== undefined && !Equal.equals(state.seen, seen)) {
+    setState(Lines.seenBy(state, seen));
+  } else if (state.homework !== homework || (homework !== undefined && state.today !== today)) {
+    setState(Lines.read(state, homework, today));
   }
-
-  const lines = reader && visible ? Lines.held(state) : state.shown;
-
-  const settle = useStableCallback((key: string) =>
-    setState((now) => Lines.settled(now, key, visible)),
-  );
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
   useEffect(() => {
     const running = timers.current;
 
     const moving = new Map<string, { readonly key: string; readonly takes: number }>(
-      lines.flatMap(({ key, motion }) =>
+      state.shown.flatMap(({ key, motion }) =>
         motion === "none"
           ? []
           : [[`${motion} ${key}`, { key, takes: foldTime + stays(key, motion) }]],
@@ -86,11 +80,11 @@ export function useHomeworkList({
         name,
         setTimeout(() => {
           running.delete(name);
-          settle(key);
+          setState((now) => Lines.settled(now, key));
         }, takes),
       );
     }
-  }, [lines, settle]);
+  }, [state.shown]);
 
   useEffect(() => {
     const running = timers.current;
@@ -124,7 +118,7 @@ export function useHomeworkList({
     });
   });
 
-  const allDone = lines.some(
+  const allDone = state.shown.some(
     ({ line, motion }) => line._tag === "AllDone" && line.mine && motion === "arrives",
   );
 
@@ -134,7 +128,7 @@ export function useHomeworkList({
 
   const onPass = useStableCallback((past: boolean) => onFeel(past ? "firm" : "tick"));
 
-  return { lines, layer, onTick, onPass };
+  return { lines: state.shown, layer, onTick, onPass };
 }
 
 /** Milliseconds a line takes to close or open. */

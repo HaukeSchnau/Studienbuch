@@ -11,11 +11,10 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
-import { useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { heroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
@@ -26,6 +25,7 @@ import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
 import { HomeworkUndo } from "./HomeworkUndo.tsx";
+import { useSeen } from "./useSeen.ts";
 import { useToggle } from "./useToggle.ts";
 
 /**
@@ -65,8 +65,7 @@ function Page({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const onFeel = useHaptics();
-  const visible = useIsFocused();
-  const reader = useAtomValue(screenReaderOn);
+  const seen = useSeen();
   const evening = useAtomValue(HomeworkState.evening(accountId));
   const onToggle = useToggle(accountId);
 
@@ -76,8 +75,7 @@ function Page({
     scope: "all",
     onToggle,
     onFeel,
-    visible,
-    reader,
+    seen,
   });
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);

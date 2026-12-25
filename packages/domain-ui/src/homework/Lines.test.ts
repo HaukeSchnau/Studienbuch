@@ -83,26 +83,30 @@ describe("Lines", () => {
   });
 
   it("keeps a ticked row in place for a screen reader until the last open one is done", () => {
-    const held = (state: Lines.State) => shown({ ...state, shown: Lines.held(state) });
-    const ticked = read(list("all", bio, math), done(bio), math);
+    const reader = { visible: true, reader: true };
+    const ticked = read(Lines.seenBy(list("all", bio, math), reader), done(bio), math);
 
-    expect(held(ticked)).toEqual(["Heute", "open bio", "Diese Woche", "open math"]);
-    expect(held(read(ticked, done(bio), done(math)))).toEqual([
+    expect(shown(ticked)).toEqual(["Heute", "open bio", "Diese Woche", "open math"]);
+    expect(shown(read(ticked, done(bio), done(math)))).toEqual([
       "-Heute",
       "-open bio",
       "-Diese Woche",
       "-open math",
     ]);
+    // Without waiting for a timer, which another app in front would stop.
+    expect(shown(Lines.seenBy(ticked, { visible: false, reader: true }))).toEqual([
+      "Diese Woche",
+      "open math",
+      "+Erledigt",
+      "+done bio",
+    ]);
   });
 
-  it("lets nothing arrive behind another screen", () => {
-    const ticked = read(list("open", bio), done(bio));
+  it("celebrates only in front of the student, but lets a new homework arrive behind a sheet", () => {
+    const behind = Lines.seenBy(list("open", bio), { visible: false, reader: false });
 
-    expect(shown(Lines.settled(ticked, "open bio", false))).toEqual(["AllDone"]);
-    expect(shown(Lines.read(list("open", bio), [bio, math], today, false))).toEqual([
-      "open bio",
-      "open math",
-    ]);
+    expect(shown(Lines.settled(read(behind, done(bio)), "open bio"))).toEqual(["AllDone"]);
+    expect(shown(read(behind, bio, math))).toEqual(["open bio", "+open math"]);
   });
 
   it("drops a deleted homework at once", () => {

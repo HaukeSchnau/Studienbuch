@@ -38,8 +38,17 @@ export const keyOf: (line: Line) => string = Line.$match({
   NothingOpen: ({ _tag }) => _tag,
 });
 
+/** Who looks at the list. */
+export interface Seen {
+  /** Its screen and the app are in front. */
+  readonly visible: boolean;
+  /** VoiceOver or TalkBack is on. */
+  readonly reader: boolean;
+}
+
 export interface State {
   readonly scope: Scope;
+  readonly seen: Seen;
   readonly shown: ReadonlyArray<Shown & { readonly key: string }>;
   /** The homework whose box was tapped on this list. */
   readonly mine: ReadonlySet<string>;
@@ -47,8 +56,9 @@ export interface State {
   readonly today: CivilTime.PlainDate | undefined;
 }
 
-export const initial = (scope: Scope): State => ({
+export const initial = (scope: Scope, seen: Seen = { visible: true, reader: false }): State => ({
   scope,
+  seen,
   shown: [],
   mine: new Set(),
   homework: undefined,
@@ -57,21 +67,43 @@ export const initial = (scope: Scope): State => ({
 
 /**
  * The homework as it is now, for the first time or after a change. `undefined` forgets all of it, as
- * when the notebook locks. Behind another screen, not `visible`, new lines are there without arriving,
- * so nothing celebrates there.
+ * when the notebook locks.
  */
 export const read = (
   state: State,
   homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
-  visible = true,
 ): State =>
   homework === undefined
-    ? initial(state.scope)
-    : lay({ ...state, homework, today }, visible && state.homework !== undefined);
+    ? initial(state.scope, state.seen)
+    : lay({ ...state, homework, today }, state.homework === undefined);
+
+/**
+ * The list comes to the front or goes behind another screen or app, or a screen reader goes on or
+ * off. Rows held for the reader are gone at once when the student leaves, as timers may stop then.
+ */
+export const seenBy = (state: State, seen: Seen): State =>
+  lay(
+    {
+      ...state,
+      seen,
+      shown:
+        holds(state) && !seen.visible
+          ? state.shown.filter(({ key, line }) => key === keyOf(line))
+          : state.shown,
+    },
+    false,
+  );
+
+/**
+ * With a screen reader on, a ticked row keeps its place and the reader stays on its box, where a
+ * second tap takes the tick back. The rows leave with the last open homework.
+ */
+const holds = ({ seen, homework = [] }: State) =>
+  seen.visible && seen.reader && homework.some(({ doneOn }) => doneOn === undefined);
 
 /** The line of `key` has finished arriving or leaving. */
-export const settled = (state: State, key: string, visible = true): State => {
+export const settled = (state: State, key: string): State => {
   const line = state.shown.find((each) => each.key === key);
 
   if (line === undefined) return state;
@@ -82,22 +114,12 @@ export const settled = (state: State, key: string, visible = true): State => {
         ...state,
         shown: state.shown.map((each) => (each === line ? { ...each, motion: "none" } : each)),
       },
-      visible,
+      false,
     );
   }
 
-  return lay({ ...state, shown: state.shown.filter((each) => each !== line) }, visible, key);
+  return lay({ ...state, shown: state.shown.filter((each) => each !== line) }, false, key);
 };
-
-/**
- * The lines with a screen reader on. A ticked row keeps its place, and the reader stays on its box,
- * where a second tap takes the tick back. The rows leave with the last open homework, or once the
- * student leaves the screen.
- */
-export const held = ({ shown, homework }: State): State["shown"] =>
-  homework?.some(({ doneOn }) => doneOn === undefined) === true
-    ? shown.map((each) => (each.motion === "leaves" ? { ...each, motion: "none" as const } : each))
-    : shown;
 
 /** The student taps the box of `id` on this list. */
 export const tapped = (state: State, id: string): State => ({
@@ -107,14 +129,14 @@ export const tapped = (state: State, id: string): State => ({
 
 /**
  * Lays the lines out again. A row whose homework changed sides since it was shown leaves from its old
- * place, and its new one waits until it has left. `left` is the line that just did. A new line only
- * `arrives` in a list that the student sees and that was there before.
+ * place, and its new one waits until it has left. `left` is the line that just did.
  */
-const lay = (state: State, arrives: boolean, left?: string): State => {
-  const { homework, today, scope, shown } = state;
+const lay = (state: State, first: boolean, left?: string): State => {
+  const { homework, today, scope, shown, seen } = state;
 
   if (homework === undefined || today === undefined) return state;
   const now = new Map(homework.map((each) => [each.id, each]));
+  const motion = holds(state) ? "none" : "leaves";
 
   const leaving = shown.flatMap((each): ReadonlyArray<Shown & { readonly key: string }> => {
     if (each.line._tag !== "Row") return [];
@@ -124,7 +146,7 @@ const lay = (state: State, arrives: boolean, left?: string): State => {
     // The line keeps its key, so the row on screen draws the tick instead of being made anew.
     return source === undefined || keyOf(Line.Row({ ...each.line, source })) === each.key
       ? []
-      : [{ key: each.key, line: Line.Row({ ...each.line, source }), motion: "leaves" }];
+      : [{ key: each.key, line: Line.Row({ ...each.line, source }), motion }];
   });
 
   const held = new Set(leaving.map(({ line }) => (line._tag === "Row" ? line.source.id : "")));
@@ -157,9 +179,10 @@ const lay = (state: State, arrives: boolean, left?: string): State => {
       line,
       motion:
         known === undefined
-          ? arrives
-            ? ("arrives" as const)
-            : ("none" as const)
+          ? // The sun celebrates only in front of the student.
+            first || (line._tag === "AllDone" && !seen.visible)
+            ? ("none" as const)
+            : ("arrives" as const)
           : known.motion === "leaves"
             ? ("none" as const)
             : known.motion,
@@ -195,7 +218,9 @@ const weave = (
   laid: State["shown"],
   leaving: State["shown"],
 ): State["shown"] => {
-  if (leaving.length === 0) return laid;
+  const [row] = leaving;
+
+  if (row === undefined) return laid;
 
   const stays = new Map([...laid, ...leaving].map((each) => [each.key, each]));
 
@@ -206,7 +231,7 @@ const weave = (
   shown.forEach((each, index) => {
     const line =
       each.line._tag === "Heading" && groups.has(each.line.group)
-        ? (stays.get(each.key) ?? { ...each, motion: "leaves" as const })
+        ? (stays.get(each.key) ?? { ...each, motion: row.motion })
         : leaving.find(({ key }) => key === each.key);
 
     if (line === undefined || woven.some(({ key }) => key === line.key)) return;
