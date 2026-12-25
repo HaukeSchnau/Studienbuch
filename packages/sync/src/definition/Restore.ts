@@ -71,6 +71,16 @@ export const Args = Schema.Struct({
   row: Stored,
 });
 
+const decodeArgs = Schema.decodeUnknownOption(Args);
+
+/** The entry a command brings back whole, or `None` for any other command. */
+export const wholeOf = ({ name, args }: { readonly name: string; readonly args: Schema.Json }) =>
+  Option.liftPredicate(name, isOne).pipe(
+    Option.flatMap(() => decodeArgs(args)),
+    Option.filter(({ part }) => part.length === 0),
+    Option.map((whole) => ({ ...whole, table: name.slice(prefix.length) })),
+  );
+
 const codec = Schema.toCodecJson(Stored);
 
 /** `table`, read and written as stored, so a field this build doesn't declare comes back too. */

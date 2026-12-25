@@ -241,8 +241,9 @@ export interface Interface {
   ) => Effect.Effect<ReadonlyArray<Mutation>, MutateError<CallError<C>>>;
   /**
    * Runs a refused command again from its stored arguments and drops the refusal, in one
-   * transaction. `None` when the refusal is gone already, as after a second tap. When the run
-   * fails, the refusal stays.
+   * transaction. `None` when the refusal is gone already, as after a second tap, or when it was to
+   * bring back an entry that is back: that is among the replaced ones again. When the run fails,
+   * the refusal stays.
    */
   readonly redo: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
@@ -1256,7 +1257,10 @@ export const make = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const command = yield* taken;
 
-        if (Option.isNone(command)) return { mutation: Option.none<Mutation>(), tables: [] };
+        if (Option.isNone(command)) {
+          return { mutation: Option.none<Mutation>(), tables: [key, keys.replaced] };
+        }
+
         const { name, version, args } = command.value;
         const { Mutate, Seal } = definition.byName.mutators;
         const mutator = Mutate.get(name) ?? Seal.get(name);
@@ -1285,7 +1289,19 @@ export const make = Effect.fnUntraced(function* (
     );
 
   const redo: Interface["redo"] = ({ clientId, mutationId }) =>
-    again(keys.refusals, Outbox.take(clientId, mutationId));
+    again(
+      keys.refusals,
+      Effect.gen(function* () {
+        const taken = yield* Outbox.take(clientId, mutationId);
+        const whole = Option.flatMap(taken, Restore.wholeOf);
+
+        if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) return taken;
+        // The entry is back. Run as new, the restore would count the texts it leaves out as seen.
+        yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
+
+        return Option.none();
+      }),
+    );
 
   const restore: Interface["restore"] = (replaced) =>
     again(

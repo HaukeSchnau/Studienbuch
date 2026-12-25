@@ -3008,6 +3008,22 @@ const pulledBack = (
     })(request);
   });
 
+/** A note as another device of the student seals it. */
+const sealedNote = Effect.fnUntraced(function* (id: string, json: string) {
+  const key = yield* Keyring.spaceKey("nb-lena", 0);
+
+  if (Option.isNone(key)) return yield* Effect.die("No space key");
+
+  return yield* SealedRow.seal(
+    { space: "nb-lena", id, table: "Note", json },
+    Devices.actor,
+    0,
+    key.value,
+  );
+});
+
+const encodeTooLarge = Schema.encodeEffect(Refusal.TooLarge);
+
 /**
  * Another device stores `theirs` as the row `id` at `version`, after the server took this device's
  * commands up to `applied`. A round runs the waiting ones again on it, and the server takes them.
@@ -3016,13 +3032,7 @@ const rerunOn = Effect.fnUntraced(function* (
   theirs: string,
   { id = "n1", version = 2, applied = 1 } = {},
 ) {
-  const key = yield* Keyring.spaceKey("nb-lena", 0);
-
-  if (Option.isNone(key)) return yield* Effect.die("No space key");
-
-  const row = { space: "nb-lena", id, table: "Note", json: theirs };
-  const sealed = yield* SealedRow.seal(row, Devices.actor, 0, key.value);
-  const ops = [yield* rowOp(id, sealed, version)];
+  const ops = [yield* rowOp(id, yield* sealedNote(id, theirs), version)];
 
   const server = Scripted.scripted({
     push: [staleFirst, Scripted.applyAll],
@@ -3222,6 +3232,49 @@ describe("a value a rerun takes away unseen", () => {
           (yield* keptNow).map(({ part }) => part),
           driver,
         ).toEqual([["signed"], ["title"]]);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // Run as new, the restore would count the texts it leaves out as seen, and they'd be on no card.
+  it.effect("a refused restore of an entry that is back becomes a card again", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* meets(remove("n1"), '{"signed":"dort","title":"Dort"}');
+        const kept = yield* once(yield* keptNow);
+        yield* sync.restore(kept);
+        const sealed = yield* sealedNote("n1", '{"title":"Wieder da"}');
+        const reason = yield* encodeTooLarge(Refusal.TooLarge.make({ space: "nb-lena", id: "n1" }));
+
+        const server = Scripted.scripted({
+          push: [
+            () =>
+              Effect.succeed({
+                lastMutationId: 3,
+                outcomes: [Protocol.Rejected.make({ mutationId: 3, reason })],
+              }),
+          ],
+          pull: [
+            Scripted.page({
+              spaces: notebook(4, 0),
+              patches: [
+                { space: "nb-lena", reset: false, to: 4, ops: [yield* rowOp("n1", sealed, 4)] },
+              ],
+              lastMutationId: 3,
+              refusals: [{ mutationId: 3, reason }],
+            }),
+          ],
+        });
+
+        yield* replicate(server.remote);
+
+        expect(yield* sync.redo(yield* once(yield* Outbox.rejected)), driver).toEqual(
+          Option.none(),
+        );
+        expect(yield* rowNow, driver).toEqual([{ data: '{"title":"Wieder da"}' }]);
+        expect(yield* once(yield* keptNow), driver).toMatchObject({ part: [], row: kept.row });
+        expect([yield* Outbox.rejected, yield* Outbox.pending], driver).toEqual([[], []]);
       }).pipe(Effect.provide(device(driver, "a"))),
     ),
   );
