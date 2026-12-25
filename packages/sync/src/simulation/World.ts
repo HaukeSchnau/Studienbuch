@@ -749,6 +749,29 @@ export const make = Effect.gen(function* () {
   // When the server first started on its last restored backup, as `prepare` records it.
   let restoredAt = Option.none<number>();
 
+  // The account's lock, as the server's `AccountLock.hold` takes it: shared for a push, exclusive
+  // for a renewal. So a renewal sees every key epoch a push under way opens.
+  const hold = Effect.fnUntraced(function* (account: string, mode: "share" | "update") {
+    const sql = yield* SqlClient.SqlClient;
+
+    yield* mode === "update"
+      ? sql`select pg_advisory_xact_lock(hashtextextended(${account}, 0))`
+      : sql`select pg_advisory_xact_lock_shared(hashtextextended(${account}, 0))`;
+  });
+
+  const database = yield* SqlClient.SqlClient;
+
+  const accounts = Layer.succeed(
+    Ports.Accounts,
+    Ports.Accounts.of({
+      hold: (account) =>
+        hold(account, "share").pipe(
+          Effect.as(true),
+          Effect.provideService(SqlClient.SqlClient, database),
+        ),
+    }),
+  );
+
   const accountKeys = Layer.succeed(
     Ports.AccountKeys,
     Ports.AccountKeys.of({
@@ -766,7 +789,7 @@ export const make = Effect.gen(function* () {
           Layer.succeed(Ports.SessionResolver)(sessions.resolver),
           Fixture.crypto,
           accountKeys,
-          Fixture.accounts,
+          accounts,
           NobleCrypto.layer("server"),
           Layer.succeed(Listener.Service)(lossy),
           Layer.succeed(SqlClient.SqlClient)(yield* SqlClient.SqlClient),
@@ -934,7 +957,6 @@ export const make = Effect.gen(function* () {
   );
 
   const scope = yield* Effect.scope;
-  const database = yield* SqlClient.SqlClient;
   // PGlite delivers a commit's pokes with the commit.
   const concurrent = database.driver !== "pglite";
 
@@ -1063,10 +1085,16 @@ export const make = Effect.gen(function* () {
         Effect.flatMap(SqlClient.SqlClient, (sql) =>
           sql.withTransaction(
             Effect.gen(function* () {
+              yield* hold(account, "update");
               const { epochs } = yield* Rekey.lock(account);
 
               if (!(yield* listsBasis(account, renewal.basis))) return false;
               yield* Rekey.open(account, epochs, renewal.boxes, next.record);
+              // Before the lock goes, as the server's own transaction writes them.
+              chains.set(account, [...(chains.get(account) ?? []), next.record]);
+
+              if (yield* belowKept(account)) due.add(account);
+              else due.delete(account);
 
               return true;
             }),
@@ -1076,12 +1104,8 @@ export const make = Effect.gen(function* () {
       ).pipe(Effect.catchTags({ "Rekey.Stale": () => Effect.succeed(false) }), Effect.orDie);
 
       if (!took) return "stale" satisfies Renewed;
-      chains.set(account, [...(chains.get(account) ?? []), next.record]);
       keys.set(account, next.keys);
       made.set(madeId(next.record), next.keys);
-
-      if (yield* belowKept(account)) due.add(account);
-      else due.delete(account);
 
       return yield* keep(account, { record: next.record, ...renewal });
     }),
@@ -1112,12 +1136,13 @@ export const make = Effect.gen(function* () {
 
         const { operation, recordKeys } = judged;
         const { record } = operation;
-        const chain = chains.get(account) ?? [];
 
-        const left = yield* Effect.provide(
+        yield* Effect.provide(
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
             sql.withTransaction(
               Effect.gen(function* () {
+                yield* hold(account, "update");
+
                 const { epochs, unopened } = yield* Rekey.lock(
                   account,
                   operation.boxes.map((box) => box.space),
@@ -1145,20 +1170,20 @@ export const make = Effect.gen(function* () {
                 }
 
                 if (boxes.length > 0) yield* Rekey.open(account, opening, boxes, record);
+                chains.set(account, [...(chains.get(account) ?? []), record]);
 
-                return [...epochs.keys()].filter((space) => !opening.has(space)).length;
+                const left = [...epochs.keys()].some((space) => !opening.has(space));
+
+                if (left || (yield* belowKept(account))) due.add(account);
+                else due.delete(account);
               }),
             ),
           ),
           server,
         ).pipe(Effect.orDie);
 
-        chains.set(account, [...chain, record]);
         keys.set(account, recordKeys);
         yield* keep(account, operation);
-
-        if (left > 0 || (yield* belowKept(account))) due.add(account);
-        else due.delete(account);
 
         answers.push(due.has(account) ? "taken, a renewal is due" : "taken");
       }
