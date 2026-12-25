@@ -137,7 +137,12 @@ function Step({
 
   if (state.confirming) {
     return (
-      <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
+      <HeroScreen
+        title="Gerät entfernen"
+        subtitle="Kurz bestätigen"
+        back="/notizbuch-schluessel"
+        field
+      >
         <ConfirmSignIn
           accountId={accountId}
           purpose="removes"
@@ -197,7 +202,12 @@ function Step({
 
   if (!list.fresh) {
     return (
-      <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
+      <HeroScreen
+        title="Gerät entfernen"
+        subtitle="Kurz bestätigen"
+        back="/notizbuch-schluessel"
+        field
+      >
         <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );

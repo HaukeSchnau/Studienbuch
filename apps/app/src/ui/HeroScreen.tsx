@@ -84,6 +84,8 @@ export interface HeroScreenProps {
    * to do at its right. Its route hides iOS's header.
    */
   readonly bar?: Pick<PageBarProps, "action">;
+  /** A text field stands in the page itself, not in a sheet over it. An iPad keeps it above the keyboard. */
+  readonly field?: boolean;
   readonly children?: ReactNode;
 }
 
@@ -109,6 +111,7 @@ export function HeroScreen({
   footer,
   back,
   bar,
+  field = false,
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
@@ -147,11 +150,10 @@ export function HeroScreen({
           { backgroundColor: color.canvas },
         ]}
         contentInsetAdjustmentBehavior="automatic"
-        // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
-        automaticallyAdjustKeyboardInsets
-        // A keyboard also moves the page behind its sheet, whose title would stay under the dots of an
-        // iPad's window: React Native stops this scroll at 0, which is above the safe area.
-        scrollToOverflowEnabled={isIPad}
+        // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
+        // keyboard of a sheet would move the page behind it too, and React Native then leaves that
+        // page's title under the dots of an iPad's window.
+        automaticallyAdjustKeyboardInsets={field || !isIPad}
         keyboardShouldPersistTaps="handled"
         onScroll={wave ? cover.onScroll : undefined}
         scrollEventThrottle={16}

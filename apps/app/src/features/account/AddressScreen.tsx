@@ -163,7 +163,7 @@ const why = {
 
 function Step({ title, children }: { readonly title: string; readonly children?: ReactNode }) {
   return (
-    <HeroScreen title={title} back="/profil">
+    <HeroScreen title={title} back="/profil" field>
       {children}
     </HeroScreen>
   );

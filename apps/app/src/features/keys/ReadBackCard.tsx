@@ -51,6 +51,7 @@ export function ReadBackCard({
         title="Einmal abtippen"
         subtitle="Tipp den Code von deiner neuen Karte ab."
         back="/profil"
+        field
       >
         <Card padded>
           <Text variant="subhead" style={{ color: color.inkSoft }}>
