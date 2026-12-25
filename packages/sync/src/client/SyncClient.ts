@@ -233,6 +233,8 @@ export interface Interface {
    * and its keys don't count until then.
    */
   readonly arrived: Effect.Effect<boolean, SqlError.SqlError>;
+  /** Whether a row arrived that the device can't open, for lack of the space's current key. */
+  readonly unopened: Effect.Effect<boolean, SqlError.SqlError>;
   /**
    * After the server took a renewal to `keys`, keeps the epoch keys of its `boxes`, so nothing new
    * seals under an older epoch before the boxes come back in a pull (`Keyring.opened`).
@@ -1078,9 +1080,10 @@ export const make = Effect.fnUntraced(function* (
     renewTo,
     renewal,
     arrived: Effect.map(
-      sql`select 1 from sync_space where version is null limit 1`,
-      (waiting) => waiting.length === 0,
+      Effect.provideService(Rebase.awaitingSnapshot, SqlClient.SqlClient, sql),
+      (waiting) => waiting.size === 0,
     ),
+    unopened: Effect.provideService(Keyring.unopened, SqlClient.SqlClient, sql),
     opened: (boxes, keys, record) =>
       commit(
         Keyring.opened(boxes, { keys, record }).pipe(

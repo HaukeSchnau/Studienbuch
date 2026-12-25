@@ -1,6 +1,7 @@
+import { Press } from "@stu/ui/Press";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -59,7 +60,7 @@ export function StatusRow({
   }[status];
 
   return (
-    <Pressable
+    <Press
       onPress={onPress}
       disabled={onPress === undefined}
       accessibilityRole={onPress === undefined ? undefined : "button"}
@@ -96,7 +97,7 @@ export function StatusRow({
       ) : (
         <Icon name={icon} color={color.accent} size={24} />
       )}
-    </Pressable>
+    </Press>
   );
 }
 

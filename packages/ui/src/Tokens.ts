@@ -28,6 +28,9 @@ const light = {
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
   warningTint: "#FEEDDA",
+  // The straight amber pill and pencil of an exam, the same in both schemes.
+  exam: "#F7A928",
+  onExam: "#203755",
   // The yellow note stuck on a changed lesson (D76), its ink and its folded corner.
   note: "#FFE27A",
   noteInk: "#203755",
@@ -35,8 +38,14 @@ const light = {
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
+  // The wave's line where the day is still ahead; what is over is `heroEdge`.
+  waveAhead: "#A9CBFA",
+  // Snow under the wave in the winter holidays, with the light scheme's ink on it in both.
+  snowGround: "#F7FBFF",
   // The hand-drawn underline under a greeting on the hero.
   heroUnderline: "#CFE3FF",
+  // Under the choices of a switch, such as the week's day buttons.
+  track: "#DDE9DB",
   // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
   panel: "#3674C7",
   panelCard: "#203755",
@@ -94,12 +103,17 @@ const dark = {
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
   warningTint: "#33240C",
+  exam: "#F7A928",
+  onExam: "#203755",
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
+  waveAhead: "#3F6187",
+  snowGround: "#C9D8E8",
   heroUnderline: "#A9CBFA",
+  track: "#1C2C23",
   panel: "#1B3A63",
   panelCard: "#0E1B2D",
   panelTitle: "#65C55B",
@@ -132,24 +146,18 @@ export const highContrast = {
   dark: { accent: "#8BDE80", inkSoft: "#CBD3DD", action: "#A4C8FA" },
 } as const satisfies Record<Scheme, Partial<Palette>>;
 
-// Native chrome on Android (tab bar, FAB): a static scheme, never Material You (D48). Hand-picked
+// Android's tab bar: a static scheme, never Material You (D48). Hand-picked
 // approximations of an M3 static scheme from `accent`.
 export const androidChrome = {
   light: {
     container: "#EDF2EA",
     indicator: "#D5E8CD",
     onIndicator: "#102010",
-    ripple: "rgba(9, 125, 0, 0.16)",
-    fab: "#BDF0AE",
-    onFab: "#062B00",
   },
   dark: {
     container: "#18201A",
     indicator: "#3B4B37",
     onIndicator: "#D5E8CD",
-    ripple: "rgba(101, 197, 91, 0.2)",
-    fab: "#1F5316",
-    onFab: "#BDF0AE",
   },
 } as const;
 
@@ -284,6 +292,8 @@ export const type = {
   // A screen's title on the canvas, and the shown week's dates in its place.
   screen: { size: 32, line: 40, weight: "900", ios: "largeTitle" },
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
+  // "Moin, Lena!" over the day.
+  greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
@@ -314,6 +324,8 @@ export const layout = {
   gutter: space.lg,
   // The new look's left and right margin, for a screen's title and everything under it.
   margin: space.lg + space.xs,
+  // The same on a tablet and a wide page, where the Übersicht has room (new look, round three).
+  wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
@@ -359,21 +371,7 @@ export const elevation = {
   } satisfies Record<ElevationName, string>,
 } as const;
 
-// Reanimated 4 `withSpring({ duration, dampingRatio })`; the web uses the same durations in CSS.
+// How far a press gives way and how fast (Press.tsx). What moves on a spring is in Springs.ts.
 export const motion = {
-  press: { scale: 0.97, duration: 90 },
-  spring: {
-    standard: { duration: 350, dampingRatio: 0.9 },
-    lively: { duration: 500, dampingRatio: 0.6 },
-  },
-  fade: { duration: 160 },
-  stagger: 30,
-} as const;
-
-// The haptic each moment uses. The web has none.
-export const haptic = {
-  homeworkDone: "impactLight",
-  signatureSaved: "notificationSuccess",
-  commandRefused: "notificationWarning",
-  pickerStep: "selection",
+  press: { scale: { button: 0.96, cell: 0.94 }, duration: 90 },
 } as const;

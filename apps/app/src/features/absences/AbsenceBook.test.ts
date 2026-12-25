@@ -48,12 +48,13 @@ describe("AbsenceBook.terms", () => {
         term("2026-1", "2026-08-01", "2027-01-31"),
       ],
       enrollments: [
-        { termId: "2026-1", courseIds: ["ma-1"] },
-        { termId: "2026-2", courseIds: ["ma-1"] },
+        { termId: "2026-1", courseIds: ["ma-1"], gradeLevel: 12 },
+        { termId: "2026-2", courseIds: ["ma-1"], gradeLevel: 12 },
       ],
       courses: new Map(),
       ofAge: false,
       codes: new Map(),
+      school: {},
       absences: [
         {
           ...absence("a", "2026-1", "2026-09-07", "2026-09-07", ["2026-09-07", "2026-09-07"]),
@@ -94,12 +95,13 @@ describe("AbsenceBook.terms", () => {
         term("2025-2", "2026-02-01", "2026-07-31"),
       ],
       enrollments: [
-        { termId: "2025-1", courseIds: [] },
-        { termId: "2025-2", courseIds: [] },
+        { termId: "2025-1", courseIds: [], gradeLevel: 12 },
+        { termId: "2025-2", courseIds: [], gradeLevel: 12 },
       ],
       courses: new Map(),
       ofAge: false,
       codes: new Map(),
+      school: {},
       absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
     });
 
@@ -122,6 +124,8 @@ it("names the teachers by course after the parent, with the code of two that sha
     },
     {
       ofAge: false,
+      school: { courseTeachersSignFrom: 11 },
+      enrollments: [{ termId: "2026-1", courseIds: ["de-1", "de-2", "sp"], gradeLevel: 11 }],
       courses: new Map([
         ["de-1", "Deutsch"],
         ["de-2", "Deutsch"],
@@ -141,4 +145,28 @@ it("names the teachers by course after the parent, with the code of two that sha
     { course: "Deutsch (DE-2)" },
     { course: "Sport" },
   ]);
+});
+
+it("asks the class teacher by the Jahrgang of the absence's own Halbjahr", () => {
+  const source = (gradeLevel: number) => ({
+    ofAge: false,
+    school: { courseTeachersSignFrom: 11 },
+    enrollments: [
+      { termId: "2025-2", courseIds: ["ma-1"], gradeLevel },
+      { termId: "2026-1", courseIds: ["ma-1"], gradeLevel: 11 },
+    ],
+    courses: new Map([["ma-1", "Mathematik"]]),
+    codes: new Map(),
+  });
+
+  const whose = (termId: string, gradeLevel: number) =>
+    AbsenceBook.line(
+      absence("a", termId, "2026-03-02", "2026-03-02", ["2026-03-02"]),
+      source(gradeLevel),
+    ).signers.map((signer) => signer.whose);
+
+  expect(whose("2025-2", 10)).toEqual(["parent", "classTeacher"]);
+  expect(whose("2026-1", 10)).toEqual(["parent", { course: "Mathematik" }]);
+  // A Halbjahr whose Kurswahl the device doesn't hold.
+  expect(whose("2024-1", 10)).toEqual(["parent", { course: "Mathematik" }]);
 });

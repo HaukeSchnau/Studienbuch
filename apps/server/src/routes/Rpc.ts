@@ -8,6 +8,7 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { Deletion } from "../account/Deletion.ts";
 import { SignedInDevices } from "../account/SignedInDevices.ts";
 import { WaysIn } from "../account/WaysIn.ts";
+import { CrashReports } from "../crashes/CrashReports.ts";
 import { PersonaSignIn } from "../demo/PersonaSignIn.ts";
 import { Shortcuts } from "../dev/Shortcuts.ts";
 import { Worktree } from "../dev/Worktree.ts";
@@ -47,6 +48,7 @@ export const layer = RpcServer.layerHttp({
     SignedInDevices.handlers,
     WaysIn.handlers,
     Redemption.handlers,
+    CrashReports.handlers,
     Busy.layer,
     Api.serialization,
   ]),

@@ -108,7 +108,11 @@ function Notice({
     AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
   );
 
-  const waits = Option.contains(AsyncResult.value(useAtomValue(KeysState.waits(accountId))), true);
+  const entryWaits = Option.contains(
+    AsyncResult.value(useAtomValue(KeysState.entryWaits(accountId))),
+    true,
+  );
+
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -162,7 +166,7 @@ function Notice({
                     />
                   ),
                 }
-              : stands === "keys-missing" && waits
+              : entryWaits
                 ? {
                     text: onTheOtherDevice(restoredTo),
                     action: <Link label="Hilfe holen" {...Links.press(support)} />,

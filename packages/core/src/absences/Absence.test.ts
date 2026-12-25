@@ -203,11 +203,14 @@ const teacherOf = (courseId: Course.Id) => Absence.Teacher.make({ courseId });
 
 const decodeRow = Schema.decodeUnknownEffect(Absence.Row.codec);
 
+const byCourse: Absence.Rule = { ofAge: false, byClassTeacher: false };
+
+const nameOf = (signer: Absence.Signer) =>
+  signer._tag === "Teacher" ? signer.courseId : signer._tag === "Parent" ? "parent" : "class";
+
 /** `"parent Signed"`, or `"demo-ma-e Missing"` for a course's teacher. */
-const status = (row: Parameters<typeof Absence.signers>[0], ofAge = false) =>
-  Absence.signers(row, ofAge).map(
-    (each) => `${each.signer._tag === "Parent" ? "parent" : each.signer.courseId} ${each.status}`,
-  );
+const status = (row: Parameters<typeof Absence.signers>[0], rule = byCourse) =>
+  Absence.signers(row, rule).map((each) => `${nameOf(each.signer)} ${each.status}`);
 
 /** Mathematik and Deutsch missed on one day. */
 const twoCourses = {
@@ -215,11 +218,14 @@ const twoCourses = {
   courses: [missedIn(mathE, "2026-11-16"), missedIn(german, "2026-11-16")],
 } as const;
 
+/** Who `absence.sign` takes; the class teacher's commands name no signer. */
+type Signer = (typeof Absence.sign.args.Type)["signer"];
+
 describe("absence.sign and absence.unsign", () => {
-  const sign = (db: MemoryTx.Database, signer: Absence.Signer, drawn: Signature.Drawn) =>
+  const sign = (db: MemoryTx.Database, signer: Signer, drawn: Signature.Drawn) =>
     Fixture.run(db, Absence.sign, { notebook, id, signer, signature: drawn });
 
-  const unsign = (db: MemoryTx.Database, signer: Absence.Signer, drawn: Signature.Drawn) =>
+  const unsign = (db: MemoryTx.Database, signer: Signer, drawn: Signature.Drawn) =>
     Fixture.run(db, Absence.unsign, { notebook, id, signer, signature: drawn.id });
 
   const noted = Effect.gen(function* () {
@@ -315,6 +321,35 @@ describe("absence.sign and absence.unsign", () => {
       }),
   );
 
+  it.effect("the class teacher's goes the same way, beside the courses' teachers'", () =>
+    Effect.gen(function* () {
+      const db = yield* noted;
+
+      const classSign = (drawn: Signature.Drawn) =>
+        Fixture.run(db, Absence.classTeacherSign, { notebook, id, signature: drawn });
+
+      yield* sign(db, parent, signature(1));
+      yield* sign(db, teacherOf(mathE), signature(2, 1));
+      const before = stored(db);
+
+      yield* classSign(signature(6, 1));
+      yield* classSign(signature(7, 1));
+      const signed = stored(db);
+
+      yield* Fixture.run(db, Absence.classTeacherUnsign, {
+        notebook,
+        id,
+        signature: signature(6).id,
+      });
+
+      expect(signed).toMatchObject({
+        classTeacherSignature: { id: signature(6).id, follows: signature(1).id },
+        teacherSignatures: { [mathE]: { id: signature(2).id } },
+      });
+      expect(stored(db)).toEqual(before);
+    }),
+  );
+
   // One device replaces the parent's signature while another adds a teacher's under the old one.
   it.effect.each([{ first: "parent" }, { first: "teacher" }])(
     "ends alike when the $first's signature arrives first, and the teacher can sign again",
@@ -394,20 +429,98 @@ describe("Absence.signers", () => {
       ofAge: ["parent Signed", `${mathE} Missing`, `${german} Missing`],
     },
   ])("says who is missing, and who is next, once $rule", ({ row, minor, due, ofAge }) => {
-    const all = Absence.signers(row, false);
+    const adult = { ...byCourse, ofAge: true };
+    const all = Absence.signers(row, byCourse);
 
-    const next = all.flatMap((each) =>
-      Absence.due(each, all)
-        ? [each.signer._tag === "Parent" ? "parent" : each.signer.courseId]
-        : [],
-    );
+    const next = all.flatMap((each) => (Absence.due(each, all) ? [nameOf(each.signer)] : []));
 
     expect(status(row)).toEqual(minor);
     expect(next).toEqual(due);
-    expect(status(row, true)).toEqual(ofAge);
-    expect(Absence.excused(row, false)).toBe(minor.every((one) => one.endsWith("Signed")));
-    expect(Absence.excused(row, true)).toBe(ofAge.every((one) => one.endsWith("Signed")));
+    expect(status(row, adult)).toEqual(ofAge);
+    expect(Absence.excused(row, byCourse)).toBe(minor.every((one) => one.endsWith("Signed")));
+    expect(Absence.excused(row, adult)).toBe(ofAge.every((one) => one.endsWith("Signed")));
   });
+
+  const byClass: Absence.Rule = { ofAge: false, byClassTeacher: true };
+  const classTeacherSignature = signature(6, 1);
+
+  // What was signed under the other rule keeps counting, as when a student corrects the Jahrgang.
+  it.each([
+    {
+      once: "nobody has signed",
+      row: { courses },
+      byClass: ["parent Missing", "class Missing"],
+      byCourse: ["parent Missing", `${mathE} Missing`, `${german} Missing`],
+      excused: [false, false],
+    },
+    {
+      once: "the class teacher has signed",
+      row: { courses, parentSignature, classTeacherSignature },
+      byClass: ["parent Signed", "class Signed"],
+      byCourse: ["parent Signed", "class Signed"],
+      excused: [true, true],
+    },
+    {
+      once: "each course's teacher has signed",
+      row: { courses, parentSignature, teacherSignatures: both },
+      byClass: ["parent Signed", `${mathE} Signed`, `${german} Signed`],
+      byCourse: ["parent Signed", `${mathE} Signed`, `${german} Signed`],
+      excused: [true, true],
+    },
+    {
+      once: "one course's teacher has signed",
+      row: { courses, parentSignature, teacherSignatures: { [mathE]: signature(2, 1) } },
+      byClass: ["parent Signed", "class Missing", `${mathE} Signed`],
+      byCourse: ["parent Signed", `${mathE} Signed`, `${german} Missing`],
+      excused: [false, false],
+    },
+    {
+      once: "the parent's signature was replaced after everyone's",
+      row: {
+        courses,
+        parentSignature: signature(3),
+        classTeacherSignature,
+        teacherSignatures: { [mathE]: signature(2, 1) },
+      },
+      byClass: ["parent Signed", "class Again", `${mathE} Void`],
+      byCourse: ["parent Signed", "class Void", `${mathE} Again`, `${german} Missing`],
+      excused: [false, false],
+    },
+    {
+      once: "the class teacher signed again under the new one",
+      row: {
+        courses,
+        parentSignature: signature(3),
+        classTeacherSignature: signature(7, 3),
+        teacherSignatures: { [mathE]: signature(2, 1) },
+      },
+      byClass: ["parent Signed", "class Signed", `${mathE} Void`],
+      byCourse: ["parent Signed", "class Signed", `${mathE} Void`],
+      excused: [true, true],
+    },
+  ])("asks the class teacher or each course's, once $once", ({ row, excused, ...expected }) => {
+    expect(status(row, byClass)).toEqual(expected.byClass);
+    expect(status(row)).toEqual(expected.byCourse);
+    expect([byClass, byCourse].map((rule) => Absence.excused(row, rule))).toEqual(excused);
+  });
+
+  it.each([
+    { from: 11, gradeLevel: 10, byClassTeacher: true },
+    { from: 11, gradeLevel: 11, byClassTeacher: false },
+    { from: 11, gradeLevel: undefined, byClassTeacher: false },
+    { from: undefined, gradeLevel: 5, byClassTeacher: false },
+  ])(
+    "has the class teacher sign in Jahrgang $gradeLevel with a limit of $from: $byClassTeacher",
+    ({ from, gradeLevel, byClassTeacher }) => {
+      expect(
+        Absence.ruleFor(
+          from === undefined ? {} : { courseTeachersSignFrom: from },
+          gradeLevel,
+          false,
+        ),
+      ).toEqual({ ofAge: false, byClassTeacher });
+    },
+  );
 });
 
 // A sealed row pads to a power of two, table name and length included, and may hold 32 KiB.
@@ -441,6 +554,7 @@ it.effect.each([
       courses,
       parentSignature: full,
       teacherSignatures: Object.fromEntries(ids.map((courseId) => [courseId, full])),
+      classTeacherSignature: full,
     });
 
     expect(room).toBeGreaterThanOrEqual(720);

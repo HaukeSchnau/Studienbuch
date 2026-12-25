@@ -32,6 +32,8 @@ const nunitoFaces = [
   nunito(500, "Medium"),
   nunito(600, "SemiBold"),
   nunito(700, "Bold"),
+  nunito(800, "ExtraBold"),
+  nunito(900, "Black"),
 ];
 
 const app = ({ config }: ConfigContext): ExpoConfig =>

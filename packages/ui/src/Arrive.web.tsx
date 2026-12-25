@@ -4,7 +4,7 @@ import type { ArriveProps } from "./Arrive.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 declare module "react-native" {
-  // React Native for the web's CSS animation and transition props, which the `.web.tsx` motion
+  // React Native for the web's CSS animation props, which the `.web.tsx` motion
   // pieces use. Keyframes take CSS values, transforms as strings.
   interface ViewStyle {
     readonly animationKeyframes?: ReadonlyArray<
@@ -16,9 +16,6 @@ declare module "react-native" {
     readonly animationFillMode?: "none" | "forwards" | "backwards" | "both";
     readonly animationIterationCount?: number | "infinite";
     readonly animationDirection?: "normal" | "reverse" | "alternate" | "alternate-reverse";
-    readonly transitionProperty?: string;
-    readonly transitionDuration?: string;
-    readonly transitionTimingFunction?: string;
   }
 }
 
@@ -62,6 +59,16 @@ const entrances = StyleSheet.create({
     animationKeyframes: [
       {
         from: { opacity: 0, transform: "translateY(56px)" },
+        to: { opacity: 1, transform: "translateY(0)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
+  line: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(16px)" },
         to: { opacity: 1, transform: "translateY(0)" },
       },
     ],

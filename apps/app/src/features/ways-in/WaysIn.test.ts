@@ -186,8 +186,27 @@ describe("WaysIn", () => {
           having(["thief", "new"]),
           { ...rows, passkeys: [] },
         ].map((now) => before && WaysIn.linkSince(before, now)),
+        // Right after a removal that took the link, the list on screen is from before it, or none.
+        toLink: [
+          Option.none(),
+          ...[["thief"], [], ["new"]].map((now) => Option.some(having(now))),
+        ].map((now) =>
+          [true, false].map(
+            (dropped) =>
+              WaysIn.toLinkAgain(before === undefined ? [] : [before], now, dropped).length,
+          ),
+        ),
       },
-      { neverLinked: [], since: ["kept", "lost", "again", "kept", "gone"] },
+      {
+        neverLinked: [],
+        since: ["kept", "lost", "again", "kept", "gone"],
+        toLink: [
+          [1, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      },
     );
   });
 

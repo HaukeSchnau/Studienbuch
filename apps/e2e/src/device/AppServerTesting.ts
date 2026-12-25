@@ -298,12 +298,10 @@ export const device = Effect.fnUntraced(function* (
   /** "Kurz bestätigen" as `Account.keep` does it: a new session, then the old one signs out. */
   const confirm = Effect.fnUntraced(function* (next: string) {
     const token = yield* tokenOf(next);
-    yield* SubscriptionRef.set(tokens, token);
+    const old = yield* SubscriptionRef.getAndSet(tokens, token);
     yield* run(
       Effect.flatMap(AuthApi.Service, (api) =>
-        Effect.flatMap(tokenOf(sessionId), (old) =>
-          api.signOut(Redacted.make(old), Redacted.make(token)),
-        ),
+        api.signOut(Redacted.make(old), Redacted.make(token)),
       ),
     );
   });

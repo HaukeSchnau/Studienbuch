@@ -1,10 +1,11 @@
+import { Press } from "@stu/ui/Press";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
 import type { ReactElement, ReactNode } from "react";
-import { FlatList, Platform, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHeroCover } from "./HeroScreen.tsx";
@@ -125,14 +126,14 @@ function Glyph({
   readonly onPress: () => void;
 }) {
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => [styles.glyph, pressed ? styles.pressed : null]}
     >
       <Icon name={icon} color={onPanel} size={28} />
-    </Pressable>
+    </Press>
   );
 }
 

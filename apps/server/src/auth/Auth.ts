@@ -1282,9 +1282,9 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
             : run(
                 keys
                   .sessionReplaced(old.userId, { from: old.id, to: next.id })
-                  // The sign-out goes on: the links then go with the next removal, as before.
+                  // The sign-out fails with it, so the old session lives on and keeps its links.
                   .pipe(
-                    Effect.catchCause((cause) =>
+                    Effect.tapCause((cause) =>
                       Effect.logWarning("A replaced session's links didn't move", cause),
                     ),
                   ),

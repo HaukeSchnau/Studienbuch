@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
@@ -8,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { lazy, Suspense } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
@@ -47,7 +48,7 @@ export function LicensesScreen() {
       {Licenses.groups.map((group) => (
         <SettingsGroup key={group.title} title={group.title}>
           {group.packages.map((each, index) => (
-            <Pressable
+            <Press
               key={each.key}
               accessibilityRole="button"
               onPress={() => router.push({ pathname: "/lizenz", params: { paket: each.key } })}
@@ -66,7 +67,7 @@ export function LicensesScreen() {
                 </Text>
               </View>
               <Icon name="chevron" color={color.inkSoft} size={22} />
-            </Pressable>
+            </Press>
           ))}
         </SettingsGroup>
       ))}
@@ -106,11 +107,11 @@ function License({ each }: { readonly each: Licenses.Package }) {
             {Option.match(each.source, {
               onNone: () => null,
               onSome: (source) => (
-                <Pressable accessibilityRole="link" {...Links.press(source)}>
+                <Press accessibilityRole="link" {...Links.press(source)}>
                   <Text variant="body" style={{ color: color.action }}>
                     {source}
                   </Text>
-                </Pressable>
+                </Press>
               ),
             })}
           </View>

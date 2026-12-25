@@ -37,11 +37,15 @@
     "./subject/SubjectSticker": "./src/subject/SubjectSticker.tsx",
     "./timetable/AgendaCard": "./src/timetable/AgendaCard.tsx",
     "./timetable/AgendaItem": "./src/timetable/AgendaItem.ts",
+    "./timetable/DayLine": "./src/timetable/DayLine.ts",
+    "./timetable/DayList": "./src/timetable/DayList.tsx",
     "./timetable/DaySwitch": "./src/timetable/DaySwitch.tsx",
+    "./timetable/DayWave": "./src/timetable/DayWave.tsx",
+    "./timetable/HolidaySky": "./src/timetable/HolidaySky.tsx",
     "./timetable/LessonSheet": "./src/timetable/LessonSheet.tsx",
+    "./timetable/Shower": "./src/timetable/Shower.ts",
     "./timetable/WeekGrid": "./src/timetable/WeekGrid.tsx",
-    "./timetable/WeekItem": "./src/timetable/WeekItem.ts",
-    "./timetable/WideWeekGrid": "./src/timetable/WideWeekGrid.tsx"
+    "./timetable/WeekItem": "./src/timetable/WeekItem.ts"
   },
   "dependencies": {
     "@stu/core": "workspace:*",

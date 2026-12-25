@@ -11,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -29,12 +30,22 @@ const runtime = Atom.family((accountId: string) => Atom.runtime(AccountEngine.ap
 
 const everyMinute = Cron.make({ minutes: [], hours: [], days: [], months: [], weekdays: [] });
 
-/** The device's clock in epoch milliseconds, read at once and then as each minute begins. */
-const clock = Logging.runtime.atom(
-  Stream.concat(Stream.make(undefined), Schedule.cron(everyMinute).pipe(Stream.fromSchedule)).pipe(
+/**
+ * The device's clock in epoch milliseconds: at once, then as each minute begins. At each of `returns`,
+ * when the app comes back to the front, it starts over, because a phone that slept stopped the timer,
+ * which would then miss the minutes by as much as was left of it.
+ */
+export const readings = <E, R>(returns: Stream.Stream<unknown, E, R>) =>
+  returns.pipe(
+    Stream.map(() => undefined),
+    Stream.prepend([undefined]),
+    Stream.switchMap(() =>
+      Stream.concat(Stream.make(undefined), Schedule.cron(everyMinute).pipe(Stream.fromSchedule)),
+    ),
     Stream.mapEffect(() => Clock.currentTimeMillis),
-  ),
-);
+  );
+
+const clock = Logging.runtime.atom(readings(AppLifecycle.returns));
 
 const school = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), NotebookSchool.query)(),
