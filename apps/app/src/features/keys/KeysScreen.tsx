@@ -245,6 +245,7 @@ function Overview({
       title="Geräte und Schlüssel"
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
+      field
     >
       {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
