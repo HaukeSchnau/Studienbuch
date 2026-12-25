@@ -1,5 +1,5 @@
 /** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
-import { type CivilTime, DateText, GradeRules, Standing } from "@stu/core";
+import { GradeRules, Standing } from "@stu/core";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 
@@ -49,14 +49,14 @@ export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing
 export const spoken = (shown: Stand) => (shown.approx ? `ungefähr ${shown.text}` : shown.text);
 
 /**
- * When grades came after the entered Gesamtnote: "Gesamtnote vom 6.11., danach 1 neue Note" and the
- * estimate beside it (D84).
+ * When grades came after the entered Gesamtnote: "Danach 1 neue Note · ≈ 11,3", the estimate with
+ * them (D84). The number above names the Gesamtnote's day.
  */
-export const newer = (result: Standing.Result, today: CivilTime.PlainDate): Option.Option<string> =>
+export const newer = (result: Standing.Result): Option.Option<string> =>
   result._tag === "Entered" && result.newer > 0
     ? Option.some(
         [
-          `Gesamtnote vom ${DateText.dayMonth(result.grade.date, today)}, danach ${String(result.newer)} ${result.newer === 1 ? "neue Note" : "neue Noten"}`,
+          `Danach ${String(result.newer)} ${result.newer === 1 ? "neue Note" : "neue Noten"}`,
           ...Option.toArray(Option.map(result.estimate, (each) => `≈ ${decimal(each.value)}`)),
         ].join(" · "),
       )
@@ -65,27 +65,9 @@ export const newer = (result: Standing.Result, today: CivilTime.PlainDate): Opti
 /** "P1" */
 export const examSubject = (examSubject: GradeRules.ExamSubject) => `P${String(examSubject)}`;
 
-/**
- * "Mathematik (P1) und Deutsch (P2) zählen doppelt.": the courses the Schnitt weighs twice. None
- * when it weighs every course once.
- */
-export const doubled = (
-  courses: ReadonlyArray<{
-    readonly subject: string;
-    readonly examSubject: GradeRules.ExamSubject | undefined;
-  }>,
-): Option.Option<string> => {
-  const marked = courses
-    .flatMap(({ subject, examSubject: mark }) =>
-      mark !== undefined && GradeRules.weight("BlockI", mark) > 1 ? [{ subject, mark }] : [],
-    )
-    .sort((a, b) => a.mark - b.mark)
-    .map(({ subject, mark }) => `${subject} (${examSubject(mark)})`);
-
-  return marked.length === 0
-    ? Option.none()
-    : Option.some(`${marked.join(" und ")} ${marked.length === 1 ? "zählt" : "zählen"} doppelt.`);
-};
+/** "P1, zählt doppelt", or "P3" for a Prüfungsfach that counts once in the Schnitt. */
+export const weighed = (mark: GradeRules.ExamSubject) =>
+  GradeRules.weight("BlockI", mark) > 1 ? `${examSubject(mark)}, zählt doppelt` : examSubject(mark);
 
 /** "aus 7 von 8 Kursen" */
 export const counted = (average: Standing.Average) =>
@@ -128,6 +110,19 @@ export const axis = (scale: Exclude<GradeRules.Scale, "Report">, values: Readonl
     ? { from, to, ticks }
     : { from: to, to: from, ticks: [...ticks].reverse() };
 };
+
+/**
+ * The scale's line for one course's grades over time: the whole scale rather than the range they span,
+ * so two points up or down look like two points. The points nobody holds at the bottom, below 4, stay
+ * out until a grade is there.
+ */
+export const wholeAxis = (
+  scale: Exclude<GradeRules.Scale, "Report">,
+  values: ReadonlyArray<number>,
+): Axis =>
+  scale === "Points"
+    ? { from: Math.min(4, ...values), to: 15, ticks: [5, 10, 15] }
+    : { from: 6, to: 1, ticks: [6, 5, 4, 3, 2, 1] };
 
 /** Where `at` lies on the axis, from 0 at its left end to 1 at its right. */
 export const position = ({ from, to }: Axis, at: number) =>
