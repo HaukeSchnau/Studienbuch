@@ -137,7 +137,7 @@ const show = async (answer = answered, onlyAsks = false) => {
     hold: async () => {
       await userEvent.pointer({ keys: "[MouseLeft>]", target: button });
       await expect.poll(clock.runs).toBe(true);
-      clock.advance(208);
+      clock.advance(240);
       await expect.poll(bar).toBeGreaterThan(0);
     },
     up: () => userEvent.pointer({ keys: "[/MouseLeft]" }),
@@ -216,6 +216,21 @@ it.each([
           buttons: 1,
           clientX: left + 20,
           clientY: bottom + 40,
+        }),
+      );
+    },
+  },
+  {
+    case: "another mouse button, whose hold would outlast the first one's",
+    end: (button: Element) => {
+      const { left, top } = button.getBoundingClientRect();
+
+      button.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          buttons: 2,
+          clientX: left + 20,
+          clientY: top + 20,
         }),
       );
     },

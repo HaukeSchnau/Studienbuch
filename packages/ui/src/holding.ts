@@ -19,20 +19,25 @@ export interface Hold {
   readonly down: boolean;
   /** How much of `takes` it has been held. */
   readonly held: number;
+  /** A frame has seen this touch, so the time from there on counts. */
+  readonly seen: boolean;
 }
 
-export const rest: Hold = { down: false, held: 0 };
+export const rest: Hold = { down: false, held: 0, seen: false };
 
 /** Every touch starts from nothing, also while the last one still runs back. */
-export const taken: Hold = { down: true, held: 0 };
+export const taken: Hold = { down: true, held: 0, seen: false };
 
-/** The hold a frame later, `passed` after the one before. */
-export const next = ({ down, held }: Hold, passed: number): Hold => {
-  if (!down) return { down, held: Math.max(0, held - (passed * takes) / runsBack) };
+/**
+ * The hold a frame later, `passed` after the one before. The first frame only sees the touch, because
+ * the frame before it came while nobody held the button.
+ */
+export const next = ({ down, held, seen }: Hold, passed: number): Hold => {
+  if (!down) return { down, held: Math.max(0, held - (passed * takes) / runsBack), seen: false };
 
-  return passed > lost
-    ? { down: false, held }
-    : { down, held: Math.min(takes, held + Math.min(passed, most)) };
+  if (passed > lost) return { down: false, held, seen: false };
+
+  return { down, held: seen ? Math.min(takes, held + Math.min(passed, most)) : held, seen: true };
 };
 
 export const isDone = ({ down, held }: Hold) => down && held >= takes;
