@@ -302,9 +302,12 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
 const recheck = (accountId: string, get: Atom.AtomContext) =>
   Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
     Effect.when(
-      get.once(onlyDevices)
-        ? Effect.succeed(true)
-        : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
+      // Asked at each repeat of `watched`.
+      Effect.suspend(() =>
+        get.once(onlyDevices)
+          ? Effect.succeed(true)
+          : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
+      ),
     ),
     Effect.asVoid,
   );
@@ -463,7 +466,7 @@ export const withPasskey = Atom.family((accountId: string) =>
           Effect.tapErrorTag("NotebookKeys.Problem", ({ reason }) =>
             NotebookKeys.isUnanswered(reason)
               ? Effect.void
-              : Effect.sync(() => get.set(signInProblem, Option.some(reason))),
+              : Effect.sync(() => get.registry.set(signInProblem, Option.some(reason))),
           ),
         );
 
