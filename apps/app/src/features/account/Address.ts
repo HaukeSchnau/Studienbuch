@@ -302,21 +302,24 @@ const caller = Effect.gen(function* () {
   return { account: Option.some(held.value.accountId), token: held.value.token.value };
 });
 
-/** Changes what the device knows of `account`'s address, unless the device left that account. */
+/**
+ * Changes what the device knows of `account`'s address, unless the device left that account. A
+ * standing that stays the same isn't published: `AddressState.reading` would read again for it.
+ */
 const change = Effect.fn("Address.change")(function* (
   account: Option.Option<string>,
   next: (standing: Standing) => Standing,
 ) {
   const { standing } = yield* Service;
 
-  yield* SubscriptionRef.updateEffect(standing, (now) => {
-    if (!Equal.equals(now.account, account)) return Effect.succeed(now);
+  yield* SubscriptionRef.updateSomeEffect(standing, (now) => {
+    const changed = Equal.equals(now.account, account) ? next(now) : now;
 
-    const changed = next(now);
+    if (changed === now) return Effect.succeedNone;
 
     return Equal.equals(changed.waiting, now.waiting)
-      ? Effect.succeed(changed)
-      : Effect.as(keep(changed), changed);
+      ? Effect.succeedSome(changed)
+      : Effect.as(keep(changed), Option.some(changed));
   });
 });
 
