@@ -1,3 +1,4 @@
+import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
@@ -21,7 +22,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
-import { PageBar, type PageBarProps } from "./PageBar.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {

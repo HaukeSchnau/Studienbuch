@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
+import { ProfileButton } from "@stu/ui/ProfileButton";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -29,8 +30,8 @@ import {
   useDayHeading,
   useWidePage,
 } from "./DayOverview.tsx";
+import { Profile } from "../profile/Profile.ts";
 import { OverviewState } from "./OverviewState.ts";
-import { ProfileButton } from "./ProfileButton.tsx";
 
 /**
  * "Übersicht", the home: "Moin, Lena!" and the day on the green hero's wave (`DayOverview`), the
@@ -81,7 +82,11 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         status={<OfflineChip offline={offline} onWave={!listed} />}
         refresh={refresh}
         aside={
-          <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
+          <ProfileButton
+            initials={Option.getOrUndefined(Option.map(name, Profile.initials))}
+            onCanvas={listed}
+            onPress={() => router.navigate("/profil")}
+          />
         }
         footer={{
           color: color.panel,

@@ -1,4 +1,5 @@
 import { Drawing } from "@stu/ui/Drawing";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -211,7 +212,7 @@ const resting = (day: DayLine.Day) =>
 export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
   const [held, setHeld] = useState<{ readonly part: number; readonly of: string }>();
   const { layout, onLayout } = useLayout();
-  const window = useWindowDimensions();
+  const screen = ScreenWidth.useScreenWidth();
   const of = [...day.stops.map((stop) => stop.id), day.holidays?.days.length ?? ""].join(" ");
   const part = held?.of === of ? held.part : undefined;
 
@@ -223,7 +224,7 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
       part === undefined
         ? undefined
         : day.parts.slice(0, part).filter((each) => each.stop !== undefined).length,
-    width: layout?.width ?? window.width,
+    width: layout?.width ?? screen ?? 0,
     onLayout,
     // The part it stands in, whose own words may differ from those of now: in a short break, or with
     // two lessons at once.

@@ -1,15 +1,18 @@
-import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
+import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
+import { Paperwork } from "@stu/domain-ui/absence/Paperwork";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Tokens } from "@stu/ui/Tokens";
+import { useRefocus } from "@stu/ui/useRefocus";
 import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
-import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-import { GradesCard } from "#/domain-ui/app/GradesCard.tsx";
 import { HomeworkCard } from "#/domain-ui/app/HomeworkCard.tsx";
 import { Site } from "#/domain-ui/Site.ts";
 import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
-
-const changes = Demo.today.filter((row) => row.id !== "ma" && row.id !== "de");
+import { PhoneWindow } from "./PhoneFrame.tsx";
+import { CourseScreen, MorningScreen, phone, SignedSlip } from "./Screens.tsx";
 
 function Feature({
   area,
@@ -34,13 +37,11 @@ function Feature({
 }
 
 /**
- * What the app does, each card tinted with one of the app's state colours and holding the live
- * component it describes: two small cards side by side, then the grades and the offline card at
+ * What the app does, each card holding the live component it describes, on one of the app's state
+ * colours or on white: two small cards side by side, then the grades and the offline card at
  * full width, so no card stretches beside a taller one.
  */
 export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
-  const { exams, oral, slot } = Demo.courses.de;
-
   return (
     <section className="section section-canvas features" id={Site.sections.features}>
       <Blob
@@ -63,7 +64,16 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
         <div className="feature-grid reveal-group">
           <Feature
             area="timetable"
-            preview={<AgendaCard items={changes} />}
+            preview={
+              <PhoneWindow
+                clock={Demo.morningClock}
+                height={400}
+                label="Die Übersicht am Morgen: Los geht’s um 8:00. Englisch hat eine Vertretung, Biologie fällt aus."
+                wave
+              >
+                <MorningScreen />
+              </PhoneWindow>
+            }
             title="Stundenplan und Vertretungen"
           >
             Der Plan kommt direkt aus dem Stundenplan deiner Schule. Was heute ausfällt oder
@@ -73,7 +83,12 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
           <Feature
             area="grades"
             preview={
-              <GradesCard average={Demo.average(exams)} exams={exams} oral={oral} slot={slot} />
+              <PhoneWindow
+                height={646}
+                label="Die Kursseite Mathematik: Stand, Klausuren und Mündlich als Zahlen, darunter die Noten auf einer Linie durch das Halbjahr."
+              >
+                <CourseScreen course="ma" />
+              </PhoneWindow>
             }
             title="Noten"
           >
@@ -83,11 +98,11 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
 
           <Feature
             area="absences"
-            preview={<AbsenceCard entries={Demo.absences} listed />}
+            preview={<Slips demo={demo} dispatch={dispatch} />}
             title="Fehlzeiten"
           >
-            Fehlzeiten eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
-            Ohne lose Zettel und Stempel im Papierheft.
+            Fehlzeiten eintragen, auf dem Handy unterschreiben lassen und sehen, wessen Unterschrift
+            noch fehlt.
           </Feature>
 
           <Offline demo={demo} dispatch={dispatch} />
@@ -96,6 +111,59 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
     </section>
   );
 }
+
+/**
+ * Yesterday's absence to have signed, line by line up to the stamp, above one that has it. In the app
+ * a line opens the page to sign on; here the hand has written already.
+ */
+function Slips({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
+  // The line loses its button once it is signed, so the desk takes the keyboard's focus.
+  const desk = useRefocus();
+  const slip = Demo.unsigned(demo.signed);
+  const missing = slip.signers.filter((signer) => signer.status === "Missing");
+
+  return (
+    <ScreenWidth.Pictured value={phone}>
+      <View style={styles.desk}>
+        <View ref={desk.ref} tabIndex={-1}>
+          <Paperwork
+            exams={[]}
+            slips={[slip]}
+            today={Demo.date}
+            // The stamped slip keeps its place, as it does for a screen reader in the app.
+            reader
+            onSign={(_, signer) => {
+              desk.refocus();
+              dispatch({ kind: "sign", signer });
+            }}
+            onSettle={nothing}
+            onStamp={nothing}
+            onClosed={nothing}
+          />
+        </View>
+        {/* The stamp announces itself. */}
+        <p aria-live="polite" className="visually-hidden">
+          {demo.signed === 0 || slip.excused ? "" : AbsenceText.missing(missing)}
+        </p>
+        <div aria-hidden inert>
+          <SignedSlip slip={Demo.absences[2]} />
+        </div>
+      </View>
+    </ScreenWidth.Pictured>
+  );
+}
+
+const styles = StyleSheet.create({
+  // As wide as on a phone.
+  desk: {
+    width: "100%",
+    maxWidth: phone - 2 * Tokens.layout.margin,
+    marginHorizontal: "auto",
+    gap: Tokens.space.sm,
+  },
+});
+
+const nothing = () => undefined;
 
 /**
  * Offline is what paper can do and most school apps can't, so it takes the full width, and the
@@ -121,8 +189,8 @@ function Offline({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch
         <h3>Funktioniert auch ohne Empfang</h3>
         <p>
           Studienbuch speichert alles zuerst auf deinem Gerät. Hak im Funkloch eine Aufgabe ab: Sie
-          wartet auf dem Handy und geht raus, sobald wieder Netz da ist. Und die App öffnet sich mit
-          deinen Daten statt mit einem Ladebalken.
+          wartet auf dem Handy und geht raus, sobald du die App wieder mit Netz öffnest. Und die App
+          öffnet sich mit deinen Daten statt mit einem Ladebalken.
         </p>
       </div>
       <div className="feature-offline-preview">

@@ -1,8 +1,7 @@
 /**
- * A day's lessons as the Übersicht's card shows them, with the words around them: the hero's line,
+ * A day's lessons as the list at large text shows them, with the words around them: the hero's line,
  * a change's note, the free periods, what a closure says, and the Stand; and one lesson as its sheet
- * shows it. The app builds them from its rows through `Timetable`, and a page with demo data builds
- * the items directly.
+ * shows it. All of it comes from rows through `Timetable`, the landing page's demo day too.
  */
 import {
   CivilTime,

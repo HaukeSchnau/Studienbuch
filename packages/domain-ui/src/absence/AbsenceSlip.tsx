@@ -36,7 +36,7 @@ export interface AbsenceSlipProps {
   /** Degrees it lies turned by. */
   readonly tilt?: number;
   /** The absence's own page: its reason, its signatures and the way to delete it. */
-  readonly onOpen: () => void;
+  readonly onOpen?: (() => void) | undefined;
   /** The page a signer who is up next signs on. */
   readonly onSign: (signer: Absence.Signer) => void;
   readonly onStamp: StampProps["onLand"];
@@ -50,22 +50,32 @@ export function AbsenceSlip({ slip, today, tilt = 0, onOpen, onSign, onStamp }: 
   const { color } = Theme.useTheme();
   const room = useLineRoom(slip.signers.length);
 
+  const head = (
+    <>
+      <Text variant="headline" weight="heavy" style={[styles.line, { color: color.paperInk }]}>
+        {AbsenceText.long(slip.days)}
+      </Text>
+      <Text variant="subhead" weight="bold" style={[styles.line, { color: color.paperSoft }]}>
+        {slip.brief.join(", ")}
+        {slip.waiting ? " · wartet auf Verbindung" : ""}
+      </Text>
+    </>
+  );
+
   return (
     <Paper pattern="ruled" tilt={tilt}>
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
-        onPress={onOpen}
-        style={styles.head}
-      >
-        <Text variant="headline" weight="heavy" style={[styles.line, { color: color.paperInk }]}>
-          {AbsenceText.long(slip.days)}
-        </Text>
-        <Text variant="subhead" weight="bold" style={[styles.line, { color: color.paperSoft }]}>
-          {slip.brief.join(", ")}
-          {slip.waiting ? " · wartet auf Verbindung" : ""}
-        </Text>
-      </Press>
+      {onOpen === undefined ? (
+        <View style={styles.head}>{head}</View>
+      ) : (
+        <Press
+          accessibilityRole="button"
+          accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
+          onPress={onOpen}
+          style={[styles.head, styles.pressable]}
+        >
+          {head}
+        </Press>
+      )}
       <View style={styles.signers}>
         {slip.signers.map((signer) => (
           <SignatureLine
@@ -157,7 +167,7 @@ function SignatureLine({
 }
 
 const styles = StyleSheet.create({
-  head: { minHeight: Tokens.layout.minTarget, cursor: "pointer" },
+  head: { minHeight: Tokens.layout.minTarget },
   line: { lineHeight: ruledLine },
   signers: {
     flexDirection: "row",

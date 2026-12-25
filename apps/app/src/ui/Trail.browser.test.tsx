@@ -82,6 +82,47 @@ it("opens a lesson on a tap, and on a drag moves the marker and comes back", asy
   expect(seen).toContain("part 2");
 });
 
+it("keeps the marker under the pointer in a phone that a page zooms and tilts", async () => {
+  const seen: Array<string> = [];
+
+  await using view = await render(
+    <div style={{ width: 320, zoom: 0.8, rotate: "-5deg" }}>
+      <Day seen={seen} />
+    </div>,
+  );
+
+  const middle = (role: "button" | "slider", name: string) => {
+    const { left, top, width, height } = view
+      .getByRole(role, { name })
+      .element()
+      .getBoundingClientRect();
+
+    return { x: left + width / 2, y: top + height / 2 };
+  };
+
+  await expect.element(view.getByRole("button", { name: "Stunde 60" })).toBeVisible();
+
+  const from = middle("button", "Stunde 60");
+  const to = middle("button", "Stunde 260");
+
+  await userEvent.pointer([
+    { keys: "[MouseLeft>]", coords: from },
+    // The marker comes to the pointer over the first moves.
+    ...Array.from({ length: 12 }, (_, index) => ({
+      coords: {
+        x: from.x + ((to.x - from.x) * (index + 1)) / 12,
+        y: from.y + ((to.y - from.y) * (index + 1)) / 12,
+      },
+    })),
+  ]);
+
+  // The last lesson's part. In the page's points the pointer is still in the break before it.
+  await expect.poll(() => seen.at(-1)).toBe("part 4");
+  // Neither behind the pointer nor ahead of it, to within the tilt between the wave's line and the lesson's middle.
+  expect(Math.abs(middle("slider", "Der Tag").x - to.x)).toBeLessThan(6);
+  await userEvent.pointer({ keys: "[/MouseLeft]", coords: to });
+});
+
 it("goes from lesson to lesson with the arrow keys, and back once it loses the focus", async () => {
   const seen: Array<string> = [];
   await using view = await render(<Day seen={seen} />);

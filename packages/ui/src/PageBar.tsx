@@ -1,7 +1,8 @@
-import { Icon, type IconName } from "@stu/ui/Icon";
-import { Press } from "@stu/ui/Press";
-import { Tokens } from "@stu/ui/Tokens";
 import { StyleSheet, View } from "react-native";
+
+import { Icon, type IconName } from "./Icon.tsx";
+import { Press } from "./Press.tsx";
+import { Tokens } from "./Tokens.ts";
 
 export interface PageBarProps {
   /** The glyphs' colour: the accent on the canvas, white on homework's blue. */

@@ -45,7 +45,6 @@
       "react-native": "./src/HeadingPress.tsx",
       "default": "./src/HeadingPress.web.tsx"
     },
-    "./Hero": "./src/Hero.tsx",
     "./Hop": {
       "react-native": "./src/Hop.tsx",
       "default": "./src/Hop.web.tsx"
@@ -53,6 +52,7 @@
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
+    "./PageBar": "./src/PageBar.tsx",
     "./PageHeader": "./src/PageHeader.tsx",
     "./Pager": {
       "react-native": "./src/Pager.tsx",
@@ -65,6 +65,7 @@
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"
     },
+    "./ProfileButton": "./src/ProfileButton.tsx",
     "./RevisionCard": "./src/RevisionCard.tsx",
     "./Segments": "./src/Segments.tsx",
     "./Shake": {
@@ -73,6 +74,7 @@
     },
     "./SheetHeading": "./src/SheetHeading.tsx",
     "./Springs": "./src/Springs.ts",
+    "./ScreenWidth": "./src/ScreenWidth.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./StandOut": {
       "react-native": "./src/StandOut.tsx",
