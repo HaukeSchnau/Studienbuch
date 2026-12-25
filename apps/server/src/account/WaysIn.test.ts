@@ -34,22 +34,11 @@ const {
   passkey,
   renewal,
   sealedNotebook,
+  passkeyRow,
   secret,
   signedIn,
   withoutAddress,
 } = KeyStoreTesting;
-
-/** A passkey as Better Auth's registration stores it. */
-const passkeyRow = (account: string, id: string, credentialId: string) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql`
-      insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType",
-        "backedUp", transports, "createdAt", aaguid)
-      values (${id}, 'key', ${account}, ${credentialId}, 0, 'multiDevice', true, 'internal,hybrid',
-        now(), 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4')
-    `,
-  );
 
 /** The password of an account with an address, as Better Auth keeps it. */
 const passwordRow = (account: string) =>
@@ -375,7 +364,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* sql`delete from auth_session where id = ${replaced}`;
           yield* mia.add(phone, yield* passkey("mia-prf-planted", "cred", 23, mia.keys));
           // Its passkey went, as confirming an address deletes them.
+          yield* passkeyRow("mia", "mia-pk-gone", "cred-gone");
           yield* mia.add(mia.browser, yield* passkey("mia-prf-gone", "cred-gone", 24, mia.keys));
+          yield* sql`delete from auth_passkey where id = 'mia-pk-gone'`;
           const listed = yield* WaysIn.list("mia", Option.some(mia.browser));
 
           const renewed = yield* keeping(mia, listed.keys.wrappers, [

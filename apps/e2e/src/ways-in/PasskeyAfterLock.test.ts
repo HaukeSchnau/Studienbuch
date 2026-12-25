@@ -9,6 +9,7 @@ import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
 
 /** The output of the student's own passkey, and one a thief made up for a link of their own. */
@@ -134,6 +135,22 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
           planted: yield* onANewDevice("nia", 1, "planted"),
           own: yield* onANewDevice("nia", 2),
         }).toEqual({ planted: { said: "passkey-no-match", homework: [] }, own: opened });
+      }),
+    );
+
+    it.effect("isn't linked again once the student removed it on another device", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* lockedOut("pal");
+        const first = yield* signedIn("pal", 0);
+        yield* first.run(unlock("pal"));
+        yield* sql`delete from auth_passkey where "userId" = 'pal'`;
+        const stands = yield* first.settled;
+
+        expect({ stands, second: (yield* onANewDevice("pal", 1)).said }).toEqual({
+          stands: "current",
+          second: "passkey-no-match",
+        });
       }),
     );
 

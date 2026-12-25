@@ -3,6 +3,7 @@ import { Keys } from "@stu/api/Keys";
 import { AccountKey, CryptoSuite, RecoveryCode, Wrapper } from "@stu/e2ee";
 import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -253,6 +254,9 @@ const reasonOf = <A, R>(
   Effect.map(Effect.flip(effect), (error) =>
     error._tag === "NotebookKeys.Problem" ? error.reason : error._tag,
   );
+
+/** What `KeysState.reconciled` runs: the key steps, then the unlocking passkey's link. */
+const upkeep = Effect.tap(NotebookKeys.reconcile, NotebookKeys.relink);
 
 describe("NotebookKeys", () => {
   it("only the server's answer locks the notebook, and any other end of a try says why", () => {
@@ -2365,8 +2369,8 @@ it.effect.each(["offline", "busy", "server-error"] as const)(
       yield* Ref.set(server.unbound, old);
       yield* Ref.set(server.due, true);
       yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
-      const first = yield* reasonOf(tablet.run(NotebookKeys.reconcile));
-      const stands = yield* tablet.run(NotebookKeys.reconcile);
+      const first = yield* reasonOf(tablet.run(upkeep));
+      const stands = yield* tablet.run(upkeep);
       const now = yield* links;
 
       assert.deepStrictEqual(
@@ -2404,15 +2408,25 @@ it.effect.each([
       );
 
       const old = yield* links;
-      const stale = yield* Ref.make(stands === "current");
+      const first = yield* Ref.make(stands === "current");
+      const suite = yield* CryptoSuite.Service;
 
       const tablet = yield* device({
         ...server,
         server: {
           ...server.server,
+          // The phone renews between the tablet's read and its own renewal.
           rotate: (rotation) =>
-            Effect.flatMap(Ref.getAndSet(stale, false), (now) =>
-              now ? Effect.fail(Keys.Stale.make()) : server.server.rotate(rotation),
+            Effect.flatMap(Ref.getAndSet(first, false), (now) =>
+              now
+                ? phone
+                    .run(upkeep)
+                    .pipe(
+                      Effect.provideService(CryptoSuite.Service, suite),
+                      Effect.orDie,
+                      Effect.andThen(Effect.fail(Keys.Stale.make())),
+                    )
+                : server.server.rotate(rotation),
             ),
         },
       });
@@ -2421,7 +2435,7 @@ it.effect.each([
       yield* Ref.set(server.due, true);
       yield* Ref.set(server.quarantined, stands === "unreviewed");
       yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
-      const first = yield* tablet.run(NotebookKeys.reconcile);
+      const answered = yield* tablet.run(upkeep);
 
       // "Ja, das gehört alles mir", within ten minutes of the sign-in, so without another prompt.
       if (stands === "unreviewed") {
@@ -2429,13 +2443,44 @@ it.effect.each([
         yield* tablet.run(NotebookKeys.removeRenewing(state, new Set(old), server.take));
       }
 
-      yield* tablet.run(NotebookKeys.reconcile);
+      yield* tablet.run(upkeep);
 
       assert.deepStrictEqual(
-        { left, first, due: yield* Ref.get(server.due), links: (yield* links).length },
-        { left, first: stands, due: false, links: 1 },
+        { left, answered, due: yield* Ref.get(server.due), links: (yield* links).length },
+        { left, answered: stands, due: false, links: 1 },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+it.effect("a passkey that unlocked is forgotten once its sign-in can't add a link any more", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
+    yield* phone.run(upkeep);
+    const { wrappers } = yield* Ref.get(server.stored);
+    const old = wrappers.map(({ statement }) => statement.id);
+    const tablet = yield* device(server);
+    yield* Ref.set(server.unbound, old);
+    yield* Ref.set(server.due, true);
+    yield* Ref.set(server.quarantined, true);
+    yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
+    const waits = yield* tablet.run(upkeep);
+    yield* TestClock.adjust(Duration.minutes(Keys.freshSignInMinutes));
+    // The review comes now. The fake server takes a link from any sign-in, however old.
+    const state = yield* tablet.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
+    yield* tablet.run(NotebookKeys.removeRenewing(state, new Set(old), server.take));
+    const stands = yield* tablet.run(upkeep);
+    const { methods, secured } = yield* tablet.run(NotebookKeys.summary);
+
+    // What the line above the tabs goes by: only this device opens the notebook.
+    assert.deepStrictEqual(
+      { waits, stands, secured, kinds: methods.map(({ kind }) => kind) },
+      { waits: "unreviewed", stands: "current", secured: false, kinds: ["device"] },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
 
 // "Kurz bestätigen" by passkey ends the session that linked it, and the review's renewal drops every

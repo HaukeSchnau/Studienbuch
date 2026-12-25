@@ -246,7 +246,16 @@ export const reconciled = Atom.family((accountId: string) =>
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
         AccountEngine.inEngineScope(
-          NotebookKeys.reconcile.pipe(Effect.tap(flag), Effect.tap(NotebookKeys.keepServed)),
+          NotebookKeys.reconcile.pipe(
+            Effect.tap(flag),
+            Effect.tap(NotebookKeys.keepServed),
+            // Last, so a server that gives no answer here holds up nothing before it.
+            Effect.tap((found) =>
+              Effect.flatMap(NotebookKeys.relink(found), (linked) =>
+                linked ? flag(found) : Effect.void,
+              ),
+            ),
+          ),
         ),
       ).pipe(Effect.option);
 

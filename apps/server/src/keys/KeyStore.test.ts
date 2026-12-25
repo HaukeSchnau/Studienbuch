@@ -38,6 +38,7 @@ const {
   firstDevice,
   loginOf,
   passkey,
+  passkeyRow,
   renewal,
   sealedNotebook,
   secret,
@@ -1004,6 +1005,52 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
         }),
     );
 
+    it.effect("takes a link for a passkey a removal under way deletes, and keeps none", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* SchoolTesting.account("ulf");
+        const ulf = yield* firstDevice("ulf", 190);
+        const tablet = yield* signedIn("ulf", 0);
+        const first = Option.some({ wrapper: ulf.device, session: tablet });
+        yield* sql.withTransaction(KeyStore.publishFirst("ulf", ulf.record, first));
+        yield* passkeyRow("ulf", "ulf-pk", "cred");
+        const holding = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        const removal = yield* Effect.forkChild(
+          sql.withTransaction(
+            AccountLock.hold("ulf", "update").pipe(
+              Effect.andThen(sql`delete from auth_passkey where id = 'ulf-pk'`),
+              Effect.andThen(Deferred.succeed(holding, undefined)),
+              Effect.andThen(Deferred.await(release)),
+            ),
+          ),
+        );
+
+        yield* Deferred.await(holding);
+        const link = yield* passkey("ulf-prf", "cred", 191, ulf.keys);
+
+        const adding = yield* Effect.forkChild(
+          KeyStore.addWrapper("ulf", tablet, link, Option.none()),
+        );
+
+        const order = yield* Effect.raceFirst(
+          Effect.as(DatabaseTesting.waiting(1), "waits"),
+          Effect.as(Fiber.join(adding), "went ahead"),
+        );
+
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(removal);
+
+        expect({
+          order,
+          ended: yield* Fiber.join(adding),
+          links:
+            yield* sql`select id from key_wrapper where account_id = 'ulf' and kind = ${Wrapper.kindByte.prf}`,
+        }).toEqual({ order: "waits", ended: [], links: [] });
+      }),
+    );
+
     // An operator can't tell the student's passkey links from one a thief planted under the
     // student's credential, so the renewal the console's end makes due drops every link a session
     // that ended made (ADR 0047). Until then each link still unlocks, so no notebook is lost.
@@ -1027,10 +1074,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               const publish = Option.some({ wrapper: first.device, session: phone });
               yield* sql.withTransaction(KeyStore.publishFirst(account, first.record, publish));
 
-              yield* sql`
-                insert into auth_passkey (id, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp")
-                values (${`${account}-passkey`}, 'key', ${account}, ${credential}, 0, 'multiDevice', true)
-              `;
+              yield* passkeyRow(account, `${account}-passkey`, credential);
 
               const own = yield* passkey(`${account}-own`, credential, fill + 1, first.keys);
 
@@ -1296,6 +1340,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           yield* add(phone, yield* device("rena-phone", 152, rena.keys));
           yield* add(ipad, yield* device("rena-ipad", 153, rena.keys));
+          yield* passkeyRow("rena", "rena-pk-a", "cred-a");
+          yield* passkeyRow("rena", "rena-pk-b", "cred-b");
           yield* add(browser, yield* passkey("rena-prf-a", "cred-a", 154, rena.keys));
           yield* add(browser, yield* passkey("rena-prf-b", "cred-b", 155, rena.keys));
           yield* add(browser, yield* cardFrom("rena-card", 156, rena.keys));
@@ -1430,6 +1476,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const add = (session: string, wrapper: Keys.Sealed) =>
             KeyStore.addWrapper("eva", session, wrapper, Option.none());
 
+          yield* passkeyRow("eva", "eva-pk", "cred");
+          yield* passkeyRow("eva", "eva-pk-2", "cred-2");
           yield* add(
             browser,
             Keys.Sealed.make(yield* EmptyPrfWrapper.make("eva-prf", "cred", eva.keys)),

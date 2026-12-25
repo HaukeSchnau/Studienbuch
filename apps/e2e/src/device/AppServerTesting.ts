@@ -263,7 +263,12 @@ export const device = Effect.fnUntraced(function* (
 
     for (let round = 0; round < 3; round += 1) {
       yield* run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
-      stands = yield* run(Effect.tap(NotebookKeys.reconcile, NotebookKeys.keepServed));
+      stands = yield* run(
+        NotebookKeys.reconcile.pipe(
+          Effect.tap(NotebookKeys.keepServed),
+          Effect.tap(NotebookKeys.relink),
+        ),
+      );
     }
 
     yield* run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
