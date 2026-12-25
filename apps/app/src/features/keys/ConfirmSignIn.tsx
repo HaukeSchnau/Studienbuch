@@ -2,13 +2,17 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Field } from "@stu/ui/Field";
+import { Fold } from "@stu/ui/Fold";
+import { Heading } from "@stu/ui/Heading";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
+import { Tokens } from "@stu/ui/Tokens";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
-import { Keyboard } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 
 import { Links } from "../../ui/Links.ts";
 import { useRunning } from "../../ui/useRunning.ts";
@@ -20,30 +24,63 @@ import { KeysState } from "./KeysState.ts";
 import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { NewPasswordWait } from "./NewPasswordWait.ts";
 
-/**
- * "Kurz bestätigen": a new sign-in before a step that needs a fresh one
- * (`Keys.freshSignInMinutes`). `why` says which step and why it asks. It offers every way the
- * account has (`AuthApi.waysIn`), the first of them as the filled button. A Notfallkarte that signs
- * in shows beside a password too, as for an account that added an address later.
- */
-export function ConfirmSignIn({
-  accountId,
-  purpose,
-  why,
-  onConfirmed,
-}: {
+interface ConfirmProps {
   readonly accountId: string;
   readonly purpose: NewPasswordWait.Purpose;
+  /** Which step it is for, and why that asks. */
   readonly why: string;
   readonly onConfirmed: () => void;
-}) {
+}
+
+/**
+ * "Kurz bestätigen": a new sign-in before a step that needs a fresh one
+ * (`Keys.freshSignInMinutes`). It offers every way the account has (`AuthApi.waysIn`), the first of
+ * them as the filled button. A Notfallkarte that signs in shows beside a password too, as for an
+ * account that added an address later.
+ */
+export function ConfirmSignIn(props: ConfirmProps) {
+  return (
+    <Card padded title={title}>
+      <Ways {...props} />
+    </Card>
+  );
+}
+
+/**
+ * `ConfirmSignIn` without its card, where it unfolds on the page in place of the button that was
+ * pressed. Its title takes the focus that button had.
+ */
+export function ConfirmSignInHere({
+  onCancel,
+  ...props
+}: ConfirmProps & { readonly onCancel: () => void }) {
+  const heading = useFocusOnMount();
+
+  return (
+    <Fold open arrives>
+      <View style={styles.here}>
+        <View ref={heading} tabIndex={-1}>
+          <Heading variant="title2" weight="black" accessibilityRole="header" aria-level={2}>
+            {title}
+          </Heading>
+        </View>
+        <Ways {...props} />
+        <Link label="Abbrechen" onPress={onCancel} />
+      </View>
+    </Fold>
+  );
+}
+
+const title = "Kurz bestätigen";
+
+function Ways({ accountId, purpose, why, onConfirmed }: ConfirmProps) {
   const asked = useAtomValue(KeysState.waysIn(accountId));
   const ways = waysOf(asked);
   const until = AsyncResult.value(useAtomValue(KeysState.newPasswordUntil(accountId)));
   const waits = purpose !== "signs-in" && Option.isSome(Option.flatten(until));
 
   return (
-    <Card padded title="Kurz bestätigen">
+    <>
       <Text variant="subhead">{why}</Text>
       {Option.match(ways, {
         onNone: () => null,
@@ -69,7 +106,7 @@ export function ConfirmSignIn({
           </>
         ),
       })}
-    </Card>
+    </>
   );
 }
 
@@ -237,3 +274,7 @@ function WithPassword({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  here: { gap: Tokens.space.lg },
+});

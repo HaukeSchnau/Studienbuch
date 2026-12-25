@@ -56,6 +56,7 @@
       "react-native": "./src/HeadingPress.tsx",
       "default": "./src/HeadingPress.web.tsx"
     },
+    "./HoldButton": "./src/HoldButton.tsx",
     "./Hop": {
       "react-native": "./src/Hop.tsx",
       "default": "./src/Hop.web.tsx"
