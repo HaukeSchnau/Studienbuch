@@ -1,7 +1,7 @@
 /**
  * Which course a teacher group's lessons go to, remembered from night to night. A published course
  * keeps its lessons for its Halbjahr, because students chose it and nothing moves their choice: a
- * group that appears beside it or takes over from another never leaves it empty (ADR 0055).
+ * group that appears beside it or takes over from another never leaves it empty (ADR 0057).
  */
 import { type Course, CourseOffering, type Term } from "@stu/core";
 import * as Arr from "effect/Array";
