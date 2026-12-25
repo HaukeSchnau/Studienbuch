@@ -305,4 +305,118 @@ describe("AbsenceBook.board", () => {
       ),
     ).toEqual(["Eltern", "Brandt, Sport (SP-1)", "Brandt, Sport (SP-2)"]);
   });
+
+  describe("AbsenceBook.calendar", () => {
+    const open = {
+      ...absence("open", "2026-1", "2026-11-30", "2026-11-30", ["2026-11-30"]),
+      partDays: [date("2026-11-30")] as const,
+    };
+
+    const excused = {
+      ...absence("excused", "2026-1", "2026-12-10", "2026-12-10", ["2026-12-10", "2026-12-10"]),
+      ...signed,
+      exams: [exam("ma-1", "2026-12-10", false)] as const,
+    };
+
+    const weeks = AbsenceBook.calendar(
+      {
+        dates: { start: date("2026-08-01"), end: date("2027-01-31") },
+        absences: [excused, open],
+      },
+      source,
+      [{ dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }] }],
+      date("2026-12-16"),
+    );
+
+    const on = (day: string) =>
+      weeks
+        .flatMap((week) => week.days)
+        .find((each) => CivilTime.order(each.date, date(day)) === 0);
+
+    it("holds the weeks with a school day of the term, from Monday to Friday", () => {
+      // August 1 is a Saturday, and January 31 a Sunday.
+      expect(weeks.map(({ monday }) => CivilTime.format(monday))).toEqual(
+        Array.from({ length: 26 }, (_, week) =>
+          CivilTime.format(CivilTime.addDays(date("2026-08-03"), 7 * week)),
+        ),
+      );
+    });
+
+    it.each([
+      { rule: "a school day", day: "2026-12-16", is: { school: true, ahead: false } },
+      { rule: "a day to come", day: "2026-12-17", is: { school: true, ahead: true } },
+      { rule: "a day of the holidays", day: "2026-12-23", is: { school: false, ahead: true } },
+      {
+        rule: "a day missed in part that someone still has to sign",
+        day: "2026-11-30",
+        is: {
+          missed: {
+            inPart: true,
+            open: true,
+            exams: [],
+            absences: [{ absence: "open", text: "Mathe. 2 Unterschriften fehlen." }],
+          },
+        },
+      },
+      {
+        rule: "an excused day with a missed Klausur",
+        day: "2026-12-10",
+        is: {
+          missed: {
+            inPart: false,
+            open: false,
+            exams: ["Klausur in Mathematik verpasst"],
+            absences: [
+              { absence: "excused", text: "2 Stunden. Entschuldigt, Klausur in Mathe verpasst." },
+            ],
+          },
+        },
+      },
+    ])("shows $rule", ({ day, is }) => {
+      expect(on(day)).toMatchObject(is);
+    });
+
+    it("keeps the way to each of two absences on one day", () => {
+      const afternoon = {
+        ...absence("afternoon", "2026-1", "2026-11-30", "2026-11-30", ["2026-11-30"]),
+        courses: [missed("de-1", "2026-11-30")] as const,
+        parentSignature: signature(1),
+      };
+
+      const [week] = AbsenceBook.calendar(
+        {
+          dates: { start: date("2026-11-30"), end: date("2026-12-04") },
+          absences: [open, afternoon],
+        },
+        source,
+        [],
+        date("2026-12-16"),
+      );
+
+      expect(week?.days[0]?.missed).toMatchObject({
+        lessons: 2,
+        inPart: false,
+        absences: [
+          { absence: "open", text: "Mathe. 2 Unterschriften fehlen." },
+          { absence: "afternoon", text: "Deutsch. Unterschrift der Lehrkraft für Deutsch fehlt." },
+        ],
+      });
+    });
+
+    it("names whose signature is missing once it is only one", () => {
+      const one = AbsenceBook.calendar(
+        {
+          dates: { start: date("2026-11-30"), end: date("2026-12-04") },
+          absences: [{ ...open, parentSignature: signature(1) }],
+        },
+        source,
+        [],
+        date("2026-12-16"),
+      );
+
+      expect(one[0]?.days[0]?.missed?.absences[0].text).toBe(
+        "Mathe. Unterschrift von Brandt fehlt.",
+      );
+    });
+  });
 });

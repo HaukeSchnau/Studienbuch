@@ -1,7 +1,9 @@
-import { Absence, CivilTime, type School, Term } from "@stu/core";
+import { Absence, CivilTime, type Closure, type School, Term } from "@stu/core";
 import type { Board, Done } from "@stu/domain-ui/absence/AbsenceBoard";
+import type { MissedDay, OnDay, Week } from "@stu/domain-ui/absence/AbsenceCalendar";
 import type { AbsenceLine, SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import type { Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import type { MissedExam } from "@stu/domain-ui/absence/MissedExamSheet";
 import { ExamLine } from "@stu/domain-ui/exam/ExamLine";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
@@ -305,6 +307,95 @@ export const board = (source: Source & Desk, today: CivilTime.PlainDate): Board 
     unsigned: slips.filter((each) => !each.excused),
     done: Arr.sort(done, Order.flip(Order.mapInput(CivilTime.order, doneOn))),
   };
+};
+
+const sameDay = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+
+/** What a missed day says, for each absence on it: what was missed, and what is open. */
+const missedOn = (
+  { date, absences, lessons, inPart }: Absence.MissedDay<Stored>,
+  source: Lines & Desk,
+): MissedDay => {
+  const examsOn = (absence: Stored) =>
+    examsOf(absence, source).filter((exam) => sameDay(exam.date, date));
+
+  const each = Arr.map(absences, (absence): OnDay => {
+    const { excused, signers } = slip(absence, source);
+    const missed = examsOn(absence).map(({ name, brief }) => `${name} in ${brief} verpasst`);
+
+    const courses = absence.courses
+      .filter((course) => course.lessons.some((day) => sameDay(day, date)))
+      .map(({ courseId }) => briefOf(source, courseId))
+      .sort((a, b) => a.localeCompare(b, "de"));
+
+    const lacking = signers.filter(({ status }) => status === "Missing" || status === "Again");
+    const open = excused ? ["Entschuldigt", ...missed].join(", ") : AbsenceText.missing(lacking);
+
+    return {
+      absence: absence.id,
+      open: !excused,
+      text: [
+        // The whole day needs no courses.
+        inPart || absences.length > 1
+          ? `${courses.join(", ")}.`
+          : `${AbsenceText.lessons(lessons)}.`,
+        excused ? `${open}.` : open,
+        ...(excused || missed.length === 0 ? [] : [`${missed.join(", ")}.`]),
+      ].join(" "),
+    };
+  });
+
+  return {
+    absences: each,
+    lessons,
+    inPart,
+    open: each.some(({ open }) => open),
+    exams: absences.flatMap(examsOn).map(({ name, subject }) => `${name} in ${subject} verpasst`),
+  };
+};
+
+/** The term's school weeks, each day with what was missed on it. */
+export const calendar = (
+  term: Pick<TermAbsences, "dates" | "absences">,
+  source: Lines & Desk,
+  closures: ReadonlyArray<Pick<Closure.Row, "dates">>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<Week> => {
+  const missed = Absence.missedDays(term.absences);
+
+  const mondayOf = (day: CivilTime.PlainDate) =>
+    CivilTime.addDays(day, 1 - CivilTime.dayOfWeek(day));
+
+  const first = mondayOf(term.dates.start);
+  const weeks = Math.floor(CivilTime.daysUntil(first, term.dates.end) / 7) + 1;
+
+  const all = Arr.makeBy(weeks, (week) => {
+    const monday = CivilTime.addDays(first, 7 * week);
+
+    return {
+      monday,
+      days: Arr.makeBy(5, (weekday) => {
+        const date = CivilTime.addDays(monday, weekday);
+
+        return {
+          date,
+          school:
+            CivilTime.contains(term.dates, date) &&
+            !closures.some(({ dates }) => dates.some((range) => CivilTime.contains(range, date))),
+          ahead: CivilTime.order(date, today) > 0,
+          missed: Option.getOrUndefined(
+            Option.map(
+              Arr.findFirst(missed, (each) => sameDay(each.date, date)),
+              (each) => missedOn(each, source),
+            ),
+          ),
+        };
+      }),
+    };
+  });
+
+  // A term that begins or ends on a weekend has no school day in that week.
+  return all.filter(({ days }) => days.some(({ date }) => CivilTime.contains(term.dates, date)));
 };
 
 /** Whether anyone has signed it, also with a signature that no longer counts. */

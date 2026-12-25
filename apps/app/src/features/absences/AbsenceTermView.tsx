@@ -1,5 +1,8 @@
-import type { CivilTime } from "@stu/core";
-import { AbsenceList } from "@stu/domain-ui/absence/AbsenceList";
+import { useAtomValue } from "@effect/atom-react";
+import type { CivilTime, Timetable } from "@stu/core";
+import { AbsenceCalendar } from "@stu/domain-ui/absence/AbsenceCalendar";
+import { NothingOpen } from "@stu/domain-ui/absence/AbsenceBoard";
+import { Figures } from "@stu/domain-ui/grade/Figures";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
@@ -9,38 +12,88 @@ import { useFocusPastDisabled } from "@stu/ui/useFocusPastDisabled";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
-import { type ComponentRef, type RefObject, useRef } from "react";
+import { type ComponentRef, type RefObject, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
-import type { AbsencesState } from "./AbsencesState.ts";
+import { AbsencesState } from "./AbsencesState.ts";
 
-/** "Halbjahr": one term's absences, newest first. */
+/** "Halbjahr": one term's absences as numbers and one square per school day. */
 export function AbsenceTermView({
+  accountId,
   reading,
   books,
   term,
+  plan,
   today,
 }: {
+  readonly accountId: string;
   readonly reading: AbsencesState.Reading;
   readonly books: ReadonlyArray<AbsenceBook.TermAbsences>;
   readonly term: AbsenceBook.TermAbsences;
+  readonly plan: Option.Option<Timetable.Plan<Timetable.Timed>>;
   readonly today: CivilTime.PlainDate;
 }) {
   const router = useRouter();
+  const teachers = useAtomValue(AbsencesState.teachers(accountId));
+  const picked = usePickedDay(term.id);
+  const { days, lessons, open } = term.counted;
+
+  const weeks = AbsenceBook.calendar(
+    term,
+    { ...reading, teachers },
+    Option.match(plan, { onNone: () => [], onSome: ({ closures }) => closures }),
+    today,
+  );
+
+  // What is still open comes first, else the last day missed.
+  const missed = weeks.flatMap((week) => week.days).filter((day) => day.missed !== undefined);
+  const first = missed.findLast((day) => day.missed?.open === true) ?? missed.at(-1);
+
+  const figure = (label: string, value: number) => ({
+    label,
+    value: Option.some({ text: String(value), approx: false }),
+  });
 
   return (
     <View style={styles.view}>
       {books.length > 1 ? <TermArrows books={books} term={term} /> : null}
-      <AbsenceList
-        absences={term.absences.map((each) => AbsenceBook.line(each, reading))}
-        today={today}
-        onSignatures={(id) => router.push(AbsencesRoutes.signatures(id))}
+      <Figures
+        figures={[
+          { ...figure(days === 1 ? "Tag" : "Tage", days), tone: "accent" },
+          figure(lessons === 1 ? "Stunde" : "Stunden", lessons),
+          figure("noch offen", open),
+        ]}
+      />
+      {missed.length === 0 ? <NothingOpen any={false} /> : null}
+      <AbsenceCalendar
+        weeks={weeks}
+        chosen={picked.day ?? first?.date}
+        tapped={picked.day !== undefined}
+        onChoose={picked.choose}
+        onOpen={(id) => router.push(AbsencesRoutes.signatures(id))}
       />
     </View>
   );
+}
+
+/** The day the student tapped in the term, forgotten once another term shows. */
+export function usePickedDay(term: string) {
+  const [picked, setPicked] = useState<
+    { readonly term: string; readonly day: CivilTime.PlainDate } | undefined
+  >(undefined);
+
+  const haptic = useHaptics();
+
+  return {
+    day: picked?.term === term ? picked.day : undefined,
+    choose: (day: CivilTime.PlainDate) => {
+      haptic("tick");
+      setPicked({ term, day });
+    },
+  };
 }
 
 /** The shown Halbjahr's name between the ways to the ones beside it. */

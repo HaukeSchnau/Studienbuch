@@ -5,10 +5,10 @@
   "type": "module",
   "exports": {
     "./absence/AbsenceBoard": "./src/absence/AbsenceBoard.tsx",
+    "./absence/AbsenceCalendar": "./src/absence/AbsenceCalendar.tsx",
     "./absence/AbsenceFacts": "./src/absence/AbsenceFacts.tsx",
     "./absence/AbsenceForm": "./src/absence/AbsenceForm.tsx",
     "./absence/AbsenceGlance": "./src/absence/AbsenceGlance.tsx",
-    "./absence/AbsenceList": "./src/absence/AbsenceList.tsx",
     "./absence/AbsenceSignatures": "./src/absence/AbsenceSignatures.tsx",
     "./absence/AbsenceSlip": "./src/absence/AbsenceSlip.tsx",
     "./absence/AbsenceText": "./src/absence/AbsenceText.ts",
