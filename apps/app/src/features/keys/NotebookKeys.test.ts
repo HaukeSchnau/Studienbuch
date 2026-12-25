@@ -2382,6 +2382,62 @@ it.effect.each(["offline", "busy", "server-error"] as const)(
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
 
+// The renewal that drops the link comes later than the first settled step.
+it.effect.each([
+  { left: "another device was faster", stands: "current" },
+  { left: "the student's review is due", stands: "unreviewed" },
+] as const)(
+  "a passkey that unlocked links itself after a renewal that came later: $left",
+  ({ left, stands }) =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
+      yield* phone.run(NotebookKeys.reconcile);
+
+      const links = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+        wrappers.flatMap(({ statement }) =>
+          statement.kind === Wrapper.kindByte.prf ? [statement.id] : [],
+        ),
+      );
+
+      const old = yield* links;
+      const stale = yield* Ref.make(stands === "current");
+
+      const tablet = yield* device({
+        ...server,
+        server: {
+          ...server.server,
+          rotate: (rotation) =>
+            Effect.flatMap(Ref.getAndSet(stale, false), (now) =>
+              now ? Effect.fail(Keys.Stale.make()) : server.server.rotate(rotation),
+            ),
+        },
+      });
+
+      yield* Ref.set(server.unbound, old);
+      yield* Ref.set(server.due, true);
+      yield* Ref.set(server.quarantined, stands === "unreviewed");
+      yield* tablet.run(NotebookKeys.usePasskey("cred-1", prf));
+      const first = yield* tablet.run(NotebookKeys.reconcile);
+
+      // "Ja, das gehört alles mir", within ten minutes of the sign-in, so without another prompt.
+      if (stands === "unreviewed") {
+        const state = yield* tablet.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
+        yield* tablet.run(NotebookKeys.removeRenewing(state, new Set(old), server.take));
+      }
+
+      yield* tablet.run(NotebookKeys.reconcile);
+
+      assert.deepStrictEqual(
+        { left, first, due: yield* Ref.get(server.due), links: (yield* links).length },
+        { left, first: stands, due: false, links: 1 },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
 // "Kurz bestätigen" by passkey ends the session that linked it, and the review's renewal drops every
 // link of an ended session.
 it.effect("the passkey that confirmed a review opens the notebook again after it", () =>

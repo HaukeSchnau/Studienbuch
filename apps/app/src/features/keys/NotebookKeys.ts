@@ -353,16 +353,17 @@ export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()(
   "@stu/app/features/keys/NotebookKeys/Guard",
 ) {}
 
-/** A passkey's PRF output, and the passkey it came from. */
+/** A passkey's PRF output, with the passkey and the account it unlocked. */
 interface PasskeyOutput {
+  readonly accountId: string;
   readonly credentialId: string;
   readonly prf: Redacted.Redacted<Uint8Array>;
 }
 
 /**
- * The passkey that unlocked this device, until `reconcile` settled the renewal that may be due
- * (`relink`). In memory only: an app that stops before that loses it, and the passkey then opens
- * this device alone until its next use here.
+ * The passkey that unlocked this device, until no renewal is due any more that could drop its link
+ * (`relink`). In memory only: an app that stops before that loses it, and nothing links the passkey
+ * again until its next use here.
  */
 export class UnlockedWith extends Context.Service<
   UnlockedWith,
@@ -1244,11 +1245,13 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   const { credentialId } = waiting.value;
   const prf = Redacted.make(waiting.value.prf);
 
-  const unlock = recoverWith("prf", prf, Keys.Passkey.make({ credentialId })).pipe(
-    Effect.andThen(UnlockedWith),
-    Effect.tap((unlockedWith) => Ref.set(unlockedWith, Option.some({ credentialId, prf }))),
-    Effect.as(Status.Unlocked()),
-  );
+  const unlock = Effect.gen(function* () {
+    yield* recoverWith("prf", prf, Keys.Passkey.make({ credentialId }));
+    const output = { accountId: yield* accountId, credentialId, prf };
+    yield* Ref.set(yield* UnlockedWith, Option.some(output));
+
+    return Status.Unlocked();
+  });
 
   const work = Effect.gen(function* () {
     switch (now._tag) {
@@ -1281,25 +1284,33 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
 
 /**
  * Links the passkey that unlocked this device again, if the renewal since dropped its link, as after
- * an operator ended the sessions (ADR 0047): the student just proved it's theirs. Tried once, so a
- * renewal that was refused leaves it unlinked, and only a server that gave no answer is asked again.
+ * an operator ended the sessions (ADR 0047): the student just proved it's theirs. While the renewal
+ * is still due or the server gives no answer, the output waits for a later step. Any other refusal,
+ * such as a sign-in older than `Keys.freshSignInMinutes`, leaves the passkey unlinked.
  */
 const relink = Effect.gen(function* () {
   const unlockedWith = yield* UnlockedWith;
-  const output = yield* Ref.get(unlockedWith);
+  const account = yield* accountId;
+  const held = Option.filter(yield* Ref.get(unlockedWith), (each) => each.accountId === account);
 
-  if (Option.isNone(output)) return;
+  if (Option.isNone(held)) return yield* Ref.set(unlockedWith, Option.none());
 
-  yield* passkeyWrapper(output.value.credentialId, output.value.prf).pipe(
+  const refused = yield* passkeyWrapper(held.value.credentialId, held.value.prf).pipe(
+    Effect.as(Option.none<Reason>()),
     Effect.catchTags({
-      "NotebookKeys.Problem": (refused) =>
-        isUnanswered(refused.reason)
-          ? Effect.fail(refused)
-          : Effect.logWarning("The passkey that unlocked wasn't linked again", {
-              reason: refused.reason,
-            }),
+      "NotebookKeys.Problem": (problem) =>
+        isUnanswered(problem.reason) ? Effect.fail(problem) : Effect.succeedSome(problem.reason),
     }),
   );
+
+  if (Option.contains(refused, "renewal-due")) return;
+
+  if (Option.isSome(refused)) {
+    yield* Effect.logWarning("The passkey that unlocked wasn't linked again", {
+      reason: refused.value,
+    });
+  }
+
   yield* Ref.set(unlockedWith, Option.none());
 });
 
