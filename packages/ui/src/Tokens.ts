@@ -46,6 +46,12 @@ const light = {
   paperInk: "#203755",
   paperSoft: "#56667C",
   paperAccent: "#097D00",
+  // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
+  // A missed exam has the mark, with white on it.
+  examMark: "#C4303A",
+  schoolDay: "#D5E3D2",
+  dayMissed: "#3B7FD9",
+  dayOpen: "#FFC531",
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
@@ -121,6 +127,10 @@ const dark = {
   paperInk: "#203755",
   paperSoft: "#4F5E73",
   paperAccent: "#076B00",
+  examMark: "#C4303A",
+  schoolDay: "#26392E",
+  dayMissed: "#5B9AED",
+  dayOpen: "#FFC531",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",
