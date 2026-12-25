@@ -35,32 +35,38 @@ const linkedText = "Passkey verbunden. Er öffnet dein Notizbuch wieder.";
 
 /**
  * Those of `passkeys`, which opened the notebook before a renewal, that lost their link with it,
- * until the student used each once here. `whose` names them, such as "Dein Passkey vom iPhone".
+ * until the student used each once here. `whose` names them, such as "Dein Passkey vom iPhone", and
+ * `dropped` says that the renewal took all their links.
  */
 export function ReconnectPasskeys({
   accountId,
   passkeys,
+  dropped = false,
   whose,
 }: {
   readonly accountId: string;
   readonly passkeys: ReadonlyArray<Ways.Passkey>;
+  readonly dropped?: boolean;
   readonly whose: string;
 }) {
   const { color } = Theme.useTheme();
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
-  const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
 
   // The list says which passkey the student used; the prompt alone doesn't.
-  const standing = (link: ReturnType<typeof WaysIn.linkSince>) =>
-    passkeys.filter((row) =>
-      Option.exists(now, ({ rows }) => WaysIn.linkSince(row, rows) === link),
-    );
+  const now = Option.map(
+    AsyncResult.value(useAtomValue(WaysInState.shown(accountId))),
+    ({ rows }) => rows,
+  );
 
-  const unlinked = standing("lost");
+  const unlinked = WaysIn.toLinkAgain(passkeys, now, dropped);
+
+  const linkedAgain = passkeys.some((row) =>
+    Option.exists(now, (rows) => WaysIn.linkSince(row, rows) === "again"),
+  );
 
   return (
     <>
-      {standing("again").length > 0 ? (
+      {linkedAgain ? (
         <Card padded>
           <Alert announcement={linkedText} style={styles.status}>
             <StatusSticker status="confirmed" size={32} />

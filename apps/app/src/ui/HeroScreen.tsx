@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Hero } from "@stu/ui/Hero";
 import { Icon } from "@stu/ui/Icon";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
@@ -9,7 +10,6 @@ import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-route
 import { useState, type ReactNode } from "react";
 import {
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -98,8 +98,8 @@ export function HeroScreen({
   // A banner above the tabs makes the screen lower than the window.
   const frame = useLayout();
   // On a phone the dates stand close under the status bar, so the week gets the room.
-  const close = dates && window.width < Tokens.layout.wideBreakpoint;
-  const top = heroTop(insets.top, close ? Tokens.space.sm : Tokens.space.lg);
+  const wide = window.width >= Tokens.layout.wideBreakpoint;
+  const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
@@ -111,14 +111,14 @@ export function HeroScreen({
         <Stack.Screen
           options={{
             headerLeft: () => (
-              <Pressable
+              <Press
                 accessibilityRole="button"
                 accessibilityLabel="Zurück"
                 hitSlop={12}
                 onPress={() => Navigate.back(router, back)}
               >
                 <Icon name="back" color={color.accent} size={28} />
-              </Pressable>
+              </Press>
             ),
           }}
         />
@@ -174,7 +174,9 @@ export function HeroScreen({
           <PageHeader
             title={title}
             dates={
-              dates ? { room: datesRoom(window.width), fontScale: window.fontScale } : undefined
+              dates
+                ? { room: datesRoom(window.width), fontScale: window.fontScale, wide }
+                : undefined
             }
             fill={fill}
             subtitle={subtitle}
