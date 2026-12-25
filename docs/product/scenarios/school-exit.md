@@ -11,7 +11,10 @@ is, also in a sign-up already under way. The refusal doesn't mention the exit. U
 Übersicht of every device of the school's students shows a banner with the deletion day, "Studienbuch
 endet an deiner Schule am 31. Juli 2027. Sichere vorher deine Einträge.", whose "Einträge sichern"
 opens Profil. From the deletion day on, the banner says "Studienbuch ist an deiner Schule beendet.
-Sichere deine Einträge jetzt: Beim nächsten Abgleich werden sie von diesem Gerät gelöscht." A student
+Sichere deine Einträge jetzt. Beim nächsten Abgleich fragt die App noch einmal; erst mit „Weiter“
+werden sie von diesem Gerät gelöscht." On a device that can't save them (below), it says "Beim
+nächsten Abgleich werden deine Einträge von diesem Gerät gelöscht. Sichere sie vorher auf einem
+Gerät, auf dem dein Notizbuch geöffnet ist.", without the link. A student
 who confirms their address after the record gets an account at no school, which the deletion removes,
 and the operator's `access admit` refuses the school. Until the deletion day, the school's students
 keep using the app as before, and each can save their entries as a PDF in Profil under "Einträge

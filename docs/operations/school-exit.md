@@ -169,8 +169,9 @@ both files deleted once the school confirms receipt.
       reads.
    3. Each account, one at a time:
       - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
-        are still signed in at the deletion learn it when they next connect within 13 months. They
-        first offer the entries as a PDF and wipe themselves after "Weiter".
+        are still signed in at the deletion, or that an operator signed out for that account in the 90
+        days before, learn it when they next connect within 13 months. They first offer the entries as
+        a PDF and wipe themselves after "Weiter". Devices that can't save them wipe themselves at once.
       - An account kept at another school loses its access, its memberships and its notebook at
         this school, and its uses of this school's codes no longer name it. Its devices drop them
         at their next sync, those online at once. Its command log keeps no readable arguments for
@@ -249,8 +250,10 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - Hashes of the ended sessions' tokens, with the reason and the time and no id of an account or the
   school, within 13 months, so that a device that comes back learns why (ADR 0031).
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
-- Copies on students' devices: devices still signed in at the deletion remove them when they
-  next connect and the student has seen the last step, and the rest are not in Urbs's possession.
+- Copies on students' devices: devices still signed in at the deletion, or signed out by an operator
+  for that account in the 90 days before, remove them when they next connect within 13 months and the
+  student has seen the last step. A public computer, a removed device and a device that never opened
+  the notebook skip that step. The rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
