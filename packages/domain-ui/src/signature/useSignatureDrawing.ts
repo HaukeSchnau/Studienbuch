@@ -1,13 +1,13 @@
 import { Signature } from "@stu/core";
+import { type Corner, touchCorner, touchPoint } from "@stu/ui/touch-point";
 import * as Arr from "effect/Array";
 import { useRef, useState } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
 
-/** The finger, pen or mouse that draws, and where the pad's corner lies on its page. */
+/** The finger, pen or mouse that draws, and where the pad's corner lay as it came down. */
 interface Pen {
   readonly identifier: string | number;
-  readonly left: number;
-  readonly top: number;
+  readonly corner: Corner;
   /** Whether it draws a line now. Off the pad it lifts, and coming back starts a new one. */
   readonly down: boolean;
 }
@@ -28,7 +28,7 @@ export function useSignatureDrawing(room: number) {
   const [width, setWidth] = useState(0);
   const pen = useRef<Pen | undefined>(undefined);
 
-  /** Draws to where the pen is now. The page's coordinates stay right once it leaves the pad. */
+  /** Draws to where the pen is now. */
   const draw = (event: GestureResponderEvent) => {
     const held = pen.current;
 
@@ -39,7 +39,8 @@ export function useSignatureDrawing(room: number) {
     if (held === undefined || touch === undefined || width === 0) return;
 
     const scale = Signature.box.width / width;
-    const point = { x: (touch.pageX - held.left) * scale, y: (touch.pageY - held.top) * scale };
+    const { x, y } = touchPoint(touch, held.corner);
+    const point = { x: x * scale, y: y * scale };
     const down = onPad(point) && (held.down || strokes.length < Signature.maxStrokes);
 
     pen.current = { ...held, down };
@@ -70,11 +71,11 @@ export function useSignatureDrawing(room: number) {
       onMoveShouldSetResponder: () => true,
       onResponderTerminationRequest: () => false,
       onResponderStart: (event: GestureResponderEvent) => {
-        const { identifier, pageX, pageY, locationX, locationY } = event.nativeEvent;
-
         if (pen.current !== undefined) return;
 
-        pen.current = { identifier, left: pageX - locationX, top: pageY - locationY, down: false };
+        const { identifier } = event.nativeEvent;
+
+        pen.current = { identifier, corner: touchCorner(event), down: false };
         draw(event);
       },
       onResponderMove: draw,

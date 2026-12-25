@@ -1,4 +1,5 @@
 import { Drawing } from "@stu/ui/Drawing";
+import { Sticker } from "@stu/ui/Sticker";
 
 import { SubjectArt } from "./SubjectArt.ts";
 
@@ -6,9 +7,14 @@ import { SubjectArt } from "./SubjectArt.ts";
 export function SubjectSticker({
   art,
   size,
+  grey = false,
 }: {
   readonly art: SubjectArt.Name;
   readonly size: number;
+  /** Without its colours, on a lesson that is cancelled. */
+  readonly grey?: boolean;
 }) {
-  return <Drawing xml={SubjectArt.drawings[art]} size={size} />;
+  const drawing = SubjectArt.drawings[art];
+
+  return <Drawing xml={grey ? Sticker.grey(drawing) : drawing} size={size} />;
 }

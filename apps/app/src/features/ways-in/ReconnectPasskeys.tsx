@@ -8,6 +8,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
@@ -16,6 +17,19 @@ import type { WaysIn as Ways } from "./WaysIn.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { WayRow } from "./WaysInUi.tsx";
+
+/**
+ * The passkeys that opened the notebook when `remember` first saw the list, in the screen's memory
+ * only. A confirmation, a review or a removal may take their links away after that.
+ */
+export function useOpenedBefore() {
+  const [passkeys, setPasskeys] = useState<ReadonlyArray<Ways.Passkey>>([]);
+
+  const remember = (rows: Ways.Rows) =>
+    setPasskeys((known) => (known.length > 0 ? known : WaysIn.linked(rows)));
+
+  return { passkeys, remember };
+}
 
 const linkedText = "Passkey verbunden. Er öffnet dein Notizbuch wieder.";
 

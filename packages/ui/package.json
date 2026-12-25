@@ -38,9 +38,11 @@
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
     "./Text": "./src/Text.tsx",
+    "./TextWidth": "./src/TextWidth.ts",
     "./Theme": "./src/Theme.ts",
     "./TickBox": "./src/TickBox.tsx",
     "./Tokens": "./src/Tokens.ts",
+    "./touch-point": "./src/touch-point.ts",
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",

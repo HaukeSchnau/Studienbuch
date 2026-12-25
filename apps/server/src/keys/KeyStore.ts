@@ -696,8 +696,35 @@ const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account
   yield* sql`delete from key_wrapper where account_id = ${account} and kind = ${Wrapper.kindByte.prf}`;
 });
 
+/**
+ * Moves the passkey links and card the device added under its session `from` to `to`, which
+ * replaced it there. So they stay tied to a device "Geräte" lists, and go when it is removed (ADR
+ * 0043). `Auth` checked that one request held both tokens. A removal that came first ended `from`,
+ * and nothing moves. The device sends its own wrapper under `to` itself.
+ */
+const sessionReplaced = Effect.fn("KeyStore.sessionReplaced")(function* (
+  account: string,
+  { from, to }: { readonly from: string; readonly to: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      if (!(yield* AccountLock.hold(account, "update"))) return;
+
+      if (!(yield* holdSession(account, from)) || !(yield* holdSession(account, to))) return;
+
+      yield* sql`
+        update key_wrapper set created_by_session = ${to}
+        where account_id = ${account} and created_by_session = ${from}
+          and kind <> ${Wrapper.kindByte.device}
+      `;
+    }),
+  );
+});
+
 /** What `Auth`'s changes to ways in do to the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
-export const authSteps = { removed, passkeysDeleted };
+export const authSteps = { removed, passkeysDeleted, sessionReplaced };
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's

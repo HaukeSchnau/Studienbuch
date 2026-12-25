@@ -191,7 +191,11 @@ export class Service extends Context.Service<
     ) => Effect.Effect<SignedIn, Failure>;
     /** When the session ends now, or `None` once it ended. A call also renews it (D27). */
     readonly session: (token: Redacted.Redacted) => Effect.Effect<Option.Option<Date>, Failure>;
-    readonly signOut: (token: Redacted.Redacted) => Effect.Effect<void, Failure>;
+    /** `replacedBy` is the device's new session, where this one makes way for it (`Accounts.SignOut`). */
+    readonly signOut: (
+      token: Redacted.Redacted,
+      replacedBy?: Redacted.Redacted,
+    ) => Effect.Effect<void, Failure>;
     /**
      * How the session's account can sign in again. An account without an address has no password,
      * and one that signed up with its Notfallkarte may have no passkey either.
@@ -363,8 +367,11 @@ export const layer = Layer.effect(Service)(
           (found) =>
             Option.map(Option.fromNullishOr(found), ({ session }) => new Date(session.expiresAt)),
         ),
-      signOut: (token) =>
-        post("/sign-out", {}).pipe(HttpClientRequest.bearerToken(token), send, Effect.asVoid),
+      signOut: (token, replacedBy) =>
+        post(
+          "/sign-out",
+          replacedBy === undefined ? {} : { replacedBy: Redacted.value(replacedBy) },
+        ).pipe(HttpClientRequest.bearerToken(token), send, Effect.asVoid),
       waysIn: (token) =>
         Effect.all(
           {

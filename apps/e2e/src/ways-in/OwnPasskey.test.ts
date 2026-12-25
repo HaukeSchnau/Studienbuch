@@ -1,0 +1,217 @@
+import { describe, expect, layer } from "@effect/vitest";
+import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { WaysIn as Rows } from "@stu/app/src/features/ways-in/WaysIn.ts";
+import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
+import { Wrapper } from "@stu/e2ee";
+import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
+import { SchoolTesting } from "@stu/server/src/school/SchoolTesting.ts";
+import { Postgres18 } from "@stu/sync/testing";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as DateTime from "effect/DateTime";
+import { AppServerTesting } from "../device/AppServerTesting.ts";
+
+const prf = (fill: number) => Redacted.make(new Uint8Array(32).fill(fill));
+const names: Rows.Names = { here: "Laptop", bySession: () => Option.none() };
+
+describe.skipIf((Postgres18.socket ?? null) === null)(
+  "Removing a way in after Kurz bestätigen",
+  () => {
+    layer(AppServerTesting.server, { excludeTestServices: true })((it) => {
+      it.effect.each([
+        { account: "ann", remove: "passkey", by: "password" },
+        { account: "ben", remove: "passkey", by: "passkey" },
+        { account: "cem", remove: "card", by: "password" },
+        { account: "dea", remove: "card", by: "passkey" },
+      ] as const)(
+        "the student's own passkey still opens the notebook on a new device: $remove removed, confirmed by $by",
+        ({ account, remove, by }) =>
+          Effect.gen(function* () {
+            const notebook = yield* AppServerTesting.student(account);
+            yield* AppServerTesting.passkeyRow(account, "own");
+            const own = `${account}-cred-own`;
+
+            const laptop = yield* AppServerTesting.device(
+              account,
+              yield* KeyStoreTesting.signedIn(account, 1),
+            );
+
+            yield* laptop.online;
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+            yield* laptop.run(NotebookKeys.addPasskeyWrapper(own, prf(7)));
+
+            const homework = yield* AppServerTesting.decodeHomework({
+              notebook,
+              id: "7f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55",
+              courseId: "MA23",
+              title: "Seite 42",
+              dueOn: "2027-01-11",
+            });
+
+            yield* laptop.write(homework);
+            yield* laptop.settled;
+
+            if (remove === "passkey") {
+              yield* AppServerTesting.passkeyRow(account, "second");
+              yield* laptop.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-second`, prf(8)));
+            } else
+              yield* laptop.run(Effect.andThen(NotebookKeys.replaceCard, NotebookKeys.cardSaved));
+
+            /** Signs in on a new device with the student's own passkey: what it opens there. */
+            const elsewhere = Effect.fnUntraced(function* (minutes: number) {
+              const fresh = yield* AppServerTesting.device(
+                account,
+                yield* KeyStoreTesting.signedIn(account, minutes),
+              );
+
+              yield* fresh.online;
+
+              const problem = yield* fresh.run(
+                NotebookKeys.usePasskey(own, Option.some(prf(7))).pipe(
+                  Effect.as("opened"),
+                  Effect.catchTags({
+                    "NotebookKeys.Problem": ({ reason }) => Effect.succeed(reason),
+                  }),
+                ),
+              );
+
+              if (problem === "opened") yield* fresh.settled;
+
+              return { problem, homework: yield* fresh.homework };
+            });
+
+            const before = yield* elsewhere(2);
+
+            // Later that week: the sign-in is too old, so the student confirms.
+            yield* laptop.confirm(yield* KeyStoreTesting.signedIn(account, 0));
+
+            if (by === "passkey")
+              yield* laptop.run(NotebookKeys.afterConfirmation(own, Option.some(prf(7))));
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+
+            // "Entfernen" and "Entfernen?", as `WaysInSections` sends it.
+            const shown = Effect.gen(function* () {
+              yield* NotebookKeys.ownWrapperNow;
+              const list = yield* Effect.flatMap(WaysInServer.Service, (ways) => ways.list);
+
+              return { list, rows: Rows.rows(list, names, yield* DateTime.now) };
+            });
+
+            yield* laptop.run(
+              Effect.gen(function* () {
+                const ways = yield* WaysInServer.Service;
+                const { list, rows } = yield* shown;
+
+                const row =
+                  remove === "card"
+                    ? Option.getOrThrow(rows.card)
+                    : rows.passkeys.find((each) => each.passkey === `${account}-second`);
+
+                if (row === undefined) return yield* Effect.die("nothing to remove");
+                const choice = Rows.chosen(rows, new Set([row.key]));
+                yield* NotebookKeys.removeRenewing(
+                  list.keys,
+                  Rows.dropped(list, rows, choice),
+                  (rotation) =>
+                    ways.removeRenewing(
+                      {
+                        sessions: [...choice.sessions],
+                        passkeys: [...choice.passkeys],
+                        card: choice.card,
+                      },
+                      rotation,
+                    ),
+                );
+              }),
+            );
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+
+            const { rows } = yield* laptop.run(shown);
+            const after = yield* elsewhere(3);
+
+            expect({ before, says: rows.passkeys.map((row) => row.detail), after }).toEqual({
+              before: { problem: "opened", homework: ["Seite 42"] },
+              says: [expect.stringContaining("öffnet dein Notizbuch")],
+              after: { problem: "opened", homework: ["Seite 42"] },
+            });
+          }),
+      );
+
+      /** The session the student's own passkey link belongs to, if the server still has the link. */
+      const linkOf = (account: string) =>
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql<{ readonly session: string }>`
+          select created_by_session as session from key_wrapper
+          where account_id = ${account} and kind = ${Wrapper.kindByte.prf}
+        `,
+        ).pipe(Effect.map((rows) => rows.map(({ session }) => session)));
+
+      it.effect.each([
+        { account: "eli", names: "the new session", link: ["eli-0"] },
+        // The answer was lost, and the device sends it again.
+        { account: "fay", names: "the new session, twice", link: ["fay-0"] },
+        // The request was lost. The old session lives on with its link.
+        { account: "gus", names: "nothing, as it never arrived", link: ["gus-1"] },
+        // The app one release back, or someone with a stolen old token alone.
+        { account: "hal", names: "no session", link: ["hal-1"] },
+        { account: "ida", names: "another account's session", link: ["ida-1"] },
+        { account: "jan", names: "a token that is no session", link: ["jan-1"] },
+        { account: "kai", names: "a session that ended", link: ["kai-1"] },
+      ])(
+        "a sign-out that names $names moves the link of its own device only",
+        ({ account, names, link }) =>
+          Effect.gen(function* () {
+            yield* AppServerTesting.student(account);
+            yield* AppServerTesting.passkeyRow(account, "own");
+            const old = yield* KeyStoreTesting.signedIn(account, 1);
+            const laptop = yield* AppServerTesting.device(account, old);
+            yield* laptop.online;
+            yield* laptop.run(NotebookKeys.settle);
+            yield* laptop.settled;
+            yield* laptop.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-own`, prf(7)));
+
+            const next = yield* AppServerTesting.tokenOf(
+              yield* KeyStoreTesting.signedIn(account, 0),
+            );
+
+            switch (names) {
+              case "the new session, twice":
+                yield* AppServerTesting.signOut(old, { replacedBy: next });
+                yield* AppServerTesting.signOut(old, { replacedBy: next });
+                break;
+              case "the new session":
+                yield* AppServerTesting.signOut(old, { replacedBy: next });
+                break;
+              case "no session":
+                yield* AppServerTesting.signOut(old, {});
+                break;
+              case "another account's session":
+                yield* SchoolTesting.account(`${account}-other`);
+                yield* AppServerTesting.signOut(old, {
+                  replacedBy: yield* AppServerTesting.tokenOf(
+                    yield* KeyStoreTesting.signedIn(`${account}-other`, 0),
+                  ),
+                });
+                break;
+              case "a token that is no session":
+                yield* AppServerTesting.signOut(old, { replacedBy: "made up" });
+                break;
+              case "a session that ended":
+                yield* AppServerTesting.signOut(`${account}-0`, {});
+                yield* AppServerTesting.signOut(old, { replacedBy: next });
+                break;
+              default:
+            }
+
+            expect(yield* linkOf(account)).toEqual(link);
+          }),
+      );
+    });
+  },
+);

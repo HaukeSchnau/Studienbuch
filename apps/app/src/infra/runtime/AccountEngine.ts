@@ -76,7 +76,9 @@ export class EngineScope extends Context.Service<EngineScope, Scope.Scope>()(
 
 /**
  * Runs `effect` in the engine's scope and waits for it. A screen that unmounts meanwhile stops
- * waiting but not the effect, and sign-out, which closes the engine, still ends it.
+ * waiting but not the effect, and sign-out, which closes the engine, still ends it. Every write a
+ * screen starts goes through here, or a sheet closed with its press loses it. The atom's context is
+ * gone by then too, so such a write sets other atoms through the registry.
  */
 export const inEngineScope = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(EngineScope, (scope) => Effect.flatMap(Effect.forkIn(effect, scope), Fiber.join));

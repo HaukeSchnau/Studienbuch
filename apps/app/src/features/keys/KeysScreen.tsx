@@ -24,6 +24,7 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
+import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 
 /**
@@ -87,6 +88,7 @@ function Overview({
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
   const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const opened = useOpenedBefore();
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -133,7 +135,7 @@ function Overview({
       back="/profil"
     >
       {/* A review comes before "Abgesichert", which would say that all is well. */}
-      <ConfirmWaysIn accountId={accountId}>
+      <ConfirmWaysIn accountId={accountId} opened={opened}>
         {AsyncResult.match(summary, {
           onInitial: () => null,
           onFailure: () => (
@@ -176,7 +178,7 @@ function Overview({
           ),
         })}
         {/* Also where the notebook is locked here, which removes devices only. */}
-        <WaysInSections accountId={accountId} />
+        <WaysInSections accountId={accountId} opened={opened} />
       </ConfirmWaysIn>
       {/* The actions need the device's key, which the summary waits for, and the server takes no new
           way in before the student's review (`ConfirmWaysIn`). */}

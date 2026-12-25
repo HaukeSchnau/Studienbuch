@@ -96,6 +96,11 @@ export interface KeySteps {
   readonly removed: EndedStep;
   /** Every passkey of the account went, so its passkey links go too, in the caller's transaction. */
   readonly passkeysDeleted: KeyStep;
+  /** A device replaced its session `from` with `to`, both live, and keeps the links it made. */
+  readonly sessionReplaced: (
+    account: string,
+    sessions: { readonly from: string; readonly to: string },
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
 }
 
 export interface Callbacks {
@@ -142,6 +147,8 @@ export interface Callbacks {
     session: { readonly userId: string; readonly token: string },
     way: Lockouts.Way,
   ) => Promise<void>;
+  /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
+  readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
@@ -304,6 +311,17 @@ export const options = (settings: Settings, callbacks: Callbacks) =>
         if (closedRoutes.has(context.path)) {
           // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
           return Promise.reject(new APIError("NOT_FOUND"));
+        }
+
+        // Before Better Auth deletes the session, whose links the replacing one takes over.
+        if (context.path === "/sign-out") {
+          const { replacedBy } = Option.getOrElse(decodeSignOut(context.body), () => ({
+            replacedBy: undefined,
+          }));
+
+          return replacedBy === undefined
+            ? Promise.resolve()
+            : callbacks.signingOut(context.headers, replacedBy);
         }
 
         // Every tester and App Review share a demo account, so none of them may change its
@@ -575,6 +593,7 @@ const codeMail = (to: string, code: string): Mail.Message => ({
 const Address = Schema.Struct({ email: Accounts.Address });
 
 const decodeAddress = Schema.decodeUnknownOption(Address);
+const decodeSignOut = Schema.decodeUnknownOption(Accounts.SignOut);
 
 const text = new TextEncoder();
 
@@ -1145,6 +1164,17 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const sessionOf: Requests.Session = (headers) => auth.api.getSession({ headers });
 
   // Reads the session without renewing it, which only the device's own requests may.
+  // Typed by hand: `signingOut` below reads it, which would make the type of `auth` circular.
+  /** The session of the bearer token in `headers`, while it lives. */
+  const liveSession = (
+    headers: Headers | undefined,
+  ): Promise<{ readonly id: string; readonly userId: string } | null> =>
+    headers === undefined
+      ? Promise.resolve(null)
+      : auth.api
+          .getSession({ headers, query: { disableRefresh: true } })
+          .then((found) => found?.session ?? null);
+
   const demoSession: Callbacks["isDemo"] = (headers) =>
     headers === undefined
       ? Promise.resolve(false)
@@ -1217,6 +1247,24 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
             : context.internalAdapter.deleteSession(token).then(() =>
                 // oxlint-disable-next-line schnau/no-throwing-errors -- Better Auth hooks refuse a request by rejecting with APIError.
                 Promise.reject(APIError.from("FORBIDDEN", accountLocked)),
+              ),
+        ),
+      signingOut: (headers, replacedBy) =>
+        Promise.all([
+          liveSession(headers),
+          liveSession(new globalThis.Headers({ authorization: `Bearer ${replacedBy}` })),
+        ]).then(([old, next]) =>
+          old === null || next === null || old.userId !== next.userId || old.id === next.id
+            ? undefined
+            : run(
+                keys
+                  .sessionReplaced(old.userId, { from: old.id, to: next.id })
+                  // The sign-out goes on: the links then go with the next removal, as before.
+                  .pipe(
+                    Effect.catchCause((cause) =>
+                      Effect.logWarning("A replaced session's links didn't move", cause),
+                    ),
+                  ),
               ),
         ),
       passwordChanged: (account) => run(keys.removed(account)),

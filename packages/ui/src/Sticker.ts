@@ -76,6 +76,18 @@ const layer = (pieces: ReadonlyArray<Piece>, paint: string, widen: number, attri
   pieces.map((piece, index) => use(piece, index, widen)).join("") +
   `</g>`;
 
+/** A sticker's document without its colours, for a lesson that is cancelled. */
+export const grey = (document: string) =>
+  document.replaceAll(/#[\dA-F]{6}/giu, (hex) => {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+
+    const shade = Math.round(0.21 * r + 0.72 * g + 0.07 * b)
+      .toString(16)
+      .padStart(2, "0");
+
+    return `#${shade}${shade}${shade}`;
+  });
+
 /** The sticker as a whole SVG document, its 24-unit grid inset by the edge's 1.5 units. */
 export const svg = (pieces: ReadonlyArray<Piece>) =>
   `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 -1.5 27 27' stroke-linecap='round' stroke-linejoin='round'>` +
