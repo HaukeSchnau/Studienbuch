@@ -361,6 +361,110 @@ describe("Timetable.shown", () => {
       shown: "Closed Weihnachtsferien until 2027-01-09, resumes 2027-01-11 with ma",
     },
     {
+      name: "holidays written in pieces as one, by the longest one's name: on a day of the first piece",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [
+              { start: date("2026-12-23"), end: date("2026-12-31") },
+              { start: date("2027-01-02"), end: date("2027-01-08") },
+            ],
+          },
+          { name: "Neujahr", dates: [{ start: date("2027-01-01"), end: date("2027-01-01") }] },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2026-12-28", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "holidays written in pieces as one, by the longest one's name: on the day between them",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [
+              { start: date("2026-12-23"), end: date("2026-12-31") },
+              { start: date("2027-01-02"), end: date("2027-01-08") },
+            ],
+          },
+          { name: "Neujahr", dates: [{ start: date("2027-01-01"), end: date("2027-01-01") }] },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-01", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "holidays written in pieces as one: on the weekend between them",
+      plan: plan({
+        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-09", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-11, resumes 2027-01-12 with ma",
+    },
+    {
+      name: "a Saturday's lesson between two closures",
+      plan: plan({
+        lessons: [lesson("2027-01-09 08:00-09:30 ma")],
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Pädagogischer Tag",
+            dates: [{ start: date("2027-01-11"), end: date("2027-01-11") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2027-01-09", "07:30"),
+      shown: "Day 2027-01-09: ma 08:00-09:30",
+    },
+    {
+      name: "the holidays' name, though the days inside them have their own and come first",
+      plan: plan({
+        lessons: [lesson("2027-01-11 08:00-09:30 ma")],
+        closures: [
+          { name: "Heiligabend", dates: [{ start: date("2026-12-23"), end: date("2026-12-31") }] },
+          {
+            name: "Neujahrswoche",
+            dates: [{ start: date("2027-01-01"), end: date("2027-01-08") }],
+          },
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-08") }],
+          },
+        ],
+        coveredUntil: date("2027-01-15"),
+      }),
+      now: moment("2026-12-28", "10:00"),
+      shown: "Closed Weihnachtsferien until 2027-01-08, resumes 2027-01-11 with ma",
+    },
+    {
       name: "the closure, and nothing of the day school resumes before it is published",
       plan: plan({
         lessons: [lesson("2027-01-11 08:00-09:30 ma")],

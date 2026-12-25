@@ -244,13 +244,7 @@ function Badges({
   return (
     <>
       {pencil ? (
-        <Badge
-          icon="edit"
-          fill={color.warning}
-          glyph={color.surface}
-          size={size}
-          style={styles.left}
-        />
+        <Badge icon="edit" fill={color.exam} glyph={color.onExam} size={size} style={styles.left} />
       ) : null}
       {book ? (
         <Badge
