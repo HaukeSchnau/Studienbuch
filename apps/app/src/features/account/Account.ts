@@ -1177,7 +1177,7 @@ export const unsentSummary = (count: number): Option.Option<string> =>
 /** The changes only this device holds: those the server hasn't settled, and the refused ones. */
 export interface OnlyHere {
   readonly count: number;
-  readonly refusals: ReadonlyArray<string>;
+  readonly refusals: ReadonlyArray<unknown>;
 }
 
 /**

@@ -2,9 +2,8 @@ import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Access } from "@stu/api/Access";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import type { Demo } from "@stu/api/Demo";
-import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
-import { SyncClient, SyncQuery } from "@stu/sync/client";
+import { SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -128,23 +127,6 @@ export const useAccess = () => Account.access(useAtomValue(current));
  */
 export const unsent = Atom.family((accountId: string) =>
   SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), AccountEngine.onlyHere)(),
-);
-
-/** The areas whose page shows their refused changes, in the order "Ansehen" looks for one. */
-const cardAreas = ["homework", "absences", "grades"] as const;
-
-const refusedIn = SyncQuery.read({
-  tables: [],
-  queries: [SyncClient.refusals],
-  run: () =>
-    Effect.map(SyncClient.refusals.run(), (refusals) =>
-      Option.fromUndefinedOr(cardAreas.find((area) => refusals.some(Studienbuch.shownIn(area)))),
-    ),
-});
-
-/** The first area that shows a refused change of `accountId`, for "Ansehen" before "Abmelden". */
-export const refusalArea = Atom.family((accountId: string) =>
-  SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), refusedIn)(),
 );
 
 /** The confirmed session waiting for its passkey offer, then every change. */

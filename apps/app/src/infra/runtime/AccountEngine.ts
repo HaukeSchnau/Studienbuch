@@ -148,14 +148,14 @@ export class Engines extends Context.Service<
 
 /**
  * The changes only this device holds, as the question before sign-out shows them: the client id the
- * waiting commands go out under, how many, the newest one's mutation id, 0 for none, and the keys
- * of the refused ones.
+ * waiting commands go out under, how many, the newest one's mutation id, 0 for none, and the
+ * refused ones by key and mutator.
  */
 export interface Unsent {
   readonly clientId: string;
   readonly count: number;
   readonly newest: number;
-  readonly refusals: ReadonlyArray<string>;
+  readonly refusals: ReadonlyArray<{ readonly key: string; readonly name: string }>;
 }
 
 /** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and the refused ones. */
@@ -169,7 +169,10 @@ export const unsentOf = (
   clientId,
   count: commands.length,
   newest: commands.at(-1)?.mutationId ?? 0,
-  refusals: refusals.map((each) => `${each.clientId} ${String(each.mutationId)}`),
+  refusals: refusals.map(({ clientId: sent, mutationId, name }) => ({
+    key: `${sent} ${String(mutationId)}`,
+    name,
+  })),
 });
 
 /**
@@ -178,7 +181,7 @@ export const unsentOf = (
  * renumber starts a new client id from 1, so under another one every waiting command is new to it.
  */
 export const moreThan = (now: Unsent, shown: Unsent) =>
-  now.refusals.some((each) => !shown.refusals.includes(each)) ||
+  now.refusals.some(({ key }) => !shown.refusals.some((each) => each.key === key)) ||
   (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
 /** `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. */
