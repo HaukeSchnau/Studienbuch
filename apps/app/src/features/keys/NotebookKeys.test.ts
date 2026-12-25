@@ -5,6 +5,7 @@ import { EmptyPrfWrapper, TestCrypto } from "@stu/e2ee/testing";
 import { Ports } from "@stu/sync/client";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -218,7 +219,7 @@ const device = (
         E,
         | NotebookKeys.Keyring
         | NotebookKeys.Guard
-        | NotebookKeys.UnlockedWith
+        | NotebookKeys.PasskeyAtHand
         | Ports.Session
         | SessionStore.Service
         | Ports.DeviceSecrets
@@ -1741,19 +1742,30 @@ describe("NotebookKeys", () => {
 
       yield* laptop.run(use);
 
-      // An empty output, as an older build kept one, is dropped rather than failing every step.
-      const emptyOutput = new TextEncoder().encode('{"credentialId":"credential","prf":""}');
-
-      yield* phone.run(
-        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
-          secrets.set("pending-passkey", emptyOutput),
+      const links = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+        wrappers.flatMap(({ statement }) =>
+          statement.kind === Wrapper.kindByte.prf ? [statement.id] : [],
         ),
       );
 
-      const oldBuild = yield* phone.run(NotebookKeys.settle);
+      const own = yield* links;
 
-      const leftOver = yield* phone.run(
-        Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.get("pending-passkey")),
+      // An unlocked device takes no output from its storage, as an older build kept one.
+      const stored = yield* Effect.forEach(
+        ["", Base64.encode(new Uint8Array(32).fill(6))],
+        (output) =>
+          phone.run(
+            Effect.gen(function* () {
+              const secrets = yield* Ports.DeviceSecrets;
+              const text = `{"credentialId":"credential","prf":"${output}"}`;
+              yield* secrets.set("pending-passkey", new TextEncoder().encode(text));
+              const { passkey, status } = yield* NotebookKeys.settle;
+              yield* upkeep();
+
+              return [status._tag, passkey, yield* secrets.get("pending-passkey")];
+            }),
+          ),
+        { concurrency: 1 },
       );
 
       assert.deepStrictEqual(
@@ -1764,7 +1776,8 @@ describe("NotebookKeys", () => {
           tabletBack: [tabletBack.status._tag, tabletBack.passkey],
           tablet: Option.getOrUndefined(yield* tablet.rootKey),
           laptop: Option.getOrUndefined(yield* laptop.rootKey),
-          oldBuild: [oldBuild.status._tag, oldBuild.passkey, leftOver],
+          stored,
+          links: (yield* links).length === own.length,
         },
         {
           phoneOffline: "offline",
@@ -1773,8 +1786,43 @@ describe("NotebookKeys", () => {
           tabletBack: ["Unlocked", Option.none()],
           tablet: Option.getOrUndefined(yield* phone.rootKey),
           laptop: Option.getOrUndefined(yield* phone.rootKey),
-          oldBuild: ["Unlocked", Option.none(), Option.none()],
+          stored: [
+            ["Unlocked", Option.none(), Option.none()],
+            ["Unlocked", Option.none(), Option.none()],
+          ],
+          links: true,
         },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // Nothing says that an output kept while the notebook was locked belongs to the student's passkey
+  // when it wasn't what opened it.
+  it.effect("a device that a card opened links no output it kept, and keeps it no longer", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      const code = yield* NotebookKeys.typedCard(Redacted.value(yield* phone.run(createCard)));
+      const laptop = yield* device(server);
+      const kept = Redacted.make(new Uint8Array(32).fill(6));
+
+      const left = yield* laptop.run(
+        Effect.gen(function* () {
+          yield* NotebookKeys.keepPasskey("credential", Option.some(kept));
+          const { status } = yield* typed(code);
+          yield* upkeep();
+          const secrets = yield* Ports.DeviceSecrets;
+
+          return [status._tag, yield* secrets.get("pending-passkey")];
+        }),
+      );
+
+      const { wrappers } = yield* Ref.get(server.stored);
+
+      assert.deepStrictEqual(
+        { left, links: wrappers.filter(({ statement }) => statement.credentialId !== "").length },
+        { left: ["Unlocked", Option.none()], links: 0 },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
@@ -2491,7 +2539,7 @@ it.effect("a passkey that signs in while a renewal is due links itself after it"
     );
 
     const before = yield* linked;
-    const stands = yield* phone.run(NotebookKeys.reconcile);
+    const stands = yield* phone.run(upkeep());
 
     assert.deepStrictEqual(
       { waits, before, stands, after: yield* linked },
@@ -2678,7 +2726,7 @@ it.effect("the passkey that confirmed a review opens the notebook again after it
       ),
     );
     const dropped = yield* links;
-    const stands = yield* phone.run(NotebookKeys.reconcile);
+    const stands = yield* phone.run(upkeep());
 
     assert.deepStrictEqual(
       { old: old.length, dropped, stands, again: (yield* links).length },
