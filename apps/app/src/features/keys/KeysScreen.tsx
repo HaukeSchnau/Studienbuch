@@ -258,7 +258,7 @@ function Overview({
 
 /**
  * "Passkey hinzufügen" met one the account has. After a cancelled second prompt such a passkey only
- * signs in, and using it once here links it to the notebook.
+ * signs in, and using it once here links it to the notebook, unless it can't open one.
  */
 function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
@@ -268,13 +268,22 @@ function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
     ({ rows }) => rows.passkeys.some((row) => row.wrappers.length === 0),
   );
 
+  if (Option.exists(AsyncResult.value(linking), (used) => used.can === "signs-in-only")) {
+    return (
+      <Text variant="subhead">
+        Dieser Passkey meldet dich an. Dein Notizbuch kann er nicht öffnen, deshalb ist eine
+        Notfallkarte wichtig.
+      </Text>
+    );
+  }
+
   if (!unlinked) return <ProblemText reason={Option.some("passkey-registered")} />;
 
   return (
     <>
       <Text variant="subhead">
         Dieser Passkey gehört schon zu deinem Konto. Er meldet dich an, öffnet dein Notizbuch aber
-        noch nicht. Benutz ihn hier einmal, dann öffnet er es auch.
+        noch nicht. Benutz ihn hier einmal, dann siehst du, ob er es öffnen kann.
       </Text>
       <Button
         label="Passkey jetzt verbinden"
@@ -284,6 +293,7 @@ function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
         onPress={() => void link()}
       />
       <KeyProblem reason={keyReasonOf(linking)} />
+      <ProblemText reason={reasonOf(linking)} />
     </>
   );
 }
