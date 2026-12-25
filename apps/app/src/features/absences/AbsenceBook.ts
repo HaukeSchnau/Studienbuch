@@ -118,7 +118,7 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
               counted: {
                 absences: absences.length,
                 days: Absence.days(absences),
-                lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
+                lessons: Absence.lessonsOf(absences),
                 open: absences.filter((absence) => !Absence.excused(absence, rule(absence, source)))
                   .length,
               },
