@@ -13,6 +13,9 @@ export interface ExamLine extends Pick<Exam.Row, "date" | "start" | "end" | "kin
 /** An exam by the school's name for its kind, "Klausur" where the school gave none. */
 export const name = (exam: Pick<Exam.Row, "kind">) => exam.kind ?? "Klausur";
 
+/** An exam's name without the school's own numbers: "Klausur" for "Klausur Sek2". */
+export const short = (kind: string) => kind.replace(/\s+\S*\d.*$/u, "");
+
 /** The first of `exams`, in order of time, that is today or later. */
 export const next = <E extends Pick<Exam.Row, "date">>(
   exams: ReadonlyArray<E>,
