@@ -34,13 +34,10 @@ export const adoptedDays = 2;
 export const quotaBytes = 1024 * 1024 * 1024;
 
 /**
- * How long a deletion the bucket didn't confirm may still take the object: ten minutes from when the
- * server stops waiting for it, and before that `sendsWithin` and the request itself.
+ * How long a deletion the bucket didn't confirm may still take the object. More than the ten minutes
+ * we give it, because a server that stops leaves only the note from before it went out.
  */
 const removalSettles = Duration.minutes(15);
-
-/** The longest a deletion may take from its note to the bucket. */
-const sendsWithin = Duration.minutes(1);
 
 /** Blobs per statement and per page, so that none takes long. */
 const pageSize = 1_000;
@@ -367,6 +364,14 @@ const adopt = Effect.fnUntraced(function* (bucket: Ports.Bucket, now: DateTime.U
   return adopted;
 });
 
+/** Notes that a deletion of the object is open from now on. */
+const note = Effect.fnUntraced(function* (hash: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+
+  yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+});
+
 /**
  * Whether one blob's time is over at `cutoff` and no row names it after all: a mark only says when to
  * look. Notes the deletion before the bucket hears of it, so phones wait (`settled`) also when the
@@ -391,8 +396,7 @@ const claim = Effect.fnUntraced(function* (hash: string, cutoff: Date) {
 
   if (state?.due !== true) return false;
   yield* settled([hash]);
-  const now = DateTime.toDateUtc(yield* DateTime.now);
-  yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+  yield* note(hash);
 
   return true;
 });
@@ -404,16 +408,9 @@ const claim = Effect.fnUntraced(function* (hash: string, cutoff: Date) {
 const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
   const sql = yield* SqlClient.SqlClient;
 
-  const started = yield* DateTime.now;
-
   if (!(yield* sql.withTransaction(claim(hash, cutoff)))) return false;
-
-  // Held up since the note, it could still land after phones stop waiting. The next run sends it.
-  if (DateTime.isGreaterThan(yield* DateTime.now, DateTime.addDuration(started, sendsWithin))) {
-    return yield* Ports.BucketUnavailable.make();
-  }
-
-  yield* bucket.remove(hash);
+  // It may land from now on, however long it took to fail.
+  yield* bucket.remove(hash).pipe(Effect.tapError(() => note(hash)));
   yield* sql`delete from blob where hash = ${hash}`;
 
   return true;
