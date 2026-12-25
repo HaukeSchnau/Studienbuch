@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -25,6 +25,7 @@ import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useHeld } from "../../ui/useHeld.ts";
 import { useKept } from "../../ui/useKept.ts";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
@@ -237,7 +238,7 @@ function Entry({
   readonly opened: Pick<ReturnType<typeof useKept>, "keep" | "release">;
   readonly onClosed: () => void;
 }) {
-  const navigation = useNavigation();
+  const isOpen = useIsOpen();
   const haptic = useHaptics();
   const saved = useAtomValue(GradesState.save(accountId));
   const clearSaved = useClearRefusal(GradesState.save(accountId));
@@ -292,6 +293,7 @@ function Entry({
     sameDay.hold();
 
     const exit = await save({
+      open: isOpen,
       draft: draftKey,
       save: isNew
         ? GradesState.Save.Create({
@@ -314,12 +316,13 @@ function Entry({
     }
 
     // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!navigation.isFocused()) return;
+    if (!isOpen()) return;
 
-    haptic("success");
+    if (exit.value._tag !== "Filed") haptic("success");
 
     GradesState.Saved.$match(exit.value, {
       Done: close,
+      Filed: close,
       // What was picked after the press stays here, over the saved grade.
       Kept: () => send(undefined),
     });
@@ -345,12 +348,12 @@ function Entry({
     send(touched);
     opened.keep();
 
-    const exit = await remove({ notebook, id });
+    const exit = await remove({ notebook, id, open: isOpen });
 
     if (!Exit.isSuccess(exit)) {
       opened.release();
       send(undefined);
-    } else if (navigation.isFocused()) close();
+    } else if (isOpen()) close();
   };
 
   const drop = () => {

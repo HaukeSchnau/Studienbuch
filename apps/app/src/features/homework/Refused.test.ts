@@ -85,23 +85,47 @@ describe("Refused.canRetry", () => {
   });
 });
 
+it("a tick that hangs on a refused new homework names it", () => {
+  const created = { args: { notebook, id: "c7e1d2f3", title: "Referat" } };
+  const tick = { name: Homework.setDone.name, args: { notebook, id: "c7e1d2f3", doneOn: null } };
+
+  assert.strictEqual(
+    Refused.change(tick, Refused.withCreated(titles, created)),
+    "Wieder geöffnet: Referat",
+  );
+});
+
 describe("Refused.kept", () => {
   const gone = Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff");
   const description = Homework.Description.make("Seite 12, Aufgabe 3");
 
   it.each([
     [
+      "a new homework",
+      Homework.create.name,
+      encodeCreate({
+        notebook,
+        id,
+        courseId: Course.Id.make("c-1"),
+        title: Homework.Title.make("Referat"),
+        description,
+        dueOn: today,
+      }),
+      description,
+    ],
+    [
       "an edit of homework deleted since",
+      Homework.update.name,
       encodeUpdate({ notebook, id: gone, description }),
       description,
     ],
-    ["an edit of homework still here", encodeUpdate({ notebook, id, description }), undefined],
     [
       "an edit that removed the description",
-      encodeUpdate({ notebook, id: gone, description: null }),
+      Homework.update.name,
+      encodeUpdate({ notebook, id, description: null }),
       undefined,
     ],
-  ])("keeps the typed description for %s", (_, args, kept) => {
-    assert.strictEqual(Refused.kept({ name: Homework.update.name, args }, titles), kept);
+  ])("shows the typed description of %s", (_, name, args, kept) => {
+    assert.strictEqual(Refused.kept({ name, args }), kept);
   });
 });

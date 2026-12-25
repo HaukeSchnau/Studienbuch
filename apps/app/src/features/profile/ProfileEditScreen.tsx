@@ -8,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Choices, Waiting } from "../onboarding/OnboardingScreen.tsx";
@@ -41,6 +42,7 @@ export function ProfileEditScreen() {
 function Edit({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const end = useEnd();
+  const isOpen = useIsOpen();
   const reading = useAtomValue(OnboardingState.reading(accountId));
   const draft = useAtomValue(OnboardingState.editDraft(accountId));
   const save = useAtomSet(OnboardingState.editDraft(accountId));
@@ -68,7 +70,7 @@ function Edit({ accountId }: { readonly accountId: string }) {
   return (
     <Shell cancel={cancel}>
       <Choices
-        flow={{ kind: "edit", saved: () => router.dismissTo(end) }}
+        flow={{ kind: "edit", saved: () => router.dismissTo(end), isOpen }}
         accountId={accountId}
         snapshot={snapshot.value}
         start="who"

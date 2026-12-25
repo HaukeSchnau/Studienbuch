@@ -62,7 +62,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, readable, offline, reading, ending } = overview.value;
+  const { name, offline, reading, ending } = overview.value;
 
   const notice = Option.map(ending, (end) => ({
     text: endingText(end),
@@ -101,14 +101,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           {listed ? <DayListOverview accountId={accountId} /> : null}
           {Option.match(reading, {
             onNone: () => null,
-            onSome: (reading) => (
-              <HomeworkRefusals
-                accountId={accountId}
-                reading={reading}
-                readable={readable}
-                today={today}
-              />
-            ),
+            onSome: (reading) => <HomeworkRefusals accountId={accountId} reading={reading} />,
           })}
           <AbsenceOverview accountId={accountId} />
         </Arrive>

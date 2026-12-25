@@ -35,6 +35,7 @@ const encodeDrafts = Schema.encodeEffect(Drafts);
 const Sealed = Wire.Seal.pipe(Schema.toCodecJson, Schema.fromJsonString);
 const encodeSealed = Schema.encodeEffect(Sealed);
 const encodeReason = Schema.encodeEffect(Schema.fromJsonString(Refusal.Reason));
+const encodeArgs = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
 /** A command as the device stores it: its invocation in plaintext. */
 export interface Command {
@@ -85,7 +86,7 @@ export interface Meta {
   readonly returnTo: { readonly clientId: string; readonly after: number } | null;
 }
 
-/** A command the server refused, kept until the user dismisses or redoes it. */
+/** A command the server or this device refused, kept until the user dismisses or redoes it. */
 export interface Rejected extends Omit<
   Command,
   "mode" | "writes" | "failure" | "sealed" | "refused"
@@ -335,6 +336,32 @@ export const rejected = Effect.gen(function* () {
     at: row.at,
     reason: row.reason,
   }));
+});
+
+/**
+ * Where {@link file} keeps the command of `mutator` about `entry`. Such a command never got a
+ * mutation id, so it stands under a client id of its own, which no device ever has.
+ */
+export const filedAt = (mutator: string, entry: string) => ({
+  clientId: `local:${mutator}:${entry}`,
+  mutationId: 1,
+});
+
+/** Keeps a command this device refused itself, in place of one filed at the same key before. */
+export const file = Effect.fnUntraced(function* (refused: Rejected) {
+  const sql = yield* SqlClient.SqlClient;
+
+  // Not canonical JSON, which has no form for the text a command can be refused for.
+  const args = yield* Effect.orDie(encodeArgs(refused.args));
+  const reason = yield* Effect.orDie(encodeReason(refused.reason));
+
+  yield* sql`
+    insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+    values (${refused.clientId}, ${refused.mutationId}, ${refused.name}, ${refused.version},
+      ${args}, ${refused.at}, ${reason})
+    on conflict (client_id, mutation_id) do update set
+      version = excluded.version, args = excluded.args, at = excluded.at, reason = excluded.reason
+  `;
 });
 
 const TakenRow = Schema.Struct({

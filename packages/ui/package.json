@@ -56,6 +56,7 @@
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
+    "./Note": "./src/Note.tsx",
     "./PageBar": "./src/PageBar.tsx",
     "./PageHeader": "./src/PageHeader.tsx",
     "./Pager": {

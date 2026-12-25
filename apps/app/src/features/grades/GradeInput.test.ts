@@ -200,12 +200,16 @@ describe("GradeInput.sameDay", () => {
   });
 });
 
-// "So lassen" beside a newer note changes only what the draft compares with.
-it("counts a draft as unchanged since its save when only its base moved", () => {
-  const submitted = { note: "neu", base: { note: "alt" } };
+// "So lassen" beside a newer note changes only what the draft compares with, and 5 points picked
+// again after the press aren't the mark 5.
+it("keeps what was picked since a save, a value with its scale, but not a moved base", () => {
+  const submitted = { note: "neu", value: 7, scale: "Points", base: { note: "alt" } } as const;
 
-  expect(GradeInput.unchangedSince(submitted, { note: "neu", base: { note: "Laptop" } })).toBe(
-    true,
-  );
-  expect(GradeInput.unchangedSince(submitted, { ...submitted, note: "neuer" })).toBe(false);
+  expect(
+    GradeInput.typedSince(submitted, { ...submitted, base: { note: "Laptop" } }, true),
+  ).toEqual({});
+  expect(GradeInput.typedSince(submitted, { ...submitted, value: 5 }, true)).toEqual({
+    value: 5,
+    scale: "Points",
+  });
 });

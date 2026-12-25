@@ -253,41 +253,6 @@ describe("HomeworkInput.changes", () => {
   });
 });
 
-describe("HomeworkInput.typedSince", () => {
-  const submitted = { title: "Versuchsprotokoll", dueOn: date("2026-11-20") };
-
-  it("keeps nothing when the draft still holds what was saved, the same date read again included", () => {
-    assert.deepStrictEqual(
-      HomeworkInput.typedSince(submitted, {
-        title: "Versuchsprotokoll",
-        dueOn: date("2026-11-20"),
-      }),
-      {},
-    );
-  });
-
-  // A saved field that stayed touched would overwrite another device's newer value at the next save.
-  it.each([
-    [
-      "typed on after the press",
-      { ...submitted, title: "Versuchsprotokoll, mit Skizze" },
-      { title: "Versuchsprotokoll, mit Skizze", base: { title: "Versuchsprotokoll" } },
-    ],
-    [
-      "touched another field after the press",
-      { ...submitted, description: "Skizze" },
-      { description: "Skizze", base: { description: "" } },
-    ],
-    [
-      "picked another date",
-      { ...submitted, dueOn: date("2026-11-21") },
-      { dueOn: date("2026-11-21") },
-    ],
-  ])("keeps only what the student %s", (_, now, typed) => {
-    assert.deepStrictEqual(HomeworkInput.typedSince(submitted, now), typed);
-  });
-});
-
 describe("HomeworkInput.problem", () => {
   // A draft kept across a restart, from before the course left the choice or the day passed.
   it.each([

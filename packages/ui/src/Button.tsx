@@ -12,12 +12,12 @@ export interface ButtonProps {
   readonly label: string;
   readonly onPress: () => void;
   /**
-   * "filled" is the primary action in green, "quiet" a white pill as on the hero, "outline" a
-   * secondary action beside a primary one, "action" the one blue step forward of a sign-in or
-   * setup card (the old web's `brand` button), "secondary" the white way beside it (its `outline`),
-   * "danger" a step that deletes something, such as "Trotzdem abmelden".
+   * "filled" is the primary action in green, "quiet" a white pill as on the hero, "outline" a step
+   * beside a primary one, "action" the one blue step forward of a sign-in or setup card, "secondary"
+   * the white way beside it, "danger" a step that deletes something, such as "Trotzdem abmelden",
+   * "note" the one step on a `Note`, in its ink.
    */
-  readonly kind?: "filled" | "quiet" | "outline" | "action" | "secondary" | "danger";
+  readonly kind?: "filled" | "quiet" | "outline" | "action" | "secondary" | "danger" | "note";
   /** A glyph before the label. */
   readonly icon?: IconName;
   readonly busy?: boolean;
@@ -91,6 +91,12 @@ export function Button({
           danger: {
             background: color.dangerTint,
             foreground: color.danger,
+            shadow: "none",
+            edge: "transparent",
+          },
+          note: {
+            background: color.noteInk,
+            foreground: color.note,
             shadow: "none",
             edge: "transparent",
           },

@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
@@ -88,4 +89,27 @@ export const since = (submitted: Based, now: Based, typed: Texts): { readonly ba
   );
 
   return Object.keys(base).length === 0 ? {} : { base };
+};
+
+/**
+ * What the student changed after the press that submitted `submitted`. The draft keeps only this: a
+ * saved field that stayed touched would overwrite another device's newer value at the next save, or
+ * enter the same thing twice. Empty once the draft may go.
+ */
+export const changedSince = <D extends object>(submitted: D, now: D): Partial<D> => {
+  const changed: Partial<D> = { ...now };
+
+  for (const field in now) if (Equal.equals(now[field], submitted[field])) delete changed[field];
+
+  return changed;
+};
+
+/**
+ * {@link changedSince} with the base of its texts, which isn't input of the student's own. A save that
+ * was refused (`saved` false) wrote nothing, so the texts keep the base they had.
+ */
+export const typedSince = <D extends Based>(submitted: D, now: D, saved: boolean) => {
+  const typed = Struct.omit(changedSince(submitted, now), ["base"]);
+
+  return { ...typed, ...since(saved ? submitted : {}, now, typed) };
 };

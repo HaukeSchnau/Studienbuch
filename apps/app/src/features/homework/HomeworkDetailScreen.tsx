@@ -3,6 +3,7 @@ import { HomeworkDetail } from "@stu/domain-ui/homework/HomeworkDetail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkNote } from "@stu/domain-ui/homework/HomeworkNote";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
+import { Button } from "@stu/ui/Button";
 import { PageBar } from "@stu/ui/PageBar";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -21,6 +22,7 @@ import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
@@ -106,14 +108,30 @@ function Page({
     exit.marked(done);
   };
 
+  const allHomework = {
+    label: "Alle Hausaufgaben",
+    onPress: () => router.replace(HomeworkRoutes.list),
+  };
+
+  // The note on a refused change already says that the homework is gone.
+  const said = Option.exists(reading, ({ refusals }) =>
+    refusals.some((each) => RefusedEntries.isAbout(each, id)),
+  );
+
   const sheet: ReactNode = locked ? (
     <HomeworkNote {...HomeworkItem.locked} />
   ) : !readable || Option.isNone(reading) ? null : detail === undefined ? (
-    <HomeworkNote
-      title="Diese Hausaufgabe gibt es nicht mehr"
-      text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-      way={{ label: "Alle Hausaufgaben", onPress: () => router.replace(HomeworkRoutes.list) }}
-    />
+    said ? (
+      <View style={styles.way}>
+        <Button small kind="quiet" {...allHomework} />
+      </View>
+    ) : (
+      <HomeworkNote
+        title="Diese Hausaufgabe gibt es nicht mehr"
+        text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
+        way={allHomework}
+      />
+    )
   ) : (
     <HomeworkDetail
       detail={detail}
@@ -157,14 +175,7 @@ function Page({
             {Option.match(reading, {
               // A locked device may hold no reading yet, as before the notebook row arrived.
               onNone: () => null,
-              onSome: (value) => (
-                <HomeworkRefusals
-                  accountId={accountId}
-                  reading={value}
-                  readable={readable}
-                  today={today}
-                />
-              ),
+              onSome: (value) => <HomeworkRefusals accountId={accountId} reading={value} />,
             })}
           </View>
           <View style={styles.sheet}>{sheet}</View>
@@ -201,4 +212,5 @@ const styles = StyleSheet.create({
   notes: { gap: Tokens.space.lg },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none" },
   sheet: { marginTop: Tokens.space.md },
+  way: { alignItems: "flex-start" },
 });

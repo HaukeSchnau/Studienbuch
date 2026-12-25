@@ -9,8 +9,8 @@ Confidence: established
 "Fertig" ends the first start: it stores the student's name and "volljährig" in the notebook and the
 Jahrgang, Klasse and courses as the term's course choice, required courses included. From then on
 every start in the same term opens the tabs, greets the student by name and lists the chosen
-courses, without asking again. The course step comes back only when the server refuses the choice,
-or when a new term with courses or classes begins without one.
+courses, without asking again. The course step comes back only when the choice is
+refused, or when a new term with courses or classes begins without one.
 
 ## Example
 

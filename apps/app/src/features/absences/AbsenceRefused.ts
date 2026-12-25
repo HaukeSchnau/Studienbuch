@@ -1,4 +1,4 @@
-import { Absence, CivilTime } from "@stu/core";
+import { Absence, CivilTime, Course } from "@stu/core";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import type { Outbox } from "@stu/sync/client";
@@ -22,9 +22,61 @@ const decodeArgs = Schema.decodeUnknownOption(
       days: Schema.optional(CivilTime.DateRange),
       signer: Schema.optional(Absence.Signer),
       settled: Schema.optional(Schema.Boolean),
+      reason: Schema.optional(Schema.String),
+      courses: Schema.optional(Schema.Array(Schema.Struct({ courseId: Course.Id }))),
     }),
   ),
 );
+
+const argsOf = (rejected: Pick<Outbox.Rejected, "args">) =>
+  Option.getOrElse(decodeArgs(rejected.args), () => ({
+    id: undefined,
+    days: undefined,
+    signer: undefined,
+    settled: undefined,
+    reason: undefined,
+    courses: undefined,
+  }));
+
+/** The absences a line reads: those the device holds, and one whose creation was refused. */
+type Named = ReadonlyArray<
+  Pick<AbsenceBook.Stored, "id" | "days"> & {
+    readonly courses: ReadonlyArray<Pick<Absence.Missed, "courseId">>;
+  }
+>;
+
+/** `absences` with a refused new absence, for the signatures that hang on it. */
+export const withCreated = (
+  absences: Named,
+  created: Pick<Outbox.Rejected, "args"> | undefined,
+): Named => {
+  if (created === undefined) return absences;
+  const { id, days, courses = [] } = argsOf(created);
+
+  return id === undefined || days === undefined ? absences : [...absences, { id, days, courses }];
+};
+
+/** The reason the change's line leaves out, if the student gave one: "Verwerfen" drops the only copy. */
+export const kept = (rejected: Pick<Outbox.Rejected, "args">): string | undefined => {
+  const { reason } = argsOf(rejected);
+
+  return reason === Absence.noReason ? undefined : reason;
+};
+
+const signs: ReadonlySet<string> = new Set([Absence.sign.name, Absence.classTeacherSign.name]);
+
+/**
+ * Whether a retry can work: a signature needs its absence, and one deleted elsewhere never comes
+ * back.
+ */
+export const canRetry = (
+  rejected: Pick<Outbox.Rejected, "name" | "args">,
+  held: Pick<AbsenceBook.Source, "absences">,
+): boolean => {
+  const { id } = argsOf(rejected);
+
+  return !signs.has(rejected.name) || held.absences.some((each) => each.id === id);
+};
 
 const verbs: ReadonlyMap<string, string> = new Map([
   [Absence.record.name, "Neue Fehlzeit"],
@@ -41,16 +93,10 @@ const verbs: ReadonlyMap<string, string> = new Map([
  */
 export const change = (
   rejected: Pick<Outbox.Rejected, "name" | "args">,
-  held: Pick<AbsenceBook.Source, "absences" | "courses" | "codes">,
+  held: Pick<AbsenceBook.Source, "courses" | "codes"> & { readonly absences: Named },
   today: CivilTime.PlainDate,
 ): string => {
-  const args = Option.getOrElse(decodeArgs(rejected.args), () => ({
-    id: undefined,
-    days: undefined,
-    signer: undefined,
-    settled: undefined,
-  }));
-
+  const args = argsOf(rejected);
   const absence = held.absences.find((each) => each.id === args.id);
 
   const verb =

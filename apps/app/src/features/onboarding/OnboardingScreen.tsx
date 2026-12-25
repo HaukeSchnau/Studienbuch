@@ -143,15 +143,21 @@ export function Waiting({ school = true }: { readonly school?: boolean }) {
  */
 export type Flow =
   | { readonly kind: "start" }
-  | { readonly kind: "edit"; readonly saved: () => void }
-  | {
+  | ({ readonly kind: "edit" } & Route)
+  | ({
       readonly kind: "past";
       /** The term's name, such as "1. Halbjahr 2025/26". */
       readonly name: string;
       /** Its courses come from the history, so "Halbjahr entfernen" shows. */
       readonly removable: boolean;
-      readonly saved: () => void;
-    };
+    } & Route);
+
+/** Steps on a route of their own, which the student can leave while a save runs. */
+interface Route {
+  readonly saved: () => void;
+  /** `useIsOpen` of the route. */
+  readonly isOpen: () => boolean;
+}
 
 const firstStart: Flow = { kind: "start" };
 
@@ -459,6 +465,7 @@ function CoursesStep(props: StepsProps) {
                   accountId={accountId}
                   notebook={snapshot.id}
                   saved={flow.saved}
+                  isOpen={flow.isOpen}
                   disabled={!ready}
                   choice={choice}
                 />
@@ -468,6 +475,7 @@ function CoursesStep(props: StepsProps) {
                     notebook={snapshot.id}
                     termId={term.id}
                     removed={flow.saved}
+                    isOpen={flow.isOpen}
                   />
                 ) : null}
               </>
@@ -498,21 +506,26 @@ function SavePast({
   accountId,
   notebook,
   saved,
+  isOpen,
   disabled,
   choice,
 }: {
   readonly accountId: string;
   readonly notebook: Notebook.Id;
   readonly saved: () => void;
+  readonly isOpen: () => boolean;
   readonly disabled: boolean;
   readonly choice: Option.Option<Omit<typeof CourseHistory.record.args.Type, "notebook">>;
 }) {
   const [result, record] = useAtom(OnboardingState.record(accountId), { mode: "promiseExit" });
 
   const press = async () => {
-    const exit = await record(Option.map(choice, (each) => ({ ...each, notebook })));
+    const exit = await record({
+      choice: Option.map(choice, (each) => ({ ...each, notebook })),
+      open: isOpen,
+    });
 
-    if (Exit.isSuccess(exit)) saved();
+    if (Exit.isSuccess(exit) && isOpen()) saved();
   };
 
   return (
@@ -541,11 +554,13 @@ function RemovePast({
   notebook,
   termId,
   removed,
+  isOpen,
 }: {
   readonly accountId: string;
   readonly notebook: Notebook.Id;
   readonly termId: Term.Id;
   readonly removed: () => void;
+  readonly isOpen: () => boolean;
 }) {
   const confirm = useConfirm();
   const [result, remove] = useAtom(OnboardingState.removePast(accountId), { mode: "promiseExit" });
@@ -553,9 +568,9 @@ function RemovePast({
   const press = async () => {
     if ((await confirm.ask(removeQuestion)) !== "proceed") return;
 
-    const exit = await remove({ notebook, termId });
+    const exit = await remove({ notebook, termId, open: isOpen });
 
-    if (Exit.isSuccess(exit)) removed();
+    if (Exit.isSuccess(exit) && isOpen()) removed();
   };
 
   return (
@@ -613,10 +628,11 @@ function Finish({
       profile: Onboarding.profileChange(snapshot.profile, displayName, answers.adult),
       choice: Option.map(choice, (each) => ({ ...each, notebook: snapshot.id })),
       refused: snapshot.refused,
+      open: flow.kind === "start" ? () => true : flow.isOpen,
     });
 
     // The first start's gate moves on by itself once it reads the answers.
-    if (flow.kind === "edit" && Exit.isSuccess(exit)) flow.saved();
+    if (flow.kind === "edit" && Exit.isSuccess(exit) && flow.isOpen()) flow.saved();
   };
 
   // Both steps show a refused choice, since the first one finishes alone when no term holds today.

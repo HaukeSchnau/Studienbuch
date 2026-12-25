@@ -571,6 +571,110 @@ describe("SyncClient refusals", () => {
   );
 });
 
+describe("SyncClient.mutateOrFile", () => {
+  /** A note for a notebook the device may not know, from a form that is `open` or has gone. */
+  const add = (notebook: string, title: string, filing: SyncClient.Filing) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutateOrFile(Notes.create, { notebook, id: Notes.NoteId.make("n1"), title }, filing),
+    );
+
+  const gone = { open: () => false };
+
+  const titles = Effect.map(SyncClient.refusals.run(), (refused) =>
+    refused.map(({ args, reason }) => [args, reason._tag]),
+  );
+
+  const filed = (title: string) => [{ notebook: "nb-tom", id: "n1", title }, "Sync.NotMember"];
+
+  it.effect("files a refusal once its form has gone, and only then", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const shown = yield* outcome(add("nb-tom", "offen", { open: () => true }));
+
+        expect([shown, yield* titles], driver).toEqual(["Sync.NotMember", []]);
+
+        // An open form that can't show this refusal.
+        const other = {
+          open: (refused: { readonly _tag: string }) => refused._tag !== "Sync.NotMember",
+        };
+
+        const mutation = yield* add("nb-tom", "zu", other);
+
+        expect([mutation, yield* titles], driver).toEqual([Option.none(), [filed("zu")]]);
+        expect(yield* Outbox.pending, driver).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "the newest try about an entry replaces the one filed before, and one that works drops it",
+    () =>
+      onEachDevice((driver) =>
+        Effect.gen(function* () {
+          const about = { ...gone, entry: "n1" };
+
+          yield* add("nb-tom", "erst", about);
+          yield* add("nb-tom", "dann", about);
+
+          expect(yield* titles, driver).toEqual([filed("dann")]);
+
+          yield* add("nb-lena", "geht", about);
+
+          expect(yield* titles, driver).toEqual([]);
+          expect(yield* mutationIds, driver).toEqual([1]);
+        }),
+      ),
+  );
+
+  it.effect("changes without an entry are each kept, and one that works drops none", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        yield* add("nb-tom", "erst", gone);
+        yield* add("nb-tom", "dann", gone);
+        yield* add("nb-lena", "geht", gone);
+
+        expect(yield* titles, driver).toHaveLength(2);
+      }),
+    ),
+  );
+
+  it.effect("a filed command is redone or dismissed like one the server refused", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* add("nb-tom", "nochmal", { ...gone, entry: "n1" });
+        const at = SyncClient.filed(Notes.create, "n1");
+
+        expect(yield* outcome(sync.redo(at)), driver).toBe("Sync.NotMember");
+        expect(yield* titles, driver).toEqual([filed("nochmal")]);
+
+        yield* Devices.space("nb-tom", "notebook", "owner");
+
+        expect(Option.isSome(yield* sync.redo(at)), driver).toBe(true);
+        expect([yield* titles, yield* mutationIds], driver).toEqual([[], [1]]);
+
+        yield* add("nb-otto", "weg", { ...gone, entry: "n1" });
+        yield* sync.dismiss(at);
+
+        expect(yield* titles, driver).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("text that can't be stored as canonical JSON is filed as it was typed", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const title = "Vokabeln \ud83d";
+        yield* add("nb-lena", title, gone);
+
+        expect(yield* titles, driver).toEqual([
+          [{ notebook: "nb-lena", id: "n1", title }, "CanonicalJson.Unrepresentable"],
+        ]);
+      }),
+    ),
+  );
+});
+
 describe("SyncClient online", () => {
   const ChooseArgs = Schema.Struct({ course: Schema.String });
   const decodeChoose = Schema.decodeUnknownEffect(ChooseArgs);
