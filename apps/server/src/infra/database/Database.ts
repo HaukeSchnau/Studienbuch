@@ -18,13 +18,15 @@ export class Drizzle extends Context.Service<Drizzle, PgDrizzle.EffectPgDatabase
   "@stu/server/infra/database/Database/Drizzle",
 ) {}
 
-// The pools beside `serve`'s own: `prepare`'s, an operator's console's and Better Auth's.
+// The pools of `prepare` and of an operator's console, beside `serve`'s own.
 const command = 2;
-const auth = 2;
+
+/** Better Auth's share of `total`: 8 of beta's 40, and 2 of a preview's 11, which can spare no more. */
+const authOf = (total: number) => Math.max(2, Math.floor(total / 5));
 
 // `serve`'s pool holds two connections for good, the `LISTEN`s of sync's pokes and of ended sessions
 // (Sessions.ts), so queries need a third.
-const minimum = 2 * command + auth + 3;
+const minimum = 2 * command + authOf(0) + 3;
 
 /**
  * How many connections each process opens at most, out of `DATABASE_CONNECTIONS`: what the host
@@ -36,7 +38,11 @@ export const connections = Config.schema(
   "DATABASE_CONNECTIONS",
 ).pipe(
   Config.withDefault(40),
-  Config.map((total) => ({ serve: total - 2 * command - auth, auth, command })),
+  Config.map((total) => {
+    const auth = authOf(total);
+
+    return { serve: total - 2 * command - auth, auth, command };
+  }),
 );
 
 /**
@@ -108,7 +114,10 @@ export const layer = withDrizzle(
 /** The same for `prepare`, `verify` and the console, which run one statement after another. */
 export const commandLayer = withDrizzle(PgClient.layerConfig(pool("command")));
 
-/** Better Auth's own pool, beside Effect's client: auth queries are rare (stack.md). */
+/**
+ * Better Auth's own pool, beside Effect's client. Every request with a session reads it here first,
+ * so calls that hang on all its connections fail everyone else's after `authCheckout`.
+ */
 export const authPool = Effect.gen(function* () {
   const url = yield* Config.Redacted("DATABASE_URL");
   const { auth } = yield* connections;
