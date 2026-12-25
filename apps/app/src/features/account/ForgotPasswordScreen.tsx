@@ -7,8 +7,13 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import type * as Atom from "effect/reactivity/Atom";
+import { useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { Keyboard } from "react-native";
 
+import { AuthShell } from "../../ui/AuthShell.tsx";
+import { KeysState } from "../keys/KeysState.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import type { Account } from "./Account.ts";
@@ -26,19 +31,75 @@ import { AccountState } from "./AccountState.ts";
 import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "./CodeField.tsx";
 import { Steps } from "./Steps.ts";
 
+/** A sign-in, whichever runtime it runs in: `reasonOf` reads the account's own problems. */
+type Run<Sent> = Atom.AtomResultFn<Sent, void, Account.Problem | { readonly _tag: string }>;
+
+/** Where the screen runs: before a sign-in, or on a signed-in device from "Kurz bestätigen". */
+interface Where {
+  readonly reset: Run<{ readonly email: string; readonly code: string; readonly password: string }>;
+  readonly signIn: Run<{ readonly email: string; readonly password: string }>;
+  /** What the new password means for the notebook here. */
+  readonly notebook: string;
+  /** The way back without a new password. */
+  readonly back: ReactNode;
+  readonly onSignedIn?: () => void;
+}
+
+const signedOut: Where = {
+  reset: AccountState.resetPassword,
+  signIn: AccountState.signInAfterReset,
+  notebook:
+    "Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät mit deinem Passkey oder deiner Notfallkarte.",
+  back: <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />,
+};
+
 /**
  * "Passwort vergessen?", the old web's screen with a code instead of a link: the address first,
  * then, once the mail is on its way, the code and a new password in the same card, also after a
  * reload. A new password doesn't touch the notebook's key, so nothing on any device is lost.
  */
 export function ForgotPasswordScreen() {
-  return Option.match(useAtomValue(Steps.resetSentTo), {
-    onNone: () => <Address />,
-    onSome: (email) => <NewPassword email={email} />,
+  return <Reset where={signedOut} />;
+}
+
+/**
+ * The same on a device that is signed in, for a student whom "Kurz bestätigen" asks for a password
+ * they forgot. The reset ends every session and signs this device in again, which keeps its key.
+ */
+export function ForgotPasswordHere() {
+  const router = useRouter();
+
+  // "Kurz bestätigen" waits below, unless the page was loaded anew.
+  const leave = () =>
+    router.canGoBack() ? router.back() : router.replace("/notizbuch-schluessel");
+
+  return Option.match(KeysState.useAccountId(), {
+    onNone: () => null,
+    onSome: (accountId) => (
+      <AuthShell>
+        <Reset
+          where={{
+            reset: KeysState.resetPassword(accountId),
+            signIn: KeysState.signInAfterReset(accountId),
+            notebook:
+              "Dein Notizbuch bleibt auf diesem Gerät offen. Auf deinen anderen Geräten meldest du dich danach neu an.",
+            back: <Button kind="quiet" label="Abbrechen" block onPress={leave} />,
+            onSignedIn: leave,
+          }}
+        />
+      </AuthShell>
+    ),
   });
 }
 
-function Address() {
+function Reset({ where }: { readonly where: Where }) {
+  return Option.match(useAtomValue(Steps.resetSentTo), {
+    onNone: () => <Address back={where.back} />,
+    onSome: (email) => <NewPassword email={email} where={where} />,
+  });
+}
+
+function Address({ back }: { readonly back: ReactNode }) {
   const typed = Option.getOrElse(useAtomValue(Steps.forgotten), () => "");
   const { email, setEmail } = useCredentials(typed);
   const [sent, request] = useAtom(AccountState.requestPasswordReset, { mode: "promiseExit" });
@@ -84,7 +145,7 @@ function Address() {
           onPress={() => void submit()}
         />
       </Form>
-      <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />
+      {back}
     </>
   );
 }
@@ -95,14 +156,14 @@ function Address() {
  * so the choice of a public computer shows here as on "Anmelden". A signed-out device holds no
  * notebook key, so the home it lands on is locked, and this step says so first.
  */
-function NewPassword({ email }: { readonly email: string }) {
+function NewPassword({ email, where }: { readonly email: string; readonly where: Where }) {
   const { color } = Theme.useTheme();
-  const [result, reset] = useAtom(AccountState.resetPassword, { mode: "promiseExit" });
-  const [checked, check] = useAtom(AccountState.signInAfterReset, { mode: "promiseExit" });
+  const [result, reset] = useAtom(where.reset, { mode: "promiseExit" });
+  const [checked, check] = useAtom(where.signIn, { mode: "promiseExit" });
   const keepSentTo = useAtomSet(Steps.resetSentTo);
   const keepTyped = useAtomSet(Steps.forgotten);
-  const forgetResult = useForgetAnswer(AccountState.resetPassword);
-  const forgetCheck = useForgetAnswer(AccountState.signInAfterReset);
+  const forgetResult = useForgetAnswer(where.reset);
+  const forgetCheck = useForgetAnswer(where.signIn);
 
   const forgetAnswers = () => {
     forgetResult();
@@ -133,6 +194,7 @@ function NewPassword({ email }: { readonly email: string }) {
   const done = () => {
     keepSentTo(Option.none());
     keepTyped(Option.none());
+    where.onSignedIn?.();
   };
 
   const submit = async () => {
@@ -167,7 +229,8 @@ function NewPassword({ email }: { readonly email: string }) {
         {Accounts.codeMinutes} Minuten.
       </Done>
       <Form>
-        <PublicComputerChoice />
+        {/* A signed-in device made this choice when it signed in. */}
+        {where === signedOut ? <PublicComputerChoice /> : null}
         <CodeField value={code.value} onChangeText={code.set} />
         <Field
           pill
@@ -190,8 +253,7 @@ function NewPassword({ email }: { readonly email: string }) {
           onSubmitEditing={() => void (offering ? signIn() : submit())}
         />
         <Text variant="subhead" style={{ color: color.inkSoft }}>
-          Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät
-          mit deinem Passkey oder deiner Notfallkarte.
+          {where.notebook}
         </Text>
         <ProblemText reason={reason} />
         {offering ? (
@@ -224,7 +286,7 @@ function NewPassword({ email }: { readonly email: string }) {
           hidden={offering}
         />
       </Form>
-      <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />
+      {where.back}
     </>
   );
 }

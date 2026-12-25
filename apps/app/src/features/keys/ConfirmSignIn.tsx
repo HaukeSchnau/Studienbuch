@@ -1,16 +1,19 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Field } from "@stu/ui/Field";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useRouter } from "expo-router";
 import { Keyboard } from "react-native";
 
 import { useRunning } from "../../ui/useRunning.ts";
 import type { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { ProblemText, reasonOf, useCredentials } from "../account/AccountForm.tsx";
+import { Steps } from "../account/Steps.ts";
 import { ConfirmByCard } from "./ConfirmByCard.tsx";
 import { KeysState } from "./KeysState.ts";
 
@@ -108,6 +111,27 @@ function WithPassword({
   });
 
   const running = useRunning(KeysState.withPassword(accountId));
+  const router = useRouter();
+  const keepTyped = useAtomSet(Steps.forgotten);
+  const keepSentTo = useAtomSet(Steps.resetSentTo);
+  const reset = useAtomValue(KeysState.resetPassword(accountId));
+  const checked = useAtomValue(KeysState.signInAfterReset(accountId));
+
+  const forgot = () => {
+    keepTyped(Option.some(email.trim()));
+    keepSentTo(Option.none());
+    router.push("/passwort-zuruecksetzen");
+  };
+
+  // The new password signed this device in a moment ago, which is all the step asks for.
+  if (AsyncResult.isSuccess(reset) || AsyncResult.isSuccess(checked)) {
+    return (
+      <>
+        <Text variant="subhead">Dein neues Passwort ist gespeichert.</Text>
+        <Button label="Weiter" block onPress={onConfirmed} />
+      </>
+    );
+  }
 
   // The keyboard's submit isn't disabled with the button, and a second call of the running atom
   // would answer both with "busy".
@@ -155,6 +179,7 @@ function WithPassword({
         busy={withPasswordResult.waiting}
         onPress={submit}
       />
+      <Link label="Passwort vergessen?" variant="subhead" onPress={forgot} />
     </>
   );
 }

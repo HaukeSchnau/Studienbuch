@@ -465,6 +465,32 @@ export const withPassword = Atom.family((accountId: string) =>
   ),
 );
 
+/** `AccountState.resetPassword` on this signed-in device, whose sign-in after it keeps its choice. */
+export const resetPassword = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly email: string;
+    readonly code: string;
+    readonly password: string;
+  }>()(
+    ({ email, code, password }, get) =>
+      Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+        Account.attempt(Account.resetPassword(email, code, password, publicComputer)),
+      ).pipe(Effect.ensuring(refresh(accountId, get))),
+    oneAttempt,
+  ),
+);
+
+/** `AccountState.signInAfterReset` on this signed-in device. */
+export const signInAfterReset = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{ readonly email: string; readonly password: string }>()(
+    ({ email, password }, get) =>
+      Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+        Account.attempt(Account.signInAfterReset(email, password, publicComputer)),
+      ).pipe(Effect.ensuring(refresh(accountId, get))),
+    oneAttempt,
+  ),
+);
+
 /** How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked when it shows. */
 export const waysIn = Atom.family((accountId: string) =>
   runtime(accountId).atom(

@@ -1603,7 +1603,7 @@ describe("NotebookKeys", () => {
       );
 
       yield* Ref.set(server.stored, { records: [record0, record1], wrappers: renewed });
-      const stale = yield* reasonOf(phone.run(createCard));
+      const stale = yield* reasonOf(phone.run(NotebookKeys.summary));
       yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
       const latest = (yield* Ref.get(phone.unlocked)).at(-1);
 

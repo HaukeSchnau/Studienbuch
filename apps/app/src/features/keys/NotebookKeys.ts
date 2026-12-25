@@ -1460,14 +1460,29 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* (first: boolean) {
 });
 
 /**
+ * `makeCard`, once more after a renewal that is due, which the server wants first. After a password
+ * reset the student comes here before the device renewed by itself.
+ */
+const newCardAfterRenewal = (first: boolean) => {
+  const make = guarded(makeCard(first));
+
+  return make.pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        refused.reason === "stale" ? Effect.andThen(reconcile, make) : Effect.fail(refused),
+    }),
+  );
+};
+
+/**
  * "Notfallkarte erstellen" on "Geräte und Schlüssel". The new card opens the notebook beside the old
  * one until the student has it (`cardSaved`). Where the old one signs in, the server only stages the
  * new one, and the old one alone works until the student typed the new one back (`confirmCard`).
  */
-export const replaceCard = guarded(makeCard(false));
+export const replaceCard = newCardAfterRenewal(false);
 
 /** The first start's card, for an account whose card, if any, nobody confirmed. */
-export const firstCard = guarded(makeCard(true));
+export const firstCard = newCardAfterRenewal(true);
 
 const sendNewCard = Effect.fn("NotebookKeys.sendNewCard")(function* (
   code: Redacted.Redacted<Uint8Array>,

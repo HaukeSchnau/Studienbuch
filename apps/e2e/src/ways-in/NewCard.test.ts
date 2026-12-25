@@ -1,5 +1,6 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
@@ -7,6 +8,7 @@ import * as MutableRef from "effect/MutableRef";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import { AppServerTesting } from "../device/AppServerTesting.ts";
 
 type Device = Effect.Success<ReturnType<typeof AppServerTesting.device>>;
@@ -35,8 +37,8 @@ const onAndOff = Effect.fnUntraced(function* (account: string, minutes: number) 
   return { ...device, offline: (now: boolean) => Effect.sync(() => MutableRef.set(offline, now)) };
 });
 
-/** Starts the account's notebook on its first device, with one homework and the student's passkey. */
-const started = Effect.fnUntraced(function* <D extends Device>(account: string, first: D) {
+/** Starts the account's notebook on its first device, with one homework. */
+const written = Effect.fnUntraced(function* (account: string, first: Device) {
   yield* first.run(NotebookKeys.settle);
   yield* first.settled;
 
@@ -50,6 +52,11 @@ const started = Effect.fnUntraced(function* <D extends Device>(account: string, 
     }),
   );
   yield* first.settled;
+});
+
+/** `written`, with the student's own passkey. */
+const started = Effect.fnUntraced(function* <D extends Device>(account: string, first: D) {
+  yield* written(account, first);
   yield* AppServerTesting.passkeyRow(account, "own");
   yield* first.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-own`, output));
 
@@ -185,6 +192,37 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           typed: opened,
           after: true,
         });
+      }),
+    );
+
+    // The trap: a student with one device, no passkey and a forgotten password. "Kurz bestätigen"
+    // wanted the password, and "Passwort vergessen?" came only after signing out, which took the key.
+    it.effect("can be made on the only device right after a password reset", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("yara");
+        const phone = yield* signedIn("yara", 30);
+        yield* written("yara", phone);
+        const stale = yield* phone.run(outcome(NotebookKeys.replaceCard));
+
+        // What Better Auth and `onPasswordReset` do, then the sign-in with the new password.
+        yield* sql.withTransaction(
+          Effect.andThen(
+            sql`delete from auth_session where "userId" = 'yara'`,
+            KeyStore.authSteps.removed("yara"),
+          ),
+        );
+        yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("yara", 0));
+        yield* phone.run(NotebookKeys.settle);
+
+        const card = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.cardSaved);
+
+        expect({
+          stale,
+          here: yield* phone.homework,
+          elsewhere: yield* opensElsewhere("yara", 3, card),
+        }).toEqual({ stale: "not-fresh", here: ["Seite 42"], elsewhere: opened });
       }),
     );
 

@@ -332,7 +332,11 @@ export const device = Effect.fnUntraced(function* (
     );
   });
 
-  return { confirm, run, online, latch, settled, write, homework, waiting, held };
+  /** A new sign-in after the session ended, which leaves nothing to sign out. */
+  const signInAgain = (next: string) =>
+    Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token));
+
+  return { confirm, signInAgain, run, online, latch, settled, write, homework, waiting, held };
 });
 
 /** A student's account with a notebook nobody wrote in yet, at a school. */
