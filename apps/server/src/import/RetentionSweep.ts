@@ -17,6 +17,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { Deletion } from "../account/Deletion.ts";
 import { InstructedDeletion } from "../account/InstructedDeletion.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
+import { KeyStore } from "../keys/KeyStore.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
 import { Schools } from "../school/Schools.ts";
 import { ImportRun } from "./ImportRun.ts";
@@ -176,6 +177,7 @@ export const layer = ClusterCron.make({
     Effect.andThen(forgetting("school exits", SchoolExit.forgetRecords)),
     Effect.andThen(forgetting("instructed deletions", InstructedDeletion.forget)),
     Effect.andThen(forgetting("session hashes", Deletion.forgetSessions)),
+    Effect.andThen(forgetting("kept key renewals", KeyStore.forgetKept)),
     Effect.andThen(Jobs.recordRun("retention")),
   ),
 }).pipe(Layer.provide(SyncServer.writers(Studienbuch.schema)));

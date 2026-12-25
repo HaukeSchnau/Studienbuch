@@ -100,6 +100,8 @@ export const profile: SchoolProfile.SchoolProfile = {
     timeZone: School.defaultTimeZone,
     state: "DE-NI",
     firstGradedLevel: 8,
+    // Hauke's answer of 24.12.2026: below the Oberstufe the class teacher signs an absence.
+    courseTeachersSignFrom: 11,
   },
   gradeLevels: [11, 12, 13],
   classify,

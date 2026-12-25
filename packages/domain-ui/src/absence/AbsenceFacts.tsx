@@ -24,7 +24,7 @@ export interface AbsenceLine {
   readonly lessons: number;
   /** The names of the courses it missed, such as "Mathematik". */
   readonly courses: ReadonlyArray<string>;
-  /** Who has signed it and who still has to: the parent, then the teachers by course name. */
+  /** Who has signed it and who still has to: the parent, the class teacher, the teachers by course. */
   readonly signers: ReadonlyArray<SignerLine>;
   /** Everyone who has to sign has. */
   readonly excused: boolean;
@@ -73,11 +73,14 @@ export function AbsenceFacts({
   );
 }
 
-/** A mark for the parents and one for the teachers together, as an absence can miss ten courses. */
+/**
+ * A mark for the parents and one for the class teacher, or for the teachers together, as an absence
+ * can miss ten courses.
+ */
 function Marks({ signers }: { readonly signers: ReadonlyArray<SignerLine> }) {
   const parent = signers.find(({ whose }) => whose === "parent");
-  const teachers = signers.filter(({ whose }) => whose !== "parent");
-  const missing = teachers.filter(({ status }) => status !== "Signed");
+  const needed = signers.filter(({ whose, status }) => whose !== "parent" && status !== "Void");
+  const missing = needed.filter(({ status }) => status !== "Signed");
 
   return (
     <>
@@ -90,7 +93,11 @@ function Marks({ signers }: { readonly signers: ReadonlyArray<SignerLine> }) {
       )}
       <Mark
         done={missing.length === 0}
-        text={AbsenceText.teachers(teachers.length - missing.length, teachers.length)}
+        text={
+          needed.some(({ whose }) => whose === "classTeacher")
+            ? SignatureText.short("classTeacher")
+            : AbsenceText.teachers(needed.length - missing.length, needed.length)
+        }
         spoken={
           missing.length === 0
             ? undefined

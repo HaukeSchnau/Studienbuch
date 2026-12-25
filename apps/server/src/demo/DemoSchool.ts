@@ -38,12 +38,13 @@ const gradeLevels = [11, 12, 13] as const;
 /** Where a student joins by the dev shortcut: Lena's Jahrgang. */
 export const gradeLevel = gradeLevels[0];
 
-/** Niedersachsen's grade rules, grading from Jahrgang 8 as IGS Lilienthal does. */
+/** Niedersachsen's grade rules, with IGS Lilienthal's limits for grades and signatures. */
 const school = {
   name: "Demoschule am Wiesengrund",
   timeZone: School.defaultTimeZone,
   state: "DE-NI",
   firstGradedLevel: 8,
+  courseTeachersSignFrom: 11,
 };
 
 /**

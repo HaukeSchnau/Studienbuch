@@ -1,4 +1,4 @@
-import { Absence, CivilTime, type Term } from "@stu/core";
+import { Absence, CivilTime, type School, type Term } from "@stu/core";
 import type { AbsenceLine, SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import type { Counted } from "@stu/domain-ui/absence/AbsenceSummary";
 import type { SignatureText } from "@stu/domain-ui/signature/SignatureText";
@@ -23,7 +23,11 @@ export interface Source {
   readonly enrollments: ReadonlyArray<{
     readonly termId: string;
     readonly courseIds: ReadonlyArray<string>;
+    /** The Jahrgang in that term, which decides who signs its absences. */
+    readonly gradeLevel: number;
   }>;
+  /** The school's rules, empty until the device holds its row. */
+  readonly school: Pick<School.Row, "courseTeachersSignFrom">;
   /** The school's courses' names by id, such as "Mathematik". */
   readonly courses: ReadonlyMap<string, string>;
   /** The timetable's names by id, such as "MA-E", for courses that share a subject. */
@@ -81,7 +85,8 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
                 absences: absences.length,
                 days: Absence.days(absences),
                 lessons: absences.reduce((sum, absence) => sum + Absence.lessons(absence), 0),
-                open: absences.filter((absence) => !Absence.excused(absence, source.ofAge)).length,
+                open: absences.filter((absence) => !Absence.excused(absence, rule(absence, source)))
+                  .length,
               },
             },
           ];
@@ -108,15 +113,32 @@ const nameIn = (missed: Missed, names: Names) => (id: string) => {
 
 /** Who a signer of an absence is, with a teacher's course by name. */
 export const whose = (signer: Absence.Signer, missed: Missed, names: Names): SignatureText.Whose =>
-  signer._tag === "Parent" ? "parent" : { course: nameIn(missed, names)(signer.courseId) };
+  signer._tag === "Parent"
+    ? "parent"
+    : signer._tag === "ClassTeacher"
+      ? "classTeacher"
+      : { course: nameIn(missed, names)(signer.courseId) };
 
-/** The parent, then the teachers by their course's name. */
-const signerLines = (
-  absence: Stored,
-  source: Names & Pick<Source, "ofAge">,
-): ReadonlyArray<SignerLine> => {
-  const all = Absence.signers(absence, source.ofAge);
-  const name = ({ whose: of }: SignerLine) => (of === "parent" ? "" : of.course);
+type Lines = Names & Pick<Source, "enrollments" | "school" | "ofAge">;
+
+/** Who has to sign the absence, by the Jahrgang the student was in then. */
+const rule = (
+  absence: Pick<Stored, "termId">,
+  { enrollments, school, ofAge }: Pick<Source, "enrollments" | "school" | "ofAge">,
+) =>
+  Absence.ruleFor(
+    school,
+    enrollments.find(({ termId }) => termId === absence.termId)?.gradeLevel,
+    ofAge,
+  );
+
+/** The parent, the class teacher, then the teachers by their course's name. */
+const signerLines = (absence: Stored, source: Lines): ReadonlyArray<SignerLine> => {
+  const all = Absence.signers(absence, rule(absence, source));
+
+  // Core lists the parent and the class teacher first, and the sort keeps equal names in place.
+  const name = ({ whose: of }: SignerLine) =>
+    of === "parent" || of === "classTeacher" ? "" : of.course;
 
   return all
     .map((signing) => ({
@@ -128,7 +150,7 @@ const signerLines = (
 };
 
 /** An absence as the list shows it, its courses by name in the order of the alphabet. */
-export const line = (absence: Stored, source: Names & Pick<Source, "ofAge">): AbsenceLine => ({
+export const line = (absence: Stored, source: Lines): AbsenceLine => ({
   id: absence.id,
   days: absence.days,
   reason: absence.reason,
@@ -137,10 +159,14 @@ export const line = (absence: Stored, source: Names & Pick<Source, "ofAge">): Ab
     .map(({ courseId }) => nameIn(absence.courses, source)(courseId))
     .sort((a, b) => a.localeCompare(b, "de")),
   signers: signerLines(absence, source),
-  excused: Absence.excused(absence, source.ofAge),
+  excused: Absence.excused(absence, rule(absence, source)),
   waiting: absence.waiting,
 });
 
 /** Whether anyone has signed it, also with a signature that no longer counts. */
-export const signed = (absence: Pick<Stored, "parentSignature" | "teacherSignatures">): boolean =>
-  absence.parentSignature !== undefined || absence.teacherSignatures !== undefined;
+export const signed = ({
+  parentSignature,
+  teacherSignatures,
+  classTeacherSignature,
+}: Pick<Stored, "parentSignature" | "teacherSignatures" | "classTeacherSignature">): boolean =>
+  [parentSignature, teacherSignatures, classTeacherSignature].some((each) => each !== undefined);

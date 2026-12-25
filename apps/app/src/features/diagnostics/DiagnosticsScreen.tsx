@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { System } from "@stu/api/System";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
@@ -16,6 +16,7 @@ import { Offline } from "../device-status/Offline.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { AccountIdRow } from "./AccountIdRow.tsx";
+import { CrashReportsCard } from "./CrashReportsCard.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
 import { ServerInfo } from "./ServerInfo.ts";
@@ -28,19 +29,19 @@ import { StatusRow, type StatusRowProps } from "./StatusRow.tsx";
  */
 export function DiagnosticsScreen() {
   const server = useAtomValue(ServerInfo.info);
-  const selfTest = useAtomValue(CryptoSelfTest.outcomes);
+  const selfTest = CryptoSelfTest.useOutcomes();
   const storage = useAtomValue(DeviceStorage.thisStart);
   const persistence = AsyncResult.value(useAtomValue(DeviceStorage.persistence));
   const lifecycle = AsyncResult.value(useAtomValue(AppLifecycle.state));
   const updateRequired = useAtomValue(DeviceStatus.updateRequired);
   const refreshServer = useAtomRefresh(ServerInfo.info);
-  const refreshSelfTest = useAtomRefresh(CryptoSelfTest.outcomes);
+  const forgetSelfTest = useAtomSet(CryptoSelfTest.finished);
   const account = KeysState.useAccountId();
   const router = useRouter();
 
   const refresh = () => {
     refreshServer();
-    refreshSelfTest();
+    forgetSelfTest(Option.none());
   };
 
   const serverRevision = AsyncResult.value(server).pipe(Option.map((info) => info.revision));
@@ -70,6 +71,7 @@ export function DiagnosticsScreen() {
           {...storageRow(storage, persistence, () => router.push("/notizbuch-schluessel"))}
         />
       </Card>
+      <CrashReportsCard />
     </HeroScreen>
   );
 }

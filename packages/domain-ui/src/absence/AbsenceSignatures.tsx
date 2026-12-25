@@ -23,6 +23,10 @@ export interface AbsenceSignaturesProps {
 export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceSignaturesProps) {
   const { color } = Theme.useTheme();
 
+  const byClassTeacher = absence.signers.some(
+    ({ whose, status }) => whose === "classTeacher" && status !== "Void",
+  );
+
   return (
     <Card padded>
       <View style={styles.facts}>
@@ -50,13 +54,13 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
           drawn !== undefined
             ? DateText.short(drawn.signedOn, today)
             : whose === "parent"
-              ? "Zuerst die Eltern, dann die Lehrkräfte"
+              ? `Zuerst die Eltern, dann die ${byClassTeacher ? "Klassenlehrkraft" : "Lehrkräfte"}`
               : undefined;
 
         return (
           <View
             // Two courses can have one name, as two the device no longer holds.
-            key={signer._tag === "Parent" ? "parent" : signer.courseId}
+            key={signer._tag === "Teacher" ? signer.courseId : signer._tag}
             style={[styles.signature, { borderColor: color.hairline }]}
           >
             <View style={styles.head}>
@@ -87,7 +91,7 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
                 <SignatureView strokes={drawn.strokes} />
               </View>
             )}
-            {status === "Again" ? (
+            {status === "Again" || status === "Void" ? (
               <>
                 <Text variant="footnote" style={{ color: color.danger }}>
                   Die Unterschrift der Eltern wurde danach geändert oder entfernt. Darum zählt diese
