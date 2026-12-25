@@ -560,10 +560,27 @@ export class SessionCheckTimedOut extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Auth.SessionCheckTimedOut", {}) {}
 
-/** Whether Better Auth couldn't read the session. It logs the database's error itself. */
-const isUnread = Schema.is(
-  Schema.Struct({ body: Schema.Struct({ code: Schema.Literal("FAILED_TO_GET_SESSION") }) }),
+/** Better Auth's database gave up on a lock, a statement or a deadlock. */
+const gaveUp = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({ code: Schema.Literals(["55P03", "57014", "40P01"]) }),
+  }),
 );
+
+/** No connection of Better Auth's pool came free in time, in `pg-pool`'s own words. */
+const noConnection = Schema.is(
+  Schema.Struct({
+    cause: Schema.Struct({
+      message: Schema.Literals([
+        "timeout exceeded when trying to connect",
+        "Connection terminated due to connection timeout",
+      ]),
+    }),
+  }),
+);
+
+/** Better Auth renewed the session just as something else deleted it. */
+const isGone = Schema.is(Schema.Struct({ statusCode: Schema.Literal(401) }));
 
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
@@ -1317,7 +1334,11 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
           auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
         ).pipe(
           Effect.catch(({ cause }) =>
-            Effect.die(isUnread(cause) ? SessionCheckTimedOut.make({}) : cause),
+            isGone(cause)
+              ? Effect.succeed(null)
+              : Effect.die(
+                  gaveUp(cause) || noConnection(cause) ? SessionCheckTimedOut.make({}) : cause,
+                ),
           ),
         ),
       );
