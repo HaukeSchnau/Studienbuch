@@ -21,16 +21,23 @@ export function useBreath(destroys: boolean) {
     const start = () => setTimeout(() => setWaits(false), breath);
     let timer = start();
 
+    const stop = () => clearTimeout(timer);
+
     const again = () => {
-      clearTimeout(timer);
+      stop();
       timer = start();
     };
 
-    globalThis.addEventListener("pointerdown", again, { capture: true });
+    // A press that lasts would otherwise end on the button once it counts.
+    globalThis.addEventListener("pointerdown", stop, { capture: true });
+    globalThis.addEventListener("pointerup", again, { capture: true });
+    globalThis.addEventListener("pointercancel", again, { capture: true });
 
     return () => {
-      clearTimeout(timer);
-      globalThis.removeEventListener("pointerdown", again, { capture: true });
+      stop();
+      globalThis.removeEventListener("pointerdown", stop, { capture: true });
+      globalThis.removeEventListener("pointerup", again, { capture: true });
+      globalThis.removeEventListener("pointercancel", again, { capture: true });
     };
   }, [waits]);
 

@@ -74,10 +74,20 @@ it("takes the destructive answer only once nobody pressed for half a second", as
   // Any longer interval would move the held clock. The async steps let React draw in between.
   await expect.element(proceed, { interval: 0 }).toBeDisabled();
 
+  const press = (type: string) =>
+    proceed.element().dispatchEvent(new PointerEvent(type, { bubbles: true }));
+
   for (const wait of [400, 400, 400]) {
     await vi.advanceTimersByTimeAsync(wait);
-    proceed.element().dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    press("pointerdown");
+    press("pointerup");
   }
+
+  // A press that lasts doesn't end on a button that counts by then.
+  press("pointerdown");
+  await vi.advanceTimersByTimeAsync(2000);
+  await expect.element(proceed, { interval: 0 }).toBeDisabled();
+  press("pointerup");
 
   await vi.advanceTimersByTimeAsync(499);
   await expect.element(proceed, { interval: 0 }).toBeDisabled();
