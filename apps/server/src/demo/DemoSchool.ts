@@ -361,7 +361,18 @@ export interface PastTerm {
  * and last school year, the personas' tenth. `past` is the terms that ended before `date`.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
-  const simple = yield* Schools.simple({ id, school, today: date, gradeLevels, subjects });
+  const simple = yield* Schools.simple({
+    id,
+    school,
+    today: date,
+    gradeLevels,
+    // Last school year's offerings name no teachers, as the import's don't.
+    subjects: subjects.map((each) => ({
+      ...each,
+      teacherIds: [teacherId(staff[each.id].teacher)],
+    })),
+  });
+
   const rooms = [...Object.values(staff).map(({ room }) => room), otherRoom];
   const monday = Timetable.schoolWeek(date);
   const thisYear = SchoolYear.around(date);

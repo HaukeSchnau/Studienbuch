@@ -11,6 +11,7 @@ import {
   SchoolClass,
   SchoolYear,
   Subject,
+  Teacher,
   Term,
 } from "@stu/core";
 import { Ids } from "@stu/sync";
@@ -75,6 +76,8 @@ export const ImportedOffering = Schema.Struct({
   classIds: Schema.Array(SchoolClass.Id),
   /** A student takes at most one course of an elective group. Absent for a required course. */
   groupKey: Schema.optional(Schema.String),
+  /** The regular teachers. The import leaves them out, and the projection reads them off the lessons. */
+  teacherIds: Schema.optional(Schema.Array(Teacher.Id)),
 });
 
 export type ImportedOffering = typeof ImportedOffering.Type;
@@ -315,6 +318,7 @@ export const ownGroup = (courseId: Course.Id) => courseId;
  * An offering as it stands once `incoming` lands on what was published. Grade levels and classes
  * only grow, no classes stays every class, and the elective group stays, so an accepted choice
  * stays accepted. A required course may still become a choice of its own, which breaks no choice.
+ * The teachers last known stay too, until a regular lesson says otherwise (`Projection`).
  */
 export const widen = (
   kept: ImportedOffering | undefined,
@@ -322,7 +326,7 @@ export const widen = (
 ): ImportedOffering => {
   if (kept === undefined) return incoming;
 
-  const { groupKey, ...rest } = incoming;
+  const { groupKey, teacherIds = kept.teacherIds, ...rest } = incoming;
 
   const widened = {
     ...rest,
@@ -336,7 +340,9 @@ export const widen = (
   const own = groupKey === ownGroup(incoming.courseId) ? groupKey : undefined;
   const group = kept.groupKey ?? own;
 
-  return group === undefined ? widened : { ...widened, groupKey: group };
+  const taught = teacherIds === undefined ? widened : { ...widened, teacherIds };
+
+  return group === undefined ? taught : { ...taught, groupKey: group };
 };
 
 /**

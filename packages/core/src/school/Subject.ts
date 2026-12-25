@@ -1,6 +1,8 @@
 /** Fach: Mathematik, Deutsch. Courses name the subject they teach. */
 import { Ids, Sync } from "@stu/sync";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
 export * as Subject from "./Subject.ts";
@@ -73,3 +75,26 @@ export const kinds = (
       Option.toArray(Option.map(kindOf(row), (kind) => [id, kind] as const)),
     ),
   );
+
+const withoutNumber = (name: string) => name.trim().replace(/[\s\d]+$/u, "");
+
+/**
+ * What the subjects of one Fach share at a school that numbers them by course, as WebUntis does:
+ * `MA1`, `MA23` and `ma2` are all "ma". Two courses are of the same subject when these agree. The
+ * long names don't tell, since IGS Lilienthal gives Sport and Sporttheorie the same one, and a
+ * {@link Kind} is only known where the profile names it.
+ */
+export const letters = (row: Pick<Row, "name" | "shortName">): string =>
+  (withoutNumber(row.shortName) || withoutNumber(row.name) || row.name).toLowerCase();
+
+const shortestFirst = Order.combine(
+  Order.mapInput(Order.Number, (name: string) => name.length),
+  Order.String,
+);
+
+/** The one name for subjects that share their {@link letters}: the shortest, without its number. */
+export const sharedName = (rows: ReadonlyArray<Pick<Row, "name">>): string =>
+  Arr.sort(
+    rows.map(({ name }) => withoutNumber(name) || name),
+    shortestFirst,
+  )[0] ?? "";
