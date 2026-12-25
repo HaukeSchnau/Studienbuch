@@ -114,8 +114,21 @@ export const server = Layer.unwrap(
   }),
 ).pipe(Layer.provideMerge(DatabaseTesting.prepared), Layer.provideMerge(NodeServices.layer));
 
+/** How a test's device differs from a student's own one that starts for the first time. */
+export interface Options {
+  /** "Öffentlicher Computer" (`Device.PublicComputer`). */
+  readonly publicComputer?: boolean;
+  /** What an earlier run of the app left in this device's keychain. */
+  readonly keychain?: Keychain.Store["Service"];
+}
+
 /** What one installation of the app runs on, signed in to `account` with the session `token` names. */
-const layers = (account: string, tokens: SubscriptionRef.SubscriptionRef<string>, origin: URL) => {
+const layers = (
+  account: string,
+  tokens: SubscriptionRef.SubscriptionRef<string>,
+  origin: URL,
+  { publicComputer = false, keychain }: Options,
+) => {
   const protocol = RpcClient.layerProtocolHttp({ url: `${origin.origin}${Api.path}` }).pipe(
     Layer.provide(
       Layer.effect(HttpClient.HttpClient)(
@@ -176,7 +189,7 @@ const layers = (account: string, tokens: SubscriptionRef.SubscriptionRef<string>
         Keychain.secrets("test"),
         Keychain.keyPin("test"),
         Device.layer({ name: "test" }),
-        Layer.succeed(Device.PublicComputer)(false),
+        Layer.succeed(Device.PublicComputer)(publicComputer),
         Layer.succeed(Ports.Server)({ origin }),
         FetchHttpClient.layer,
         Socket.layerWebSocketConstructorGlobal,
@@ -184,7 +197,11 @@ const layers = (account: string, tokens: SubscriptionRef.SubscriptionRef<string>
       ),
     ),
     // Each device has a keychain and an engine of its own.
-    Layer.provideMerge(Layer.fresh(MemoryKeychain.layer())),
+    Layer.provideMerge(
+      keychain === undefined
+        ? Layer.fresh(MemoryKeychain.layer())
+        : Layer.succeed(Keychain.Store)(keychain),
+    ),
   );
 };
 
@@ -200,7 +217,11 @@ export const tokenOf = (sessionId: string) =>
 export const decodeHomework = Schema.decodeUnknownEffect(Homework.create.args);
 
 /** One installation of the app signed in as `sessionId`, and what a student does on it. */
-export const device = Effect.fnUntraced(function* (account: string, sessionId: string) {
+export const device = Effect.fnUntraced(function* (
+  account: string,
+  sessionId: string,
+  options: Options = {},
+) {
   const { address } = yield* HttpServer.HttpServer;
 
   if (address._tag === "UnixPathAddress") return yield* Effect.die("The server has no port");
@@ -208,7 +229,7 @@ export const device = Effect.fnUntraced(function* (account: string, sessionId: s
   const tokens = yield* SubscriptionRef.make(yield* tokenOf(sessionId));
 
   const context = yield* Layer.build(
-    layers(account, tokens, new URL(`http://localhost:${address.port}`)),
+    layers(account, tokens, new URL(`http://localhost:${address.port}`), options),
   );
 
   const run = <A, E>(effect: Effect.Effect<A, E, Running>) => Effect.provide(effect, context);
