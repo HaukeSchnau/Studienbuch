@@ -26,6 +26,7 @@ import { ReadBackForm } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
 import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
+import { WaysInState } from "../ways-in/WaysInState.ts";
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -232,9 +233,13 @@ function Overview({
               Option.filter((reason) => reason !== "not-fresh"),
             )}
           />
-          <ProblemText
-            reason={Option.filter(reasonOf(added), (reason) => reason !== "not-fresh")}
-          />
+          {Option.contains(reasonOf(added), "passkey-registered") ? (
+            <RegisteredPasskey accountId={accountId} />
+          ) : (
+            <ProblemText
+              reason={Option.filter(reasonOf(added), (reason) => reason !== "not-fresh")}
+            />
+          )}
           {Option.match(screen.passkeyResult, {
             onNone: () => null,
             onSome: (result) => (
@@ -248,6 +253,38 @@ function Overview({
         </View>
       )}
     </HeroScreen>
+  );
+}
+
+/**
+ * "Passkey hinzufügen" met one the account has. After a cancelled second prompt such a passkey only
+ * signs in, and using it once here links it to the notebook.
+ */
+function RegisteredPasskey({ accountId }: { readonly accountId: string }) {
+  const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
+
+  const unlinked = Option.exists(
+    AsyncResult.value(useAtomValue(WaysInState.shown(accountId))),
+    ({ rows }) => rows.passkeys.some((row) => row.wrappers.length === 0),
+  );
+
+  if (!unlinked) return <ProblemText reason={Option.some("passkey-registered")} />;
+
+  return (
+    <>
+      <Text variant="subhead">
+        Dieser Passkey gehört schon zu deinem Konto. Er meldet dich an, öffnet dein Notizbuch aber
+        noch nicht. Benutz ihn hier einmal, dann öffnet er es auch.
+      </Text>
+      <Button
+        label="Passkey jetzt verbinden"
+        kind="outline"
+        block
+        busy={linking.waiting}
+        onPress={() => void link()}
+      />
+      <KeyProblem reason={keyReasonOf(linking)} />
+    </>
   );
 }
 

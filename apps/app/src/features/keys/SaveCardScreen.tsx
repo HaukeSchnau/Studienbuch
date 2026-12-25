@@ -218,9 +218,27 @@ function OfferPasskey({
     mode: "promiseExit",
   });
 
+  // Only a passkey that opens the notebook spares the student the read-back.
   const add = async () => {
-    if (Exit.isSuccess(await addPasskey())) await release();
+    const exit = await addPasskey();
+
+    if (Exit.isSuccess(exit) && exit.value === "opens") await release();
   };
+
+  if (Option.contains(AsyncResult.value(added), "signs-in-only")) {
+    return (
+      <>
+        <AuthHeading>Schneller anmelden</AuthHeading>
+        <Lead>
+          Passkey gespeichert. Damit meldest du dich an. Dein Notizbuch kann er nicht öffnen,
+          deshalb ist eine Notfallkarte wichtig.
+        </Lead>
+        <Form>
+          <Button kind="action" label="Weiter" block onPress={onLater} />
+        </Form>
+      </>
+    );
+  }
 
   return (
     <>
@@ -228,7 +246,6 @@ function OfferPasskey({
       <Form>
         <PasskeyLead>
           Mit einem Passkey meldest du dich mit Face ID, deinem Fingerabdruck oder deinem Handy an.
-          Die Notfallkarte brauchst du dann nur noch im Notfall.
         </PasskeyLead>
         <ProblemText reason={reasonOf(added)} />
         <KeyProblemBox reason={Option.orElse(keyReasonOf(added), () => keyReasonOf(released))} />

@@ -280,7 +280,12 @@ describe("NotebookKeys", () => {
       [AsyncResult.initial(), none, false, none],
       [AsyncResult.initial(true), none, false, none],
       [AsyncResult.success(unlocked), Option.some(true), false, none],
-      [AsyncResult.success(NotebookKeys.Status.Locked()), Option.some(false), true, none],
+      [
+        AsyncResult.success(NotebookKeys.Status.Locked({ opens: Option.none() })),
+        Option.some(false),
+        true,
+        none,
+      ],
       [AsyncResult.success(NotebookKeys.Status.NotHere()), Option.some(false), true, none],
       [AsyncResult.success(busy), Option.some(false), false, Option.some("busy")],
       [AsyncResult.fail(refused), Option.some(false), false, Option.some("not-stored")],
@@ -1774,6 +1779,48 @@ describe("NotebookKeys", () => {
           before: "Unanswered",
           used: "Success",
           laptop: Option.getOrUndefined(yield* phone.rootKey),
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a locked notebook names only the ways in that open it", () =>
+    Effect.gen(function* () {
+      const says = (
+        phone: Effect.Success<ReturnType<typeof device>>,
+        refused = Option.none<NotebookKeys.Reason>(),
+      ) =>
+        Effect.map(phone.run(NotebookKeys.status), (now) =>
+          NotebookKeys.lockedSentence(AsyncResult.success(now), refused),
+        );
+
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      const laptop = yield* device(server);
+      yield* phone.run(NotebookKeys.status);
+      const none = yield* says(laptop);
+      const output = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+      yield* phone.run(NotebookKeys.usePasskey("cred-1", output));
+      const passkey = yield* says(laptop);
+      const refused = yield* says(laptop, Option.some("passkey-no-match"));
+      yield* phone.run(createCard);
+
+      assert.deepStrictEqual(
+        {
+          none: /Passkey|deiner Notfallkarte/u.test(none),
+          noneHelps: none.includes("erstell dort eine Notfallkarte"),
+          passkey,
+          refused: refused === none,
+          both: yield* says(laptop),
+          afterRefusal: yield* says(laptop, Option.some("passkey-no-match")),
+        },
+        {
+          none: false,
+          noneHelps: true,
+          passkey: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey.",
+          refused: true,
+          both: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
+          afterRefusal: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deiner Notfallkarte.",
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),

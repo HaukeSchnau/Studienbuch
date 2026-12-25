@@ -136,8 +136,11 @@ export const keyring = Layer.effect(Keyring)(
 export type Status = Data.TaggedEnum<{
   /** The device holds the root key. */
   Unlocked: {};
-  /** The account has a key, and this device doesn't hold it: "Notizbuch entsperren". */
-  Locked: {};
+  /**
+   * The account has a key, and this device doesn't hold it: "Notizbuch entsperren". With the ways in
+   * that open it once the server listed them, also a card nobody confirmed.
+   */
+  Locked: { readonly opens: Option.Option<{ readonly passkey: boolean; readonly card: boolean }> };
   /** The device holds no key, and the server gave no answer, so it can't tell which of the two. */
   Unanswered: { readonly why: ServerCall.Why };
   /**
@@ -148,6 +151,9 @@ export type Status = Data.TaggedEnum<{
 }>;
 
 export const Status = Data.taggedEnum<Status>();
+
+/** Locked, before the server said what opens it. */
+const stillLocked = Status.Locked({ opens: Option.none() });
 
 /** Whether the device can read the notebook: `None` only while the status loads. */
 export const unlocked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
@@ -176,6 +182,33 @@ export const unopened = (status: AsyncResult.AsyncResult<Status, unknown>) =>
       AsyncResult.isFailure(status) ? Option.some("not-stored" as const) : Option.none(),
     onSome: (now) => (now._tag === "Unanswered" ? Option.some(now.why) : Option.none()),
   });
+
+/**
+ * What a locked notebook says, naming only ways in that exist. None are known while the status
+ * failed, and a passkey this device just `refused` opens nothing here.
+ */
+export const lockedSentence = (
+  status: AsyncResult.AsyncResult<Status, unknown>,
+  refused: Option.Option<Reason>,
+) => {
+  const ways = Option.flatMap(AsyncResult.value(status), (now) =>
+    now._tag === "Locked" ? now.opens : Option.none(),
+  );
+
+  const locked = "Dein Notizbuch ist gesperrt.";
+
+  if (Option.isNone(ways)) return locked;
+  const { card } = ways.value;
+  const passkey = ways.value.passkey && !Option.contains(refused, "passkey-no-match");
+
+  if (!card && !passkey) {
+    return `${locked} Öffne Studienbuch auf einem Gerät, auf dem dein Notizbuch noch offen ist, und erstell dort eine Notfallkarte. Damit entsperrst du es hier.`;
+  }
+
+  const means = [passkey ? "deinem Passkey" : "", card ? "deiner Notfallkarte" : ""];
+
+  return `${locked} Du entsperrst es mit ${means.filter((each) => each !== "").join(" oder ")}.`;
+};
 
 export const Reason = Schema.Literals([
   "typo",
@@ -920,7 +953,7 @@ const start = Effect.gen(function* () {
   // A device that pinned a key of this account makes no first one: the server lost the account's
   // chain or hides it, and a new chain would lock out every device that has no pin yet.
   if (Option.isNone(held) && Option.isSome(yield* (yield* Ports.KeyPin).get)) {
-    return Status.Locked();
+    return stillLocked;
   }
 
   const pending = Option.isSome(held) ? held.value : yield* newPending;
@@ -937,7 +970,7 @@ const start = Effect.gen(function* () {
 
   yield* secrets.remove("pending-key");
 
-  return published ? Status.Unlocked() : Status.Locked();
+  return published ? Status.Unlocked() : stillLocked;
 });
 
 /** The user signed in to this account as a persona (`SessionStore.Signed.demo`). */
@@ -958,21 +991,21 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
 ) {
   const rootKey = yield* (yield* KeyServer.Service).demoRootKey;
 
-  if (Option.isNone(rootKey)) return Status.Locked();
+  if (Option.isNone(rootKey)) return stillLocked;
 
   const keys = yield* ownKeys(rootKey.value, records);
 
   if (Option.isNone(keys)) {
     yield* Effect.logWarning("The demo key doesn't derive the account's key record");
 
-    return Status.Locked();
+    return stillLocked;
   }
 
   return yield* (yield* Keyring).unlock(keys.value, records).pipe(
     Effect.as(Status.Unlocked()),
     Effect.catchTags({
       "E2ee.Untrusted": () =>
-        Effect.as(Effect.logWarning("The demo key doesn't chain from the pin"), Status.Locked()),
+        Effect.as(Effect.logWarning("The demo key doesn't chain from the pin"), stillLocked),
     }),
   );
 });
@@ -984,11 +1017,20 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
 const keyStatus = Effect.gen(function* () {
   if (Option.isSome(yield* heldRootKey)) return Status.Unlocked();
 
-  const { records } = yield* (yield* KeyServer.Service).state;
+  const { records, wrappers } = yield* (yield* KeyServer.Service).state;
+
+  const opens = (kind: number) => wrappers.some(({ statement }) => statement.kind === kind);
 
   // A first device whose init answer was lost finds its own record there, and sends it again.
   if (records.length > 0 && Option.isNone(yield* heldPending)) {
-    return (yield* demoSignIn) ? yield* demoUnlock(records) : Status.Locked();
+    return (yield* demoSignIn)
+      ? yield* demoUnlock(records)
+      : Status.Locked({
+          opens: Option.some({
+            passkey: opens(Wrapper.kindByte.prf),
+            card: opens(Wrapper.kindByte.code),
+          }),
+        });
   }
 
   // `settle` sends the waiting card's wrapper right after the key.

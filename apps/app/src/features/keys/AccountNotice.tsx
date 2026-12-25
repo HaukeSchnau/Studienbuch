@@ -85,6 +85,7 @@ function Notice({
   const signIn = access === "ended" ? () => router.push("/anmelden") : undefined;
 
   const status = useAtomValue(KeysState.status(accountId));
+  const refused = useAtomValue(KeysState.signInProblem);
   const unopened = NotebookKeys.unopened(status);
   const retry = KeysState.useRetryStatus(accountId);
   const slow = Option.contains(AsyncResult.value(useAtomValue(KeysState.slow(accountId))), true);
@@ -147,7 +148,7 @@ function Notice({
           ? opensLater
           : NotebookKeys.locked(status) && !cardStep
             ? {
-                text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
+                text: NotebookKeys.lockedSentence(status, refused),
                 action: (
                   <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                 ),
