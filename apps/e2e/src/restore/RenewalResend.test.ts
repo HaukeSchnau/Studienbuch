@@ -5,7 +5,7 @@ import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Homework } from "@stu/core";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
-import { SyncClient } from "@stu/sync/client";
+import { Ports, SyncClient } from "@stu/sync/client";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -138,7 +138,7 @@ const review = Effect.gen(function* () {
 
 /** Whether the line above the tabs asks for the other device, once `reconcile` found keys missing. */
 const entryWaits = Effect.flatMap(SyncClient.Service, (sync) =>
-  Effect.flatMap(sync.status.get, ({ held }) => NotebookKeys.entryWaits(sync, held)),
+  Effect.flatMap(sync.status.get, (status) => NotebookKeys.entryWaits(sync, status)),
 );
 
 describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back to a backup", () => {
@@ -287,11 +287,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
     // Sync alone brings the laptop the key after the review. Its last `reconcile` still says that
     // keys are missing, and offline no other one follows.
     it.effect.each([
-      { entry: "its own entry", account: "nele", laptopWrote: true },
-      { entry: "an entry that arrived", account: "ole", laptopWrote: false },
+      { entry: "its own entry", account: "nele", laptopWrote: true, seals: true },
+      { entry: "an entry that arrived", account: "ole", laptopWrote: false, seals: true },
+      // As a public computer: the renewal doesn't reach it, and it asks to be unlocked again.
+      { entry: "one without a seal of its own", account: "pia", laptopWrote: false, seals: false },
     ])(
       "$entry waits for the key only the other device holds, and nothing does after its review",
-      ({ account, laptopWrote }) =>
+      ({ account, laptopWrote, seals }) =>
         Effect.gen(function* () {
           const { laptop, tablet, notebook, homework } = yield* wentBack(account, { laptopWrote });
           const id = "1f0f1f0e-5f0a-4d3c-8b1a-2f6d1c9e4a55";
@@ -314,8 +316,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A server that went back t
           const before = { stands: yield* laptop.settled, waits: yield* laptop.run(entryWaits) };
           yield* tablet.settled;
           yield* tablet.run(review);
-          const pull = laptop.run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
-          yield* Effect.andThen(pull, pull);
+
+          if (!seals) {
+            yield* laptop.run(
+              Effect.flatMap(Ports.DeviceSecrets, (secrets) => secrets.remove("device-seed")),
+            );
+          }
+
+          yield* laptop.run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
           yield* laptop.latch(true);
 
           yield* laptop.write(

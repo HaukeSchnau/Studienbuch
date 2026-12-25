@@ -170,6 +170,22 @@ export const keyMissing = Effect.gen(function* () {
   return rows.length > 0;
 });
 
+/**
+ * The spaces the server lists at an older key epoch than one it delivered a key for, as after a
+ * restore took a renewal back.
+ */
+export const takenBack = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly space: string }>`
+    select k.space from sync_space_key as k left join sync_space as s on s.id = k.space
+    where k.made_here = 0 group by k.space
+    having max(k.key_epoch) > coalesce(max(s.key_epoch), 0)
+  `;
+
+  return new Set(rows.map(({ space }) => space));
+});
+
 /** Whether a row that arrived stays closed in a space that lacks its current key. */
 export const unopened = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

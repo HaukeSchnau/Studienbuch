@@ -114,6 +114,7 @@ type Step =
   | "forgotten"
   | "keys-behind"
   | "key-missing"
+  | "old-epoch"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -433,15 +434,13 @@ export const make = (device: Device) => {
       }
 
       if (commands.length === 0) {
-        // No step of the device's brings the newer epoch back or ends the review, so the student
-        // learns why.
-        if (Option.contains(blocked, "old-epoch")) yield* hold(Option.some("old-epoch"));
-
+        // No step of the device's ends the review, so the student learns why.
         if (Option.contains(blocked, "rejoined")) yield* hold(Option.some("rejoined"));
 
         if (snapshot) return "snapshot";
+        const reason = Option.getOrUndefined(blocked);
 
-        return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
+        return reason === "key-missing" || reason === "old-epoch" ? reason : "retry";
       }
 
       const result = yield* Effect.result(
@@ -882,11 +881,17 @@ export const make = (device: Device) => {
         return "retry";
       }
 
-      // A key counts once the server lists its box, as a renewal's own keys do after the pull that
-      // brings its boxes back. Then the push goes on at once rather than after a backoff.
-      if (pushed === "key-missing") {
-        if (pulled === "done" && !(yield* Keyring.keyMissing)) continue;
-        yield* hold(Option.some("key-missing"));
+      // The pull may have brought what the push waited for: the box of the key, as a renewal's own
+      // keys count only once listed, or the newer epoch. Then the push goes on at once rather than
+      // after a backoff.
+      if (pushed === "key-missing" || pushed === "old-epoch") {
+        const waits =
+          pushed === "key-missing"
+            ? yield* Keyring.keyMissing
+            : (yield* Keyring.takenBack).size > 0;
+
+        if (pulled === "done" && !waits) continue;
+        yield* hold(Option.some(pushed));
 
         return "retry";
       }

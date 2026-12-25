@@ -1619,8 +1619,7 @@ describe("Seal", () => {
             expect(server.pushes, driver).toEqual([]);
             expect(yield* held, driver).toEqual(Option.some("old-epoch"));
 
-            // The round that brings epoch 1 back pushes before it pulls; the next one sends.
-            yield* replicate(server.remote);
+            // The round that brings epoch 1 back sends too.
             expect(yield* replicate(server.remote), driver).toBe("idle");
             expect(server.pushes, driver).toHaveLength(1);
 

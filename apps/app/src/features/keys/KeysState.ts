@@ -271,7 +271,7 @@ export const entryWaits = Atom.family((accountId: string) =>
       ? Stream.unwrap(
           Effect.map(SyncClient.Service, (sync) =>
             sync.status.changes.pipe(
-              Stream.mapEffect(({ held }) => NotebookKeys.entryWaits(sync, held)),
+              Stream.mapEffect((status) => NotebookKeys.entryWaits(sync, status)),
               Stream.changes,
             ),
           ),
