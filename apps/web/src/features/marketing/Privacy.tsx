@@ -73,8 +73,8 @@ export function Privacy({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.D
           <div className="section-heading">
             <h2>Deine Noten liest nur du</h2>
             <p>
-              Noten, Fehlzeiten, Hausaufgaben, Fotos und Unterschriften verschlüsselt dein Handy,
-              bevor sie es verlassen. Lesen kannst du sie auf deinen Geräten. Wir können es nicht.
+              Noten, Fehlzeiten, Hausaufgaben und Unterschriften verschlüsselt dein Handy, bevor sie
+              es verlassen. Lesen kannst du sie auf deinen Geräten. Wir können es nicht.
             </p>
           </div>
           <ul className="benefits">
