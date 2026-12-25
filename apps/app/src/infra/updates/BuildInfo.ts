@@ -22,6 +22,9 @@ export const revision: Option.Option<string> = servedByServer
       Option.filter((value) => value !== ""),
     );
 
+/** The App Store record .calder/ci.ts uploads this build to: beta's, unless production names its own. */
+export const appStoreId = process.env.EXPO_PUBLIC_APP_STORE_ID ?? "6751515035";
+
 const config = Constants.expoConfig;
 
 /** The version people see in the stores, from package.json (app.config.ts). */
