@@ -68,8 +68,18 @@ export const phase = (lesson: Timed, now: CivilTime.Moment): Phase => {
 export const minutesLeft = (lesson: Pick<Timed, "end">, now: CivilTime.Moment): number =>
   Math.ceil((lesson.end - now.time) / minute);
 
-/** A change that gets a note on the lesson. `Other` shows the school's stock phrase, if any. */
-export type NoteKind = "Substitution" | "Supervised" | "RoomChange" | "Moved" | "Added" | "Other";
+/**
+ * A change that gets a note on the lesson. `Other` shows the school's stock phrase, if any, and so
+ * does `Unfilled`: the teacher is gone, and the plan names nobody instead.
+ */
+export type NoteKind =
+  | "Substitution"
+  | "Unfilled"
+  | "Supervised"
+  | "RoomChange"
+  | "Moved"
+  | "Added"
+  | "Other";
 
 export type Change = Data.TaggedEnum<{
   /** The name is struck through: Entfall or Freisetzung. */
@@ -80,7 +90,9 @@ export type Change = Data.TaggedEnum<{
 export const Change = Data.taggedEnum<Change>();
 
 /** What changed about a lesson, one per lesson. `None` while it takes place as planned. */
-export const change = (lesson: Pick<Timed, "status" | "change">): Option.Option<Change> => {
+export const change = (
+  lesson: Pick<Timed, "status" | "change" | "teacherIds">,
+): Option.Option<Change> => {
   const kind = lesson.change?.kind;
 
   if (lesson.status === "Cancelled" || kind === "Cancelled") {
@@ -94,6 +106,11 @@ export const change = (lesson: Pick<Timed, "status" | "change">): Option.Option<
   }
 
   const text = lesson.change?.text;
+
+  // The import calls it a substitution when somebody takes over, also somebody it can't name.
+  if (lesson.teacherIds.length === 0 && (lesson.change?.previousTeacherIds.length ?? 0) > 0) {
+    return Option.some(Change.Note({ kind: "Unfilled", text }));
+  }
 
   // The import writes an added lesson's change as `Other`, which says less than "Added".
   if (lesson.status === "Added" && text === undefined) {

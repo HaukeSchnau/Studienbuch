@@ -92,6 +92,7 @@ export interface Names {
 
 const notes: Readonly<Record<Timetable.NoteKind, string>> = {
   Substitution: "Vertretung",
+  Unfilled: "Vertretung offen",
   Supervised: "Betreuung",
   RoomChange: "Raumänderung",
   Moved: "Verlegt",
@@ -103,6 +104,7 @@ const offs = { Cancelled: "Entfall", Released: "Freisetzung" };
 
 const shorts = new Map([
   [notes.Substitution, "Vertr."],
+  [notes.Unfilled, "Vertr.?"],
   [notes.Supervised, "Aufsicht"],
   [offs.Released, "Frei"],
 ]);

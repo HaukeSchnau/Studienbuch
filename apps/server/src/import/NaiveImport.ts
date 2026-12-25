@@ -93,12 +93,36 @@ const idsFor = (
     return id === undefined ? [] : [toId(id)];
   });
 
-const changeKind = (entry: TimetableEntry, status: Lesson.Status) => {
-  if (status === "Cancelled") return "Cancelled";
+/**
+ * What changed about a lesson, with the school's text. A teacher who is gone makes a substitution
+ * only when somebody takes over, which only the entry can tell: a lesson drops a substitute whom the
+ * directory lacks.
+ */
+const changeOf = (
+  profile: SchoolProfile.SchoolProfile,
+  entry: TimetableEntry,
+  status: Lesson.Status,
+): Pick<NonNullable<SchoolImport.ImportedLesson["change"]>, "kind" | "text"> => {
+  const text = entry.substitutionText ?? undefined;
 
-  if (WebUntisEntry.names(entry, "TEACHER").removed.length > 0) return "Substitution";
+  if (status === "Cancelled") return { kind: "Cancelled", text };
 
-  return WebUntisEntry.names(entry, "ROOM").removed.length > 0 ? "RoomChange" : "Other";
+  const phrase = Option.getOrUndefined(SchoolProfile.stockPhrase(profile, text ?? ""));
+
+  if (phrase === "Freisetzung") return { kind: "Released", text };
+
+  const teachers = WebUntisEntry.names(entry, "TEACHER");
+
+  if (teachers.removed.length > 0) {
+    if (teachers.current.length > 0) return { kind: "Substitution", text };
+
+    // The word would promise somebody whom the plan doesn't name.
+    return { kind: "Other", text: phrase === "Vertretung" ? undefined : text };
+  }
+
+  const isMoved = WebUntisEntry.names(entry, "ROOM").removed.length > 0;
+
+  return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
 /** A course's name by its entries' subject. */
@@ -404,7 +428,6 @@ export const layer = Layer.effect(SchoolImport.Service)(
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
         const roomNames = WebUntisEntry.names(entry, "ROOM");
         const status = WebUntisEntry.status(entry);
-        const text = entry.substitutionText ?? undefined;
 
         const lesson: Omit<SchoolImport.ImportedLesson, "id" | "courseId"> = {
           date,
@@ -417,10 +440,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
             status === "Regular"
               ? undefined
               : {
-                  kind: changeKind(entry, status),
+                  ...changeOf(profile, entry, status),
                   previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                   previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
-                  text,
                 },
         };
 

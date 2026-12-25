@@ -197,6 +197,8 @@ describe("AgendaItem", () => {
       word({ status: "Added", change: changed("Other", {}).change }),
       word(changed("Other", {}, "Exkursion")),
       word(changed("Other", {})),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }) }),
+      word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }, "EVA") }),
     ]).toEqual([
       "- / -",
       "- / Entfall",
@@ -209,6 +211,8 @@ describe("AgendaItem", () => {
       "Extra / -",
       "Exkursion / -",
       "Geändert / -",
+      "Vertretung offen / -",
+      "EVA / -",
     ]);
   });
 

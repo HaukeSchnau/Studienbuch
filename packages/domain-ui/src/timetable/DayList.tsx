@@ -10,6 +10,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
 import type { AgendaItem } from "./AgendaItem.ts";
+import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
@@ -138,7 +139,12 @@ function Lesson({
           <Line text={DayLine.roomName(room.now)} color={ink} />
         )}
         {off === undefined && taught ? <Note text={teacher.now} /> : null}
-        {off !== undefined || note === undefined || moved || taught ? null : <Note text={note} />}
+        {off !== undefined ||
+        note === undefined ||
+        taught ||
+        (moved && !CellWords.isUntaught(lesson)) ? null : (
+          <Note text={note} />
+        )}
         {exam === undefined ? null : (
           <Mark icon="edit" text={ExamLine.short(exam)} fill={color.exam} ink={color.onExam} />
         )}
