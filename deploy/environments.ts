@@ -8,7 +8,10 @@ export interface Environment {
   readonly stage: string;
   /** `STUDIENBUCH_ENVIRONMENT`, which turns on dev-only features such as persona sign-in. */
   readonly kind: "preview" | "beta" | "production";
-  /** The service's name on the host: the grant's name `studienbuch`, or that name and a suffix. */
+  /**
+   * The service's name on the host, which decides its grant there (fleet `hosts/srv-2/services.nix`):
+   * `studienbuch-pr-<n>` falls under the previews' `studienbuch-pr`, any other under `studienbuch`.
+   */
   readonly service: string;
   readonly hostName: string;
   /** Previews stay on the Tailnet. */
