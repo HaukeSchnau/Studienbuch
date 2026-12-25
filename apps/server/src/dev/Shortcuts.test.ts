@@ -124,6 +124,11 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
         const school = yield* dev["Dev.createSchool"](undefined, signedIn("mia"));
         const first = yield* dev["Dev.admit"]({ school: school.id }, signedIn("mia"));
         const again = yield* dev["Dev.admit"]({ school: school.id }, signedIn("mia"));
+        const second = yield* dev["Dev.createSchool"](undefined, signedIn("mia"));
+
+        const refused = yield* Effect.flip(
+          dev["Dev.admit"]({ school: second.id }, signedIn("mia")),
+        );
 
         const id = School.Id.make(school.id);
 
@@ -138,6 +143,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           school,
           redeemed: (yield* AccessCodes.reserve(school.code)).schoolName,
           again,
+          refused: refused._tag,
           enrollments: yield* enrollments("mia"),
           memberships: yield* SchoolTesting.memberships("mia"),
         }).toEqual({
@@ -150,6 +156,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
           },
           redeemed: `Schule ${school.id.slice("dev-".length)}`,
           again: first,
+          refused: "Dev.OtherSchool",
           enrollments: ['1969-1 ["de-1", "en-1", "ma-1"]'],
           memberships: [
             ...courses.toSorted(),

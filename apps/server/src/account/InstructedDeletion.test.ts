@@ -38,13 +38,17 @@ const published = (id: string) =>
     return school;
   });
 
-/** Admits the account to `school` with the course it offers, and answers its notebook there. */
+/** Puts the account at `school` with the course it offers, and answers its notebook there. */
 const admitted = (account: string, school: School.Id) =>
   Effect.gen(function* () {
     const choice = yield* Schools.offered(school, 11);
     const notebook = Notebook.Id.make(`nb-${account}-${school}`);
 
-    return (yield* Access.admit(account, school, choice, notebook)).notebook;
+    yield* SchoolTesting.alsoAt(account, school, notebook);
+
+    if (Option.isSome(choice)) yield* Access.enroll(notebook, choice.value);
+
+    return notebook;
   });
 
 /** An account at `schools`, signed in on its browser and its phone. Answers the phone's session. */

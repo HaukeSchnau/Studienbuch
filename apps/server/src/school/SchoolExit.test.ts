@@ -2,7 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, it, layer } from "@effect/vitest";
-import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
+import { Notebook, CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
 import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
@@ -552,7 +552,8 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
   yield* SchoolTesting.account(tom);
   yield* Access.admit(lena, school, Option.none());
   const { notebook } = yield* Access.admit(tom, school, Option.none());
-  const kept = (yield* Access.admit(tom, other, Option.none())).notebook;
+  const kept = Notebook.Id.make(`${tom}-kept`);
+  yield* SchoolTesting.alsoAt(tom, other, kept);
 
   const [course] = yield* sql<{ readonly id: string }>`
     select id from space where parent_id = ${school} and kind = 'course' order by id limit 1

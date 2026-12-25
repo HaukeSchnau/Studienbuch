@@ -1,8 +1,8 @@
 /**
  * `console accounts remove`, `lock`, `unlock` and `locked`: an operator's levers when someone else
- * holds a student's phone, password, passkey or Notfallkarte (AVV § 7(2), GDPR Art. 32). Without
- * `--confirm`, remove, lock and unlock only say what they would do. They print ids, the operator's
- * tag and counts, nothing else.
+ * holds a student's phone, password, passkey or Notfallkarte (AVV Anlage 1 Nr. 11, GDPR Art. 32).
+ * Without `--confirm`, remove, lock and unlock only say what they would do. They print ids, the
+ * operator's tag and counts, nothing else.
  */
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
