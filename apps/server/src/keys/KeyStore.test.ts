@@ -938,10 +938,47 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             cards: aWins ? ["counts", "gone"] : ["gone", "counts"],
             dead: 0,
             signsIn: address ? [false, false] : [aWins, !aWins],
-            // Neither card had counted, so nobody else can have signed in with a found one.
+            // Nobody signed in with either card, so none of the student's devices is signed out.
             sessions: 2,
           });
         }),
+    );
+
+    // Ilse's account has no address, so her first card signs in before she says that she has it.
+    // Whoever photographed it signs in with a client that never confirms it, as only the app does.
+    it.effect("a second card signs out whoever signed in with a first one nobody confirmed", () =>
+      Effect.gen(function* () {
+        const ilse = yield* started("ilse", 85, false);
+        yield* signedIn("ilse", 1);
+        yield* ilse.make(ilse.session, 87);
+
+        const stranger = yield* CardLogins.signInWith(loginOf(87), () => signedIn("ilse", 2));
+
+        yield* KeyStore.addWrapper(
+          "ilse",
+          Option.getOrThrow(stranger),
+          yield* KeyStoreTesting.device("ilse-stranger", 89, ilse.keys),
+          Option.none(),
+        );
+        yield* ilse.make(ilse.session, 88);
+
+        expect({
+          said: yield* ilse.confirm(ilse.session, 88),
+          cards: (yield* KeyStoreTesting.cardsOf("ilse", [87, 88])).cards,
+          sessions: yield* KeyStoreTesting.sessions("ilse"),
+          due: yield* KeyStore.renewalDue("ilse"),
+          // What the renewal seals to.
+          listed: (yield* KeyStore.state("ilse", Option.some(ilse.session))).wrappers.map(
+            ({ statement }) => statement.id,
+          ),
+        }).toEqual({
+          said: "confirmed",
+          cards: ["gone", "counts"],
+          sessions: [ilse.session],
+          due: true,
+          listed: ["ilse-device", "ilse-card-88"],
+        });
+      }),
     );
 
     it.effect(

@@ -2979,6 +2979,31 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
           }),
       );
+      // `CardLogins.replace` reads it. The sign-ins share the card's row, so a note written while they
+      // hold it would leave each waiting for the others.
+      it.effect("notes that a card signed in, also when several do at once", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const { account } = yield* cardSignUp(127);
+
+          const used = sql<{ readonly used: boolean | null }>`
+            select used from auth_account where "userId" = ${account}
+          `;
+
+          const signedUp = yield* used;
+
+          const answers = yield* Effect.forEach(
+            [1, 2, 3],
+            () => call("POST", Accounts.cardSignInPath, { body: { login: loginOf(127) } }),
+            { concurrency: 3 },
+          );
+
+          assert.deepStrictEqual(
+            { signedUp, answers: answers.map(({ status }) => status), signedIn: yield* used },
+            { signedUp: [{ used: null }], answers: [200, 200, 200], signedIn: [{ used: true }] },
+          );
+        }),
+      );
       it.effect(
         "makes no account and spends no use when a card sign-up's admission fails, and its retry signs up once",
         () =>

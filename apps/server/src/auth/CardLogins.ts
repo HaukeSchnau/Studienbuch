@@ -71,6 +71,26 @@ export const signingIn = <A, E, R>(
   );
 
 /**
+ * `signingIn` for somebody who types the card. It notes first that the card was used, whether or not
+ * their app then confirms it, so `replace` ends their session. The note is a statement of its own
+ * that holds nothing while it waits, since two sign-ins that share the login couldn't both write it.
+ */
+export const signInWith = Effect.fn("CardLogins.signInWith")(function* <A, E, R>(
+  login: string,
+  signIn: (account: string) => Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    update auth_account set used = true
+    where "providerId" = ${provider} and "accountId" = ${yield* digest(login)}
+      and used is not true
+  `;
+
+  return yield* signingIn(login, signIn);
+});
+
+/**
  * Whether the account's Notfallkarte signs in: it has a card login, which an address added later
  * leaves alone, or it has no address, so its first card gets one.
  */
@@ -148,14 +168,14 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
 
   if (!(yield* add(account, accountId))) return Option.none<ReadonlyArray<Ended>>();
 
-  const retired = yield* sql<{ readonly login: string }>`
+  const retired = yield* sql<{ readonly login: string; readonly used: boolean | null }>`
     delete from auth_account
     where "userId" = ${account} and "providerId" = ${provider} and "accountId" <> ${accountId}
-    returning "accountId" as login
+    returning "accountId" as login, used
   `;
 
-  // A card that never counted was only ever shown on the device that made it.
-  if (retired.every((each) => unconfirmed.includes(each.login))) {
+  // Nobody has the code of a card that never counted and never signed in, as far as anyone knows.
+  if (retired.every(({ login: old, used }) => unconfirmed.includes(old) && used !== true)) {
     return Option.some<ReadonlyArray<Ended>>([]);
   }
 

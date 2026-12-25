@@ -78,6 +78,8 @@ export const account = pgTable(
     refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", { withTimezone: true }),
     scope: text("scope"),
     password: text("password"),
+    /** Whether somebody signed in with this card login (`CardLogins.signInWith`). */
+    used: boolean("used"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

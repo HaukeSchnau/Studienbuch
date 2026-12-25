@@ -238,7 +238,7 @@ const wayName = Lockouts.Way.$match({
 });
 
 /** A column of ours that no request sets and no answer carries. */
-const serverOnly = <const Type extends "string" | "date">(type: Type) => ({
+const serverOnly = <const Type extends "string" | "date" | "boolean">(type: Type) => ({
   type,
   required: false,
   input: false,
@@ -295,7 +295,7 @@ export const options = (settings: Settings, callbacks: Callbacks) => {
       freshAge: Keys.freshSignInMinutes * 60,
       additionalFields: { way: serverOnly("string") },
     },
-    account: { modelName: "auth_account" },
+    account: { modelName: "auth_account", additionalFields: { used: serverOnly("boolean") } },
     verification: { modelName: "auth_verification" },
     emailAndPassword: {
       enabled: true,
