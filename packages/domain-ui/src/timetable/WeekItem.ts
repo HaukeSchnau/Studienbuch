@@ -176,11 +176,11 @@ export const week = (
  */
 export const lastCourses = (
   columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
+  notes: ReadonlyArray<AgendaItem.CourseNote>,
 ): string | undefined =>
   AgendaItem.lastCourses(
     columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
-    carried,
+    notes,
   );
 
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
@@ -232,6 +232,7 @@ export const day = (
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
                 shown.published,
+                shown.lacking,
               ),
               names,
               now,

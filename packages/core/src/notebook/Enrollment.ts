@@ -357,6 +357,23 @@ export const set = Sync.mutator("enrollment.set", {
   run: (args) => choose(args, open),
 });
 
+const choiceIn = (enrollments: ReadonlyArray<Row>, term: Tx.Entry<Term.Row>) =>
+  Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
+
+/** The last choice made before `term` in its school year. */
+export const before = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+  term: Tx.Entry<Term.Row>,
+): Option.Option<Row> =>
+  Option.flatMap(
+    Term.previous(
+      terms.filter((each) => Option.isSome(choiceIn(enrollments, each))),
+      term,
+    ),
+    (last) => choiceIn(enrollments, last),
+  );
+
 /**
  * The terms without a course choice that follow one in their school year, each with the last choice
  * made before it. A new school year follows none: old choices end with the year they were made for,
@@ -365,22 +382,12 @@ export const set = Sync.mutator("enrollment.set", {
 export const following = (
   enrollments: ReadonlyArray<Row>,
   terms: ReadonlyArray<Tx.Entry<Term.Row>>,
-): ReadonlyArray<{ readonly term: Tx.Entry<Term.Row>; readonly last: Row }> => {
-  const choiceIn = (term: Tx.Entry<Term.Row>) =>
-    Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
-
-  const chosen = terms.filter((term) => Option.isSome(choiceIn(term)));
-
-  return terms.flatMap((term) =>
-    Option.isSome(choiceIn(term))
+): ReadonlyArray<{ readonly term: Tx.Entry<Term.Row>; readonly last: Row }> =>
+  terms.flatMap((term) =>
+    Option.isSome(choiceIn(enrollments, term))
       ? []
-      : Term.previous(chosen, term).pipe(
-          Option.flatMap(choiceIn),
-          Option.map((last) => ({ term, last })),
-          Option.toArray,
-        ),
+      : Option.toArray(Option.map(before(enrollments, terms, term), (last) => ({ term, last }))),
   );
-};
 
 /**
  * The rows to read {@link following} terms with beside the chosen ones, so a new Halbjahr shows its
@@ -398,6 +405,21 @@ export const carried = (
 
     return row.courseIds.some((id) => last.courseIds.includes(id)) ? [row] : [];
   });
+
+/**
+ * The rows of the Halbjahre that were over by the import's `lastRead` without an answer, as the app showed
+ * them ({@link carried}), for `courseHistory.record`: their grades would leave the Schnitt once the year's
+ * Kurswahlen are deleted. By then no lesson tells a course that ended from one that went on, so all stay.
+ */
+export const carriedToEnd = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+  offerings: ReadonlyArray<CourseOffering.Row>,
+  lastRead: Option.Option<CivilTime.PlainDate>,
+): ReadonlyArray<Row> =>
+  carried(enrollments, terms, offerings).filter(({ termId }) =>
+    terms.some((term) => term.id === termId && endedBy(term.row, lastRead)),
+  );
 
 /**
  * The courses a student takes on a date: those chosen for the term it falls in, or none while that

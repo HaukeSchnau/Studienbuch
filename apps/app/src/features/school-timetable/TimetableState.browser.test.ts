@@ -250,3 +250,57 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
     });
   }).pipe(Effect.scoped),
 );
+
+it.effect("names a subject chosen offline until the server confirmed the choice", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-ungranted");
+
+    yield* onEngine(january);
+
+    const ungranted = (
+      statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+    ) =>
+      onEngine(
+        SqlClient.SqlClient.pipe(
+          Effect.flatMap(statement),
+          Effect.andThen(TimetableState.query.run("2027-01-25")),
+          Effect.map((held) =>
+            Option.getOrThrow(held).ungranted.map(({ dates, subjects }) => [
+              CivilTime.format(dates.start),
+              ...subjects,
+            ]),
+          ),
+        ),
+      );
+
+    const chosen = '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu"]}';
+
+    const offline = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('demo', 'Subject', 'mu', 1, '{"name":"Musik","shortName":"MU"}'),
+            ('demo', 'Course', 'c-mu', 1, '{"name":"MU-1","subjectId":"mu"}')
+        `,
+        sql`
+          insert into pending_row (space, tbl, id, data)
+          values ('nb-lena', 'Enrollment', 'summer', ${chosen})
+        `,
+      ),
+    );
+
+    const confirmed = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`delete from pending_row`,
+        sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('nb-lena', 'Enrollment', 'summer', 2, ${chosen})
+        `,
+      ),
+    );
+
+    // The last courses' lessons are on the device already, so only the new one is named.
+    expect(offline).toEqual([["2027-02-01", "Musik"]]);
+    expect(confirmed).toEqual([]);
+  }).pipe(Effect.scoped),
+);

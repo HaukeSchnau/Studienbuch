@@ -67,6 +67,7 @@ const source: Entries.Source = {
     gradeLevel: Option.some(12),
     schoolClass: Option.none(),
     missing: [],
+    ahead: Option.none(),
   },
   grades: {
     settings: { state: "DE-NI", firstGradedLevel: 8 },

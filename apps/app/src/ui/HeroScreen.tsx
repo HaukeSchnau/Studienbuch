@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
+import { Scroll } from "./scroll-around.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {
@@ -200,7 +201,7 @@ export function HeroScreen({
             top={top}
             maxWidth={maxWidth}
           >
-            {children}
+            <Scroll value={scroll}>{children}</Scroll>
           </PageHeader>
         )}
         {columns ? (

@@ -539,4 +539,17 @@ describe("Enrollment.carried", () => {
   ])("$name", ({ enrollments, offerings, carried }) => {
     expect(Enrollment.carried(enrollments, terms, offerings)).toEqual(carried);
   });
+
+  it("keeps every carried course for the note once the Halbjahr is over, and none before", () => {
+    const toEnd = (day: string) =>
+      Enrollment.carriedToEnd(
+        [chosen("winter", "ku", "ma")],
+        terms,
+        everywhere,
+        Option.some(Fixture.date(day)),
+      );
+
+    expect(toEnd("2027-07-31")).toEqual([]);
+    expect(toEnd("2027-08-01")).toEqual([chosen("summer", "ku", "ma")]);
+  });
 });

@@ -15,6 +15,7 @@ import {
   Timetable,
   WeekLabel,
 } from "@stu/core";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
 import { eq, gte } from "drizzle-orm";
@@ -28,6 +29,7 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { CarriedCourses } from "../course-history/CarriedCourses.ts";
+import { GrantedCourses } from "../course-history/GrantedCourses.ts";
 
 // The school's timetable as the device holds it, for the Übersicht's card, Meine Woche, the lesson
 // sheet, homework and Fehlzeiten: the student's lessons from a date on with their courses and exams, and the school's
@@ -48,6 +50,14 @@ export interface Reading {
   readonly weekLabels: ReadonlyMap<string, string>;
   /** The dates of the terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
   readonly carried: ReadonlyArray<CivilTime.DateRange>;
+  /**
+   * The terms with subjects the student just chose and the server hasn't confirmed, whose lessons the
+   * device can't have yet (`Enrollment.courseMembership`).
+   */
+  readonly ungranted: ReadonlyArray<{
+    readonly dates: CivilTime.DateRange;
+    readonly subjects: ReadonlyArray<string>;
+  }>;
 }
 
 const decode = {
@@ -121,6 +131,8 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  const granted = yield* GrantedCourses.read(notebook.id);
+
   const weekLabels = inSchool(
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
@@ -166,6 +178,27 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     carried: terms.flatMap(({ id, row }) =>
       carried.some(({ termId }) => termId === id) ? [row.dates] : [],
     ),
+    ungranted: terms.flatMap(({ id, row }) => {
+      const chosen = enrollments.find(({ termId }) => termId === id)?.courseIds ?? [];
+
+      const waiting = chosen.flatMap((courseId) => {
+        const course = named.get(courseId);
+        const subject = subjects.get(course?.subjectId ?? "");
+
+        return granted.has(courseId) || course === undefined || subject === undefined
+          ? []
+          : [SubjectMark.named(course.name, Option.some(subject)).subject];
+      });
+
+      return waiting.length === 0
+        ? []
+        : [
+            {
+              dates: row.dates,
+              subjects: Arr.dedupe(waiting).sort((a, b) => a.localeCompare(b, "de")),
+            },
+          ];
+    }),
   });
 });
 

@@ -332,31 +332,43 @@ export const agenda = (
 
 export const lastCoursesLine = "Noch mit deinen bisherigen Kursen.";
 
-/**
- * {@link lastCoursesLine} under lessons on `dates` when one of them is in a term read with the last
- * Kurswahl (`Enrollment.carried`), whose dates `carried` holds.
- */
+/** For a Halbjahr that offers none of the last courses. */
+export const noCoursesLine = "Fürs neue Halbjahr hast du noch keine Kurse gewählt.";
+
+/** For courses chosen offline, whose lessons the server hasn't granted yet. */
+export const awaited = (subjects: ReadonlyArray<string>) =>
+  `Die Stunden von ${[subjects.slice(0, -1).join(", "), ...subjects.slice(-1)]
+    .filter((part) => part !== "")
+    .join(" und ")} fehlen hier noch. Dafür muss dein Gerät einmal online sein.`;
+
+/** What a Halbjahr's days say about the courses they are shown with, such as {@link lastCoursesLine}. */
+export interface CourseNote {
+  readonly dates: CivilTime.DateRange;
+  readonly text: string;
+  /** It says why a day has no lesson, so it stands under one not in the plan too. */
+  readonly explains?: boolean;
+}
+
+/** The first of `notes` that holds for one of `dates`. */
 export const lastCourses = (
   dates: ReadonlyArray<CivilTime.PlainDate>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
+  notes: ReadonlyArray<CourseNote>,
 ): string | undefined =>
-  dates.some((date) => carried.some((term) => CivilTime.contains(term, date)))
-    ? lastCoursesLine
-    : undefined;
+  notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)))?.text;
 
 /** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
 export const lastCoursesOf = (
   shown: Timetable.Shown<Source>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
+  notes: ReadonlyArray<CourseNote>,
 ): string | undefined =>
   lastCourses(
     Timetable.Shown.$match(shown, {
       Day: ({ date }) => [date],
       Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
-      Unpublished: () => [],
+      Unpublished: ({ date }) => [date],
       None: () => [],
     }),
-    carried,
+    shown._tag === "Unpublished" ? notes.filter(({ explains }) => explains === true) : notes,
   );
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */

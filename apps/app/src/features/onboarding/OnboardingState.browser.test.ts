@@ -70,6 +70,17 @@ const seed = Effect.gen(function* () {
       { schoolYearId: "2026", name: id, dates: { start, end } },
     ]),
     ...offerings.map(([id, row]) => ["demo", "CourseOffering", id, row]),
+    // The summer's plan holds no lesson of the winter's courses, so nothing goes on by itself.
+    ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
+    ["demo", "Subject", "ku", { name: "Kunst", shortName: "KU" }],
+    ["demo", "Course", "ma", { name: "MA", subjectId: "ma" }],
+    ["demo", "Course", "ku", { name: "KU", subjectId: "ku" }],
+    [
+      "demo",
+      "ImportStatus",
+      "demo",
+      { observedAt: "2027-01-29T06:00:00.000Z", coveredUntil: "2027-02-28" },
+    ],
     [
       "nb-lena",
       "Enrollment",
@@ -240,14 +251,14 @@ it.effect(
       assert.isDefined(summer);
       assert.strictEqual(summer.id, "2026-2");
 
-      // The step starts from last term's Jahrgang, Klasse and Kunst.
+      // The step starts from last term's Jahrgang and Klasse, without Kunst, which has no lesson now.
       const earlier = Option.getOrThrow(Onboarding.earlier(summer));
       const classId = Option.fromNullishOr(earlier.classId);
       const chooser = Onboarding.chooser(summer, earlier.gradeLevel, classId);
       const chosen = Onboarding.startingChoice(summer, chooser);
 
       assert.deepStrictEqual([earlier.gradeLevel, chooser.classId], [9, SchoolClass.Id.make("9b")]);
-      assert.deepStrictEqual([...chosen], [Course.Id.make("ku")]);
+      assert.deepStrictEqual([...chosen], []);
 
       // A winter draft another device's finish left behind. The summer step shows without it, and
       // "Fertig" without an edit doesn't save, so its tag stays winter.

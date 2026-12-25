@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Calendar from "temporal-polyfill/fns/Calendar";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
-import type { AgendaItem } from "./AgendaItem.ts";
+import { AgendaItem } from "./AgendaItem.ts";
 import { WeekItem } from "./WeekItem.ts";
 import { WeekLayout } from "./WeekLayout.ts";
 
@@ -258,7 +258,12 @@ describe("WeekItem words", () => {
 });
 
 describe("WeekItem.lastCourses", () => {
-  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+  const summer = [
+    {
+      dates: { start: date("2027-02-01"), end: date("2027-07-31") },
+      text: AgendaItem.lastCoursesLine,
+    },
+  ];
 
   /** Which of the week's lines show: the whole week's, then each day's for the day list. */
   const lines = (first: string, coveredUntil: string) => {

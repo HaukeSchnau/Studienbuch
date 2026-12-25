@@ -28,6 +28,12 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       ) : (
         <Stack.Screen name="index" options={{ title: "Übersicht", headerShown: false }} />
       )}
+      {segment === "(uebersicht)" ? (
+        <Stack.Screen
+          name="neues-halbjahr"
+          options={{ title: "Neues Halbjahr", headerShown: false }}
+        />
+      ) : null}
       {/* Homework's pages draw their own way back. */}
       <Stack.Screen
         name="hausaufgaben/index"
