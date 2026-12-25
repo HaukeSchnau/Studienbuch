@@ -44,11 +44,10 @@ const popping = cubicBezier(0.2, 1.5, 0.4, 1);
 
 export interface ArriveProps {
   /**
-   * "below" for a screen's parts, "above" for an error that drops in over the button that failed,
-   * "here" for what fades in where it stays while its frame arrives, "line" for a line of words
-   * that takes another's place, "small" for what pops up for joy, such as the sun of a finished
-   * afternoon, "stamp" for a stamp that lands, "sheet" for what a closing sheet throws up to its
-   * place, such as a new grade.
+   * "below" for a screen's parts, "above" for an error over the button that failed, "here" for what
+   * fades in while its frame arrives, "line" for words that take another's place, "small" for what
+   * pops up for joy, such as a finished afternoon's sun, "stamp" for a stamp that lands, "sheet" for
+   * what a closing sheet throws up to its place, such as a new grade.
    */
   readonly from?: "below" | "above" | "here" | "line" | "small" | "stamp" | "sheet";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
