@@ -31,6 +31,8 @@ const ios =
   process.env.STUDIENBUCH_CHANNEL === "production"
     ? {
         bundleIdentifier: productionIdentity,
+        // The old app runs on iPads, and Apple refuses an update that drops a kind of device.
+        supportsTablet: true,
         entitlements: {
           "keychain-access-groups": [
             `$(AppIdentifierPrefix)${productionIdentity}`,
