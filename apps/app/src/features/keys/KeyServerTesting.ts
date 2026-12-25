@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
+import * as Struct from "effect/Struct";
 
 import { KeyServer } from "./KeyServer.ts";
 
@@ -17,6 +18,9 @@ export interface Stored {
   readonly records: ReadonlyArray<AccountKey.Record>;
   readonly wrappers: ReadonlyArray<Keys.Sealed>;
 }
+
+/** As `KeyStore.carries`: a renewal seals to no passkey link. */
+const carries = ({ kind }: Wrapper.Statement) => kind !== Wrapper.kindByte.prf;
 
 /** Whether two records hold the same public keys. */
 export const samePublicKeys = (a: AccountKey.Record, b: AccountKey.Record) =>
@@ -78,6 +82,8 @@ export const make = Effect.gen(function* () {
   const unbound = yield* Ref.make<ReadonlyArray<string>>([]);
   // A removal made the root key due for renewal.
   const due = yield* Ref.make(false);
+  // Until when that renewal waits for the student (`Keys.State.renewalWaitsUntil`).
+  const waitsUntil = yield* Ref.make(Option.none<DateTime.Utc>());
   // The renewals the server keeps, which `ownSeal` hands out (`Keys.Kept`).
   const kept = yield* Ref.make<ReadonlyArray<Keys.Kept>>([]);
   // The next automatic renewal is lost on the way and never reaches the server.
@@ -86,10 +92,14 @@ export const make = Effect.gen(function* () {
   const quarantined = yield* Ref.make(false);
   // A renewal sent again finds a notebook another device opened since, and leaves one due.
   const reopened = yield* Ref.make(false);
+  // The credentials whose links the last renewals left out (`KeyStore.noteLinks`).
+  const droppedLinks = yield* Ref.make<ReadonlySet<string>>(new Set());
   // A renewal sent again dropped a card made in the time the restore took back.
   const droppedCard = yield* Ref.make(false);
   // What the last `backup` holds.
   const saved = yield* Ref.make(Option.none<Effect.Effect<void>>());
+  // The server runs the release before, which reads no `links` of a renewal, as after a rollback.
+  const olderServer = yield* Ref.make(false);
   // Every renewal the server took.
   const rotations = yield* Ref.make<ReadonlyArray<Keys.Rotation>>([]);
   // The session that first sent each wrapper id, as `KeyStore` binds a wrapper to it.
@@ -144,15 +154,20 @@ export const make = Effect.gen(function* () {
   const admit = Effect.fn("KeyServerTesting.admit")(function* (wrapper: Keys.Sealed) {
     const { statement } = wrapper;
 
-    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
-      return yield* Keys.NotFresh.make();
-    }
-
     if (
       statement.kind === Wrapper.kindByte.code &&
       (yield* Ref.get(retired)).some((key) => sameKey(key, statement.publicKey))
     ) {
       return yield* Keys.Invalid.make({ reason: "statement" });
+    }
+
+    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(notFresh))) {
+      return yield* Keys.NotFresh.make();
+    }
+
+    // A passkey or card waits for a due renewal, as `KeyStore.admit` has it.
+    if (statement.kind !== Wrapper.kindByte.device && (yield* Ref.get(due))) {
+      return yield* Keys.Stale.make();
     }
   });
 
@@ -189,6 +204,9 @@ export const make = Effect.gen(function* () {
 
     if (card) yield* Ref.set(unconfirmed, new Map());
 
+    // Whoever found the old card may hold the root key, so a renewal is due (`KeyStore.makeTheCard`).
+    if (others.length > 0) yield* Ref.set(due, true);
+
     if (card && (yield* Ref.get(cardOnly)) && Option.isSome(login)) {
       yield* Ref.set(cardLogin, Option.some(Redacted.value(login.value)));
     }
@@ -199,12 +217,15 @@ export const make = Effect.gen(function* () {
     const { records, wrappers } = yield* Ref.get(stored);
     const gone = yield* Ref.get(unbound);
     const newest = records.at(-1);
-    const sealed = rotation.wrappers.map(({ statement }) => statement.id);
+    const renewed = rotation.wrappers.filter(({ statement }) => carries(statement));
+    const takesLinks = !(yield* Ref.get(olderServer)) && !(yield* Ref.get(notFresh));
+    const links = takesLinks ? (rotation.links ?? []) : [];
+    const sealed = renewed.map(({ statement }) => statement.id);
 
     if (!(yield* Ref.get(due)) || newest === undefined) return yield* Keys.Stale.make();
 
     const endorsed = yield* Effect.filter(
-      wrappers.filter(({ statement }) => !gone.includes(statement.id)),
+      wrappers.filter(({ statement }) => carries(statement) && !gone.includes(statement.id)),
       ({ statement }) => Effect.orElseSucceed(Wrapper.verify(statement, newest), () => false),
       { concurrency: 1 },
     ).pipe(Effect.provide(CryptoSuite.layer));
@@ -218,7 +239,28 @@ export const make = Effect.gen(function* () {
       return yield* Keys.Stale.make();
     }
 
+    const unsaid = yield* Ref.get(unconfirmed);
+    const losesLink = wrappers.some(({ statement }) => !carries(statement));
+
+    if (
+      links.length === 0 &&
+      sealed.every((id) => unsaid.has(id)) &&
+      (losesLink || sealed.length === 0)
+    ) {
+      return yield* Keys.Invalid.make({ reason: "statement" });
+    }
+
     yield* Ref.update(rotations, (all) => [...all, rotation]);
+    yield* Ref.update(
+      droppedLinks,
+      (all) =>
+        new Set([
+          ...all,
+          ...wrappers.flatMap(({ statement }) =>
+            carries(statement) ? [] : [statement.credentialId],
+          ),
+        ]),
+    );
     yield* Ref.set(due, false);
     yield* Ref.set(unbound, []);
 
@@ -234,7 +276,7 @@ export const make = Effect.gen(function* () {
     );
 
     const taken = Keys.Kept.make({
-      rotation,
+      rotation: Keys.Rotation.make(Struct.omit(rotation, ["links"])),
       ended: Keys.Ended.make({ sessions: [], passkeys: [] }),
       receipt: `receipt-${rotation.record.generation}`,
     });
@@ -242,7 +284,7 @@ export const make = Effect.gen(function* () {
     yield* Ref.update(kept, (all) => [...all, taken]);
     yield* Ref.set(stored, {
       records: [...records, rotation.record],
-      wrappers: rotation.wrappers,
+      wrappers: [...renewed, ...links],
     });
 
     return taken;
@@ -286,7 +328,9 @@ export const make = Effect.gen(function* () {
 
     yield* Ref.set(stored, {
       records: [...records, record],
-      wrappers: renewal.rotation.wrappers.filter(({ statement }) => listed.has(statement.id)),
+      wrappers: renewal.rotation.wrappers.filter(
+        ({ statement }) => carries(statement) && listed.has(statement.id),
+      ),
     });
     yield* Ref.update(kept, (all) => [...all, renewal]);
     yield* Ref.set(due, yield* Ref.get(reopened));
@@ -308,6 +352,8 @@ export const make = Effect.gen(function* () {
           Effect.service(Caller),
           Ref.get(droppedCard),
           Ref.get(unconfirmed),
+          Ref.get(droppedLinks),
+          Ref.get(waitsUntil),
         ],
         { concurrency: 1 },
       ),
@@ -322,31 +368,39 @@ export const make = Effect.gen(function* () {
         session,
         dropped,
         unsaid,
-      ]) =>
-        away
-          ? Effect.fail(KeyServer.Unreachable.make())
-          : Effect.succeed(
-              Keys.State.make({
-                records: hidden ? [] : records,
-                wrappers: wrappers.flatMap(({ statement }) =>
-                  gone.includes(statement.id)
-                    ? []
-                    : [
-                        Keys.Listed.make({
-                          statement,
-                          createdAt: since,
-                          own: isOwn(statement, sessions, session),
-                          confirmed: !unsaid.has(statement.id),
-                        }),
-                      ],
-                ),
-                renewal,
-                newPasswordUntil: null,
-                droppedCard: dropped,
-                restoredTo: null,
-                staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
-              }),
-            ),
+        leftOut,
+        until,
+      ]) => {
+        if (away) return Effect.fail(KeyServer.Unreachable.make());
+
+        const listed = wrappers
+          .filter(({ statement }) => !gone.includes(statement.id))
+          .map(({ statement }) =>
+            Keys.Listed.make({
+              statement,
+              createdAt: since,
+              own: isOwn(statement, sessions, session),
+              confirmed: !unsaid.has(statement.id),
+            }),
+          );
+
+        const linked = new Set(listed.map(({ statement }) => statement.credentialId));
+
+        return Effect.succeed(
+          Keys.State.make({
+            records: hidden ? [] : records,
+            wrappers: listed.filter(({ statement }) => !renewal || carries(statement)),
+            untilRenewal: listed.filter(({ statement }) => renewal && !carries(statement)),
+            droppedLink: [...leftOut].some((credential) => !linked.has(credential)),
+            renewal,
+            renewalWaitsUntil: Option.getOrNull(until),
+            newPasswordUntil: null,
+            droppedCard: dropped,
+            restoredTo: null,
+            staged: Option.toArray(waiting).map(({ wrapper }) => wrapper.statement),
+          }),
+        );
+      },
     ),
     init: (record, wrapper) =>
       Effect.flatMap(
@@ -391,8 +445,6 @@ export const make = Effect.gen(function* () {
     ) {
       yield* Ref.update(logins, (all) => [...all, Option.some(Redacted.value(login))]);
       yield* admit(wrapper);
-
-      if (yield* Ref.get(due)) return yield* Keys.Stale.make();
 
       const { records, wrappers } = yield* Ref.get(stored);
       const unsaid = yield* Ref.get(unconfirmed);
@@ -441,7 +493,18 @@ export const make = Effect.gen(function* () {
         ({ statement }) => unsaid.get(statement.id) === Redacted.value(login),
       );
 
-      if (beside !== undefined) return yield* answer(add(beside, Option.some(login)));
+      if (beside !== undefined) {
+        const own = (yield* Ref.get(bound)).get(beside.statement.id) === (yield* Caller);
+
+        // As `KeyStore.confirmCard`: only the first way in may wait longer than a fresh sign-in.
+        const first = (yield* Ref.get(stored)).wrappers.every(
+          ({ statement }) => statement.kind === Wrapper.kindByte.device || unsaid.has(statement.id),
+        );
+
+        if (!(own && first) && (yield* Ref.get(notFresh))) return yield* Keys.NotFresh.make();
+
+        return yield* answer(add(beside, Option.some(login)));
+      }
 
       // A resend after a lost answer: the card is the account's already.
       if (Option.contains(yield* Ref.get(cardLogin), Redacted.value(login))) return;
@@ -470,6 +533,8 @@ export const make = Effect.gen(function* () {
       if (yield* Ref.getAndSet(loseRotation, false)) return yield* KeyServer.Unreachable.make();
 
       if (yield* Ref.get(quarantined)) return yield* Keys.NotFresh.make();
+
+      if (Option.isSome(yield* Ref.get(waitsUntil))) return yield* Keys.Stale.make();
 
       return yield* answer(take(rotation));
     }),
@@ -510,6 +575,8 @@ export const make = Effect.gen(function* () {
     unconfirmed,
     unbound,
     due,
+    waitsUntil,
+    olderServer,
     rotations,
     kept,
     loseRotation,

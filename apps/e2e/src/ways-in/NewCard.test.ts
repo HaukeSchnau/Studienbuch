@@ -433,7 +433,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
 
         if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
         else if (since === "removed") {
-          yield* sql.withTransaction(KeyStore.dropRemoved(account, "unconfirmed"));
+          yield* sql.withTransaction(KeyStore.retireCards(account, "unconfirmed"));
         } else {
           yield* resetsPassword(account);
           yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 0));

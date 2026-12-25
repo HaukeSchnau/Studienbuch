@@ -128,6 +128,8 @@ function PasswordOrWait({
 
   if (purpose === "signs-in") return <WithPassword {...props} />;
 
+  if (purpose === "renews") return null;
+
   if (AsyncResult.isInitial(waits)) return null;
 
   const help = helpWith[purpose];

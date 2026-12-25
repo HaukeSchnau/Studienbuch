@@ -160,8 +160,9 @@ export function Datenschutz() {
         <li>
           Ruft ein Gerät die Schlüsselsicherung Ihres Kontos ab, um sie mit einem Passkey oder der
           Notfallkarte zu öffnen, speichern wir den Zeitpunkt und das Verfahren, bei einem Passkey
-          auch dessen Kennung. Damit begrenzen wir diese Abrufe auf 20 am Tag, und auf Ihre Anfrage
-          nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen stammen.
+          auch dessen Kennung. Damit begrenzen wir diese Abrufe je Anmeldung auf 20 am Tag, und auf
+          Ihre Anfrage nennen wir Ihnen diese Einträge, damit Sie prüfen können, ob alle von Ihnen
+          stammen.
         </li>
         <li>
           beim Versand von Konto-E-Mails die Empfängeradresse, den Nachrichteninhalt und technische
@@ -182,7 +183,8 @@ export function Datenschutz() {
         </li>
         <li>
           verschlüsselte Sicherungen Ihrer Schlüssel, die sich nur mit Ihrem Passkey, einem Ihrer
-          Geräte oder Ihrer Notfallkarte öffnen lassen
+          Geräte oder Ihrer Notfallkarte öffnen lassen, mit Angaben dazu, wann und wodurch sie
+          erneuert wurden
         </li>
       </ul>
       <p>

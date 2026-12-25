@@ -189,8 +189,11 @@ const tokenOf =
       Option.flatMap((signed) => signed.token),
     );
 
-const sameToken = (a: Option.Option<Redacted.Redacted>, b: Option.Option<Redacted.Redacted>) =>
-  Equal.equals(Option.map(a, Redacted.value), Option.map(b, Redacted.value));
+/** Whether two sessions of this device are one and the same, by their tokens. */
+export const sameToken = (
+  a: Option.Option<Redacted.Redacted>,
+  b: Option.Option<Redacted.Redacted>,
+) => Equal.equals(Option.map(a, Redacted.value), Option.map(b, Redacted.value));
 
 /**
  * The engine's `Session` for one account. On every return to the foreground the device asks the

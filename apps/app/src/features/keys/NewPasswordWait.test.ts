@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 
+import { Dates } from "../../ui/Dates.ts";
 import { NewPasswordWait } from "./NewPasswordWait.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -67,6 +69,33 @@ describe("NewPasswordWait", () => {
         "deine E-Mail-Adresse ändern oder entfernen. Mit deiner Notfallkarte geht es sofort.",
         "Geräte, Passkeys oder die Notfallkarte entfernen. Mit einem Passkey geht es sofort.",
         "eine Notfallkarte oder einen Passkey anlegen. Mit deiner Notfallkarte geht es sofort. Dein Notizbuch bleibt hier offen.",
+      ],
+    );
+  });
+
+  // A window that keeps nothing may not promise that waiting is enough.
+  it("says what ends the wait of new entries, and that a window without storage loses them", () => {
+    const day = { today: Dates.date(at("2026-12-25T13:30:00Z")) };
+    const until = Option.some(at("2026-12-26T13:30:00Z"));
+
+    const now =
+      "Mach das am besten gleich: In diesem Fenster bleiben sie nur, solange es offen ist und du es nicht neu lädst.";
+
+    const passkey =
+      "Dein Passwort ist neu. Deine neuen Einträge warten auf diesem Gerät, bis du mit deinem Passkey bestätigst, dass du es bist.";
+
+    const anyWay =
+      "Dein Notizbuch bekommt einen neuen Schlüssel. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, dass du es bist.";
+
+    assert.deepStrictEqual(
+      [until, Option.none()].flatMap((each) =>
+        [true, false].map((keeps) => NewPasswordWait.renewal({ until: each, keeps, ...day })),
+      ),
+      [
+        `${passkey} Sonst werden sie ab morgen, 14:30 Uhr, von selbst übertragen.`,
+        `${passkey} ${now}`,
+        anyWay,
+        `${anyWay} ${now}`,
       ],
     );
   });

@@ -15,7 +15,7 @@ export * as Keys from "./Keys.ts";
 /** How long after a sign-in the session may add a passkey or Notfallkarte wrapper. */
 export const freshSignInMinutes = 10;
 
-/** How many seal fetches an account gets in 24 hours. */
+/** How many seal fetches an account gets in 24 hours, counted since the asking session signed in. */
 export const fetchesPerDay = 20;
 
 /** How many `prf` wrappers one passkey may have, one per distinct PRF output (recovery.md, 4). */
@@ -51,8 +51,23 @@ export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol
 export class State extends Schema.Class<State, { readonly brand: unique symbol }>("Keys.State")({
   records: Schema.Array(AccountKey.Record),
   wrappers: Schema.Array(Listed),
+  /**
+   * While a renewal is due, the passkey links that open the notebook until it is through. It seals
+   * to none of them, so a passkey opens the notebook again once it is used after it (`opening`).
+   */
+  untilRenewal: Schema.Array(Listed).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Whether a passkey that opened the notebook before a renewal wasn't used since (`WaysIn.Passkey`). */
+  droppedLink: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * Until when the due renewal waits for the student, because the asking session signed in with the
+   * password of a reset and a passkey is the only other way into the notebook. The renewal goes
+   * through at once from a sign-in by that passkey.
+   */
+  renewalWaitsUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /**
    * The new cards that wait for their read-back (`newCard`) under the newest generation, which a
    * renewal seals to as well.
@@ -77,7 +92,12 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
   restoredTo: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
-}) {}
+}) {
+  /** What opens the notebook now, also the passkey links a due renewal leaves out. */
+  get opening(): ReadonlyArray<Listed> {
+    return [...this.wrappers, ...this.untilRenewal];
+  }
+}
 
 /**
  * Where a renewal's history in one space came from: the key epoch the device read, and the
@@ -106,6 +126,11 @@ export class Rotation extends Schema.Class<Rotation, { readonly brand: unique sy
    * field, and its renewal ends every staging.
    */
   staged: Schema.optionalKey(Schema.Array(Sealed)),
+  /**
+   * New links for the passkey at hand, made under the new key, which no older link gets. The server
+   * takes them from a fresh sign-in only, and `Kept` leaves them out.
+   */
+  links: Schema.optionalKey(Schema.Array(Sealed)),
   /** Each sealed space's basis, which the server checks. The release before sends none. */
   basis: Schema.optionalKey(Schema.Array(Basis)),
 }) {}
@@ -137,8 +162,8 @@ export const Outcome = Schema.Literals(["applied", "stale", "fork", "invalid"]);
 export type Outcome = typeof Outcome.Type;
 
 /**
- * What a re-send came to, and the wrappers it deleted that the renewal didn't keep, beyond the
- * ways in it removed itself: such as one added in the time the restore took back.
+ * What a re-send came to, and the wrappers it deleted that the renewal didn't keep, beyond the card
+ * it removed itself: such as one added in the time the restore took back, and every passkey link.
  */
 export class Resent extends Schema.Class<Resent, { readonly brand: unique symbol }>("Keys.Resent")({
   outcomes: Schema.Array(Outcome),
@@ -238,7 +263,7 @@ export class NotFresh extends Schema.TaggedError<NotFresh, { readonly brand: uni
   {},
 ) {}
 
-/** The account fetched seals `fetchesPerDay` times in the last 24 hours. */
+/** The account fetched seals `fetchesPerDay` times in 24 hours since this session signed in. */
 export class TooManyAttempts extends Schema.TaggedError<
   TooManyAttempts,
   { readonly brand: unique symbol }
