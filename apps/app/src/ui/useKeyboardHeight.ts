@@ -1,20 +1,24 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Platform } from "react-native";
+import { Keyboard, Platform, useWindowDimensions, type KeyboardMetrics } from "react-native";
 
-/** The open keyboard's height on the phones, 0 while it is closed (useKeyboardHeight.web.ts). */
+/**
+ * How much of the window the phones' open keyboard covers, 0 while it is closed
+ * (useKeyboardHeight.web.ts). An iPad's window can end above the keyboard, or partly behind it.
+ */
 export function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
+  const [open, setOpen] = useState<KeyboardMetrics>();
+  const { height: window } = useWindowDimensions();
 
   useEffect(() => {
     // Android has no event before the keyboard moves.
     const ios = Platform.OS === "ios";
 
     const shown = Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", (event) =>
-      setHeight(event.endCoordinates.height),
+      setOpen(event.endCoordinates),
     );
 
     const hidden = Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () =>
-      setHeight(0),
+      setOpen(undefined),
     );
 
     return () => {
@@ -23,5 +27,10 @@ export function useKeyboardHeight() {
     };
   }, []);
 
-  return height;
+  if (open === undefined) return 0;
+
+  if (Platform.OS !== "ios") return open.height;
+
+  // `screenY` counts from the window's top. With cross-fading transitions iOS reports it as 0.
+  return Math.min(open.height, Math.max(0, window - open.screenY));
 }

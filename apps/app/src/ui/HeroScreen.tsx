@@ -23,6 +23,7 @@ import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
+import { useClearTop } from "./useClearTop.ts";
 
 export interface HeroScreenProps {
   readonly title: string;
@@ -121,7 +122,7 @@ export function HeroScreen({
   const frame = useLayout();
   // On a phone the dates stand close under the status bar, so the week gets the room.
   const wide = window.width >= Tokens.layout.wideBreakpoint;
-  const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
+  const top = useHeroTop(dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
@@ -242,9 +243,16 @@ export function useHeroCover(statusBar: number) {
   };
 }
 
-/** The space above a screen's title. iOS insets the scroll view below the status bar itself. */
-export const heroTop = (statusBar: number, space: number) =>
-  Platform.select({ android: statusBar + space, default: space });
+/**
+ * The space above a screen's title. iOS insets the scroll view below the status bar itself, but not
+ * below the dots of an iPad's window (`useClearTop`).
+ */
+export function useHeroTop(space: number) {
+  const { top } = useSafeAreaInsets();
+  const clear = useClearTop();
+
+  return Platform.select({ android: clear + space, default: clear - top + space });
+}
 
 /**
  * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its

@@ -29,6 +29,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { useClearTop } from "../../ui/useClearTop.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -62,6 +63,7 @@ function AccountSign({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
+  const top = useClearTop();
   const status = useAtomValue(AbsencesState.screen(accountId));
   const own = useOwnSave();
 
@@ -91,7 +93,7 @@ function AccountSign({
     <View
       style={[
         styles.page,
-        { paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: color.canvas },
+        { paddingTop: top, paddingBottom: insets.bottom, backgroundColor: color.canvas },
       ]}
     >
       <TopStatusBar style="auto" />

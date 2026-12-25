@@ -6,6 +6,7 @@ import { StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TopStatusBar } from "./TopStatusBar.tsx";
+import { useClearTop } from "./useClearTop.ts";
 
 export interface Notice {
   readonly text: string;
@@ -30,6 +31,7 @@ export function Banner({
   readonly children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const top = useClearTop();
   const { color } = Theme.useTheme();
 
   // One tree either way, so the screens keep their state when the notice comes or goes.
@@ -43,7 +45,7 @@ export function Banner({
           style={[
             styles.notice,
             notice.text.length > twoLines ? styles.stacked : styles.beside,
-            { paddingTop: insets.top + Tokens.space.md },
+            { paddingTop: top + Tokens.space.md },
             notice.quiet === true
               ? { ...styles.quiet, backgroundColor: color.surface, borderColor: color.hairline }
               : { backgroundColor: color.warningTint },

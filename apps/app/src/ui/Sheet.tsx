@@ -1,11 +1,13 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
 import type { ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { useClearTop } from "./useClearTop.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useNaturalHeight } from "./useNaturalHeight.ts";
 import { useWhen } from "./useWhen.ts";
@@ -45,22 +47,32 @@ export function Sheet({ footer, children, ...sheet }: SheetProps) {
 }
 
 const android = Platform.OS === "android";
+const iPad = Platform.OS === "ios" && Platform.isPad;
 
 const top = Tokens.space.xl;
 
 // The window's own, as the insets inside iOS's tabs count the tab bar, which the sheet covers.
 const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
 
+/**
+ * The tallest sheet that iPadOS floats in the middle of a window. It cuts off a taller one, and its
+ * footer with it, without telling anyone. A narrow window has the phones' sheet, as wide as itself.
+ */
+const tallestFloating = 640;
+
 function Fitted({ footer, closing = false, steady, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
-  const insets = useSafeAreaInsets();
+  const { bottom } = useSafeAreaInsets();
+  const clear = useClearTop();
   const keyboard = useKeyboardHeight();
-  const { height: window } = useWindowDimensions();
+  const { height: window, width } = useWindowDimensions();
+  const frame = useLayout();
+  const floats = iPad && frame.layout !== undefined && frame.layout.width < width;
   // iOS keeps its sheets off the home indicator by itself, on top of their height.
   const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
-  const most = room - insets.top;
+  const most = Math.min(room - clear, floats ? tallestFloating : Number.POSITIVE_INFINITY);
   // Above the keyboard, whose height on Android leaves out the navigation bar below it.
-  const above = window - keyboard - (android ? insets.bottom : 0) - insets.top;
+  const above = window - keyboard - (android ? bottom : 0) - clear;
   const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
 
   useWhen(closing, onClose);
@@ -72,6 +84,7 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
       // Kept as a view of its own, with the bar's room first in it: on iOS the system sheet stretches a
       // scroll view it finds among its children, or first within them, over the footer.
       collapsable={false}
+      onLayout={frame.onLayout}
       style={[{ backgroundColor: color.sheet }, height === undefined ? null : { height }]}
     >
       <View style={{ maxHeight: keyboard === 0 ? most : Math.min(most, above) }}>
