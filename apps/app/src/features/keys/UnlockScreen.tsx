@@ -69,7 +69,10 @@ function Unlock({ accountId }: { readonly accountId: string }) {
           />
         </View>
         <ProblemText reason={reasonOf(passkey)} />
-        <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
+        {/* What the last try ran into takes the place of the sign-in's reason. */}
+        {Option.isSome(reasonOf(passkey)) ? null : (
+          <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
+        )}
         {now?._tag === "Unanswered" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
             {now.why === "offline"

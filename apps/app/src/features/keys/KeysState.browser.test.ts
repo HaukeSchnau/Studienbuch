@@ -102,6 +102,8 @@ const settledDevice = Layer.unwrap(
   ),
 ).pipe(Layer.provide(TestCrypto.layer("KeysState.test")));
 
+const output = Option.some(Redacted.make(new Uint8Array(32).fill(7)));
+
 /** What a sign-in with a passkey leaves for the step, with the PRF output where the passkey has one. */
 const passkey =
   (prf: Option.Option<Redacted.Redacted<Uint8Array>>) => (registry: AtomRegistry.AtomRegistry) =>
@@ -121,13 +123,11 @@ const card = (registry: AtomRegistry.AtomRegistry) =>
 // "Notizbuch entsperren" opens after the sign-in and says why it didn't open the notebook already.
 it.effect.each([
   { by: "a passkey that only signs in", offer: passkey(Option.none()), says: "passkey-no-match" },
-  {
-    by: "a passkey whose link is gone",
-    offer: passkey(Option.some(Redacted.make(new Uint8Array(32).fill(7)))),
-    says: "passkey-no-match",
-  },
+  { by: "a passkey whose link is gone", offer: passkey(output), says: "passkey-no-match" },
   { by: "a Notfallkarte that opens nothing", offer: card, says: "no-match" },
-] as const)("the reason stays after a sign-in with $by", ({ offer, says }) =>
+  // Its output waits here since a sign-in the server gave no answer to.
+  { by: "a card after a passkey that waits", offer: card, says: "no-match", waits: output },
+] as const)("the reason stays after a sign-in with $by", ({ offer, says, waits = Option.none() }) =>
   Effect.gen(function* () {
     const registry = AtomRegistry.make({
       initialValues: [
@@ -137,6 +137,13 @@ it.effect.each([
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    if (Option.isSome(waits)) {
+      yield* AtomRegistry.getResult(
+        registry,
+        KeysState.runtime(accountId).atom(NotebookKeys.keepPasskey("cred-old", waits)),
+      );
+    }
 
     offer(registry);
     registry.mount(KeysState.status(accountId));

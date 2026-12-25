@@ -98,7 +98,7 @@ function Overview({
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
   const takesNew = useAtomValue(WaysInState.takesNew(accountId));
-  const onlyElsewhere = useAtomValue(WaysInState.onlyElsewhere(accountId));
+  const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
   const opened = useOpenedBefore();
 
   const used = useUsedHere();
@@ -181,11 +181,11 @@ function Overview({
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
-        {onlyElsewhere &&
+        {Option.isSome(whyNotNew) &&
         AsyncResult.isSuccess(summary) &&
         summary.value.securedBy !== "card-or-passkey" ? (
           <Card padded title="Notizbuch absichern">
-            <Text variant="subhead">{NotebookKeys.sentence.elsewhere}</Text>
+            <Text variant="subhead">{NotebookKeys.sentence[whyNotNew.value]}</Text>
           </Card>
         ) : null}
         {!takesNew ? null : confirmAbove ? (

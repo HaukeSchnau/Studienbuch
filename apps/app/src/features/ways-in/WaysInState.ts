@@ -165,18 +165,21 @@ export const takesNew = Atom.family((accountId: string) =>
 );
 
 /**
- * Whether only another device can add a card or passkey: outside a review, this one lacks a notebook
- * key or is a public computer, which renews nothing. A device that renews itself needs a moment.
+ * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
+ * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
-export const onlyElsewhere = Atom.family((accountId: string) =>
+export const whyNotNew = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const stands = get(KeysState.stands);
 
-    return (
-      !get(takesNew(accountId)) &&
-      stands !== "unreviewed" &&
-      (stands === "keys-missing" ||
-        AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false))
+    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
+    const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
+
+    return Option.some(
+      stands === "keys-missing" || publicComputer
+        ? ("elsewhere" as const)
+        : ("renewal-due" as const),
     );
   }),
 );

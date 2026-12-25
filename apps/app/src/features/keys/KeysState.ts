@@ -177,7 +177,12 @@ export const status = Atom.family((accountId: string) =>
           ? NotebookKeys.Status.Unanswered({ why: why.value })
           : found;
 
-      const problem = Option.firstSomeOf([passkeyProblem, settled.passkey, settled.card]);
+      // A card signed in, so an older passkey that still waited here isn't to blame.
+      const problem = Option.firstSomeOf(
+        Option.isSome(card)
+          ? [settled.card, passkeyProblem, settled.passkey]
+          : [passkeyProblem, settled.passkey, settled.card],
+      );
 
       // A later run finds nothing left of the sign-in, so it leaves the reason standing.
       if (now._tag !== "Locked") get.set(signInProblem, Option.none());
@@ -295,13 +300,13 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
  * only devices opened the notebook: another one may have linked a passkey or made a card since.
  */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
-  NotebookKeys.unsettled.pipe(
-    Effect.orElseSucceed(() => false),
-    Effect.flatMap((found) =>
-      found || get.once(onlyDevices)
-        ? Effect.sync(() => get.registry.refresh(reconciled(accountId)))
-        : Effect.void,
+  Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
+    Effect.when(
+      get.once(onlyDevices)
+        ? Effect.succeed(true)
+        : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
     ),
+    Effect.asVoid,
   );
 
 /**
@@ -454,7 +459,13 @@ export const withPasskey = Atom.family((accountId: string) =>
         );
 
         // Also after a failure: an output the device kept opens the notebook once it's back.
-        yield* NotebookKeys.usePasskey(used.credentialId, used.prf);
+        yield* NotebookKeys.usePasskey(used.credentialId, used.prf).pipe(
+          Effect.tapErrorTag("NotebookKeys.Problem", ({ reason }) =>
+            NotebookKeys.isUnanswered(reason)
+              ? Effect.void
+              : Effect.sync(() => get.set(signInProblem, Option.some(reason))),
+          ),
+        );
 
         return {
           credentialId: used.credentialId,

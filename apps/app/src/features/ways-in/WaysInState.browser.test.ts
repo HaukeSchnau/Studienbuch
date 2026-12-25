@@ -69,7 +69,7 @@ it("the notice about a passkey that only signs in waits for the end of the first
 });
 
 // The server refuses a new card or passkey while a renewal is due, so no screen offers one. The page
-// sends the student to another device only where this one can't end that by itself.
+// says why, and sends the student to another device only where this one can't end that by itself.
 it("a new card or passkey is offered only while the server takes one", () => {
   const offered = (
     stands: NotebookKeys.Reconciled,
@@ -92,10 +92,10 @@ it("a new card or passkey is offered only while the server takes one", () => {
     });
 
     const here = registry.get(WaysInState.takesNew(accountId));
-    const elsewhere = registry.get(WaysInState.onlyElsewhere(accountId));
+    const why = registry.get(WaysInState.whyNotNew(accountId));
     registry.dispose();
 
-    return here ? "here" : elsewhere ? "elsewhere" : "later";
+    return here ? "offered" : Option.getOrElse(why, () => "review");
   };
 
   assert.deepStrictEqual(
@@ -110,13 +110,13 @@ it("a new card or passkey is offered only while the server takes one", () => {
       noAnswer: offered("current", Option.none()),
     },
     {
-      usual: "here",
-      renewsItself: "later",
+      usual: "offered",
+      renewsItself: "renewal-due",
       publicComputer: "elsewhere",
       keysMissing: "elsewhere",
-      review: "later",
-      reviewOnPublicComputer: "later",
-      noAnswer: "here",
+      review: "review",
+      reviewOnPublicComputer: "review",
+      noAnswer: "offered",
     },
   );
 });
