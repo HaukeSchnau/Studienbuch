@@ -626,16 +626,18 @@ export const waysIn = Atom.family((accountId: string) =>
 
 /**
  * Whether the server takes no new card from this account for now: a reset set its password within
- * the last day, and nothing else confirms a sign-in (ADR 0056).
+ * the last day, and nothing else confirms a sign-in (ADR 0056), as far as it could say.
  */
 export const cardWaits = Atom.family((accountId: string) =>
   Atom.make(
     (get) =>
       AsyncResult.value(get(newPasswordUntil(accountId))).pipe(Option.flatten, Option.isSome) &&
-      Option.exists(
-        AsyncResult.value(get(waysIn(accountId))),
-        ({ passkey, card }) => !passkey && !card,
-      ),
+      AsyncResult.match(get(waysIn(accountId)), {
+        onInitial: () => false,
+        // Nothing asks again while the card step shows, and nobody waits a day for one lost answer.
+        onFailure: () => true,
+        onSuccess: ({ value: { passkey, card } }) => !passkey && !card,
+      }),
   ),
 );
 
