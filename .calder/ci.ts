@@ -362,63 +362,29 @@ const deployChecks = [
 ];
 
 /**
- * The E2E scenarios of apps/e2e against a pull request's preview, once it reports the pull request's
- * revision. They make a school of their own, so they need no reset and run on every update. One
- * headless Chromium at a time, from the CI shell like the browser tests. A pull request without a
- * preview skips them with it. Beta has no `Dev` RPCs, so they can't make a school there.
+ * The E2E scenarios of apps/e2e against the bundle that ships, on a server and a PostgreSQL of the
+ * step's own, so no pull request merges untested because the previews are full. They run wherever a
+ * pull request's checks do: in its runs, in `calder check` and in merge trains. A bundle that already
+ * passed keeps its result until the scenarios or what they import change.
  *
- * They reach the previews on the Tailnet through their agent's egress proxy (`reach`, which the
- * project's reach in fleet covers), so they stay in the pull request's sandbox, without the deploy
- * lease or secrets, and run on an agent rather than on srv-2 beside the orchestrators, where one
- * scenario starved under load (#206). The preview must report this run's revision, or the step fails:
- * a newer push's preview that replaced it is the newer run's to test.
+ * Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes), so a
+ * slow run ends with Playwright's report rather than being stopped mid-scenario.
  */
-const e2e = (
-  deployed: Step.Step<{ readonly url: string; readonly readiness: string }, any, any, any, any>,
-) => {
-  const output = (name: string, pick: (outputs: Step.Success<typeof deployed>) => string) =>
-    Action.make(name, { needs: { outputs: deployed } }, function* ({ outputs }) {
-      return pick(outputs);
-    });
-
-  const origin = output("preview-origin", (outputs) => outputs.url);
-  const readiness = output("preview-readiness", (outputs) => outputs.readiness);
-
-  return [
-    origin,
-    readiness,
-    // Its limit sits above apps/e2e's for all scenarios together in CI (`Waits.suite`, 25 minutes),
-    // so a slow run ends with Playwright's report rather than being stopped mid-scenario.
-    Task.make("e2e", {
-      shell,
-      // A task with outputs runs only on agents of its own platform (Calder's `portable`), so it
-      // names x86_64 to stay off srv-2.
-      platform: "x86_64-linux",
-      setup: x86Install,
-      reuse: "never",
-      reach: ["*.studienbuch.schnau.dev"],
-      // Each failed scenario's trace, error context and screenshots, at the step's `traces` link.
-      // Passing scenarios leave nothing in it.
-      outputs: { traces: "apps/e2e/test-results" },
-      run: cmd`bash -c ${[
-        "set -uo pipefail",
-        'readiness="$2"',
-        // Only a ready preview's well-formed revision answers; anything else fails the step.
-        `revision() { node -e 'fetch(process.argv[1]).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status + " from " + r.url)))).then((b) => { if (typeof b.revision !== "string" || !/^[0-9a-f]{40}$/.test(b.revision)) throw new Error("no revision in " + JSON.stringify(b)); console.log(b.revision) })' "$readiness"; }`,
-        // This run's revision before the scenarios and still after them: a retried older run could
-        // otherwise test a newer push's preview and pass for the wrong commit.
-        'same() { r=$(revision) || exit 1; [ "$r" = "$CALDER_REVISION" ] || { echo "the preview runs $r, not $CALDER_REVISION"; exit 1; }; }',
-        "same",
-        "cd apps/e2e",
-        'E2E_ORIGIN="$1" node_modules/.bin/playwright test && { same; exit 0; }',
-        "status=$?",
-        // The run's excerpt is the log's last 40 lines: the screen each failed test ended on.
-        "find test-results -name error-context.md -exec sed -n '/^# Page snapshot/,$p' {} + | tail -n 40",
-        'exit "$status"',
-      ].join("\n")} e2e ${origin} ${readiness}`,
-    }).pipe(Step.timeout("30 minutes")),
-  ];
-};
+const e2e = Task.make("e2e", {
+  shell,
+  // A task with outputs runs only on agents of its own platform (Calder's `portable`), so it names
+  // x86_64 to stay off srv-2.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  inputs: Files.union(
+    Files.of("apps/e2e", "nix/start-release.sh"),
+    Files.imports(["apps/e2e/playwright.config.ts", "apps/e2e/src/**/*.ts"]),
+  ),
+  // Each failed scenario's trace, error context and screenshots, and the server's log, at the step's
+  // `traces` link. A passing run leaves nothing in it.
+  outputs: { traces: "apps/e2e/test-results" },
+  run: cmd`apps/e2e/test-release.sh ${bundle}`,
+}).pipe(Step.timeout("30 minutes"));
 
 const checks = [
   quickChecks,
@@ -688,9 +654,9 @@ export default Environments.project({
     // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
     ...Environments.preview(
       { stack: previewStack, artifacts, readiness },
-      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75, then: e2e },
+      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
     ),
-    On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),
