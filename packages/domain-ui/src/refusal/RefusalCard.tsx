@@ -5,6 +5,7 @@ import { Note } from "@stu/ui/Note";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { RefusalText } from "./RefusalText.ts";
@@ -12,6 +13,7 @@ import { RefusalText } from "./RefusalText.ts";
 export interface Hanging {
   readonly change: string;
   readonly kept?: string | undefined;
+  readonly picture?: ReactNode;
 }
 
 export interface RefusalCardProps {
@@ -27,6 +29,8 @@ export interface RefusalCardProps {
   readonly entryIsBack?: boolean | undefined;
   /** Text the student typed that `change` leaves out, shown so they can copy it. */
   readonly kept?: string | undefined;
+  /** The photo the change brought, small enough to stand beside the words. */
+  readonly picture?: ReactNode;
   /** The changes that could only fail with this one. The buttons act on them too. */
   readonly hanging?: ReadonlyArray<Hanging> | undefined;
   /** Lets the change go. Absent, like `onRetry`, while another decision has to come first. */
@@ -47,6 +51,7 @@ export function RefusalCard({
   retryFailed = false,
   entryIsBack = false,
   kept,
+  picture,
   hanging = [],
   onDismiss,
   announce,
@@ -67,22 +72,25 @@ export function RefusalCard({
       announce={announce}
     >
       <Note style={styles.note}>
-        <View style={styles.text}>
-          <Text variant="headline" weight="heavy" style={ink}>
-            {RefusalText.title}
-          </Text>
-          <Text variant="callout" weight="bold" style={ink}>
-            {change}
-          </Text>
-          <Text variant="callout" style={ink}>
-            {sentence}
-          </Text>
-          {retryFailed ? (
-            <Text variant="callout" weight="bold" style={ink}>
-              {RefusalText.retryFailed}
+        <View style={picture === undefined ? null : styles.beside}>
+          {picture}
+          <View style={[styles.text, picture === undefined ? null : styles.words]}>
+            <Text variant="headline" weight="heavy" style={ink}>
+              {RefusalText.title}
             </Text>
-          ) : null}
-          <Kept text={kept} />
+            <Text variant="callout" weight="bold" style={ink}>
+              {change}
+            </Text>
+            <Text variant="callout" style={ink}>
+              {sentence}
+            </Text>
+            {retryFailed ? (
+              <Text variant="callout" weight="bold" style={ink}>
+                {RefusalText.retryFailed}
+              </Text>
+            ) : null}
+            <Kept text={kept} />
+          </View>
         </View>
         {hanging.length === 0 ? null : (
           <View style={styles.text}>
@@ -96,6 +104,7 @@ export function RefusalCard({
                   {each.change}
                 </Text>
                 <Kept text={each.kept} />
+                {each.picture}
               </View>
             ))}
           </View>
@@ -128,6 +137,9 @@ function Kept({ text }: { readonly text: string | undefined }) {
 const styles = StyleSheet.create({
   note: { gap: Tokens.space.sm },
   text: { gap: Tokens.space.xxs },
+  beside: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.lg },
+  // At the largest text the words go below the photo.
+  words: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",

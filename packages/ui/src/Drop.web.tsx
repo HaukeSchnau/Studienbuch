@@ -4,11 +4,11 @@ import type { DropProps } from "./Drop.tsx";
 import { falling, useDrop } from "./useDrop.ts";
 
 /** Drop.tsx on the web, as a CSS animation through React Native for the web. */
-export function Drop({ children, ...drops }: DropProps) {
+export function Drop({ children, style, ...drops }: DropProps) {
   const seen = useDrop(drops);
 
   return (
-    <View pointerEvents={drops.falls ? "none" : "auto"} style={seen ? styles.drop : null}>
+    <View pointerEvents={drops.falls ? "none" : "auto"} style={[style, seen ? styles.drop : null]}>
       {children}
     </View>
   );

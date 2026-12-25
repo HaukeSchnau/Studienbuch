@@ -23,31 +23,9 @@ pkgs.runCommand "studienbuch-server-smoke"
   ''
     set -euo pipefail
 
-    port() { bun -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })'; }
-    export \
-      S3_ENDPOINT=http://127.0.0.1:$(port) \
-      S3_REGION=garage \
-      S3_BUCKET=smoke \
-      S3_PREFIX=pr-1/ \
-      S3_ACCESS_KEY_ID=GK31c2f218a2e44f485b94239e \
-      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835 \
-      PHOTO_ACCOUNTS=ada
-    cat > garage.toml <<GARAGE
-    metadata_dir = "$TMPDIR/garage/meta"
-    data_dir = "$TMPDIR/garage/data"
-    db_engine = "sqlite"
-    replication_factor = 1
-    rpc_bind_addr = "127.0.0.1:$(port)"
-    rpc_secret = "$(openssl rand -hex 32)"
-    [s3_api]
-    s3_region = "garage"
-    api_bind_addr = "''${S3_ENDPOINT#http://}"
-    GARAGE
-    GARAGE_DEFAULT_ACCESS_KEY=$S3_ACCESS_KEY_ID GARAGE_DEFAULT_SECRET_KEY=$S3_SECRET_ACCESS_KEY \
-      GARAGE_DEFAULT_BUCKET=$S3_BUCKET \
-      garage -c garage.toml server --single-node --default-bucket 2>garage.log &
-    bucket=$!
-    trap 'kill -KILL $bucket 2>/dev/null || true; stop_release' EXIT
+    export PHOTO_ACCOUNTS=ada
+    source ${./start-bucket.sh} "$TMPDIR/garage"
+    trap 'kill -KILL $bucket_pid 2>/dev/null || true; stop_release' EXIT
 
     source ${./start-release.sh} ${bundle} "$TMPDIR"
     get() { curl -sS --max-time 5 "$@"; }
@@ -116,7 +94,7 @@ pkgs.runCommand "studienbuch-server-smoke"
     bearer="authorization: Bearer smoke-token.$signature"
     transfer() { get -w '%{http_code}' "$@" "$origin/api/blobs/$hash?space=notebook&at=2026-12-24T07:45:00.000Z"; }
     [ "$(transfer -o /dev/null -T blob)" = 401 ] || fail "a blob went up without a session"
-    [ "$(transfer -o /dev/null -T blob -H "$bearer")" = 204 ] || fail "PUT of a blob failed: $(tail -5 garage.log)"
+    [ "$(transfer -o /dev/null -T blob -H "$bearer")" = 204 ] || fail "PUT of a blob failed: $(tail -5 $TMPDIR/garage/garage.log)"
     [ "$(transfer -o back -H "$bearer")" = 200 ] || fail "GET of a blob failed"
     cmp -s blob back || fail "a blob came back changed"
 

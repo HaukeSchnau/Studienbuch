@@ -101,6 +101,7 @@ const source: Entries.Source = {
       doneOn: date("2026-11-01"),
       course: "DE-G1",
       subject: Option.none(),
+      photos: [],
       waiting: false,
     },
     {
@@ -112,6 +113,7 @@ const source: Entries.Source = {
       doneOn: undefined,
       course: "MA-E1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],

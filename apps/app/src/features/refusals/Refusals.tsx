@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useIsFocused } from "expo-router";
+import type { ReactNode } from "react";
 
 import { RefusalsState } from "./RefusalsState.ts";
 import { RefusedEntries } from "./RefusedEntries.ts";
@@ -15,6 +16,8 @@ export interface Area {
   readonly change: (rejected: Outbox.Rejected, created?: Outbox.Rejected) => string;
   /** The text the student typed that the line leaves out: "Verwerfen" drops the only copy. */
   readonly kept: (rejected: Outbox.Rejected) => string | undefined;
+  /** The photo the change brought, which "Verwerfen" drops too. */
+  readonly picture?: (rejected: Outbox.Rejected) => ReactNode;
   /** Whether a retry can work. */
   readonly canRetry: (rejected: Outbox.Rejected) => boolean;
   /** Whether it waits until the student decided about a newer version of its entry. */
@@ -83,9 +86,11 @@ function Refusal({
       retryFailed={Option.isSome(failed)}
       entryIsBack={Option.isNone(failed) && RefusedEntries.isBack(rejected, area.holds)}
       kept={area.kept(rejected)}
+      picture={area.picture?.(rejected)}
       hanging={hanging.map((each) => ({
         change: area.change(each, rejected),
         kept: area.kept(each),
+        picture: area.picture?.(each),
       }))}
       onRetry={
         offers.retry

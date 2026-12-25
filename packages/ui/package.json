@@ -61,6 +61,10 @@
       "default": "./src/Hop.web.tsx"
     },
     "./Icon": "./src/Icon.tsx",
+    "./Lightbox": {
+      "react-native": "./src/Lightbox.tsx",
+      "default": "./src/Lightbox.web.tsx"
+    },
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
     "./Note": "./src/Note.tsx",
@@ -94,6 +98,10 @@
       "default": "./src/Shake.web.tsx"
     },
     "./SheetHeading": "./src/SheetHeading.tsx",
+    "./Shine": {
+      "react-native": "./src/Shine.tsx",
+      "default": "./src/Shine.web.tsx"
+    },
     "./Springs": "./src/Springs.ts",
     "./ScreenWidth": "./src/ScreenWidth.ts",
     "./StackingRow": "./src/StackingRow.tsx",
@@ -127,6 +135,7 @@
     "./Theme": "./src/Theme.ts",
     "./TickBox": "./src/TickBox.tsx",
     "./Tokens": "./src/Tokens.ts",
+    "./lifting": "./src/lifting.ts",
     "./touch-point": "./src/touch-point.ts",
     "./Trail": {
       "react-native": "./src/Trail.tsx",
@@ -189,6 +198,7 @@
     },
     "./WritingField": "./src/WritingField.tsx",
     "./memo-by-value": "./src/memo-by-value.ts",
+    "./Unfold": "./src/Unfold.tsx",
     "./Veil": "./src/Veil.tsx",
     "./wave": "./src/wave.ts",
     "./Vector": {

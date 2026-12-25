@@ -1,5 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { CivilTime, Notebook } from "@stu/core";
+import type { Attachments } from "@stu/sync";
 import {
   type Change,
   HomeworkDue,
@@ -28,9 +29,11 @@ import { useRunning } from "../../ui/useRunning.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
+import { HomeworkPhotos } from "./HomeworkPhotos.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkSheetState } from "./HomeworkSheetState.ts";
 import { HomeworkState } from "./HomeworkState.ts";
+import { isPhotoProblem, useChosen, usePhotos } from "./usePhotos.ts";
 import { SheetNotice } from "../../ui/SheetNotice.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
 
@@ -67,6 +70,7 @@ function AccountSheet({
   const status = useAtomValue(HomeworkState.screen(accountId));
   const offered = useAtomValue(HomeworkSheetState.offer(sheet));
   const [draft, setDraft] = useAtom(HomeworkSheetState.touched(sheet));
+  const photos = useAtomValue(HomeworkPhotos.drafted({ accountId, draft: key }));
   const reset = useAtomSet(HomeworkState.save(accountId));
   const running = useRunning(HomeworkState.save(accountId));
   const discard = useAtomSet(HomeworkState.discard(accountId));
@@ -112,8 +116,12 @@ function AccountSheet({
   }
 
   // Nothing for the moment until the draft is read, so the sheet opens at its full height.
-  if (Option.isSome(reading) && (Option.isNone(offered) || AsyncResult.isInitial(draft)))
+  if (
+    Option.isSome(reading) &&
+    (Option.isNone(offered) || AsyncResult.isInitial(draft) || AsyncResult.isInitial(photos))
+  ) {
     return null;
+  }
 
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
   if (
@@ -150,7 +158,8 @@ function AccountSheet({
       current={stored}
       offer={offered.value}
       draft={draft.value}
-      setTouched={setDraft}
+      refs={AsyncResult.getOrElse(photos, () => [])}
+      setTouched={(next, count) => setDraft([next, count])}
       onClosed={close}
     />
   );
@@ -168,6 +177,7 @@ function Entry({
   current,
   offer,
   draft,
+  refs,
   setTouched,
   onClosed,
 }: {
@@ -183,7 +193,9 @@ function Entry({
   readonly offer: HomeworkInput.Offer;
   /** What the student touched. */
   readonly draft: HomeworkInput.Draft;
-  readonly setTouched: (draft: HomeworkInput.Draft) => void;
+  /** The photos chosen for it. */
+  readonly refs: ReadonlyArray<Attachments.Ref>;
+  readonly setTouched: (draft: HomeworkInput.Draft, photos: number) => void;
   /** It has gone. */
   readonly onClosed: () => void;
 }) {
@@ -200,7 +212,10 @@ function Entry({
   const unkept = useAtomValue(HomeworkState.draft({ accountId, key: draftKey }).unkept);
   const isNew = current === undefined;
   const texts = HomeworkInput.texts(current);
-  const values = HomeworkInput.values(current, touched, offer);
+  const chosen = useChosen(refs, done);
+  const photos = usePhotos({ accountId, place: { draft: draftKey }, refs: chosen });
+  const dropPhoto = useAtomSet(HomeworkPhotos.drop(accountId));
+  const values = HomeworkInput.values(current, touched, offer, chosen.length);
   const context = { today, offered: offer.courses.map((choice) => choice.id), current };
   const next = HomeworkInput.nextLesson(offer, values);
   const stale = HomeworkInput.problem(values, context);
@@ -211,6 +226,8 @@ function Entry({
     Option.filter(Schema.is(HomeworkState.Unsaved)),
     Option.map((unsaved) => unsaved.reason),
     Option.orElse(() => unkept),
+    // A photo's own problem stands at the photos.
+    Option.filter((reason) => !isPhotoProblem(reason)),
     Option.map((reason) => RefusalText.sentence({ _tag: reason })),
     Option.orElse(() => Option.fromNullishOr(stale)),
   );
@@ -221,7 +238,7 @@ function Entry({
     if (done) return;
 
     if (AsyncResult.isFailure(saved) && !running()) reset(Atom.Reset);
-    setTouched(next);
+    setTouched(next, refs.length);
   };
 
   const submit = async (valid: HomeworkInput.Valid) => {
@@ -256,8 +273,15 @@ function Entry({
     });
   };
 
+  // The first photo is input too, and the course it was taken for stays with it.
+  // Not once the sheet is done: a photo that lands then would bring the dropped draft back.
+  useWhen(isNew && !done && refs.length > 0, () =>
+    setTouched(HomeworkInput.withPhoto(touched, values), refs.length),
+  );
+
   const { form, missing, press } = useHomeworkForm({
     values,
+    reading: photos.reading,
     onFeel: haptic,
     // A second press while the first save runs would save the homework again under a new id. The button
     // stays enabled: a disabled one loses the focus.
@@ -336,7 +360,7 @@ function Entry({
         leave={
           !isNew
             ? { label: "Abbrechen", onPress: drop }
-            : HomeworkInput.isWritten(touched)
+            : HomeworkInput.isWritten(touched, chosen.length)
               ? { label: "Verwerfen", onPress: drop }
               : undefined
         }
@@ -345,6 +369,20 @@ function Entry({
         newer={DraftBase.newer(touched, texts)}
         onTake={(field) => change(DraftBase.take(touched, field))}
         onKeep={(field) => change(DraftBase.keep(touched, field, texts))}
+        photos={
+          isNew
+            ? {
+                ...photos,
+                onRemove: (hash) => {
+                  if (done) return;
+
+                  dropPhoto({ draft: draftKey, hash });
+                  // Without the last one, a course picked for it is no draft any more.
+                  setTouched(touched, refs.length - 1);
+                },
+              }
+            : undefined
+        }
         choices={offer.courses}
         days={HomeworkInput.dueDays(today, current)}
         today={today}
