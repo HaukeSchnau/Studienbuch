@@ -30,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { TimetableState } from "../timetable/TimetableState.ts";
@@ -240,12 +241,11 @@ export const dismiss = Atom.family((accountId: string) =>
 /** What the student touched in a term's sheet, kept across a restart. */
 export const draft = Atom.family(
   ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key: AbsenceInput.draftKey(termId),
       schema: AbsenceInput.Draft,
-      defaultValue: () => ({}),
-      mode: "async",
+      empty: {},
     }),
 );
 

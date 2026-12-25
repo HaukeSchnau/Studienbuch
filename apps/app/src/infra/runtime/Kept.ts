@@ -1,0 +1,50 @@
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as Schema from "effect/Schema";
+
+// What a form keeps across a restart, in the account's own store.
+
+export * as Kept from "./Kept.ts";
+
+/**
+ * A value under `key`, `empty` until something is stored. Unlike `Atom.kvs`, its read goes with it:
+ * there the read outlives the atom, and a form opened again in between took the old "nothing stored"
+ * and wrote it over what was typed.
+ */
+export const atom = <A, I, E>(options: {
+  readonly runtime: Atom.AtomRuntime<KeyValueStore.KeyValueStore, E>;
+  readonly key: string;
+  readonly schema: Schema.Codec<A, I>;
+  readonly empty: NoInfer<A>;
+}) => {
+  const { runtime, key, schema, empty } = options;
+
+  const store = Effect.map(KeyValueStore.KeyValueStore, (each) =>
+    KeyValueStore.toSchemaStore(each, schema),
+  );
+
+  const stored = runtime
+    .atom(Effect.flatMap(store, (each) => each.get(key)))
+    .pipe(Atom.setIdleTTL(0));
+
+  const write = runtime.fn<A>()((value) => Effect.flatMap(store, (each) => each.set(key, value)));
+
+  const read = <F>(result: AsyncResult.AsyncResult<Option.Option<A>, F>) =>
+    AsyncResult.map(result, (found) => Option.getOrElse(found, () => empty));
+
+  return Atom.writable(
+    (get) => {
+      get.mount(write);
+      get.subscribe(stored, (result) => get.setSelf(read(result)));
+
+      return read(get.once(stored));
+    },
+    (context, value: A) => {
+      context.set(write, value);
+      context.setSelf(AsyncResult.success(value));
+    },
+  );
+};
