@@ -209,8 +209,9 @@ export const reconciled = Atom.family((accountId: string) =>
 
 /**
  * Why the engine holds this account's encrypted changes back: the server has no key record for
- * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), or the
- * server lists an older notebook key than this device holds (`old-epoch`).
+ * it (`no-key-record`), the account's key is newer than this device's (`keys-behind`), this device
+ * lacks the notebook's key (`key-missing`), or the server lists an older one than it holds
+ * (`old-epoch`).
  */
 export const held = Atom.family((accountId: string) =>
   runtime(accountId).atom(
@@ -260,13 +261,22 @@ export const restoredTo = Atom.family((accountId: string) =>
   ),
 );
 
-/** Whether changes of this device wait for the server. */
-export const waits = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Stream.unwrap(Effect.map(SyncClient.Service, (sync) => sync.status.changes)).pipe(
-      Stream.map((status) => status.waiting > 0),
-      Stream.changes,
-    ),
+/**
+ * `NotebookKeys.entryWaits` while the last `reconciled` found keys missing. That may be minutes
+ * old, and the engine knows at once when the key came from the other device.
+ */
+export const entryWaits = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(stands) === "keys-missing"
+      ? Stream.unwrap(
+          Effect.map(SyncClient.Service, (sync) =>
+            sync.status.changes.pipe(
+              Stream.mapEffect(({ held }) => NotebookKeys.entryWaits(sync, held)),
+              Stream.changes,
+            ),
+          ),
+        )
+      : Stream.succeed(false),
   ),
 );
 

@@ -154,16 +154,29 @@ export const currentKey = Effect.fnUntraced(function* (space: string, epoch: num
   return Option.map(Option.fromNullishOr(row), (each) => Redacted.make(new Uint8Array(each.key)));
 });
 
-/** Whether a space the server lists with a key epoch lacks a current key for it (`currentKey`). */
+/** That the server lists `space` with a key epoch the device has no current key for (`currentKey`). */
+const lacksKey = (sql: SqlClient.SqlClient) => sql`
+  space.key_epoch is not null and not exists (
+    select 1 from sync_space_key as k
+    where k.space = space.id and k.key_epoch = space.key_epoch and exists (${listedBoxes(sql)})
+  )
+`;
+
+/** Whether a space lacks its current key. */
 export const keyMissing = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`select 1 from sync_space as space where ${lacksKey(sql)} limit 1`;
+
+  return rows.length > 0;
+});
+
+/** Whether a row that arrived stays closed in a space that lacks its current key. */
+export const unopened = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* sql`
-    select 1 from sync_space as space where space.key_epoch is not null and not exists (
-      select 1 from sync_space_key as k
-      where k.space = space.id and k.key_epoch = space.key_epoch and exists (${listedBoxes(sql)})
-    )
-    limit 1
+    select 1 from sync_sealed_row as sealed join sync_space as space on space.id = sealed.space
+    where sealed.tbl is null and ${lacksKey(sql)} limit 1
   `;
 
   return rows.length > 0;

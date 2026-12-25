@@ -121,12 +121,18 @@ type Step =
   | Exclude<Outcome, "idle" | "retry">;
 
 /**
- * Why `Seal`s wait: the account has no key record on the server (`no-key-record`), the server and
- * the device hold different newest generations (`keys-behind`), the server asked for them later
- * (`retry`), it lists an older key epoch than the device holds (`old-epoch`, `Sealing.Blocked`), or
- * the device rejoined the server's chain and waits for the student's review (`rejoined`).
+ * Why `Seal`s wait. `retry`: the server asked for them later. `key-missing` and `old-epoch`: see
+ * `Sealing.Blocked`. `rejoined`: the student reviews them first, as the device rejoined the chain.
  */
-export type Held = "no-key-record" | "keys-behind" | "retry" | "old-epoch" | "rejoined";
+export type Held =
+  /** The account has no key record on the server. */
+  | "no-key-record"
+  /** The server and the device hold different newest generations. */
+  | "keys-behind"
+  | "retry"
+  | "key-missing"
+  | "old-epoch"
+  | "rejoined";
 
 /** Where a round's push stands: what the server confirmed, and the generation it asked for. */
 interface Fence {
@@ -880,6 +886,7 @@ export const make = (device: Device) => {
       // brings its boxes back. Then the push goes on at once rather than after a backoff.
       if (pushed === "key-missing") {
         if (pulled === "done" && !(yield* Keyring.keyMissing)) continue;
+        yield* hold(Option.some("key-missing"));
 
         return "retry";
       }

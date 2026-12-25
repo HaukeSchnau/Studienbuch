@@ -128,6 +128,21 @@ export const keyring = Layer.effect(Keyring)(
   ),
 );
 
+/**
+ * Whether an entry waits for a notebook key this device lacks: one of its own, which the engine
+ * holds back for `held`, or one that arrived and stays closed.
+ */
+export const entryWaits = (
+  sync: SyncClient.Interface,
+  held: SyncClient.Status["held"],
+): Effect.Effect<boolean> =>
+  Option.exists(
+    held,
+    (reason) => reason === "key-missing" || reason === "old-epoch" || reason === "retry",
+  )
+    ? Effect.succeed(true)
+    : Effect.catchTags(sync.unopened, { SqlError: Effect.die });
+
 /** Where this device stands with the notebook's key. */
 export type Status = Data.TaggedEnum<{
   /** The device holds the root key. */

@@ -433,14 +433,19 @@ describe("Seal", () => {
             b,
           );
 
+        const seen = Effect.all(
+          {
+            titles: Effect.map(notes, (rows) => rows.map((note) => note.title)),
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
+
         yield* pull([row], 1, true);
-        expect(yield* Effect.provide(notes, b), driver).toEqual([]);
+        expect(yield* seen, driver).toEqual({ titles: [], unopened: true });
 
         yield* pull([{ ...box, version: 2 }], 2, false);
-        expect(
-          (yield* Effect.provide(notes, b)).map((note) => note.title),
-          driver,
-        ).toEqual(["Geheimnis 4711"]);
+        expect(yield* seen, driver).toEqual({ titles: ["Geheimnis 4711"], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -479,15 +484,20 @@ describe("Seal", () => {
 
         expect(yield* Effect.provide(notes, b), driver).toEqual([]);
 
-        const parked = yield* Effect.provide(
-          Effect.flatMap(
-            SqlClient.SqlClient,
-            (sql) => sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
-          ),
-          b,
-        );
+        const parked = yield* Effect.all(
+          {
+            rows: Effect.flatMap(
+              SqlClient.SqlClient,
+              (sql) =>
+                sql<{ readonly id: string }>`select id from sync_sealed_row where tbl is null`,
+            ),
+            // It waits for an update of the app, not for a key.
+            unopened: Effect.flatMap(SyncClient.Service, (sync) => sync.unopened),
+          },
+          { concurrency: 1 },
+        ).pipe(Effect.provide(b));
 
-        expect(parked, driver).toEqual([{ id: "n1" }]);
+        expect(parked, driver).toEqual({ rows: [{ id: "n1" }], unopened: false });
       }).pipe(Effect.scoped),
     ),
   );
@@ -1747,6 +1757,8 @@ describe("Seal", () => {
 
         yield* Effect.provide(
           Effect.gen(function* () {
+            const sync = yield* SyncClient.Service;
+            const held = Effect.map(sync.status.get, (status) => status.held);
             yield* Devices.space("nb-lena", "notebook", "owner");
 
             const listing = (to: number, box: SpaceKey.KeyBox, reset: boolean) =>
@@ -1790,6 +1802,7 @@ describe("Seal", () => {
             yield* create("n2", "Danach");
             const afterCut = yield* replicate(server.remote);
             const pushedBefore = server.pushes.length;
+            const waitsFor = yield* held;
 
             // The server lists the device's box again, and n2 goes in the same round.
             const relisted = yield* replicate(server.remote);
@@ -1798,7 +1811,9 @@ describe("Seal", () => {
               {
                 afterCut,
                 pushedBefore,
+                waitsFor,
                 relisted,
+                waitsStill: yield* held,
                 pushes: server.pushes.length,
                 sealedUnder: Option.isSome(
                   yield* openPushed(server.pushes[1]?.commands ?? [], "n2", epoch1),
@@ -1808,7 +1823,9 @@ describe("Seal", () => {
             ).toEqual({
               afterCut: "retry",
               pushedBefore: 1,
+              waitsFor: Option.some("key-missing"),
               relisted: "idle",
+              waitsStill: Option.none(),
               pushes: 2,
               sealedUnder: true,
             });
