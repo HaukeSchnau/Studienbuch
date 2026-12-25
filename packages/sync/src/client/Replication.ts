@@ -99,8 +99,9 @@ export interface Device {
   readonly afterPull: Effect.Effect<void, SqlError.SqlError>;
   /**
    * The server lacks blobs a command names and took neither it nor any after it, so what the push
-   * sealed of those goes, as their keys may change until the blobs are up. Uploads those the device
-   * holds again, and refuses the command of one it doesn't. Whether an upload will bring the push on.
+   * sealed of those goes, and a replay is due: until the blobs are up their keys and rows may change.
+   * Uploads those the device holds again, and refuses the command of one it doesn't. Whether an
+   * upload will bring the push on.
    */
   readonly blobsMissing: (
     outcome: typeof Protocol.BlobsMissing.Type,
@@ -548,7 +549,10 @@ export const make = (device: Device) => {
 
       for (const outcome of response.outcomes) {
         if (outcome._tag === "BlobsMissing") {
-          return (yield* device.blobsMissing(outcome)) ? "uploading" : "stale";
+          const goesUp = yield* device.blobsMissing(outcome);
+          yield* replayIfDue;
+
+          return goesUp ? "uploading" : "stale";
         }
 
         // Another device of the account may publish the record any time, so the round backs off
@@ -864,7 +868,11 @@ export const make = (device: Device) => {
 
       if (pushed === "update-required") return pushed;
 
-      if (pushed === "again") continue;
+      // A restored server is pulled whole, whatever an earlier pass saw.
+      if (pushed === "again") {
+        uploading = false;
+        continue;
+      }
 
       // Still only the blob is missing, and no answer waits for a pull. The end of the upload runs
       // the next round.
@@ -879,7 +887,10 @@ export const make = (device: Device) => {
 
       if (pulled === "update-required" || pulled === "revoked") return pulled;
 
-      if (pulled === "again") continue;
+      if (pulled === "again") {
+        uploading = false;
+        continue;
+      }
 
       // The pull settled what the server answered and moved the rest to a new client id, unless it
       // stopped short.

@@ -1034,7 +1034,11 @@ export const make = Effect.fnUntraced(function* (
     blobsMissing: Effect.fnUntraced(function* ({ mutationId, hashes }) {
       const lost = yield* sql
         .withTransaction(
-          Effect.andThen(Outbox.forgetSealedAfter(mutationId - 1), BlobCache.missing(hashes)),
+          Effect.gen(function* () {
+            if (yield* Outbox.forgetSealedAfter(mutationId - 1)) yield* Outbox.setReplayDue(true);
+
+            return yield* BlobCache.missing(hashes);
+          }),
         )
         .pipe(Effect.provideService(SqlClient.SqlClient, sql));
 

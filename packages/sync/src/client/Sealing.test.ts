@@ -1868,6 +1868,115 @@ describe("Seal", () => {
     ),
   );
 
+  it.effect("a server restored while a photo uploads is pulled before the round ends", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+
+            const server = Scripted.scripted({
+              push: [
+                () => Protocol.EpochChanged.make({ syncEpoch: "restored", lastMutationId: 0 }),
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+              ],
+              pull: [
+                // The photo is up as this pull ends, and then the server is restored.
+                (request) =>
+                  BlobCache.uploaded(hash).pipe(
+                    Effect.provideService(SqlClient.SqlClient, sql),
+                    Effect.orDie,
+                    Effect.andThen(
+                      Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 })(request),
+                    ),
+                  ),
+                Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 }),
+              ],
+            });
+
+            expect(
+              [yield* replicate(server.remote), server.pushes.length, server.pulls.length],
+              driver,
+            ).toEqual(["idle", 2, 2]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-restored")), Effect.scoped),
+    ),
+  );
+
+  it.effect("the entries behind a photo the server lacks run again on the newest rows", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            yield* replicate(
+              Scripted.scripted({
+                pull: [
+                  Scripted.page({
+                    spaces: notebook(1, null),
+                    patches: [{ space: "nb-lena", reset: true, to: 1, ops: [] }],
+                    lastMutationId: 0,
+                  }),
+                ],
+              }).remote,
+            );
+            yield* Devices.baseRow("nb-lena", "Note", "n2", `{"title":"Alt"}`);
+            yield* sql`
+              insert into sync_sealed_row (space, id, version, tbl) values ('nb-lena', 'n2', 1, 'Note')
+            `;
+            const hash = yield* photograph("n1");
+            yield* rename("n2", "Neu");
+            yield* BlobCache.uploaded(hash);
+
+            const server = Scripted.scripted({
+              push: [
+                () => Effect.fail(Replication.Disconnected.make()),
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+              ],
+              pull: [Scripted.page({ spaces: notebook(1, null), lastMutationId: 0 })],
+            });
+
+            // Both went out sealed. Then a pull that broke off brought n2 as another device left it,
+            // and its replay left alone what was sent.
+            yield* Effect.flip(replicate(server.remote));
+            yield* sql`update base_row set data = '{"done":true,"title":"Alt"}' where id = 'n2'`;
+            yield* sql`update sync_sealed_row set version = 2 where id = 'n2'`;
+
+            const outcome = yield* replicate(server.remote);
+            const [, behind] = yield* Outbox.pending;
+
+            expect(
+              [outcome, behind?.writes?.map(({ base, data }) => ({ base, data }))],
+              driver,
+            ).toEqual([
+              "idle",
+              [
+                {
+                  base: Command.AtVersion.make({ version: 2 }),
+                  data: '{"done":true,"title":"Neu"}',
+                },
+              ],
+            ]);
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-behind")), Effect.scoped),
+    ),
+  );
+
   // A copy of the device's database sent two other commands under these ids, so the device compares
   // the note again and again until its photo is up. Then both move to a client id of their own.
   it.effect("a photo that uploads behind a command another copy sent ends the round", () =>
