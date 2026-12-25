@@ -17,13 +17,16 @@ import { Transfers } from "./Transfers.ts";
 
 const photo = (text: string) => SealedBlob.seal(new TextEncoder().encode(text)).pipe(Effect.orDie);
 
-/** A row the last pull opened, whose `attachments` are `files`. */
-const row = Effect.fnUntraced(function* (id: string, files: string) {
+/** A row the last pull opened, whose `attachments` are `files`, in place of an older version. */
+const row = Effect.fnUntraced(function* (id: string, files: string, version = 1) {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`delete from base_row where id = ${id}`;
+  yield* sql`delete from sync_sealed_row where id = ${id}`;
   yield* Devices.baseRow("nb-lena", "Note", id, `{"attachments":${files},"title":"T"}`);
   yield* sql`
     insert into sync_sealed_row (space, id, version, tbl) values ('nb-lena', ${id}, 1, 'Note')
   `;
+  yield* sql`update base_row set version = ${version} where id = ${id}`;
 });
 
 const named = (...hashes: ReadonlyArray<string>) =>
@@ -136,6 +139,28 @@ describe("Transfers", () => {
         yield* TestClock.adjust("1 hour");
         assert.strictEqual(log.length, 4);
       }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  // An entry deleted on the server a moment before the download, and taken back since.
+  it.effect("asks again for a blob the server had none of once a newer row names it", () =>
+    Effect.gen(function* () {
+      const { hash, ct } = yield* photo("back");
+      const blobs = new Map<string, Uint8Array>();
+      const log: Array<string> = [];
+      yield* row("a", named(hash));
+
+      const transfers = yield* Transfers.make(device());
+      yield* start(transfers.run(server(blobs, log).remote));
+      yield* transfers.wake;
+      yield* TestClock.adjust(0);
+      assert.isTrue(transfers.isMissing(hash));
+
+      blobs.set(hash, ct);
+      yield* row("a", named(hash), 2);
+      yield* transfers.wake;
+      yield* TestClock.adjust(0);
+      assert.deepStrictEqual([yield* holds(hash), transfers.isMissing(hash)], [true, false]);
+    }).pipe(Effect.scoped, Effect.provide(provided)),
   );
 
   it.effect("starts no download while a round runs", () =>

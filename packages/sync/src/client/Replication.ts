@@ -24,6 +24,7 @@ import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
 import { Rebase } from "./Rebase.ts";
 import { Rejoin } from "./Rejoin.ts";
+import { Replaced } from "./Replaced.ts";
 import { Sealing } from "./Sealing.ts";
 
 export * as Replication from "./Replication.ts";
@@ -745,6 +746,9 @@ export const make = (device: Device) => {
         const replayed = replay ? yield* Rebase.replay(definition, actor) : [];
         yield* Outbox.setReplayDue(changed && !replay);
 
+        // On the rows with the overlay on top, which now show whether an entry holds a value again.
+        const pruned = last !== null && (yield* Replaced.prune(definition, now));
+
         return {
           settled,
           renumbered,
@@ -754,6 +758,9 @@ export const make = (device: Device) => {
             DeviceSchema.keys.spaces,
             DeviceSchema.keys.outbox,
             ...(refused ? [DeviceSchema.keys.refusals] : []),
+            ...(pruned || Option.exists(settled, (each) => each.replaced)
+              ? [DeviceSchema.keys.replaced]
+              : []),
           ],
         };
       }),

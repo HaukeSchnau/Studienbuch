@@ -53,3 +53,21 @@ export const hashesOf = (json: string): ReadonlyArray<string> => [
     }),
   ),
 ];
+
+/**
+ * A row's JSON without its files of blob `hash`, and without the field once it names none. `row`
+ * itself if it names no such file.
+ */
+export const without = (row: Readonly<Record<string, Schema.Json>>, hash: string) => {
+  const { [field]: files, ...rest } = row;
+
+  if (!Array.isArray(files)) return row;
+
+  const left = files.filter(
+    (each) => !Option.exists(decodeNamed(each), ({ blob }) => blob === hash),
+  );
+
+  if (left.length === files.length) return row;
+
+  return left.length === 0 ? rest : { ...rest, [field]: left };
+};

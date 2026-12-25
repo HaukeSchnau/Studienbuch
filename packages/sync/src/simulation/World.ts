@@ -600,7 +600,7 @@ const makeDevice = Effect.fnUntraced(function* (
       now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0
         ? sql(BlobCache.wanted).pipe(
             Effect.orDie,
-            Effect.map((wanted) => wanted.length === 0),
+            Effect.map((wanted) => wanted.size === 0),
           )
         : Effect.succeed(false),
     ),

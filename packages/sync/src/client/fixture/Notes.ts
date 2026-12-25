@@ -25,9 +25,14 @@ export const School = Sync.spaceKind("school", {
 export const Note = Sync.table("Note", {
   class: "encrypted",
   ids: "random",
-  fields: { title: Schema.String, done: Schema.optional(Schema.Boolean) },
+  fields: {
+    title: Schema.String,
+    done: Schema.optional(Schema.Boolean),
+    signed: Schema.optional(Schema.String),
+  },
   indexes: ["title"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["title", "signed"],
 });
 
 /**
@@ -122,6 +127,21 @@ export const rename = Sync.mutator("note.rename", {
   }),
 });
 
+/** Signs a note. A signature that is there stays, as `absence.sign` keeps one that counts. */
+export const sign = Sync.mutator("note.sign", {
+  version: 1,
+  args: Schema.Struct({ ...NoteArgs.fields, signed: Schema.String }),
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.sign")(function* (args) {
+    const tx = yield* Tx.Service;
+    const note = yield* tx.get(Note, args.notebook, args.id);
+
+    if (note._tag === "Some" && note.value.signed !== undefined) return;
+    yield* tx.patch(Note, args.notebook, args.id, { signed: args.signed });
+  }),
+});
+
 export const remove = Sync.mutator("note.remove", {
   version: 1,
   args: NoteArgs,
@@ -129,6 +149,21 @@ export const remove = Sync.mutator("note.remove", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.remove")(function* (args) {
     yield* (yield* Tx.Service).remove(Note, args.notebook, args.id);
+  }),
+});
+
+/** Deletes every note but one, so a replay deletes a note another device wrote meanwhile. */
+export const keepOnly = Sync.mutator("note.keepOnly", {
+  version: 1,
+  args: NoteArgs,
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.keepOnly")(function* (args) {
+    const tx = yield* Tx.Service;
+
+    for (const { id } of yield* tx.list(Note, args.notebook)) {
+      if (id !== args.id) yield* tx.remove(Note, args.notebook, id);
+    }
   }),
 });
 
@@ -209,5 +244,17 @@ export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School],
   tables: [Note, Pin, Sheet, Choice, Course],
-  mutators: [create, photograph, rename, remove, pin, choose, chooseByNote, comment, createMany],
+  mutators: [
+    create,
+    photograph,
+    rename,
+    sign,
+    remove,
+    keepOnly,
+    pin,
+    choose,
+    chooseByNote,
+    comment,
+    createMany,
+  ],
 });

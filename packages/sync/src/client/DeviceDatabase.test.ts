@@ -209,6 +209,8 @@ it.effect(
               failure: null,
               sealed: null,
               refused: null,
+              saw: null,
+              lost: null,
             },
           ]);
           yield* sql`
@@ -224,7 +226,7 @@ it.effect(
 
           const db = yield* DeviceDatabase.make;
           expect(yield* db.select().from(NotesDevice.Note), driver).toEqual([
-            { space: "nb-lena", id: "n1", title: "Mathe", done: true },
+            { space: "nb-lena", id: "n1", title: "Mathe", done: true, signed: null },
           ]);
           expect(
             (yield* Outbox.pending).map((command) => [command.name, command.writes?.[0]?.data]),
