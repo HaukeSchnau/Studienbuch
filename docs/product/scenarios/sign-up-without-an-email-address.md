@@ -41,13 +41,13 @@ And the first start asks "Wie soll die App dich nennen?"
 
 | Outcome                          | Executable evidence                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ |
-| A passkey makes the account      | With a platform authenticator, "Konto mit Passkey anlegen" leads to "Deine Notfallkarte"         |
+| A passkey makes the account      | With a platform authenticator, "Passkey anlegen" leads to "Deine Notfallkarte"                   |
 | The card makes the account       | Without one, "Notfallkarte erstellen" leads to "Deine Notfallkarte"                              |
 | The card survives a restart      | After a reload, "Deine Notfallkarte" shows the same 28 characters, except on a public computer   |
 | A typo or another card is caught | The read-back answers "Da stimmt ein Zeichen nicht" or "Das ist nicht der Code von dieser Karte" |
 | The read-back signs in           | The right code leads to the first start, and the server knows the card's login                   |
 | A public computer starts         | With "Öffentlicher Computer", the read-back leads to the first start without a second card entry |
-| Email stays a choice             | "Lieber mit E-Mail-Adresse" opens "Konto erstellen" with "Freiwillig."                           |
+| Email stays a choice             | "Lieber mit E-Mail-Adresse" opens "Mit E-Mail-Adresse" with "Freiwillig."                        |
 
 ## State
 

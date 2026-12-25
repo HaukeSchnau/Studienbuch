@@ -10,6 +10,7 @@ import { useLayout } from "@stu/ui/useLayout";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { SkyFade, Way } from "@stu/ui/Way";
 import { DayArt } from "@stu/domain-ui/timetable/DayArt";
+import * as Option from "effect/Option";
 import { useCanGoBack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -84,6 +85,7 @@ export function Scene({
   const router = useRouter();
   const back = useCanGoBack() && Platform.OS === "ios";
   const stretch = Walk.useStretch(step);
+  const got = Walk.useGot(step);
   const content = useLayout();
   const typing = useFieldInView();
   // A short screen keeps only the button in place, and the links scroll along.
@@ -141,6 +143,14 @@ export function Scene({
         {extra === undefined ? null : <View style={styles.column}>{extra}</View>}
       </ScrollView>
       <Way width={width} {...stretch}>
+        {Option.match(got, {
+          onNone: () => null,
+          onSome: (art) => (
+            <Arrive from="packed" duration={Walk.packs} style={styles.got}>
+              <Drawing xml={art} size="100%" />
+            </Arrive>
+          ),
+        })}
         {walks ? <Drawing xml={DayArt.bag} size="100%" /> : null}
       </Way>
       <View
@@ -331,6 +341,8 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     paddingBottom: Tokens.space.lg + Tokens.space.xs,
   },
+  // Behind the backpack, so it disappears into it.
+  got: StyleSheet.absoluteFill,
   ground: { paddingTop: Tokens.space.sm },
   white: { color: "#FFFFFF" },
   // The drawing's spacing, with which "Was hast du gewählt?" is one line at 390 points.

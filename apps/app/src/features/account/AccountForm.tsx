@@ -109,7 +109,7 @@ export function ProblemText({ reason }: { readonly reason: Option.Option<Account
   });
 }
 
-export interface OtherWayProps {
+export interface SkyWayProps {
   /** Left out where the link says it all, as "Zurück zur Anmeldung". */
   readonly question?: string;
   readonly label: string;
@@ -120,32 +120,16 @@ export interface OtherWayProps {
   readonly onPress?: () => void;
 }
 
-/**
- * "Schon ein Konto? Anmelden" at the foot of the card. Every step has one, because every step can
- * be the wrong one to be on.
- */
-export function OtherWay({ question, label, href, back = false, onPress }: OtherWayProps) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View style={styles.otherWay}>
-      {question === undefined ? null : (
-        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-          {question}
-        </Text>
-      )}
-      <RouteLink label={label} variant="subhead" href={href} dismissTo={back} onPress={onPress} />
-    </View>
-  );
-}
-
 /** A text button on the green of the way in, white and underlined. */
 export function SkyLink(props: Omit<LinkProps, "tone" | "variant">) {
   return <Link {...props} tone="sky" />;
 }
 
-/** `OtherWay` on the green of the way in: "Noch kein Konto? Code eingeben". */
-export function SkyWay({ question, label, href, back = false, onPress }: OtherWayProps) {
+/**
+ * "Schon ein Konto? Anmelden" at the foot of a step. Every step has one, because every step can be the
+ * wrong one to be on.
+ */
+export function SkyWay({ question, label, href, back = false, onPress }: SkyWayProps) {
   return (
     <View style={styles.skyWay}>
       {question === undefined ? null : <SkyText>{question}</SkyText>}
@@ -227,15 +211,6 @@ const styles = StyleSheet.create({
   problemText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   withLink: { gap: Tokens.space.sm },
   centred: { alignItems: "center" },
-  // mt-6, centred, text-sm
-  otherWay: {
-    marginTop: Tokens.space.xl,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    alignItems: "center",
-    columnGap: Tokens.space.xs,
-  },
   skyStrong: { textDecorationLine: "underline" },
   sheet: { gap: Tokens.space.lg },
   skyWay: {
@@ -245,7 +220,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: Tokens.space.sm,
   },
-  note: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   passkey: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   passkeyTile: {
     width: 44,

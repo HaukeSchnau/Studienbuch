@@ -7,12 +7,12 @@ Confidence: established
 ## Rule
 
 When the server can't be reached, or its answer can't be read or is neither a yes, a refusal nor
-the rate limit, a whole Zugangscode keeps the student on "Willkommen!". One sentence says the code
+the rate limit, a whole Zugangscode keeps the student on "Moin!". One sentence says the code
 needs a connection once, the code stays in the field, and "Weiter" tries again.
 
 ## Example
 
-Given "Willkommen!" with a whole code and no network
+Given "Moin!" with a whole code and no network
 When the student presses "Weiter"
 Then "Studienbuch erreicht den Server gerade nicht." shows
 And the code stays in the field with "Weiter" enabled
@@ -22,12 +22,12 @@ And the code stays in the field with "Weiter" enabled
 | Outcome                     | Executable evidence                                                            |
 | --------------------------- | ------------------------------------------------------------------------------ |
 | The failure is explained    | "Studienbuch erreicht den Server gerade nicht."                                |
-| The sign-up doesn't move on | "Willkommen!" stays, and "Konto anlegen" doesn't show                          |
+| The sign-up doesn't move on | "Moin!" stays, and "Konto anlegen" doesn't show                                |
 | A retry needs no retyping   | The field labelled "Zugangscode" keeps the code, and "Weiter" is enabled again |
 
 ## State
 
-Initial state: Signed out on "Willkommen!" with a whole code typed, the device offline
+Initial state: Signed out on "Moin!" with a whole code typed, the device offline
 Final state: Unchanged, with the code in the field
 Side effects: None; no use of the code is held
 

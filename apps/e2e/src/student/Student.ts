@@ -24,6 +24,9 @@ export const createAccount = async (
   await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
   await page.getByRole("button", { name: "Weiter" }).click();
 
+  // The code's own step still stands there for a moment, with a choice of its own for the test accounts.
+  await page.getByRole("heading", { name: /^(Dein Schlüssel|Konto anlegen)$/ }).waitFor();
+
   if (publicComputer) await page.getByRole("checkbox", { name: "Öffentlicher Computer" }).check();
 
   await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
@@ -70,7 +73,7 @@ export const signUpByEmail = async (
   await page.getByRole("link", { name: "Lieber mit E-Mail-Adresse" }).click();
   await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
   await page.getByLabel("Passwort", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Konto erstellen" }).click();
+  await page.getByRole("button", { name: "Konto anlegen" }).click();
   await expect(page.getByText("Schau in dein Postfach")).toBeVisible();
   await page
     .getByRole("textbox", { name: "Code aus der E-Mail" })
@@ -109,8 +112,8 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
 };
 
 /**
- * Types `card` with "Notfallkarte" picked under "Willkommen zurück!" on a signed-out device, from "Willkommen!" or from
- * the notice of a device whose session ended, which offers "Anmelden" as a button.
+ * Types `card` with "Notfallkarte" picked under "Willkommen zurück!" on a signed-out device, from
+ * "Moin!" or from the notice of a device whose session ended, which offers "Anmelden" as a button.
  */
 export const typeCard = async (page: Page, card: Card) => {
   await page.goto("/app/");

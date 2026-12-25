@@ -10,7 +10,7 @@ import { Operator } from "../operator/Operator.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
 
-/** Types `code` on "Willkommen!" and presses "Weiter". */
+/** Types `code` on "Moin!" and presses "Weiter". */
 const redeem = async (page: Page, code: string) => {
   await page.goto("/app/");
   await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
@@ -86,7 +86,7 @@ RunSchool.test(
     await again.getByRole("button", { name: "Einträge sichern" }).click();
     expect((await saved).suggestedFilename()).toMatch(/^Studienbuch-Eintraege-.*\.pdf$/);
     await again.getByRole("button", { name: "Weiter" }).click();
-    await expect(again.getByRole("heading", { name: "Willkommen!" })).toBeVisible();
+    await expect(again.getByRole("heading", { name: "Moin!", exact: true })).toBeVisible();
     await expect(
       again.getByText(/^Studienbuch ist an deiner Schule beendet, und dein Konto wurde gelöscht/),
     ).toBeVisible();
@@ -94,7 +94,7 @@ RunSchool.test(
     await drawer.setOffline(false);
     await expect(lastStep(b)).toBeVisible();
     await b.getByRole("button", { name: "Weiter" }).click();
-    await expect(b.getByRole("heading", { name: "Willkommen!" })).toBeVisible();
+    await expect(b.getByRole("heading", { name: "Moin!", exact: true })).toBeVisible();
 
     await other.close();
     await drawer.close();

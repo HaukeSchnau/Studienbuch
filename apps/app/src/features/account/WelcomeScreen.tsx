@@ -1,21 +1,25 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Access } from "@stu/api/Access";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
-import { SuccessTick } from "@stu/ui/SuccessTick";
+import { Paper } from "@stu/ui/Paper";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
+import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useRouter } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Keyboard, StyleSheet, type TextInputSelectionChangeEvent } from "react-native";
 
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { Stamp } from "../../ui/Stamp.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { AccessCode } from "./AccessCode.ts";
-import { Form, Lead, OtherWay, ProblemBox } from "./AccountForm.tsx";
+import { ProblemBox, SkyWay } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { PersonaShortcuts } from "./PersonaShortcuts.tsx";
 import { useForgetAnswer } from "./CodeField.tsx";
@@ -39,9 +43,9 @@ const wipedSentence: Record<AccountState.Wipe, string> = {
 };
 
 /**
- * "Willkommen!": the access code from the school, the old web's first step. A whole code earns a
- * tick before the server is asked, and a code the server takes leads to "Konto anlegen" with its
- * school named. Changing the code clears the last refusal, and the way back finds the code again.
+ * "Moin!": the access code on the slip of paper from the school. A whole code earns a stamp before the
+ * server is asked, and one the server takes a second, with its school's name, before "Dein Schlüssel".
+ * Changing the code clears the last refusal, and the way back finds the code again.
  */
 export function WelcomeScreen() {
   const router = useRouter();
@@ -57,9 +61,13 @@ export function WelcomeScreen() {
   const complete = Access.isCode(code.value);
   const reason = reasonOf(result);
   const wiped = useAtomValue(AccountState.wiped);
+  const haptic = useHaptics();
+  const [redeemed, setRedeemed] = useRedeemed(() => router.push("/konto-anlegen"));
+
+  const found = Option.filter(useAtomValue(Steps.reservation), () => redeemed);
 
   const submit = async () => {
-    if (!complete || redeeming()) return;
+    if (!complete || redeeming() || redeemed) return;
 
     Keyboard.dismiss();
     const exit = await redeem({ payload: { code: code.value } });
@@ -70,60 +78,96 @@ export function WelcomeScreen() {
       // A new code starts its sign-up afresh, without the last one's answer.
       resetCardSignUp(Atom.Reset);
       resetPasskeySignUp(Atom.Reset);
-      router.push("/konto-anlegen");
+      haptic("success");
+      setRedeemed(true);
     }
   };
 
   return (
-    <>
-      <AuthHeading>Willkommen!</AuthHeading>
-      <Lead>Gib den Zugangscode ein, den du von deiner Schule bekommen hast.</Lead>
-      {Option.match(wiped, {
+    <Scene
+      named
+      step="code"
+      title="Moin!"
+      lead="Welcher Code steht auf dem Zettel deiner Schule?"
+      extra={<PersonaShortcuts withChoice />}
+      problem={Option.match(reason, {
         onNone: () => null,
-        onSome: (why) => <ProblemBox>{wipedSentence[why]}</ProblemBox>,
+        onSome: (each) => <ProblemBox>{AccessCode.sentence[each]}</ProblemBox>,
       })}
-      <Form>
-        <Field
-          pill
-          label="Zugangscode"
-          hint="Groß- und Kleinschreibung sind egal, die Bindestriche setzen wir selbst."
-          value={code.value}
-          onChangeText={code.set}
-          selection={code.selection}
-          onSelectionChange={code.onSelectionChange}
-          placeholder="XXXX-XXXX-XXXX-XXXX"
-          autoCapitalize="characters"
-          autoComplete="off"
-          autoCorrect={false}
-          spellCheck={false}
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-          invalid={Option.isSome(reason)}
-          inputStyle={styles.code}
-          trailing={
-            // The tick says the code is whole; a code the server refused gets the error alone.
-            complete && Option.isNone(reason) ? (
-              <SuccessTick size={24} delay={0} label="Code vollständig" />
-            ) : undefined
-          }
-        />
-        {Option.match(reason, {
-          onNone: () => null,
-          onSome: (found) => <ProblemBox>{AccessCode.sentence[found]}</ProblemBox>,
-        })}
+      action={
         <Button
-          kind="action"
-          label={result.waiting ? "Wird geprüft …" : "Weiter"}
+          large
           block
+          label={result.waiting || redeemed ? "Wird geprüft …" : "Weiter"}
           disabled={!complete}
-          busy={result.waiting}
+          busy={result.waiting || redeemed}
           onPress={() => void submit()}
         />
-      </Form>
-      <OtherWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
-      <PersonaShortcuts withChoice />
-    </>
+      }
+    >
+      <SceneBody>
+        {Option.match(wiped, {
+          onNone: () => null,
+          onSome: (why) => <ProblemBox>{wipedSentence[why]}</ProblemBox>,
+        })}
+        <Paper tilt={-1} style={styles.slip}>
+          <Field
+            line
+            label="Zugangscode"
+            // Its school takes the hint's place, so nothing below moves as the code is found.
+            hint={Option.match(found, {
+              onNone: () =>
+                "Groß- und Kleinschreibung sind egal, die Bindestriche setzen wir selbst.",
+              onSome: AccessCode.describe,
+            })}
+            value={code.value}
+            onChangeText={code.set}
+            selection={code.selection}
+            onSelectionChange={code.onSelectionChange}
+            placeholder="XXXX-XXXX-XXXX-XXXX"
+            autoCapitalize="characters"
+            autoComplete="off"
+            autoCorrect={false}
+            spellCheck={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+            invalid={Option.isSome(reason)}
+            // The step goes on with the code it asked about.
+            readOnly={result.waiting || redeemed}
+            inputStyle={styles.code}
+          />
+          {/* The first stamp says the code is whole, the second that the school knows it. */}
+          <Stamp>
+            {redeemed ? "gefunden" : complete && Option.isNone(reason) ? "vollständig" : undefined}
+          </Stamp>
+        </Paper>
+        <SkyWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
+      </SceneBody>
+    </Scene>
   );
+}
+
+/** Long enough to read the school's name under the second stamp, in ms. */
+const readsSchool = 700;
+
+/** Whether the server took the code. The step then shows its school for a moment and goes on by itself. */
+export function useRedeemed(goOn: () => void) {
+  const [redeemed, setRedeemed] = useState(false);
+  const next = useStableCallback(goOn);
+
+  useEffect(() => {
+    if (!redeemed) return;
+
+    const timer = setTimeout(() => {
+      next();
+      // The way back finds the step ready for another code.
+      setRedeemed(false);
+    }, readsSchool);
+
+    return () => clearTimeout(timer);
+  }, [redeemed, next]);
+
+  return [redeemed, setRedeemed] as const;
 }
 
 /**
@@ -158,12 +202,8 @@ export function useAccessCode(initial: string, onEdit: () => void) {
 const reasonOf = (result: AsyncResult.AsyncResult<unknown, { readonly _tag: string }>) =>
   Option.map(AsyncResult.error(result), AccessCode.reasonOf);
 
-// The old web's code field: centred, monospaced, spaced out. 0.1 em rather than its 0.2, so the
-// iPhone's wider Menlo fits a whole code beside the tick.
 const styles = StyleSheet.create({
-  code: {
-    textAlign: "center",
-    letterSpacing: 1.6,
-    fontFamily: Theme.codeFontFamily,
-  },
+  slip: { gap: Tokens.space.sm },
+  // A whole code fits beside the slip's margins at 320 points, in the iPhone's wider Menlo too.
+  code: { fontSize: 20, letterSpacing: 0, fontFamily: Theme.codeFontFamily },
 });
