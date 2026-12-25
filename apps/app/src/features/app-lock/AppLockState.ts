@@ -24,7 +24,8 @@ import { AppLock } from "./AppLock.ts";
 
 export * as AppLockState from "./AppLockState.ts";
 
-const device = Atom.runtime(Layer.merge(deviceOwner, AppLifecycle.layer));
+/** What the lock asks of the device. A test puts its own owner and lifecycle in its `layer`. */
+export const device = Atom.runtime(Layer.merge(deviceOwner, AppLifecycle.layer));
 
 const account = Atom.family((accountId: string) =>
   Atom.runtime(
@@ -51,8 +52,8 @@ const moves = device.atom(
   ),
 );
 
-/** `AppLock.Lock` for this run of the app. Writing a time unlocks it then. */
-const lock: Atom.Writable<AppLock.Lock, number> = Atom.writable(
+/** `AppLock.Lock` for this run of the app. */
+const lock: Atom.Writable<AppLock.Lock, (lock: AppLock.Lock) => AppLock.Lock> = Atom.writable(
   (get) => {
     const current = () => Option.getOrElse(get.self<AppLock.Lock>(), () => AppLock.started);
 
@@ -68,13 +69,24 @@ const lock: Atom.Writable<AppLock.Lock, number> = Atom.writable(
 
     return current();
   },
-  (context, at: number) => context.setSelf(AppLock.unlocked(context.get(lock), at)),
+  (context, change: (lock: AppLock.Lock) => AppLock.Lock) =>
+    context.setSelf(change(context.get(lock))),
 ).pipe(Atom.keepAlive);
 
-const foreground = Atom.map(lock, (state) => Option.getOrElse(state.foreground, () => true));
+/** Whether the app is on screen, also until the platform first says. */
+export const foreground = Atom.map(lock, (state) => Option.getOrElse(state.foreground, () => true));
 
 /** How often the app came on screen in this run (`AppLock.Lock`), for `CoverMark`. */
 export const returns = Atom.map(lock, (state) => state.returns);
+
+/** How often it locked in this run (`AppLock.Lock`), for a lock screen of its own each time. */
+export const lockings = Atom.map(lock, (state) => state.lockings);
+
+/** Whether the notebook opens now (`AppLock.opens`). Writing says that it is out of the way. */
+export const opens = Atom.writable<boolean, void>(
+  (get) => AppLock.opens(get(lock)),
+  (context) => context.set(lock, AppLock.opened),
+);
 
 /**
  * How this device checks its owner (`DeviceOwner.Method`), read again each time the app comes on
@@ -177,28 +189,41 @@ export const cover = device.atom((get) =>
 const confirmed = (prompt: string) =>
   Effect.flatMap(DeviceOwner.Service, (owner) => owner.confirm(prompt));
 
+/** How many tries failed since it locked. A cancelled one isn't a try. */
+export const failures = Atom.make(0);
+
 /** "Entsperren": asks for the owner, then opens until the app is away longer than the grace. */
 export const unlock = device.fn<void>()((_, get) =>
   Effect.gen(function* () {
-    yield* confirmed("Studienbuch entsperren");
-    get.set(lock, yield* Clock.currentTimeMillis);
+    yield* confirmed("Studienbuch entsperren").pipe(
+      Effect.tapError(({ reason }) =>
+        reason === "cancelled" ? Effect.void : Atom.update(failures, (count) => count + 1),
+      ),
+    );
+
+    const at = yield* Clock.currentTimeMillis;
+
+    get.set(failures, 0);
+    get.set(lock, (current) => AppLock.confirmed(current, at, "opening"));
   }),
 );
 
 /**
- * Asks once each time the lock screen appears, as soon as the app is on screen. Asking again on
- * each return would ask in a loop, since the system's sheet itself takes the app off screen.
+ * Asks once each time it locks, as soon as the app is on screen. Asking again on each return would
+ * ask in a loop, since the system's sheet itself takes the app off screen.
  */
 export const askOnShow = Atom.make((get) => {
-  let asked = false;
+  let asked = 0;
 
   get.mount(unlock);
   get.subscribe(
     lock,
     (state) => {
-      if (asked || !Option.contains(state.foreground, true)) return;
+      if (state.phase !== "locked" || !Option.contains(state.foreground, true)) return;
 
-      asked = true;
+      if (asked === state.lockings) return;
+
+      asked = state.lockings;
       get.set(unlock, undefined);
     },
     { immediate: true },
@@ -220,7 +245,7 @@ export const turn = Atom.family((accountId: string) =>
 
       const at = yield* Clock.currentTimeMillis;
 
-      get.set(lock, at);
+      get.set(lock, (current) => AppLock.confirmed(current, at, "open"));
       get.set(on(accountId), value);
     }),
   ),

@@ -8,13 +8,19 @@ import { Tokens } from "@stu/ui/Tokens";
 /** The student's notebook: its blue cover with a paper label. It opens to the left once `opened`. */
 export function NotebookCover({
   opened = false,
+  delay = 0,
   low = false,
+  height,
   over,
   children,
 }: {
   readonly opened?: boolean;
+  /** Milliseconds before it opens, as after its lock came off. */
+  readonly delay?: number;
   /** Less of the cover shows round the label, on a short screen. */
   readonly low?: boolean;
+  /** Its whole height, where the notebook is the picture of a screen. */
+  readonly height?: number;
   /** What lies over cover and label, such as a band with a lock. */
   readonly over?: ReactNode;
   /** On the label. */
@@ -22,8 +28,10 @@ export function NotebookCover({
 }) {
   // One tree, open or not, so that the label's fields keep what they hold and the focus stays.
   return (
-    <Arrive from={opened ? "opened" : "here"} duration={opens}>
-      <View style={[styles.cover, low ? styles.low : null]}>
+    <Arrive from={opened ? "opened" : "here"} duration={opens} delay={opened ? delay : 0}>
+      <View
+        style={[styles.cover, low ? styles.low : null, height === undefined ? null : { height }]}
+      >
         <View style={styles.spine} />
         <Paper style={styles.label}>{children}</Paper>
         {over}
@@ -48,7 +56,6 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 26,
     borderBottomRightRadius: 26,
     backgroundColor: "#3674C7",
-    overflow: "hidden",
   },
   low: { minHeight: 0, paddingTop: Tokens.space.md, paddingBottom: Tokens.space.xxxl },
   spine: {
@@ -57,6 +64,9 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 26,
+    // Its own corners, as a cover that cut off what leaves it would also cut off a falling lock.
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 12,
     backgroundColor: "#285A9E",
   },
   label: { gap: Tokens.space.md },

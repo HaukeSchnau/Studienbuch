@@ -30,19 +30,20 @@ const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
   pages.find(([area]) => refusals.some(Studienbuch.shownIn(area)))?.[1];
 
 /**
- * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
- * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
- * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out. `link` is
- * for the green, such as a scene's corner; a failure then shows below it, so the link stays put.
+ * "Abmelden": asks first unless nothing would be lost, then forgets this device's account. `offerCard` is
+ * false where the card's screen can't open. `offerRefusals` is for inside the tabs, and wins. `link` is
+ * for the green, with a failure below it, or above it `atFoot` of the screen, where there is no room.
  */
 export function SignOutButton({
   offerCard = true,
   offerRefusals = false,
   link = false,
+  atFoot = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
   readonly link?: boolean;
+  readonly atFoot?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -57,6 +58,7 @@ export function SignOutButton({
         offerCard={offerCard}
         offerRefusals={offerRefusals}
         link={link}
+        atFoot={atFoot}
       />
     ),
   });
@@ -67,11 +69,13 @@ function SignOut({
   offerCard,
   offerRefusals,
   link,
+  atFoot,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
   readonly link: boolean;
+  readonly atFoot: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -138,6 +142,7 @@ function SignOut({
   };
 
   const problem = <ProblemText reason={reasonOf(result)} />;
+  const below = link && !atFoot;
 
   const pressed = () => {
     if (!checked.waiting) void press();
@@ -145,16 +150,14 @@ function SignOut({
 
   return (
     <>
-      {link ? null : problem}
+      {below ? null : problem}
       {/* Not `busy`: that disables the button, which then loses the focus the dialog returns. */}
       {link ? (
-        <>
-          <SkyLink label="Abmelden" onPress={pressed} />
-          {problem}
-        </>
+        <SkyLink label="Abmelden" onPress={pressed} />
       ) : (
         <Button kind="quiet" label="Abmelden" onPress={pressed} />
       )}
+      {below ? problem : null}
       {confirm.dialog}
     </>
   );
