@@ -1825,6 +1825,8 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
     readonly newest: AccountKey.Record;
   },
   card: boolean,
+  /** The session that sends it, whose device this may drop and which then adds it anew. */
+  session: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { rotation } = kept;
@@ -1945,7 +1947,7 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   const left = [...epochs.keys()].some((space) => !opening.has(space));
 
   if ((boxes.length > 0 && !opened) || left) {
-    yield* removed(account, kept.ended.sessions);
+    yield* removed(account, kept.ended.sessions, session);
   }
 
   const droppedCode = dropped.some(

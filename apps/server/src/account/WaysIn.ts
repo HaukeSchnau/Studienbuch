@@ -452,7 +452,7 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
 
           yield* dropLogins(account, cardGoes ? "all" : "none");
 
-          const lost = yield* KeyStore.replay(account, kept, judged, cardGoes);
+          const lost = yield* KeyStore.replay(account, kept, judged, cardGoes, session);
           yield* sql.afterCommit(tell(gone));
 
           return { outcome: "applied", dropped: lost } as const;

@@ -1810,6 +1810,53 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
         }),
       );
 
+      // The student confirmed on her only device after the restore, so its wrapper is newer than the
+      // renewal it sends again, which drops it. Turned away, no device could renew what stays due.
+      it.effect(
+        "the device that sends a renewal again may add its key while the next one is due",
+        () =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const una = yield* keyed("una-again", 130);
+            const phone = yield* signedIn("una-again", 1);
+            yield* una.add(phone, yield* device("una-phone", 131, una.keys));
+            yield* KeyStoreTesting.backup;
+            const before = yield* sealedNotebook("una-again", una.keys, una.record);
+            const listed = yield* WaysIn.list("una-again", Option.some(una.browser));
+            const renewed = yield* keeping(una, listed.keys.wrappers, ["una-phone"], [before]);
+
+            const { kept } = yield* removing("una-again", una.browser, {
+              sessions: [phone],
+              rotation: Option.some(yield* withBasis(renewed.rotation, before.space, "una-again")),
+            });
+
+            if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+            yield* KeyStoreTesting.restore;
+            yield* sealedNotebook("una-again", una.keys, una.record);
+            const confirmed = yield* KeyStoreTesting.signsIn("una-again", "confirmed");
+            yield* sql`delete from auth_session where id = ${una.browser}`;
+            yield* una.add(confirmed, yield* device("una-confirmed", 130, una.keys));
+            const { resent } = yield* resending("una-again", confirmed, [kept.value]);
+
+            const added = yield* KeyStore.addWrapper(
+              "una-again",
+              confirmed,
+              yield* device("una-next", 130, renewed.next),
+              Option.none(),
+            ).pipe(
+              Effect.as("added"),
+              Effect.catchTags({ "Keys.Stale": () => Effect.succeed("turned away") }),
+            );
+
+            expect({
+              resent: resent.outcomes,
+              dropped: resent.dropped.includes("una-confirmed"),
+              due: yield* KeyStore.renewalDue("una-again"),
+              added,
+            }).toEqual({ resent: ["applied"], dropped: true, due: true, added: "added" });
+          }),
+      );
+
       // Two renewals followed the notebook's first entry, and the restore goes back to before it.
       // The device that renewed holds epoch 2 and seals nothing below it.
       it.effect.each([
