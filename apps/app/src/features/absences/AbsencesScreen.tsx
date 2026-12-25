@@ -108,7 +108,6 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
           <Views label="Ansicht" options={views} value={Option.some(view)} onChange={show} />
           {inTerm ? (
             <AbsenceTermView
-              accountId={accountId}
               reading={reading.value}
               books={books}
               term={term.value}
