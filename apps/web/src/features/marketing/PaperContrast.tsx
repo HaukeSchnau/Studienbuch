@@ -42,8 +42,8 @@ export function PaperContrast() {
             <p className="paper-label paper-label-app">Nachher</p>
             <div className="paper-app">
               <PhoneWindow
-                height={536}
-                label="Fehlzeiten in der App: Donnerstag, 1. Oktober, mit Unterschriften für Eltern, Deutsch und Spanisch und dem Stempel „entschuldigt“. Darunter zwei weitere, beide erledigt."
+                height={624}
+                label="Fehlzeiten in der App: Donnerstag, 1. Oktober, mit Unterschriften für Eltern, Deutsch und Spanisch und dem Stempel „entschuldigt“. Darunter zwei weitere, beide erledigt, und der Satz: Ob das als Entschuldigung genügt, entscheidet deine Schule."
               >
                 <AbsencesScreen />
               </PhoneWindow>

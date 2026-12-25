@@ -547,7 +547,8 @@
 
 @media (min-width: 768px) {
   .paper-compare {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    /* The phone keeps its width, and on a tablet the paper gets the rest. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(auto, 1fr);
     align-items: stretch;
   }
 
@@ -659,9 +660,21 @@
   }
 }
 
-/* 281 px wide, which fits its column from 768 px on. */
-.paper-app {
-  --window-zoom: 0.72;
+/* The school's say at the bottom is the app's smallest text, so the phone stands larger here. */
+.paper-app .phone-window {
+  --window-zoom: 0.92;
+}
+
+@media (max-width: 479px) {
+  .paper-app .phone-window {
+    --window-zoom: 0.88;
+  }
+}
+
+@media (max-width: 379px) {
+  .paper-app .phone-window {
+    --window-zoom: 0.7;
+  }
 }
 
 .paper-caption {
