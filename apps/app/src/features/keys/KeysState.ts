@@ -622,6 +622,21 @@ export const waysIn = Atom.family((accountId: string) =>
 );
 
 /**
+ * Whether the server takes no new card from this account for now: a reset set its password within
+ * the last day, and nothing else confirms a sign-in (ADR 0056).
+ */
+export const cardWaits = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      AsyncResult.value(get(newPasswordUntil(accountId))).pipe(Option.flatten, Option.isSome) &&
+      Option.exists(
+        AsyncResult.value(get(waysIn(accountId))),
+        ({ passkey, card }) => !passkey && !card,
+      ),
+  ),
+);
+
+/**
  * "Notfallkarte erstellen" (`NotebookKeys.replaceCard`): the new code's text, which the screen
  * shows until the student saved it (`cardSaved`) or typed it back (`confirmCard`). Fails with
  * "not-fresh" when the sign-in is older than `Keys.freshSignInMinutes`.
