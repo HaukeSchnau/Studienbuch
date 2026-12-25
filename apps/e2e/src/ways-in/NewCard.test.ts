@@ -695,5 +695,101 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           }).toEqual({ says: "replaced", late: closed, left: "nothing" });
         }),
     );
+
+    // A second device signs in with the student's passkey, which opens no notebook, and makes the first
+    // key. The first device's card then opens nothing until its notebook is open.
+    it.effect("of a sign-up whose first key came second waits, and counts after unlocking", () =>
+      Effect.gen(function* () {
+        const seen = yield* Effect.forEach(
+          [
+            { account: "ulla", call: "Keys.state", does: "loses the call" },
+            { account: "umut", call: "Keys.init", does: "loses the call" },
+            { account: "urs", call: "Keys.init", does: "loses the answer" },
+          ] as const,
+          ({ account, call, does }) =>
+            Effect.gen(function* () {
+              yield* AppServerTesting.student(account);
+              const cut = MutableRef.make(true);
+
+              const phone = yield* signedIn(account, 1, {
+                network: (body) => (MutableRef.get(cut) && body.includes(call) ? does : "delivers"),
+              });
+
+              const code = (yield* RecoveryCode.generate).bytes;
+              const card = { code, endsAtSaved: true, unsaved: true };
+              yield* phone.run(NotebookKeys.takeCard(card));
+              const tablet = yield* signedIn(account, 0);
+              const second = (yield* tablet.run(NotebookKeys.settle)).status._tag;
+              yield* tablet.settled;
+              MutableRef.set(cut, false);
+
+              const back = (yield* phone.run(NotebookKeys.settle)).status._tag;
+              const step = yield* cardStep(phone);
+
+              if (back === "Locked") {
+                const own = yield* tablet.run(NotebookKeys.replaceCard);
+                yield* tablet.run(NotebookKeysTesting.cardSaved);
+                yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
+              }
+
+              yield* phone.run(NotebookKeys.settle);
+              const waits = yield* cardStep(phone);
+              yield* phone.run(NotebookKeysTesting.cardSaved);
+              const { said } = yield* opensElsewhere(account, 2, { text: RecoveryCode.text(code) });
+
+              return { second, back, step, waits, said };
+            }),
+          { concurrency: 1 },
+        );
+
+        const lost = { second: "Unlocked", back: "Locked", step: "the code" };
+        const first = { second: "Locked", back: "Unlocked", step: "the code" };
+        const counts = { waits: "the code", said: "done" };
+
+        expect(seen).toEqual([
+          { ...lost, ...counts },
+          { ...lost, ...counts },
+          { ...first, ...counts },
+        ]);
+      }),
+    );
+
+    it.effect("that signed up opens the notebook once another device's copy of it arrived", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("vito");
+        const phone = yield* onAndOff("vito", 1);
+        yield* phone.offline(true);
+        const card = yield* signsUpByCard("vito", phone);
+        const holds = MutableRef.make(true);
+
+        const tablet = yield* signedIn("vito", 0, {
+          network: (body) =>
+            MutableRef.get(holds) && body.includes("Keys.addWrapper")
+              ? "loses the call"
+              : "delivers",
+        });
+
+        const code = yield* tablet.run(NotebookKeys.typedCard(Redacted.value(card.text)));
+        yield* tablet.run(NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false }));
+        yield* phone.offline(false);
+
+        const before = [
+          (yield* phone.run(NotebookKeys.settle)).status._tag,
+          yield* cardStep(phone),
+        ];
+
+        MutableRef.set(holds, false);
+        yield* tablet.run(NotebookKeys.settle);
+        const after = [(yield* phone.run(NotebookKeys.settle)).status._tag, yield* cardStep(phone)];
+
+        expect({ before, after, elsewhere: (yield* opensElsewhere("vito", 2, card)).said }).toEqual(
+          {
+            before: ["Locked", "the code"],
+            after: ["Unlocked", "the code"],
+            elsewhere: "done",
+          },
+        );
+      }),
+    );
   });
 });
