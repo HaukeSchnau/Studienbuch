@@ -1874,8 +1874,10 @@ describe("Account", () => {
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
-    const changes = (count: number, refused = 0) =>
-      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+    const some = (length: number) => Array.from({ length }, String);
+
+    const changes = (count: number, refused = 0, replaced = 0) =>
+      AsyncResult.success({ count, refusals: some(refused), replaced: some(replaced) });
 
     const asks = (
       [
@@ -1883,6 +1885,8 @@ describe("Account", () => {
         [changes(1), kept],
         [changes(0, 1), kept],
         [changes(2, 1), kept],
+        [changes(0, 0, 1), kept],
+        [changes(2, 1, 1), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
         [changes(0), lost],
@@ -1906,6 +1910,8 @@ describe("Account", () => {
       "1",
       "1",
       "2",
+      "1",
+      "3",
       "1",
       "1",
       "1 with card",

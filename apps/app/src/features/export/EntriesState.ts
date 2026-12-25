@@ -15,9 +15,12 @@ import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
+import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { GradeReplaced } from "../grades/GradeReplaced.ts";
 import { GradesState } from "../grades/GradesState.ts";
+import { HomeworkReplaced } from "../homework/HomeworkReplaced.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Profile } from "../profile/Profile.ts";
@@ -127,6 +130,11 @@ export const source = Atom.family((accountId: string) =>
           homework: read.homework.homework,
           absences: read.absences,
           courses: named,
+          replaced: [
+            ...HomeworkReplaced.all(read.homework),
+            ...GradeReplaced.all(read.grades),
+            ...AbsenceReplaced.all(read.absences, read.now.date),
+          ].map(({ card }) => card),
           now: read.now,
           synced: Arr.match(
             Arr.getSomes(held.map((space) => Option.fromNullishOr(space.syncedAt))),

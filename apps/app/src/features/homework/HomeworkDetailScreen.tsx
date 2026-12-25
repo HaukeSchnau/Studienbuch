@@ -113,9 +113,12 @@ function Page({
     onPress: () => router.replace(HomeworkRoutes.list),
   };
 
-  // The note on a refused change already says that the homework is gone.
-  const said = Option.exists(reading, ({ refusals }) =>
-    refusals.some((each) => RefusedEntries.isAbout(each, id)),
+  // The note on a refused change or on a replaced version already says that the homework is gone.
+  const said = Option.exists(
+    reading,
+    ({ refusals, replaced }) =>
+      refusals.some((each) => RefusedEntries.isAbout(each, id)) ||
+      replaced.some(({ key }) => key.id === id),
   );
 
   const sheet: ReactNode = locked ? (

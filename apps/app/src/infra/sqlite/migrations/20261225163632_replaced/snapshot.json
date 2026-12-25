@@ -2,9 +2,7 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "61c236c2-cd11-4e19-8b28-61d23d377f9b",
-  "prevIds": [
-    "6e7ffcd2-51ca-4d8a-9492-3c95ec3cced9"
-  ],
+  "prevIds": ["6e7ffcd2-51ca-4d8a-9492-3c95ec3cced9"],
   "ddl": [
     {
       "name": "base_row",
@@ -1023,158 +1021,112 @@
     {
       "table": "base_row",
       "name": "base_row_pk",
-      "columns": [
-        "space",
-        "tbl",
-        "id"
-      ],
+      "columns": ["space", "tbl", "id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "homework_local_refusal",
       "name": "homework_local_refusal_pk",
-      "columns": [
-        "kind",
-        "homework"
-      ],
+      "columns": ["kind", "homework"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "pending_row",
       "name": "pending_row_pk",
-      "columns": [
-        "space",
-        "tbl",
-        "id"
-      ],
+      "columns": ["space", "tbl", "id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_earlier_command",
       "name": "sync_earlier_command_pk",
-      "columns": [
-        "client_id",
-        "mutation_id"
-      ],
+      "columns": ["client_id", "mutation_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_key_box",
       "name": "sync_key_box_pk",
-      "columns": [
-        "space",
-        "key_epoch",
-        "signature"
-      ],
+      "columns": ["space", "key_epoch", "signature"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_rejected_command",
       "name": "sync_rejected_command_pk",
-      "columns": [
-        "client_id",
-        "mutation_id"
-      ],
+      "columns": ["client_id", "mutation_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_replaced",
       "name": "sync_replaced_pk",
-      "columns": [
-        "space",
-        "tbl",
-        "id",
-        "part"
-      ],
+      "columns": ["space", "tbl", "id", "part"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_sealed_row",
       "name": "sync_sealed_row_pk",
-      "columns": [
-        "space",
-        "id"
-      ],
+      "columns": ["space", "id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_space_key",
       "name": "sync_space_key_pk",
-      "columns": [
-        "space",
-        "key_epoch"
-      ],
+      "columns": ["space", "key_epoch"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_blob",
       "name": "sync_blob_pk",
-      "columns": [
-        "hash"
-      ],
+      "columns": ["hash"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_key_operation",
       "name": "sync_key_operation_pk",
-      "columns": [
-        "generation"
-      ],
+      "columns": ["generation"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_meta",
       "name": "sync_meta_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_outbox",
       "name": "sync_outbox_pk",
-      "columns": [
-        "mutation_id"
-      ],
+      "columns": ["mutation_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_rejoin",
       "name": "sync_rejoin_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_settled_command",
       "name": "sync_settled_command_pk",
-      "columns": [
-        "mutation_id"
-      ],
+      "columns": ["mutation_id"],
       "nameExplicit": false,
       "entityType": "pks"
     },
     {
       "table": "sync_space",
       "name": "sync_space_pk",
-      "columns": [
-        "id"
-      ],
+      "columns": ["id"],
       "nameExplicit": false,
       "entityType": "pks"
     },

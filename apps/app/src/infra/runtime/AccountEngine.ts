@@ -1,6 +1,13 @@
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
-import { type Outbox, Ports, SyncClient, SyncQuery, WebSocketTransport } from "@stu/sync/client";
+import {
+  type Outbox,
+  Ports,
+  type Replaced,
+  SyncClient,
+  SyncQuery,
+  WebSocketTransport,
+} from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -145,24 +152,30 @@ export class Engines extends Context.Service<
 >()("@stu/app/infra/runtime/AccountEngine/Engines") {}
 
 /**
- * The changes only this device holds, as the question before sign-out shows them: the client id the
- * waiting commands go out under, how many, the newest one's mutation id, 0 for none, and the
- * refused ones by key and mutator.
+ * What only this device holds, as the question before sign-out shows it: the client id the waiting
+ * commands go out under, how many, the newest one's mutation id, 0 for none, the refused ones by
+ * key and mutator, and the versions a change here replaced by key and table.
  */
 export interface Unsent {
   readonly clientId: string;
   readonly count: number;
   readonly newest: number;
   readonly refusals: ReadonlyArray<{ readonly key: string; readonly name: string }>;
+  readonly replaced: ReadonlyArray<{ readonly key: string; readonly table: string }>;
 }
 
-/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and the refused ones. */
+/** A replaced version's name: a newer one of the same text is another. */
+export const versionOf = ({ table, id, part, at }: Replaced.Key & Pick<Replaced.Kept, "at">) =>
+  [table, id, ...part, String(at)].join(" ");
+
+/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and of the other two. */
 export const unsentOf = (
   {
     clientId,
     commands,
   }: { readonly clientId: string; readonly commands: ReadonlyArray<Outbox.Command> },
   refusals: ReadonlyArray<Outbox.Rejected>,
+  replaced: ReadonlyArray<Replaced.Kept>,
 ): Unsent => ({
   clientId,
   count: commands.length,
@@ -171,22 +184,35 @@ export const unsentOf = (
     key: `${sent} ${String(mutationId)}`,
     name,
   })),
+  replaced: replaced.map((each) => ({ key: versionOf(each), table: each.table })),
 });
 
+const isNew = (
+  now: ReadonlyArray<{ readonly key: string }>,
+  shown: ReadonlyArray<{ readonly key: string }>,
+) => now.some(({ key }) => !shown.some((each) => each.key === key));
+
 /**
- * Whether a command waits or was refused that the question showing `shown` didn't. Ids only grow
+ * Whether the device holds something that the question showing `shown` didn't. Ids only grow
  * under one client id, so a newer id is a newer command also when older ones were sent meanwhile. A
  * renumber starts a new client id from 1, so under another one every waiting command is new to it.
  */
 export const moreThan = (now: Unsent, shown: Unsent) =>
-  now.refusals.some(({ key }) => !shown.refusals.some((each) => each.key === key)) ||
+  isNew(now.refusals, shown.refusals) ||
+  isNew(now.replaced, shown.replaced) ||
   (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
-/** `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. */
+/** `Unsent` now, read in one transaction, so a change that settles is in one of the tables. */
 export const onlyHere = SyncQuery.read({
   tables: [],
-  queries: [SyncClient.outbox, SyncClient.refusals],
-  run: () => Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), unsentOf),
+  queries: [SyncClient.outbox, SyncClient.refusals, SyncClient.replaced],
+  run: () =>
+    Effect.map(
+      Effect.all([SyncClient.outbox.run(), SyncClient.refusals.run(), SyncClient.replaced.run()], {
+        concurrency: 1,
+      }),
+      (held) => unsentOf(...held),
+    ),
 });
 
 /** `Engines` on the device's layers, one per device. */
@@ -292,6 +318,8 @@ export const engines = Layer.effect(Engines)(
                     gated(sync.mutateOrFile(mutator, args, filing)),
                   mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
+                  restore: (replaced) => gated(sync.restore(replaced)),
+                  forget: (replaced) => gated(sync.forget(replaced)),
                   unlock: (keys, records) => gated(sync.unlock(keys, records)),
                 }),
               ),

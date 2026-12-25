@@ -43,6 +43,8 @@
     "./refusal/FormProblem": "./src/refusal/FormProblem.tsx",
     "./refusal/RefusalCard": "./src/refusal/RefusalCard.tsx",
     "./refusal/RefusalText": "./src/refusal/RefusalText.ts",
+    "./replaced/ReplacedCard": "./src/replaced/ReplacedCard.tsx",
+    "./replaced/ReplacedText": "./src/replaced/ReplacedText.ts",
     "./signature/SignatureForm": "./src/signature/SignatureForm.tsx",
     "./signature/SignatureText": "./src/signature/SignatureText.ts",
     "./signature/useSignatureDrawing": "./src/signature/useSignatureDrawing.ts",

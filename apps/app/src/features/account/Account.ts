@@ -1232,17 +1232,28 @@ const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änd
 export const unsentSummary = (count: number): Option.Option<string> =>
   count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
 
-/** The changes only this device holds: those the server hasn't settled, and the refused ones. */
+const versions = (count: number) =>
+  count === 1 ? "1 ersetzte Fassung" : `${count} ersetzte Fassungen`;
+
+/**
+ * What only this device holds: the changes the server hasn't settled, the refused ones, and the
+ * versions a change here replaced.
+ */
 export interface OnlyHere {
   readonly count: number;
   readonly refusals: ReadonlyArray<unknown>;
+  readonly replaced: ReadonlyArray<unknown>;
 }
 
 /**
  * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
  * leaving would sign the account out there, with the changes only that tab holds.
  */
-export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyHere) =>
+export const heldInAnotherTab = ({
+  count,
+  refusals: { length: refused },
+  replaced: { length: replaced },
+}: OnlyHere) =>
   [
     "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
     ...(count === 0
@@ -1251,6 +1262,9 @@ export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyH
     ...(refused === 0
       ? []
       : [`Dort ${refused === 1 ? "wurde" : "wurden"} ${changes(refused)} nicht übernommen.`]),
+    ...(replaced === 0
+      ? []
+      : [`Dort ${replaced === 1 ? "steht" : "stehen"} noch ${versions(replaced)}.`]),
     "Melde dich dort ab oder schließe den Tab, dann geht es hier weiter.",
   ].join(" ");
 
@@ -1274,11 +1288,25 @@ const refusedLoss = (refused: number): Option.Option<string> => {
   );
 };
 
+const replacedLoss = (replaced: number): Option.Option<string> => {
+  if (replaced === 0) return Option.none();
+
+  return Option.some(
+    replaced === 1
+      ? `${versions(1)} steht nur auf diesem Gerät. Meldest du dich ab, ist sie weg.`
+      : `${versions(replaced)} stehen nur auf diesem Gerät. Meldest du dich ab, sind sie weg.`,
+  );
+};
+
 const changesLoss = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
 ): ReadonlyArray<Option.Option<string>> =>
   AsyncResult.isSuccess(onlyHere)
-    ? [unsentLoss(onlyHere.value.count), refusedLoss(onlyHere.value.refusals.length)]
+    ? [
+        unsentLoss(onlyHere.value.count),
+        refusedLoss(onlyHere.value.refusals.length),
+        replacedLoss(onlyHere.value.replaced.length),
+      ]
     : [
         Option.some(
           "Dieses Gerät kann gerade nicht prüfen, ob alle Änderungen übertragen sind. Wenn du dich jetzt abmeldest, sind nicht übertragene Änderungen weg.",
