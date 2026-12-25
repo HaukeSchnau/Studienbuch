@@ -618,6 +618,15 @@ const stack = {
 };
 
 /**
+ * The stack as previews deploy and as their stages go. A preview runs its pull request's own code, so its
+ * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`).
+ */
+const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "preview-placement-token" } };
+
+const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
+const readiness = (outputs: { readonly readiness: string }) => outputs.readiness;
+
+/**
  * Destroys the preview stage of every closed pull request, as `destroy-preview` does on the close.
  * Calder can miss a close (F54), and the stage then holds one of the six preview slots
  * (`Environments.noRoomFor`). Remove it once Calder retries and catches up every closing.
@@ -626,8 +635,8 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(stack.secrets.FLEET_TOKEN_FILE),
-    ALCHEMY_ENV_FILE: Secret.file(stack.env),
+    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
   lease: "reconcile-previews",
@@ -660,12 +669,10 @@ const reconcilePreviews = Task.make("reconcile-previews", {
 export default Environments.project({
   stack,
   checks,
-  artifacts: { CALDER_BUNDLE: bundle, CALDER_BUN: bun },
-  readiness: (outputs) => outputs.readiness,
-  // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
-  // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
-  // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
-  previews: { url: (_pr, outputs) => outputs.url, after: [serverSmoke], skipCode: 75, then: e2e },
+  artifacts,
+  readiness,
+  // A plan of beta runs the pull request's own code with beta's token, so no pull request gets one.
+  planDeploys: false,
   environments: {
     beta: {
       on: { push: "main" },
@@ -676,6 +683,13 @@ export default Environments.project({
   },
   nightly,
   rules: [
+    // A preview waits for none of the checks but the one that runs what it deploys (ADR 0007). The
+    // stack exits with the skip code (`noPreviewCode` in deploy/alchemy.run.ts) when six previews run
+    // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
+    ...Environments.preview(
+      { stack: previewStack, artifacts, readiness },
+      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75, then: e2e },
+    ),
     On.pullRequest([importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),

@@ -27,7 +27,7 @@ const steps = [
   },
   {
     title: "Testphase",
-    body: "Ein Jahrgang oder ein paar Klassen bekommen Zugang, mit echten Stundenplänen. Passt es nicht, endet die Testphase ohne Folgen.",
+    body: "Ein Jahrgang oder ein paar Klassen bekommen Zugang, mit echten Stundenplänen. Passt es nicht, endet die Testphase ohne Folgen. Auch dafür schließen wir vorher den Vertrag zur Auftragsverarbeitung.",
   },
   {
     title: "Für alle",
@@ -46,12 +46,12 @@ const questions = [
   {
     question: "Können Sie die Noten unserer Schülerinnen und Schüler lesen?",
     answer:
-      "Nein. Noten, Fehlzeiten, Hausaufgaben, Fotos und Unterschriften werden auf dem Gerät verschlüsselt, und nur die Geräte der Schülerin oder des Schülers haben den Schlüssel. Lesbar sind für uns die E-Mail-Adresse, die Kurswahl, wann Geräte sich melden, die ungefähre Größe der Einträge und die Schuldaten aus dem Import.",
+      "Nein. Noten, Fehlzeiten, Hausaufgaben und Unterschriften werden auf dem Gerät verschlüsselt, und nur die Geräte der Schülerin oder des Schülers haben den Schlüssel. Lesbar sind für uns die Anmeldedaten, eine E-Mail-Adresse nur, wenn jemand sie angibt, Schulzugang und Kurswahl, wann und mit welchen Geräten sich jemand meldet, die ungefähre Größe der Einträge und die Schuldaten aus dem Import. Alles steht in der Datenschutzerklärung.",
   },
   {
     question: "Was passiert, wenn jemand sein Handy verliert?",
     answer:
-      "Mit einem zweiten Gerät oder der Notfallkarte, die die App beim Einrichten ausgibt, ist alles wieder da. Ohne beides können auch wir die verschlüsselten Einträge nicht wiederherstellen. Stundenplan und Kurse kommen trotzdem zurück.",
+      "Mit einem zweiten Gerät, der Notfallkarte oder einem Passkey, der das Notizbuch öffnen kann, kommen alle Einträge zurück, die schon übertragen waren. Ohne das können auch wir die verschlüsselten Einträge nicht wiederherstellen. Stundenplan und Kurse kommen trotzdem zurück.",
   },
   {
     question: "Was passiert am Ende mit den Daten?",
@@ -61,7 +61,7 @@ const questions = [
   {
     question: "Wie aufwendig ist die Einführung?",
     answer:
-      "Der größte Teil ist der Import aus dem Stundenplansystem, und den richten wir ein. Für die Schule bleibt: entscheiden, wer Zugang bekommt, und die Zugangscodes verteilen.",
+      "Der größte Teil ist der Import aus dem Stundenplansystem, und den richten wir ein. Für die Schule bleibt: die Datenschutzunterlagen prüfen und unterschreiben, die wir vorbereiten, den Personalrat beteiligen, entscheiden, wer Zugang bekommt, und die Zugangscodes verteilen.",
   },
   {
     question: "Wen erreichen wir, wenn etwas nicht funktioniert?",
@@ -72,7 +72,8 @@ const questions = [
 
 /**
  * A printed access code, the slip a school hands out. Drawn, like the paper booklet above. The
- * slip behind gets no `code` and shows only the brand line, so no half-covered words peek out.
+ * slip behind gets no `code` and shows only the brand line, so no half-covered words peek out. The
+ * drawn code has a U, which no real code has, so the app never takes it for a whole one.
  */
 function AccessSlip({ code, className }: { code?: string; className: string }) {
   return (
@@ -86,7 +87,7 @@ function AccessSlip({ code, className }: { code?: string; className: string }) {
           <p className="slip-school">IGS Musterstadt</p>
           <p className="slip-label">Dein Zugangscode</p>
           <p className="slip-code">{code}</p>
-          <p className="slip-note">Einmal gültig. Gib ihn beim Einrichten der App ein.</p>
+          <p className="slip-note">Gib ihn beim Einrichten der App ein.</p>
         </>
       )}
     </div>
@@ -131,13 +132,13 @@ export function ForSchools() {
               </a>
               <p>
                 oder an <a href={`mailto:${Site.email}`}>{Site.email}</a>. Wir melden uns innerhalb
-                von zwei Werktagen.
+                einer Woche.
               </p>
             </div>
           </div>
           <div aria-hidden className="slips">
             <AccessSlip className="slip-back" />
-            <AccessSlip className="slip-front" code="K7QF 2MDX" />
+            <AccessSlip className="slip-front" code="MUST-ERCO-DE12-3456" />
           </div>
         </div>
 
