@@ -10,8 +10,8 @@ Only two things delete the account: holding „Zum Löschen halten“ until it i
 answering „Konto endgültig löschen?“ with „Endgültig löschen“. A press is anything shorter, by a
 finger, a key, a screen reader, a switch or the voice. Whatever interrupts the hold, such as sliding
 off, another finger, an alert, another app or a lost connection, deletes nothing. With a screen reader
-on, a phone only ever asks. The question takes no answer in its first half second, so the second tap
-of a double one deletes nothing either.
+on, a phone only ever asks. The question, like every one before a step that destroys something, takes that
+answer only after half a second, so the second tap of a double one deletes nothing either.
 
 ## Example
 
@@ -23,13 +23,13 @@ Then the account is gone, the device shows the start, and the Notfallkarte signs
 
 ## Evidence contract
 
-| Outcome                                            | Executable evidence                                                   |
-| -------------------------------------------------- | --------------------------------------------------------------------- |
-| Nothing but a whole hold acts without a question   | `HoldButton.browser.test.tsx`, `holding.test.ts`                      |
-| A double tap doesn't answer the question           | `useConfirm.browser.test.tsx`, `DeleteAccountScreen.browser.test.tsx` |
-| A failed deletion offers only what still helps     | `DeleteAccountScreen.browser.test.tsx`                                |
-| The server deletes only after a fresh sign-in      | `apps/server/src/account/Deletion.test.ts`                            |
-| The device forgets the account once the server did | `apps/app/src/features/account/Deletion.test.ts`                      |
+| Outcome                                            | Executable evidence                              |
+| -------------------------------------------------- | ------------------------------------------------ |
+| Nothing but a whole hold acts without a question   | `HoldButton.browser.test.tsx`, `holding.test.ts` |
+| A double tap doesn't answer the question           | `useConfirm.browser.test.tsx`                    |
+| A failed deletion offers only what still helps     | `DeleteAccountScreen.browser.test.tsx`           |
+| The server deletes only after a fresh sign-in      | `apps/server/src/account/Deletion.test.ts`       |
+| The device forgets the account once the server did | `apps/app/src/features/account/Deletion.test.ts` |
 
 ## State
 

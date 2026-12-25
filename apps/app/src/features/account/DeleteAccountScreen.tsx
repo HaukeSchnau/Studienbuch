@@ -95,7 +95,6 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
       title: "Konto endgültig löschen?",
       paragraphs: [gone],
       proceed: "Endgültig löschen",
-      unhurried: true,
     });
 
     if (answer === "proceed") await run();

@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Alert, type AlertButton, Platform } from "react-native";
 
-import { isHurried } from "./hurry.ts";
+import { breath } from "./breath.ts";
 
 /** A question before a step that matters. "Abbrechen" comes with every one. */
 export interface Question {
   readonly title: string;
   readonly paragraphs: ReadonlyArray<string>;
-  /** The step it guards, drawn as destructive, such as "Trotzdem abmelden". */
+  /**
+   * The step it guards, drawn as destructive, such as "Trotzdem abmelden". It takes no press for the
+   * first `breath`.
+   */
   readonly proceed: string;
   /** `proceed` destroys nothing yet, such as "Weiter" to a first step, so it is a plain button. */
   readonly harmless?: boolean;
-  /**
-   * It takes no answer that comes at once, for what can't be undone: the second tap of a double one, or
-   * a finger that hammers, may land on `proceed`.
-   */
-  readonly unhurried?: boolean;
   /** A safer way on, offered first, such as "Notfallkarte erstellen". */
   readonly instead?: string | undefined;
 }
@@ -52,6 +50,7 @@ export function useConfirm(askable = true) {
 
         const show = () => {
           const since = performance.now();
+          const destroys = question.harmless !== true;
 
           const cancel: AlertButton = {
             text: "Abbrechen",
@@ -61,9 +60,10 @@ export function useConfirm(askable = true) {
 
           const proceed: AlertButton = {
             text: question.proceed,
-            style: question.harmless === true ? "default" : "destructive",
-            // The system closed the alert with the tap, so it asks again.
-            onPress: () => (isHurried(question, since) ? show() : resolve("proceed")),
+            style: destroys ? "destructive" : "default",
+            // The system closed the alert with a press that came too soon, so it asks again.
+            onPress: () =>
+              destroys && performance.now() - since < breath ? show() : resolve("proceed"),
           };
 
           const instead: ReadonlyArray<AlertButton> =
