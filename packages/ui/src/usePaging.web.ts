@@ -1,13 +1,10 @@
 /// <reference lib="dom" />
-import { type ComponentRef, useLayoutEffect, useRef } from "react";
+import { type ComponentRef, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { PointerEvent, View } from "react-native";
 
-import { type Ends, follow, turn } from "./paging.ts";
+import { type Ends, follow, grip, turn } from "./paging.ts";
 import { Springs } from "./Springs.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
-
-/** The finger goes this far sideways before it takes the pages, so a click or a scroll never does. */
-const grip = 8;
 
 /** A finger that rests this long before it lifts has no speed left, in ms. */
 const rests = 80;
@@ -32,7 +29,12 @@ const offset = (element: HTMLElement) => new DOMMatrix(getComputedStyle(element)
  * usePaging.ts on the web: the handlers for the window around the pages, and the ref of the view that
  * moves. It writes the transform itself, so a drag draws no page again.
  */
-export function usePaging(page: number, ends: Ends, onTurn: (page: number) => void) {
+export function usePaging(
+  page: number,
+  ends: Ends,
+  onTurn: (page: number) => void,
+  onTouch: (going: number) => void,
+) {
   const track = useRef<ComponentRef<typeof View>>(null);
   const drag = useRef<Drag>(undefined);
   const shown = useRef<number>(undefined);
@@ -54,11 +56,14 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
     shown.current = to;
   };
 
-  useLayoutEffect(() => {
+  const bring = useEffectEvent((page: number) => {
     const element = elementOf(track.current);
 
     // The finger brought it here, and it is settling with the finger's speed.
     if (element === undefined || shown.current === page) return;
+
+    // Something else turned the page, such as "Heute", and a drag that goes on would tear it back.
+    drag.current = undefined;
 
     const before = shown.current;
 
@@ -75,6 +80,9 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
     if (before === undefined) shown.current = page;
     else settle(element, page, 0);
   });
+
+  // Only a new page moves them: the finger may have turned to one that this render doesn't know yet.
+  useLayoutEffect(() => bring(page), [page]);
 
   const release = ({ nativeEvent, timeStamp }: PointerEvent, cancelled: boolean) => {
     const held = drag.current;
@@ -106,6 +114,7 @@ export function usePaging(page: number, ends: Ends, onTurn: (page: number) => vo
       onPointerDown: ({ nativeEvent: event, timeStamp }: PointerEvent) => {
         if (event.button !== 0 || drag.current?.from !== undefined) return;
 
+        onTouch(shown.current ?? page);
         drag.current = {
           pointer: event.pointerId,
           x: event.clientX,

@@ -522,15 +522,35 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
 });
 
 /**
+ * Whether a sealed space of the account is below an epoch a renewal the server keeps opened there,
+ * as when a restore took back the space's epochs and a device opened it again before the renewals
+ * were sent again. A device that holds the newer epoch seals nothing there until it is reached.
+ */
+const belowKept = Effect.fn("KeyStore.belowKept")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`
+    select 1 from key_operation o
+    cross join lateral jsonb_array_elements(o.kept -> 'rotation' -> 'boxes') as box
+    join space s on s.id = box ->> 'space'
+    join space_member m on m.space_id = s.id and m.account_id = o.account_id
+    where o.account_id = ${account} and s.key_epoch < (box ->> 'keyEpoch')::int
+    limit 1
+  `;
+
+  return row !== undefined;
+});
+
+/**
  * Whether a removal, or another change that ended sessions or retired a card, made the account's
- * root key due for renewal. Until a device renews it, the account's sealed writes wait
- * (`Ports.AccountKeys.renewing`).
+ * root key due for renewal, or a space is still `belowKept`, which each renewal brings one epoch
+ * closer. Until then the account's sealed writes wait (`Ports.AccountKeys.renewing`).
  */
 export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const [due] = yield* sql`select 1 from key_renewal where account_id = ${account}`;
 
-  return due !== undefined;
+  return due !== undefined || (yield* belowKept(account));
 });
 
 /**
@@ -1224,7 +1244,7 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
   // Not due, as when another device renewed first.
   if (!(yield* renewalDue(account))) return yield* Keys.Stale.make();
 
-  const spaces = yield* Rekey.lock(account);
+  const { epochs: spaces } = yield* Rekey.lock(account);
   const newest = yield* lockNewest(account);
 
   if (Option.isNone(newest) || record.generation !== newest.value.generation + 1) {
@@ -1441,13 +1461,18 @@ export const ownSeal = Effect.fn("KeyStore.ownSeal")(function* (account: string,
 /**
  * What the server makes of a renewal a device sends again, in the caller's transaction once it holds
  * the account: the same record at its generation is `applied` already, another one a `fork`; one
- * that doesn't follow the newest is `stale`. Locks the sealed spaces before the newest record, as
- * `renew` does, and answers them for `replay`.
+ * that doesn't follow the newest is `stale`. Locks the sealed spaces and those its boxes are for
+ * before the newest record, as `renew` does, and answers them for `replay`.
  */
 export const judge = Effect.fn("KeyStore.judge")(function* (account: string, kept: Keys.Kept) {
   const sql = yield* SqlClient.SqlClient;
-  const { record } = kept.rotation;
-  const spaces = yield* Rekey.lock(account);
+  const { boxes, record } = kept.rotation;
+
+  const spaces = yield* Rekey.lock(
+    account,
+    boxes.map((box) => box.space),
+  );
+
   const newest = yield* lockNewest(account);
 
   const [held] = yield* sql<{ readonly record: typeof recordJson.Encoded }>`
@@ -1474,14 +1499,14 @@ export const judge = Effect.fn("KeyStore.judge")(function* (account: string, kep
 /**
  * Puts back a renewal a restore took back, in the caller's transaction after `judge` said `next`
  * and its removals went again: its record, the wrappers it kept that the server still lists, its
- * stagings, and each box whose basis the server lists. A sealed space left without a box makes a
- * renewal due. Answers the wrappers it deleted.
+ * stagings, and each box whose basis the server lists or whose space lost every key epoch. A sealed
+ * space left without a box makes a renewal due. Answers the wrappers it deleted.
  */
 export const replay = Effect.fn("KeyStore.replay")(function* (
   account: string,
   kept: Keys.Kept,
   judged: {
-    readonly spaces: ReadonlyMap<string, number>;
+    readonly spaces: Rekey.Locked;
     readonly newest: AccountKey.Record;
   },
   card: boolean,
@@ -1550,15 +1575,20 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   }
 
   // A box opens its space's next epoch only where the server lists the box its history came from:
-  // elsewhere the epochs up to it may hold other keys now.
+  // elsewhere the epochs up to it may hold other keys now. A space without any epoch, as after a
+  // restore to before its first entry, holds no other key, so the box opens the epoch it is for.
+  const { epochs, unopened } = judged.spaces;
   const opening = new Map<string, number>();
   const boxes: Array<SpaceKey.KeyBox> = [];
 
   for (const box of rotation.boxes) {
-    const epoch = judged.spaces.get(box.space);
+    const epoch = epochs.get(box.space);
     const basis = rotation.basis ?? [];
 
-    if (epoch !== undefined && (yield* listsBasis(account, judged.spaces, [box], basis))) {
+    if (unopened.has(box.space)) {
+      opening.set(box.space, box.keyEpoch - 1);
+      boxes.push(box);
+    } else if (epoch !== undefined && (yield* listsBasis(account, epochs, [box], basis))) {
       opening.set(box.space, epoch);
       boxes.push(box);
     }
@@ -1584,7 +1614,9 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
       and ended_sessions <@ ${kept.ended.sessions}::text[]
   `;
 
-  if ((boxes.length > 0 && !opened) || opening.size < judged.spaces.size) {
+  const left = [...epochs.keys()].some((space) => !opening.has(space));
+
+  if ((boxes.length > 0 && !opened) || left) {
     yield* removed(account, kept.ended.sessions);
   }
 

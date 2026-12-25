@@ -266,6 +266,25 @@ export const takingPlace = <A extends Timed>(
       CivilTime.contains(range, lesson.date) && !isOff(lesson) && counts(plan, lesson.date),
   );
 
+/**
+ * From the earliest start to the latest end of all the lessons that `week` draws in any week, so every
+ * week can stand on one scale. `None` without any.
+ */
+export const hours = (
+  plan: Plan<Timed>,
+): Option.Option<{ readonly start: number; readonly end: number }> => {
+  const taking = plan.lessons.filter(
+    (lesson) => CivilTime.dayOfWeek(lesson.date) <= saturday && counts(plan, lesson.date),
+  );
+
+  return taking.length === 0
+    ? Option.none()
+    : Option.some({
+        start: Math.min(...taking.map((lesson) => lesson.start)),
+        end: Math.max(...taking.map((lesson) => lesson.end)),
+      });
+};
+
 /** Days a lesson stays published after its day (D113). The server then removes it from devices. */
 export const keptDays = 28;
 

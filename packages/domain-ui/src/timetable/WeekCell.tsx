@@ -1,54 +1,55 @@
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Press } from "@stu/ui/Press";
 import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
+import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { CellLine } from "./CellLine.tsx";
 import { CellWords } from "./CellWords.ts";
 import { LessonColors } from "./LessonColors.ts";
 import { Spoken } from "./Spoken.ts";
 import type { WeekItem } from "./WeekItem.ts";
+import type { WeekLayout } from "./WeekLayout.ts";
 
-/**
- * A lesson in a phone's week: its sticker, its short name and its room, or what changed about it on
- * a yellow note. The teacher is in its label and on its sheet.
- */
-export function WeekCell({
-  cell,
-  day,
-  width,
-  height,
-  scale,
-  gone,
-  onOpen,
-}: {
+export interface WeekCellProps {
   readonly cell: WeekItem.Cell;
   readonly day: WeekItem.Day;
+  /**
+   * How much its column says: the usual short name and room, everything in a weekday that has
+   * grown, or the sticker alone in the narrow columns beside that.
+   */
+  readonly says: "usual" | "everything" | "sticker";
+  /** Its column's width, once that has settled. */
   readonly width: number;
   readonly height: number;
   readonly scale: number;
-  /** How much of the lesson running now is over, in points from its top. */
-  readonly gone: number | undefined;
+  readonly shade: WeekLayout.Shade | undefined;
   readonly onOpen: ((id: string) => void) | undefined;
-}) {
+}
+
+/**
+ * A lesson in a phone's week: its sticker, its name and its room, or what changed about it on a
+ * yellow note. The teacher is in its label, on its sheet and in a grown weekday.
+ */
+export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen }: WeekCellProps) {
   const { color } = Theme.useTheme();
   const { fill, opacity, ink, letters } = LessonColors.useColors()(cell, day.today);
   const off = cell.off !== undefined;
-
-  const { sticker, name, beside, lines, pencil, leading, words } = CellWords.of(cell, {
-    width,
-    height,
-    scale,
-  });
+  const label = `${day.long}, ${Spoken.lesson(cell)}`;
+  const room = { width, height, scale };
+  const usual = says === "usual" ? CellWords.of(cell, room) : undefined;
+  const full = says === "everything" ? CellWords.inFull(cell, room) : undefined;
+  const words = (usual ?? full)?.words;
 
   // Through its words, the line at now would read as a lesson that is off or a room that changed.
-  const struck = gone !== undefined && gone > words.top && gone < words.bottom + edgeOfNow;
+  const lined =
+    shade?.toNow === true &&
+    (words === undefined || shade.height <= words.top || shade.height >= words.bottom + edgeOfNow);
 
-  const label = `${day.long}, ${Spoken.lesson(cell)}`;
-  const badge = sticker === 40 ? CellWords.badge.usual : CellWords.badge.low;
-  const place = [styles.cell, { width, height }];
+  const looks = { cell, ink, letters };
 
   const content = (
     <>
@@ -58,125 +59,212 @@ export function WeekCell({
           off ? [styles.off, { borderColor: color.fieldEdge }] : { backgroundColor: fill, opacity },
         ]}
       >
-        {gone === undefined ? null : (
-          <View style={[styles.gone, { height: gone }, struck ? null : styles.now]} />
+        {shade === undefined ? null : (
+          <View style={[styles.shade, { height: shade.height }, lined ? styles.now : null]} />
         )}
       </View>
-      {sticker === undefined ? null : (
-        // Letters are quiet by their colour alone: paler still, nobody could read them.
-        <View
-          style={
-            cell.mark.art === undefined
-              ? null
-              : off
-                ? styles.offArt
-                : cell.phase === "past"
-                  ? styles.pastArt
-                  : null
-          }
-        >
-          {cell.mark.art === undefined ? (
-            <SubjectBlob
-              drawing={undefined}
-              label={cell.mark.letters}
-              tint={color.surface}
-              ink={letters}
-              seed={cell.mark.seed}
-              size={sticker}
-            />
-          ) : (
-            <SubjectSticker art={cell.mark.art} size={sticker} grey={off} />
-          )}
+      {full !== undefined ? (
+        <Everything {...looks} words={full} width={width} />
+      ) : usual !== undefined ? (
+        <Usual {...looks} words={usual} width={width} />
+      ) : (
+        <>
+          <Art {...looks} size={Math.max(0, Math.min(28, width - 8, height - 6))} />
+          <Badges
+            pencil={cell.exam !== undefined}
+            book={cell.homework === true}
+            size={CellWords.badge.narrow}
+          />
+        </>
+      )}
+    </>
+  );
+
+  return onOpen === undefined ? (
+    <View accessible accessibilityLabel={label} style={[styles.cell, { height }]}>
+      {content}
+    </View>
+  ) : (
+    <Press
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      gives="cell"
+      onPress={() => onOpen(cell.id)}
+      style={[styles.cell, styles.pressable, { height }]}
+    >
+      {content}
+    </Press>
+  );
+}
+
+/** What each way of filling a cell draws with. */
+interface Looks {
+  readonly cell: WeekItem.Cell;
+  readonly ink: string;
+  readonly letters: string;
+}
+
+/**
+ * Words with the settled column's width. While the column still moves there, its edges uncover them,
+ * where words as wide as the column would show as "Ma…" on the way.
+ */
+interface Words<A> extends Looks {
+  readonly words: A;
+  readonly width: number;
+}
+
+function Usual({ words, width, ...looks }: Words<CellWords.CellWords>) {
+  const { cell, ink } = looks;
+  const { sticker, name, beside, lines, pencil, book, leading } = words;
+
+  return (
+    <>
+      <View style={[styles.usual, { width }]}>
+        {sticker === undefined ? null : <Art {...looks} size={sticker} />}
+        <View style={{ marginLeft: beside.left, marginRight: beside.right }}>
+          <Name off={cell.off !== undefined} ink={ink} name={name} height={leading.name} />
         </View>
-      )}
-      <View style={{ marginLeft: beside.left, marginRight: beside.right }}>
-        <Text
-          variant="lesson"
-          allowFontScaling={false}
-          numberOfLines={1}
-          style={{ color: ink, fontSize: name.size, lineHeight: leading.name }}
-        >
-          {name.text}
-        </Text>
-        {off ? <View style={[styles.strike, { backgroundColor: ink }]} /> : null}
+        {lines.map((line, index) => (
+          <CellLine
+            key={`${line.kind}-${String(index)}`}
+            line={line}
+            height={CellWords.isPaper(line) ? leading.paper : leading.line}
+            ink={ink}
+          />
+        ))}
       </View>
-      {lines.map(({ kind, text, size }, index) =>
-        kind === "note" || kind === "exam" ? (
-          <View
-            key={`${kind}-${String(index)}`}
-            style={
-              kind === "note"
-                ? [styles.note, { backgroundColor: color.note }]
-                : [styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]
-            }
-          >
-            <Text
-              variant="lessonNote"
-              allowFontScaling={false}
-              numberOfLines={1}
-              style={{
-                color: kind === "note" ? color.noteInk : color.surface,
-                fontSize: size,
-                lineHeight: leading.paper - 4,
-              }}
-            >
-              {text}
-            </Text>
-          </View>
-        ) : (
-          <Text
-            key={`${kind}-${String(index)}`}
-            variant={kind === "off" ? "lesson" : "lessonRoom"}
-            allowFontScaling={false}
-            numberOfLines={1}
-            style={{
-              color: kind === "off" ? color.danger : ink,
-              fontSize: size,
-              lineHeight: leading.line,
-            }}
-          >
-            {text}
-          </Text>
-        ),
-      )}
+      <Badges
+        pencil={pencil}
+        book={book}
+        size={sticker === 40 ? CellWords.badge.usual : CellWords.badge.low}
+      />
+    </>
+  );
+}
+
+function Everything({ words, width, ...looks }: Words<CellWords.Grown>) {
+  const { cell, ink } = looks;
+  const { sticker, name, rows, leading, badge } = words;
+
+  const said = rows.flat().some(({ kind }) => kind === "exam");
+
+  return (
+    <>
+      <View style={[styles.wide, { width }]}>
+        <Art {...looks} size={sticker} />
+        <View style={styles.words}>
+          <Name off={cell.off !== undefined} ink={ink} name={name} height={leading.name} />
+          {rows.map((row) => (
+            <View key={row.map(({ kind, text }) => kind + text).join()} style={styles.row}>
+              {row.map((line, place) => (
+                <CellLine
+                  key={`${line.kind}-${String(place)}`}
+                  line={line}
+                  height={CellWords.isPaper(line) ? leading.paper : leading.line}
+                  ink={ink}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      </View>
+      <Badges
+        pencil={cell.exam !== undefined && !said}
+        book={cell.homework === true}
+        size={badge}
+      />
+    </>
+  );
+}
+
+/** A lesson's name, struck through when it is off. */
+function Name({
+  off,
+  ink,
+  name: { text, size },
+  height,
+}: {
+  readonly off: boolean;
+  readonly ink: string;
+  readonly name: { readonly text: string; readonly size: number };
+  readonly height: number;
+}) {
+  return (
+    <View style={styles.name}>
+      <Text
+        variant="lesson"
+        allowFontScaling={false}
+        numberOfLines={1}
+        style={{ color: ink, fontSize: size, lineHeight: height }}
+      >
+        {text}
+      </Text>
+      {off ? <View style={[styles.strike, { backgroundColor: ink }]} /> : null}
+    </View>
+  );
+}
+
+/** The subject's sticker, or its letters where it has none. */
+function Art({ cell: { mark, off, phase }, letters, size }: Looks & { readonly size: number }) {
+  const { color } = Theme.useTheme();
+
+  // Letters are quiet by their colour alone: paler still, nobody could read them.
+  if (mark.art === undefined) {
+    return (
+      <SubjectBlob
+        drawing={undefined}
+        label={mark.letters}
+        tint={color.surface}
+        ink={letters}
+        seed={mark.seed}
+        size={size}
+      />
+    );
+  }
+
+  return (
+    <View style={off === undefined ? (phase === "past" ? styles.pastArt : null) : styles.offArt}>
+      <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
+    </View>
+  );
+}
+
+/** What waits for the student in a lesson, at its corners: an exam's pencil, and open homework. */
+function Badges({
+  pencil,
+  book,
+  size,
+}: {
+  readonly pencil: boolean;
+  readonly book: boolean;
+  readonly size: number;
+}) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <>
       {pencil ? (
         <Badge
           icon="edit"
           fill={color.warning}
           glyph={color.surface}
-          size={badge}
+          size={size}
           style={styles.left}
         />
       ) : null}
-      {cell.homework === true ? (
+      {book ? (
         <Badge
           icon="book"
           fill={color.homework}
           glyph={color.onHomework}
-          size={badge}
+          size={size}
           style={styles.right}
         />
       ) : null}
     </>
   );
-
-  return onOpen === undefined ? (
-    <View accessible accessibilityLabel={label} style={place}>
-      {content}
-    </View>
-  ) : (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(cell.id)}
-      style={({ pressed }) => [place, styles.pressable, pressed ? styles.pressed : null]}
-    >
-      {content}
-    </Pressable>
-  );
 }
 
-/** What waits for the student in a lesson, at a corner: open homework, or an exam. */
 function Badge({
   icon,
   fill,
@@ -207,9 +295,9 @@ function Badge({
 const edgeOfNow = 2;
 
 const styles = StyleSheet.create({
-  cell: { alignItems: "center", justifyContent: "center" },
+  // As wide as its column, also while that grows.
+  cell: { width: "100%", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   pressable: { cursor: "pointer", borderRadius: Tokens.radius.lesson },
-  pressed: { transform: [{ scale: 0.94 }] },
   fill: {
     position: "absolute",
     top: 0,
@@ -220,8 +308,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   off: { borderWidth: CellWords.outline, borderStyle: "dashed" },
-  // The lesson running now is darker up to now, with a white line at this minute.
-  gone: {
+  // The lesson running now is darker up to now, with a white line at this minute, or as a whole.
+  shade: {
     position: "absolute",
     top: 0,
     left: 0,
@@ -231,36 +319,28 @@ const styles = StyleSheet.create({
   now: { borderBottomWidth: edgeOfNow, borderBottomColor: "#FFFFFF" },
   offArt: { opacity: 0.55 },
   pastArt: { opacity: 0.6 },
+  name: { alignSelf: "flex-start" },
   // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
   // cell's size, lost in bold text; iOS and browsers draw about 1 pt. Once Android draws that too,
   // textDecorationLine can return. 56% is the middle of Nunito's x-height.
   strike: { position: "absolute", left: 0, right: 0, top: "56%", height: 2, marginTop: -1 },
-  note: {
-    paddingHorizontal: CellWords.padding.paper,
-    paddingBottom: 1,
-    marginTop: 1,
-    borderTopLeftRadius: 2,
-    borderTopRightRadius: 2,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 7,
-    transform: [{ rotate: "-3deg" }],
-    boxShadow: "0 2px 3px rgba(32, 55, 85, 0.18)",
+  usual: { alignItems: "center" },
+  wide: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: CellWords.inset.edge,
+    paddingHorizontal: CellWords.inset.edge,
   },
-  // Straight and round, so it never reads as the note of a change.
-  exam: {
-    marginTop: 1,
-    paddingHorizontal: CellWords.padding.paper,
-    borderRadius: Tokens.radius.pill,
-    borderWidth: CellWords.pillEdge,
-  },
+  words: { alignItems: "flex-start" },
+  row: { flexDirection: "row", alignItems: "center", gap: CellWords.inset.gap },
   badge: {
     position: "absolute",
-    top: 3,
+    top: CellWords.badgeEdge,
     borderWidth: 2,
     borderColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },
-  left: { left: 3 },
-  right: { right: 3 },
+  left: { left: CellWords.badgeEdge },
+  right: { right: CellWords.badgeEdge },
 });

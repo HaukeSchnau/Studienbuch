@@ -98,8 +98,8 @@ export function HeroScreen({
   // A banner above the tabs makes the screen lower than the window.
   const frame = useLayout();
   // On a phone the dates stand close under the status bar, so the week gets the room.
-  const close = dates && window.width < Tokens.layout.wideBreakpoint;
-  const top = heroTop(insets.top, close ? Tokens.space.sm : Tokens.space.lg);
+  const wide = window.width >= Tokens.layout.wideBreakpoint;
+  const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
 
@@ -174,7 +174,9 @@ export function HeroScreen({
           <PageHeader
             title={title}
             dates={
-              dates ? { room: datesRoom(window.width), fontScale: window.fontScale } : undefined
+              dates
+                ? { room: datesRoom(window.width), fontScale: window.fontScale, wide }
+                : undefined
             }
             fill={fill}
             subtitle={subtitle}

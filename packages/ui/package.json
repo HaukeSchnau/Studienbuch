@@ -48,6 +48,10 @@
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",
+    "./Stretch": {
+      "react-native": "./src/Stretch.tsx",
+      "default": "./src/Stretch.web.tsx"
+    },
     "./SubjectBlob": "./src/SubjectBlob.tsx",
     "./SuccessTick": "./src/SuccessTick.tsx",
     "./Text": "./src/Text.tsx",
@@ -85,6 +89,7 @@
       "default": "./src/useRefocus.web.ts"
     },
     "./useSpring": "./src/useSpring.ts",
+    "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
     "./memo-by-value": "./src/memo-by-value.ts",
     "./Vector": {

@@ -54,27 +54,42 @@ export const circle = (x: number, y: number, r: number) =>
 // navy shadow sits 0.9 units lower. Each is one group, so overlapping pieces don't darken it.
 const edge = 2.8;
 
-// Each piece's path is written once and drawn four times with `<use>`: the landing page inlines
-// every sticker in its HTML, and four copies of each path tripled the page.
-// In a layer, `widen` is set and the layer's group gives the paint. On top, a piece has its own.
-const use = (piece: Piece, index: number, widen?: number) => {
-  const ref = `<use href='#p${String(index)}'`;
+/** The outline of all pieces that a layer draws with one width: the filled ones, or strokes. */
+interface Outline {
+  readonly d: string;
+  readonly filled: boolean;
+  /** The strokes' own width, 0 for the filled pieces. */
+  readonly width: number;
+}
 
-  if ("fill" in piece) {
-    return widen === undefined
-      ? `${ref} fill='${piece.fill}'/>`
-      : `${ref} stroke-width='${n(widen)}'/>`;
+// A layer has one paint, so it draws its pieces joined. The phones make a view of every element, and
+// a week shows about seventy stickers: with an element per piece and layer, a sticker had 39 of them.
+const outlines = (pieces: ReadonlyArray<Piece>): ReadonlyArray<Outline> => {
+  const joined = new Map<number, string>();
+
+  for (const piece of pieces) {
+    const width = "fill" in piece ? 0 : piece.width;
+
+    joined.set(width, `${joined.get(width) ?? ""}${piece.d}`);
   }
 
-  return widen === undefined
-    ? `${ref} fill='none' stroke='${piece.stroke}' stroke-width='${n(piece.width)}'/>`
-    : `${ref} fill='none' stroke-width='${n(piece.width + widen)}'/>`;
+  return Array.from(joined, ([width, d]) => ({ d, filled: width === 0, width }));
 };
 
-const layer = (pieces: ReadonlyArray<Piece>, paint: string, widen: number, attributes = "") =>
+const layer = (all: ReadonlyArray<Outline>, paint: string, widen: number, attributes = "") =>
   `<g fill='${paint}' stroke='${paint}'${attributes}>` +
-  pieces.map((piece, index) => use(piece, index, widen)).join("") +
+  all
+    .map(
+      ({ filled, width }, index) =>
+        `<use href='#o${String(index)}'${filled ? "" : " fill='none'"} stroke-width='${n(width + widen)}'/>`,
+    )
+    .join("") +
   `</g>`;
+
+const drawn = (piece: Piece) =>
+  "fill" in piece
+    ? `<path d='${piece.d}' fill='${piece.fill}'/>`
+    : `<path d='${piece.d}' fill='none' stroke='${piece.stroke}' stroke-width='${n(piece.width)}'/>`;
 
 /** A sticker's document without its colours, for a lesson that is cancelled. */
 export const grey = (document: string) =>
@@ -89,11 +104,16 @@ export const grey = (document: string) =>
   });
 
 /** The sticker as a whole SVG document, its 24-unit grid inset by the edge's 1.5 units. */
-export const svg = (pieces: ReadonlyArray<Piece>) =>
-  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 -1.5 27 27' stroke-linecap='round' stroke-linejoin='round'>` +
-  `<defs>${pieces.map((piece, index) => `<path id='p${String(index)}' d='${piece.d}'/>`).join("")}</defs>` +
-  layer(pieces, color.navy, edge + 1.2, ` opacity='.1'`) +
-  layer(pieces, color.navy, edge, ` opacity='.18' transform='translate(0 .9)'`) +
-  layer(pieces, color.white, edge) +
-  pieces.map((piece, index) => use(piece, index)).join("") +
-  `</svg>`;
+export const svg = (pieces: ReadonlyArray<Piece>) => {
+  const all = outlines(pieces);
+
+  return (
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 -1.5 27 27' stroke-linecap='round' stroke-linejoin='round'>` +
+    `<defs>${all.map(({ d }, index) => `<path id='o${String(index)}' d='${d}'/>`).join("")}</defs>` +
+    layer(all, color.navy, edge + 1.2, ` opacity='.1'`) +
+    layer(all, color.navy, edge, ` opacity='.18' transform='translate(0 .9)'`) +
+    layer(all, color.white, edge) +
+    pieces.map(drawn).join("") +
+    `</svg>`
+  );
+};
