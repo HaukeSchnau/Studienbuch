@@ -14,6 +14,7 @@ import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import { Kept } from "../device-status/Kept.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
@@ -126,9 +127,8 @@ function Notice({
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
-  // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));
-  const privateWindow = !publicComputer && Option.contains(storage, "memory only");
+  const kept = Kept.place(publicComputer, storage);
 
   if (notHere) return <OwnDeviceScreen />;
 
@@ -154,7 +154,7 @@ function Notice({
         }
       : access === "ended"
         ? {
-            text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
+            text: Kept.signedOut(kept),
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : opensLater !== undefined && !cardStep
@@ -183,12 +183,12 @@ function Notice({
                   }
                 : stands === "mismatch" || held === "old-epoch"
                   ? {
-                      text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
+                      text: Kept.notTheAccounts(kept),
                       action: <Link label="Hilfe holen" {...Links.press(support)} />,
                     }
                   : held === "keys-behind"
                     ? {
-                        text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
+                        text: Kept.keyBehind(kept),
                         action: (
                           <Link
                             label="Entsperren"
@@ -232,7 +232,7 @@ function Notice({
                                   />
                                 ),
                               }
-                            : privateWindow
+                            : kept === "private window"
                               ? {
                                   text: NotebookKeys.privateWindow,
                                 }

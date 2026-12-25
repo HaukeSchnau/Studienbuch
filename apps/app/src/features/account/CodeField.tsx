@@ -173,9 +173,7 @@ export function ResendCode({ result, send, onSent, hidden = false }: ResendCodeP
   const sent = AsyncResult.isSuccess(result);
   const told = useRef<ComponentRef<typeof View>>(null);
 
-  const status = sent
-    ? "Wir haben dir einen neuen Code geschickt. Der vorige gilt nicht mehr."
-    : "";
+  const status = sent ? "Es gilt immer der Code aus der neuesten Mail." : "";
 
   useAnnounceStatus(sent ? status : undefined);
 

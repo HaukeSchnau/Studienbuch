@@ -14,16 +14,16 @@ needs a connection once, the code stays in the field, and "Weiter" tries again.
 
 Given "Willkommen!" with a whole code and no network
 When the student presses "Weiter"
-Then "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet." shows
+Then "Studienbuch erreicht den Server gerade nicht." shows
 And the code stays in the field with "Weiter" enabled
 
 ## Evidence contract
 
-| Outcome                     | Executable evidence                                                             |
-| --------------------------- | ------------------------------------------------------------------------------- |
-| The failure is explained    | "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet." |
-| The sign-up doesn't move on | "Willkommen!" stays, and "Konto anlegen" doesn't show                           |
-| A retry needs no retyping   | The field labelled "Zugangscode" keeps the code, and "Weiter" is enabled again  |
+| Outcome                     | Executable evidence                                                            |
+| --------------------------- | ------------------------------------------------------------------------------ |
+| The failure is explained    | "Studienbuch erreicht den Server gerade nicht."                                |
+| The sign-up doesn't move on | "Willkommen!" stays, and "Konto anlegen" doesn't show                          |
+| A retry needs no retyping   | The field labelled "Zugangscode" keeps the code, and "Weiter" is enabled again |
 
 ## State
 

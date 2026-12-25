@@ -8,7 +8,7 @@ import { SignOutButton } from "../account/SignOutButton.tsx";
 
 /** Where a notebook that can't start here starts (`NotebookKeys.Status.NotHere`). */
 export const ownDevice =
-  "Dein Notizbuch richtest du auf deinem eigenen Handy oder Computer ein. Melde dich dort mit deiner E-Mail-Adresse und deinem Passwort an. Danach öffnest du es auch hier, mit Passkey oder Notfallkarte.";
+  "Dein Notizbuch richtest du auf deinem eigenen Handy oder Computer ein. Melde dich dort genauso an wie hier. Danach öffnest du es auch hier, mit Passkey oder Notfallkarte.";
 
 /**
  * In place of the tabs where the notebook can't start: an account without a key or card here, as

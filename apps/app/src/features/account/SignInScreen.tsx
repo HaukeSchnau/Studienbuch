@@ -10,6 +10,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { Form, Or, OtherWay, ProblemText, reasonOf, useCredentials } from "./AccountForm.tsx";
+import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 import { PersonaShortcuts } from "./PersonaShortcuts.tsx";
 import { Steps } from "./Steps.ts";
@@ -113,7 +114,7 @@ export function SignInScreen() {
         onNone: () => null,
         onSome: (reason) => (
           <View style={styles.passkeyProblem}>
-            <ProblemText reason={Option.some(reason)} />
+            <ProblemText reason={Option.some(Account.withoutPasskey("sign-in")(reason))} />
           </View>
         ),
       })}

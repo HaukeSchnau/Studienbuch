@@ -251,6 +251,13 @@ describe("Account", () => {
 
         assert.strictEqual(refused.reason, "other-account");
         assert.deepStrictEqual(yield* Ref.get(revoked), ["token-tom"]);
+
+        // Confirming Lena's own account with Tom's password must not tell her to sign hers out.
+        const confirming = yield* Effect.flip(
+          Account.attemptHere(Account.signIn("tom@example.org", "geheim-genug", false)),
+        );
+
+        assert.strictEqual(confirming.reason, "not-this-account");
         assert.deepStrictEqual(
           Option.map(yield* sessions.current, (signed) => signed.accountId),
           Option.some("lena"),

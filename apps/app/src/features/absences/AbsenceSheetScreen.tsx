@@ -93,7 +93,7 @@ function AccountSheet({ accountId }: { readonly accountId: string }) {
     return wayOut(
       <Notice
         title="Noch keine Kurse"
-        text="Sobald du deine Kurse gewählt hast, kannst du hier Fehlzeiten eintragen."
+        text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Fehlzeiten ein."
       />,
     );
   }

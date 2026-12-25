@@ -115,6 +115,12 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - Text scales with the system font size. A dense layout switches at large sizes instead of shrinking or clipping, as the week grid does.
 - A visible change shows light and dark mode (D51), links its preview, and has before and after screenshots.
 
+## Sentences
+
+- List every sentence the PR adds, and every one whose condition it changes. For each, name each case that shows it and each screen it shows on. A case it is false in is a finding, and so is a screen it doesn't fit, such as advice to use a button that isn't there.
+- One text for several causes names all of them or none. A fallback names no cause.
+- What the device can't know, the sentence doesn't claim.
+
 ## Tests
 
 - Ask for a missing test only when it would catch a real regression in what AGENTS.md's "Verifying" lists: the sync engine, encryption formats and key handling, migrations, import parsing and projection, school rules, auth and membership guards, and the logic a bug fix changed.

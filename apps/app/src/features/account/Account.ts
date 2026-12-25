@@ -45,14 +45,18 @@ export const Reason = Schema.Literals([
   "offline",
   "server-error",
   "other-account",
+  "not-this-account",
   "passkey-unknown",
   "passkey-unsupported",
   "passkey-registered",
   "passkey-none",
+  "no-passkey-to-sign-in",
+  "no-passkey-to-unlock",
   "passkey-no-biometrics",
   "passkey-failed",
   "not-fresh",
   "unknown-card",
+  "not-this-accounts-card",
   "account-locked",
   "card-not-kept",
   "busy",
@@ -76,13 +80,14 @@ export class Problem extends Schema.TaggedError<Problem, { readonly brand: uniqu
 ) {}
 
 export const sentence: Record<Reason, string> = {
-  "wrong-password": "E-Mail-Adresse oder Passwort stimmt nicht.",
+  "wrong-password":
+    "E-Mail-Adresse oder Passwort stimmt nicht, oder du hast deine Adresse noch nicht bestätigt.",
   "invalid-email":
     "Diese E-Mail-Adresse sieht nicht richtig aus. Sie braucht ein @ und eine Domain wie schule.de.",
   "weak-password": `Dein Passwort braucht mindestens ${Accounts.minPasswordLength} Zeichen.`,
   "sign-up-closed": "Neue Konten gibt es bald mit dem Zugangscode deiner Schule.",
   "reservation-refused":
-    "Dieser Zugangscode lässt sich nicht mehr verwenden. Gib ihn noch einmal ein, oder frag deine Schule nach einem neuen.",
+    "Das hat zu lange gedauert, du hast es zu oft versucht, oder der Zugangscode gilt nicht mehr. Warte kurz und gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
   // The server answers a wrong, spent and expired code alike, so an address without an account
   // can't be told apart. The sentence covers all three.
   "wrong-code": `Der Code stimmt nicht oder gilt nicht mehr. Nach fünf falschen Versuchen und nach ${Accounts.codeMinutes} Minuten brauchst du einen neuen.`,
@@ -90,25 +95,34 @@ export const sentence: Record<Reason, string> = {
     "Gib zum Bestätigen das Passwort ein, das du beim Konto erstellen gewählt hast.",
   "password-mismatch":
     "Das ist nicht das Passwort, das du beim Konto erstellen gewählt hast. Der Code gilt weiter.",
-  "too-many-attempts": "Zu viele Versuche. Warte kurz und versuch es dann noch einmal.",
+  "too-many-attempts": "Zu viele Versuche. Versuch es in einer Viertelstunde noch einmal.",
   offline: "Keine Verbindung zum Server. Zum Anmelden brauchst du einmal Internet.",
   "server-error": "Beim Server ist gerade etwas schiefgelaufen. Versuch es gleich noch einmal.",
   "other-account":
-    "Auf diesem Gerät ist noch ein anderes Konto angemeldet. Melde es zuerst ab, damit seine Daten nicht verloren gehen.",
+    "Auf diesem Gerät ist noch ein anderes Konto. Meldest du es ab, werden seine Einträge hier gelöscht, und was noch nicht übertragen ist, geht verloren. Melde dich deshalb zuerst mit diesem Konto an und warte, bis alles übertragen ist. Gehört es jemand anderem? Dann frag diese Person, bevor du es abmeldest.",
+  "not-this-account":
+    "Das gehört zu einem anderen Konto. Hier geht es nur mit dem Konto, mit dem du angemeldet bist.",
   "passkey-unknown":
     "Diesen Passkey kennt Studienbuch nicht mehr. Wenn du ihn entfernt hast, lösch ihn auch in deinem Passwort-Manager.",
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
   "passkey-registered": "Dieser Passkey gehört schon zu deinem Konto.",
-  "passkey-none":
-    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Melde dich mit deinem Passwort an.",
+  "passkey-none": "Auf diesem Gerät gibt es keinen Passkey für Studienbuch.",
+  "no-passkey-to-sign-in":
+    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte. Hast du ein Konto mit E-Mail-Adresse, melde dich zuerst damit an.",
+  "no-passkey-to-unlock":
+    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte, oder erstell eine auf einem Gerät, das dein Notizbuch noch öffnet.",
   "passkey-no-biometrics":
     "Für einen Passkey braucht dein Gerät Face ID oder Touch ID. Richte es in den Einstellungen ein.",
   "passkey-failed": "Mit dem Passkey hat es nicht geklappt. Versuch es noch einmal.",
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
+  // The server knows no login of an email account's card, which opens the notebook only (ADR 0030),
+  // and answers it like a replaced one. The sentence covers both, so nobody throws a good card away.
   "unknown-card":
-    "Diese Notfallkarte gehört zu keinem Konto. Vielleicht hast du sie durch eine neue ersetzt.",
+    "Mit dieser Karte kannst du dich nicht anmelden. Hast du ein Konto mit E-Mail-Adresse? Dann melde dich zuerst damit an und öffne dein Notizbuch danach mit der Karte. Vielleicht hast du sie auch durch eine neue ersetzt. Wirf sie erst weg, wenn dein Notizbuch wieder offen ist.",
+  "not-this-accounts-card":
+    "Diese Karte gehört nicht zu diesem Konto, oder du hast sie durch eine neue ersetzt.",
   "account-locked":
-    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich wieder anmeldest.",
+    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf den Geräten, auf denen du angemeldet warst, auf einem öffentlichen Computer und in einem privaten Fenster aber nur, solange das Fenster offen ist und du es nicht neu lädst. Lösch dort nichts. Sie gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich dort wieder anmeldest.",
   "card-not-kept":
     "Dieses Gerät konnte deine Notfallkarte gerade nicht speichern. Ohne sie geht es nicht weiter. Versuch es noch einmal.",
   busy: "Auf diesem Gerät läuft schon eine Anmeldung. Warte, bis sie fertig ist.",
@@ -123,7 +137,7 @@ export const sentence: Record<Reason, string> = {
   "not-confirmed":
     "Deine E-Mail-Adresse ist noch nicht bestätigt. Gib den Code aus der Mail noch einmal ein.",
   "reset-unanswered":
-    "Vom Server kam keine Antwort. Vielleicht ist dein neues Passwort schon gespeichert. Dann meldest du dich damit an.",
+    "Dein neues Passwort ist vielleicht schon gespeichert. Versuch, dich damit anzumelden.",
   "not-reset":
     "Dein neues Passwort ist noch nicht gespeichert. Gib den Code aus der Mail noch einmal ein.",
   failed: "Das hat nicht geklappt. Versuch es noch einmal.",
@@ -497,6 +511,35 @@ export const attempt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       }),
     ),
   );
+
+/**
+ * `attempt` on a device that holds its account already, as "Kurz bestätigen" and "Notizbuch
+ * entsperren" sign in again. What refuses "Anmelden" has another cause here, so it gets a reason, and
+ * with it a sentence, of its own.
+ */
+export const attemptHere = <A, E, R>(effect: Effect.Effect<A, E | Problem, R>) => {
+  const here = new Map<Reason, Reason>([
+    ["other-account", "not-this-account"],
+    ["unknown-card", "not-this-accounts-card"],
+  ]);
+
+  return attempt(effect).pipe(
+    Effect.mapError((error) =>
+      isProblem(error) ? Problem.make({ reason: here.get(error.reason) ?? error.reason }) : error,
+    ),
+  );
+};
+
+/**
+ * The way left on a device without a passkey, for the two screens that have one: elsewhere
+ * "passkey-none" says only that there is none.
+ */
+export const withoutPasskey =
+  (step: "sign-in" | "unlock") =>
+  (reason: Reason): Reason =>
+    reason === "passkey-none" ? `no-passkey-to-${step}` : reason;
+
+const isProblem = Schema.is(Problem);
 
 /**
  * Runs a sign-out as the device's attempt in place of one under way, which may wait on a server

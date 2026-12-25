@@ -63,7 +63,7 @@ it("the notices about what opens the notebook wait for the end of the first star
   assert.deepStrictEqual(
     {
       loading: notice(AsyncResult.initial(true)),
-      firstStart: notice(AsyncResult.success(Onboarding.Reading.Waiting())),
+      firstStart: notice(AsyncResult.success(Onboarding.Reading.Waiting({ school: true }))),
       after: notice(AsyncResult.success(Onboarding.Reading.NoSchool())),
       // As `OnboardingGate`, which then shows the tabs.
       unreadable: notice(AsyncResult.failure(Cause.die("unreadable"))),

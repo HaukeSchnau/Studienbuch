@@ -47,14 +47,12 @@ function Edit({ accountId }: { readonly accountId: string }) {
   const cancel = () => save(OnboardingState.emptyDraft);
   const now = AsyncResult.value(reading);
 
-  if (
-    !AsyncResult.isSuccess(draft) ||
-    AsyncResult.isInitial(reading) ||
-    Option.exists(now, (each) => each._tag === "Waiting")
-  ) {
+  const waiting = Option.filter(now, (each) => each._tag === "Waiting");
+
+  if (!AsyncResult.isSuccess(draft) || AsyncResult.isInitial(reading) || Option.isSome(waiting)) {
     return (
       <Shell cancel={cancel}>
-        <Waiting />
+        <Waiting school={Option.exists(waiting, (each) => each.school)} />
       </Shell>
     );
   }

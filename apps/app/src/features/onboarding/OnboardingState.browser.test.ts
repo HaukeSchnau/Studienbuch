@@ -149,7 +149,12 @@ it.effect("waits until the device can tell whether the student has a school and 
     const { onEngine } = yield* engine;
 
     // A new atom each time, as the registry keeps an atom's first result.
-    const held = () => onEngine(Effect.map(OnboardingState.query.run(), (now) => now._tag));
+    const held = () =>
+      onEngine(
+        Effect.map(OnboardingState.query.run(), (now) =>
+          now._tag === "Waiting" ? { waitsForSchool: now.school } : now._tag,
+        ),
+      );
 
     const sql = <A>(statement: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError.SqlError>) =>
       onEngine(Effect.flatMap(SqlClient.SqlClient, statement));
@@ -184,11 +189,11 @@ it.effect("waits until the device can tell whether the student has a school and 
     assert.deepStrictEqual(
       { beforePull, noSpaces, listed, pulled, sealed },
       {
-        beforePull: "Waiting",
+        beforePull: { waitsForSchool: true },
         noSpaces: "NoSchool",
-        listed: "Waiting",
+        listed: { waitsForSchool: true },
         pulled: "Ready",
-        sealed: "Waiting",
+        sealed: { waitsForSchool: false },
       },
     );
   }).pipe(Effect.scoped),

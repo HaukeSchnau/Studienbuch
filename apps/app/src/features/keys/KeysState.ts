@@ -481,7 +481,7 @@ export const withPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
         );
 
@@ -511,7 +511,7 @@ export const confirmWithPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
         );
 
@@ -527,7 +527,7 @@ export const withPassword = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly email: string; readonly password: string }>()(
     ({ email, password }) =>
       Effect.flatMap(Device.PublicComputer, (publicComputer) =>
-        Account.attempt(Account.signIn(email, password, publicComputer)),
+        Account.attemptHere(Account.signIn(email, password, publicComputer)),
       ),
     oneAttempt,
   ),
@@ -722,7 +722,7 @@ export const saveCard = Atom.family((accountId: string) =>
         const again =
           Option.contains(settled.card, "not-fresh") && Option.isSome(cardOnly)
             ? yield* Effect.andThen(
-                Account.attempt(
+                Account.attemptHere(
                   Account.signInWithCard(
                     Redacted.value(cardOnly.value.text),
                     yield* Device.PublicComputer,
@@ -766,7 +766,9 @@ export const withCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
     (typed, get) =>
       Effect.gen(function* () {
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        yield* Account.attemptHere(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        );
         const settled = yield* NotebookKeys.settle;
 
         if (Option.isSome(settled.card)) {
@@ -793,7 +795,7 @@ export const readBack = Atom.family((accountId: string) =>
         }
 
         // The device compared the code itself, so without a connection the student goes on.
-        yield* Account.attempt(
+        yield* Account.attemptHere(
           Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
         ).pipe(
           Effect.catchTags({

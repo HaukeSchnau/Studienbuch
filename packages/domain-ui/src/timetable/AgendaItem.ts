@@ -289,9 +289,12 @@ const onDay = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return word === "heute" || word === "morgen" ? word : `am ${word}`;
 };
 
-/** "Für Montag ist noch nichts veröffentlicht." */
+/**
+ * "Für Montag steht hier noch nichts." The import reads four weeks ahead, so a later day says nothing
+ * about what the school has published.
+ */
 export const unpublished = (day: string): Notice => ({
-  lines: [`Für ${day} ist noch nichts veröffentlicht.`],
+  lines: [`Für ${day} steht hier noch nichts.`],
 });
 
 /** What the Übersicht shows of what `Timetable.shown` picked, at `now`, with `lesson`'s homework. */

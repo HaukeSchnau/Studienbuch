@@ -279,7 +279,7 @@ export const sentence: Record<Reason, string> = {
   "renewal-due":
     "Dein Notizbuch bekommt gerade einen neuen Schlüssel. Versuch es gleich noch einmal.",
   locked: "Entsperre zuerst dein Notizbuch.",
-  "signed-out": "Deine Anmeldung ist abgelaufen. Melde dich neu an.",
+  "signed-out": "Du bist auf diesem Gerät abgemeldet. Melde dich neu an.",
   "not-this-card":
     "Das ist nicht der Code von dieser Karte. Vergleich ihn noch einmal mit deiner Notfallkarte.",
   "not-stored":

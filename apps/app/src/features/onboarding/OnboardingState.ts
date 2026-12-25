@@ -84,7 +84,7 @@ const read = Effect.gen(function* () {
 
   // A profile still sealed, as when a sign-in pulled it before its key arrived, may hold a name.
   if (yield* SyncClient.parked(notebook.id, Sync.idIn(NotebookProfile.Row, notebook.id))) {
-    return waiting;
+    return sealed;
   }
 
   const inSchool = <A extends { readonly space: string }>(rows: ReadonlyArray<A>) =>
@@ -147,7 +147,9 @@ const read = Effect.gen(function* () {
   });
 });
 
-const waiting = Onboarding.Held.Waiting();
+const waiting = Onboarding.Held.Waiting({ school: true });
+
+const sealed = Onboarding.Held.Waiting({ school: false });
 
 const noSchool = Onboarding.Held.NoSchool();
 

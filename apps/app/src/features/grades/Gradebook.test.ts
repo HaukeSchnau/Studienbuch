@@ -354,6 +354,21 @@ describe("Gradebook.missing", () => {
     ).toEqual([]);
   });
 
+  it("says which of them take grades: Jahrgang 7 had Lernentwicklungsberichte", () => {
+    const graded = (gradeLevel: number) => {
+      const changed = {
+        ...thirteenth,
+        enrollments: [{ termId: winter.id, gradeLevel: gradeLevel + 1, courseIds: ["ma-1"] }],
+        offerings: [{ termId: q1.id, gradeLevels: [gradeLevel] }],
+      };
+
+      return Gradebook.missing(changed, Gradebook.terms(changed)).map((each) => each.graded);
+    };
+
+    expect(graded(7)).toEqual([false]);
+    expect(graded(8)).toEqual([true]);
+  });
+
   it("leaves out a recorded Halbjahr, and lists a removed one again", () => {
     expect(
       missing({

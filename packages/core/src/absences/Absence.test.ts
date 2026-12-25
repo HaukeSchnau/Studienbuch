@@ -561,6 +561,14 @@ describe("Absence.signers", () => {
       ofAge: [`${mathE} Signed`, `${german} Signed`],
     },
     {
+      // Nobody ever signed for the parents, so no sentence may say that their signature changed.
+      rule: "a teacher signed for a student of age, who then says they aren't",
+      row: { courses, teacherSignatures: { [mathE]: signature(2) } },
+      minor: ["parent Missing", `${mathE} Again`, `${german} Missing`],
+      due: ["parent"],
+      ofAge: [`${mathE} Signed`, `${german} Missing`],
+    },
+    {
       rule: "a teacher of a course it didn't miss has signed",
       row: { courses, parentSignature, teacherSignatures: { [Fixture.mathG]: signature(2, 1) } },
       minor: ["parent Signed", `${mathE} Missing`, `${german} Missing`],

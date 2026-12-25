@@ -614,7 +614,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             elsewhereConfirmed: "Deletion.NotAtSchool",
             deleted: [
               `Deleted the data of ben at am-berg (access, memberships, notebook) on the school's instruction ${instruction}, recorded with the school, the time and hauke.`,
-              'am-berg was its only school, so the account is gone too, as "Konto löschen" deletes it. Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices that a lock or `sessions end --account` signed out before do the same when the app next starts or comes back on screen online. Devices signed out otherwise, as by a new password or Notfallkarte, keep their copy.',
+              'am-berg was its only school, so the account is gone too, as "Konto löschen" deletes it. Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices that a lock or `sessions end --account` signed out in the 90 days before do the same when the app next starts or comes back on screen online. Devices signed out otherwise, as by a new password or Notfallkarte, keep their copy.',
               confirmation,
             ],
             again: "AccountLookup.UnknownAccount",
