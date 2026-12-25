@@ -39,6 +39,13 @@ const light = {
   note: "#FFE27A",
   noteInk: "#203755",
   noteFold: "#E9C649",
+  // A sheet of paper, such as an absence's slip: its lines, what is written on it, and the green of
+  // its stamp and button. It stays light in the dark scheme, as paper on a dark desk.
+  paper: "#FFFFFF",
+  paperRule: "#DCE6F4",
+  paperInk: "#203755",
+  paperSoft: "#56667C",
+  paperAccent: "#097D00",
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
@@ -109,6 +116,11 @@ const dark = {
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
+  paper: "#E3E9F0",
+  paperRule: "#C6D2E2",
+  paperInk: "#203755",
+  paperSoft: "#4F5E73",
+  paperAccent: "#076B00",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",

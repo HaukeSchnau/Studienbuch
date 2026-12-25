@@ -116,6 +116,7 @@ const source: Entries.Source = {
   ],
   absences: {
     notebook: Notebook.Id.make("nb-lena"),
+    looks: new Map(),
     refusals: [],
     terms: [earlier, winter],
     enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],

@@ -12,8 +12,9 @@ import {
   Studienbuch,
   Subject,
   Term,
-  type Timetable,
+  Timetable,
 } from "@stu/core";
+import type { MissedExam } from "@stu/domain-ui/absence/MissedExamSheet";
 import type { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
@@ -33,7 +34,7 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { TimetableState } from "../timetable/TimetableState.ts";
-import type { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
 
 // The notebook's absences as atoms for the Fehlzeiten screens and the Übersicht's card, on the
@@ -54,6 +55,7 @@ export interface Reading extends AbsenceBook.Source {
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
   /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
+  readonly looks: AbsenceBook.Desk["looks"];
 }
 
 const decode = {
@@ -143,6 +145,22 @@ const read = Effect.gen(function* () {
       ]),
     ),
     codes: new Map(courses.map((course) => [course.id, course.name])),
+    looks: new Map(
+      courses.map((course) => {
+        const subject = Option.fromNullishOr(subjects.get(course.subjectId ?? ""));
+
+        return [
+          course.id,
+          {
+            mark: SubjectMark.named(course.name, subject).mark,
+            brief: Option.match(subject, {
+              onNone: () => course.name,
+              onSome: SubjectMark.short,
+            }),
+          },
+        ];
+      }),
+    ),
   });
 });
 
@@ -174,7 +192,7 @@ export const reading = Atom.family((accountId: string) =>
 /** What every Fehlzeiten screen shows: the device's status, today and the notebook's absences. */
 export interface Screen extends DeviceStatus.Status {
   readonly today: CivilTime.PlainDate;
-  /** `None` until the device has read the notebook, or when the account has none. */
+  /** `None` when the account has no notebook. */
   readonly reading: Option.Option<Reading>;
 }
 
@@ -199,25 +217,66 @@ const shown = (
     : { ...held, absences: [], refusals: [] };
 
 /**
- * The device's status, today at the school and what the screens show of the notebook. Compared by
+ * The device's status, today at the school and what the screens show of the notebook. `None` until all
+ * of it is read, or a screen would say for a moment that nothing is open. Compared by
  * value, so the server confirming a save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
-    const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
+    const held = AsyncResult.value(get(reading(accountId)));
     const today = get(DeviceStatus.today(accountId));
 
-    if (Option.isNone(today)) return Option.none();
+    if (Option.isNone(today) || Option.isNone(held)) return Option.none();
 
     const device = get(DeviceStatus.status(accountId));
 
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );
+
+const teachersSince = (get: Atom.AtomContext, accountId: string, from: CivilTime.PlainDate) =>
+  AsyncResult.value(get(TimetableState.reading({ accountId, from: CivilTime.format(from) }))).pipe(
+    Option.flatten,
+    Option.match({
+      onNone: (): AbsenceBook.Desk["teachers"] => new Map(),
+      onSome: ({ plan, names }) =>
+        new Map(
+          [...Timetable.teachers(plan.lessons)].flatMap(([courseId, id]) => {
+            const name = names.teachers.get(id);
+
+            return name === undefined ? [] : [[courseId, name] as const];
+          }),
+        ),
+    }),
+  );
+
+/**
+ * Each course's teacher by name. This week's lessons, which the Übersicht reads anyway, name most. In
+ * the holidays and after a Halbjahr they don't, so the older ones the device holds do then.
+ */
+export const teachers = Atom.family((accountId: string) =>
+  Atom.make((get): AbsenceBook.Desk["teachers"] => {
+    const held = Option.flatten(AsyncResult.value(get(reading(accountId))));
+    const today = get(DeviceStatus.today(accountId));
+
+    if (Option.isNone(held) || Option.isNone(today)) return new Map();
+
+    const open = AbsenceBook.openCourses(held.value);
+    const monday = CivilTime.addDays(today.value, 1 - CivilTime.dayOfWeek(today.value));
+    const now = teachersSince(get, accountId, monday);
+
+    return [...open].every((courseId) => now.has(courseId))
+      ? now
+      : new Map([...teachersSince(get, accountId, Timetable.oldestKept(today.value)), ...now]);
+  }).pipe(Atom.withEquality(Equal.equals)),
+);
+
+/** How many stamps landed since the app started, on any screen (`useStamped`). */
+export const landed = Atom.make(0).pipe(Atom.keepAlive);
 
 /** "Nochmal versuchen": runs a refused change again from its stored arguments. */
 export const redo = Atom.family((accountId: string) =>
@@ -320,7 +379,7 @@ export const save = Atom.family((accountId: string) =>
       const sync = yield* SyncClient.Service;
 
       yield* sync
-        .mutate(Absence.record, { notebook, id: Absence.Id.make(id), ...valid })
+        .mutate(Absence.enter, { notebook, id: Absence.Id.make(id), ...valid })
         .pipe(Effect.mapError(unsaved));
 
       const now = AsyncResult.value(registry.get(draft({ accountId, termId: valid.termId })));
@@ -372,6 +431,25 @@ export const unsign = Atom.family((accountId: string) =>
         ? sync.mutate(Absence.classTeacherUnsign, args)
         : sync.mutate(Absence.unsign, { ...args, signer });
     }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
+);
+
+/** Marks a missed exam as sorted out, or as open again, on this device at once. */
+export const settleExam = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly exam: Pick<MissedExam, "absence" | "courseId" | "date">;
+    readonly settled: boolean;
+  }>()(({ notebook, exam: { absence, courseId, date }, settled }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutate(Absence.settleExam, {
+        notebook,
+        id: Absence.Id.make(absence),
+        courseId,
+        date,
+        settled,
+      }),
+    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
