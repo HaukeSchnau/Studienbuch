@@ -2,6 +2,7 @@ import { Press } from "@stu/ui/Press";
 import { CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
 import { StackingRow } from "@stu/ui/StackingRow";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -198,9 +199,9 @@ export function ExamList({ exams, today }: ExamListProps) {
 
   return (
     <View>
-      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+      <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
         Klausuren
-      </Text>
+      </Heading>
       {exams.map((exam, index) => {
         const when = DateText.medium(exam.date);
         const what = `${ExamLine.name(exam)} · ${DateText.range(exam.start, exam.end)}`;

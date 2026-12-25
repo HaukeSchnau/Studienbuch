@@ -6,6 +6,7 @@ import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useHeadingFit } from "@stu/ui/useHeadingFit";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import { StyleSheet, View } from "react-native";
@@ -47,6 +48,8 @@ export function LessonSheet({
   onClose,
 }: LessonSheetProps) {
   const { color } = Theme.useTheme();
+  const { size, line, weight } = Tokens.type.title2;
+  const subject = useHeadingFit(lesson.subject, { size, line, weight });
   const shown = useLingeringOrder(homework ?? [], (item) => item.id, HomeworkItem.linger);
 
   return (
@@ -64,16 +67,24 @@ export function LessonSheet({
           </Press>
         }
       >
-        <Text variant="title2" accessibilityRole="header">
+        <Text
+          variant="title2"
+          {...subject.props}
+          accessibilityRole="header"
+          accessibilityLabel={[lesson.subject, lesson.off ?? []].flat().join(", ")}
+          style={subject.style}
+        >
           <Text
             variant="title2"
-            style={
+            maxFontSizeMultiplier={subject.props.maxFontSizeMultiplier}
+            style={[
+              subject.style,
               lesson.off === undefined
-                ? undefined
-                : [styles.struck, { textDecorationColor: color.danger }]
-            }
+                ? null
+                : [styles.struck, { textDecorationColor: color.danger }],
+            ]}
           >
-            {lesson.subject}
+            {subject.text}
           </Text>
           {lesson.off === undefined ? null : (
             <Text variant="headline" weight="bold" style={{ color: color.danger }}>

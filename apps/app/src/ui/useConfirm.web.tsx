@@ -1,4 +1,5 @@
 import { Button } from "@stu/ui/Button";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -94,9 +95,14 @@ function Dialog({
           <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
             {/* The question takes the focus, so a screen reader reads it before the choices. */}
             <View ref={title} tabIndex={-1}>
-              <Text variant="title2" nativeID={titleId} accessibilityRole="header" aria-level={2}>
+              <Heading
+                variant="title2"
+                nativeID={titleId}
+                accessibilityRole="header"
+                aria-level={2}
+              >
                 {question.title}
-              </Text>
+              </Heading>
             </View>
             <View nativeID={textId} style={styles.text}>
               {question.paragraphs.map((paragraph) => (

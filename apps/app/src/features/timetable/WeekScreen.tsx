@@ -7,6 +7,7 @@ import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Pill } from "@stu/ui/Pill";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -192,9 +193,9 @@ function NoTimetable() {
       <MarkerBlob tint={subject.green.tint} seed={1} size={64}>
         <Icon name="calendar" color={subject.green.text} size={32} />
       </MarkerBlob>
-      <Text variant="title2" style={[styles.centred, { color: color.ink }]}>
+      <Heading variant="title2" style={[styles.centred, { color: color.ink }]}>
         Noch kein Stundenplan
-      </Text>
+      </Heading>
       <Text variant="callout" style={[styles.centred, { color: color.inkSoft }]}>
         Deine Schule stellt ihren Stundenplan noch nicht in Studienbuch bereit. Sobald sie das tut,
         stehen hier deine Stunden, mit Vertretungen und Ferien.
@@ -215,5 +216,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: Tokens.space.xl,
     paddingVertical: Tokens.space.xl,
   },
-  centred: { textAlign: "center", maxWidth: 320 },
+  centred: { textAlign: "center", width: "100%", maxWidth: 320 },
 });

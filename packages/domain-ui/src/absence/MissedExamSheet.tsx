@@ -1,6 +1,7 @@
 import type { CivilTime, Course } from "@stu/core";
 import { Paper } from "@stu/ui/Paper";
 import { Press } from "@stu/ui/Press";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -56,8 +57,8 @@ export function MissedExamSheet({ exam, onSettle, onStamp }: MissedExamSheetProp
         ) : (
           <SubjectSticker art={mark.art} size={56} />
         )}
-        <View style={large ? null : styles.words}>
-          <Text
+        <View style={large ? styles.wide : styles.words}>
+          <Heading
             variant="title3"
             weight="black"
             accessibilityRole="header"
@@ -65,7 +66,7 @@ export function MissedExamSheet({ exam, onSettle, onStamp }: MissedExamSheetProp
             style={{ color: color.paperInk }}
           >
             {AbsenceText.examMissed(exam.name)}
-          </Text>
+          </Heading>
           <Text variant="subhead" weight="bold" style={{ color: color.paperSoft }}>
             {`${exam.subject}, ${AbsenceText.date(exam.date)}`}
           </Text>
@@ -133,6 +134,7 @@ const styles = StyleSheet.create({
   // At large text the words need the whole width.
   stacked: { flexDirection: "column", alignItems: "flex-start" },
   words: { flex: 1 },
+  wide: { alignSelf: "stretch" },
   next: { marginTop: Tokens.space.md },
   foot: {
     flexDirection: "row",

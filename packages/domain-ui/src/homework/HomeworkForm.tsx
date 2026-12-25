@@ -1,4 +1,5 @@
 import { Homework, type CivilTime } from "@stu/core";
+import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Shake } from "@stu/ui/Shake";
@@ -223,9 +224,9 @@ export function NoCourses() {
 
   return (
     <View style={styles.none}>
-      <Text variant="dates" accessibilityRole="header">
+      <Heading variant="dates" accessibilityRole="header">
         Hausaufgabe
-      </Text>
+      </Heading>
       <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
         Du hast in diesem Halbjahr noch keine Kurse gewählt.
       </Text>

@@ -41,6 +41,7 @@
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
     },
+    "./Heading": "./src/Heading.tsx",
     "./HeadingPress": {
       "react-native": "./src/HeadingPress.tsx",
       "default": "./src/HeadingPress.web.tsx"
@@ -123,6 +124,7 @@
       "react-native": "./src/useFocusWhenLost.ts",
       "default": "./src/useFocusWhenLost.web.ts"
     },
+    "./useHeadingFit": "./src/useHeadingFit.ts",
     "./useKeptFocus": {
       "react-native": "./src/useKeptFocus.ts",
       "default": "./src/useKeptFocus.web.ts"

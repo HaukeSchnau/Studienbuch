@@ -7,6 +7,7 @@ import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { Button } from "@stu/ui/Button";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -176,9 +177,14 @@ function AccountCourse({
             onSome: ({ notebook, subjectId, current }) => (
               <View style={styles.examSubject}>
                 {ExamSubjectChoice === PillChoice ? null : (
-                  <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+                  <Heading
+                    variant="title3"
+                    weight="black"
+                    accessibilityRole="header"
+                    aria-level={2}
+                  >
                     Prüfungsfach
-                  </Text>
+                  </Heading>
                 )}
                 <ExamSubjectChoice
                   label="Prüfungsfach"

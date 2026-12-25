@@ -62,7 +62,7 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
-  const width = ScreenWidth.useScreenWidth() ?? 0;
+  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 

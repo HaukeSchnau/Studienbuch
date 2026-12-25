@@ -4,6 +4,7 @@ import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -392,9 +393,9 @@ function Step({
       })}
       {step.marked.length === 0 ? null : (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
-          <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
+          <Heading variant="title2" style={{ color: color.warning }} accessibilityRole="header">
             {`${capitalized(WaysIn.onDevice(lost.title))} verbunden`}
-          </Text>
+          </Heading>
           <Text variant="subhead" style={{ color: color.warning }}>
             {devicesOnly
               ? "Entsperr dein Notizbuch hier, um diese Wege in dein Notizbuch zu prüfen."
@@ -443,9 +444,9 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
           <View style={styles.status}>
             <StatusSticker status="confirmed" size={32} />
             <View style={styles.grow}>
-              <Text variant="title2" style={{ color: color.accent }}>
+              <Heading variant="title2" style={{ color: color.accent }}>
                 Neuer Schlüssel
-              </Text>
+              </Heading>
               <Text variant="subhead" style={{ color: color.inkSoft }}>
                 {done.renewed
                   ? "Dein Notizbuch hat einen neuen Schlüssel. Ihn bekommt nur noch:"
@@ -470,9 +471,9 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
       />
       {done.cardRemoved ? (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
-          <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
+          <Heading variant="title2" style={{ color: color.warning }} accessibilityRole="header">
             Keine Notfallkarte mehr
-          </Text>
+          </Heading>
           <Text variant="subhead" style={{ color: color.warning }}>
             Du hast sie entfernt. Erstell eine neue, damit du auch ohne dieses Gerät an dein
             Notizbuch kommst.

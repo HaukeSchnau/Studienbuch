@@ -1,5 +1,6 @@
 import { useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -49,9 +50,9 @@ export function LockScreen() {
       }
     >
       <View style={styles.card}>
-        <Text variant="title2" weight="bold" accessibilityRole="header" aria-level={1}>
+        <Heading variant="title2" weight="bold" accessibilityRole="header" aria-level={1}>
           Studienbuch ist gesperrt
-        </Text>
+        </Heading>
         <Text variant="body" style={{ color: color.inkSoft }}>
           Entsperre es, um deinen Plan und dein Notizbuch zu sehen.
         </Text>
