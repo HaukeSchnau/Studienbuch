@@ -3,7 +3,7 @@ import { expect, it, vi } from "@effect/vitest";
 import { Button } from "@stu/ui/Button";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { fakeTimers } from "../infra/testing/fake-timers.ts";
 import { render } from "../infra/testing/render.tsx";
@@ -86,6 +86,32 @@ it("takes the destructive answer only once nobody pressed for half a second", as
 
   await proceed.click();
   await expect.poll(() => answers).toEqual(["proceed"]);
+});
+
+it("takes no answer from the Enter key that opened it, and leaves the focus on the question", async () => {
+  const answers: Array<Answer> = [];
+  await using view = await render(<Delete answers={answers} />);
+  const ask = view.getByRole("button", { name: "Hausaufgabe löschen" });
+
+  await expect.element(ask).toBeVisible();
+
+  using _ = fakeTimers();
+  ask.element().focus();
+  await userEvent.keyboard("{Enter>}");
+  const proceed = page.getByRole("button", { name: "Löschen", exact: true });
+  await expect.element(proceed, { interval: 0 }).toBeDisabled();
+  const focused = document.activeElement;
+
+  expect(focused?.textContent).toBe("Hausaufgabe löschen?");
+
+  // The key repeats while it is held, also once the answer counts.
+  await userEvent.keyboard("{Enter>}{Enter>}");
+  await vi.advanceTimersByTimeAsync(600);
+  await expect.element(proceed, { interval: 0 }).toBeEnabled();
+  await userEvent.keyboard("{Enter>}{Enter>}{/Enter}");
+
+  expect(document.activeElement).toBe(focused);
+  expect(answers).toEqual([]);
 });
 
 it("lets a harmless question go on at once", async () => {

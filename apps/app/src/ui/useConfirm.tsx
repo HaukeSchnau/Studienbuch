@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Alert, type AlertButton, Platform } from "react-native";
 
-import { breath } from "./breath.ts";
-
 /** A question before a step that matters. "Abbrechen" comes with every one. */
 export interface Question {
   readonly title: string;
   readonly paragraphs: ReadonlyArray<string>;
-  /**
-   * The step it guards, drawn as destructive, such as "Trotzdem abmelden". It takes no press for the
-   * first `breath`.
-   */
+  /** The step it guards, drawn as destructive, such as "Trotzdem abmelden". */
   readonly proceed: string;
   /** `proceed` destroys nothing yet, such as "Weiter" to a first step, so it is a plain button. */
   readonly harmless?: boolean;
@@ -48,45 +43,36 @@ export function useConfirm(askable = true) {
 
         const resolve = (answer: Answer) => settle(shown.current ? answer : "cancel");
 
-        const show = () => {
-          const since = performance.now();
-          const destroys = question.harmless !== true;
-
-          const cancel: AlertButton = {
-            text: "Abbrechen",
-            style: "cancel",
-            onPress: () => resolve("cancel"),
-          };
-
-          const proceed: AlertButton = {
-            text: question.proceed,
-            style: destroys ? "destructive" : "default",
-            // The system closed the alert with a press that came too soon, so it asks again.
-            onPress: () =>
-              destroys && performance.now() - since < breath ? show() : resolve("proceed"),
-          };
-
-          const instead: ReadonlyArray<AlertButton> =
-            question.instead === undefined
-              ? []
-              : [{ text: question.instead, onPress: () => resolve("instead") }];
-
-          // Android shows the last button as positive, the one before as negative and a third one
-          // apart on the left. iOS puts Abbrechen last on its own.
-          const buttons =
-            Platform.OS === "android"
-              ? instead.length === 0
-                ? [cancel, proceed]
-                : [proceed, cancel, ...instead]
-              : [...instead, proceed, cancel];
-
-          Alert.alert(question.title, question.paragraphs.join("\n\n"), buttons, {
-            cancelable: true,
-            onDismiss: () => resolve("cancel"),
-          });
+        const cancel: AlertButton = {
+          text: "Abbrechen",
+          style: "cancel",
+          onPress: () => resolve("cancel"),
         };
 
-        show();
+        const proceed: AlertButton = {
+          text: question.proceed,
+          style: question.harmless === true ? "default" : "destructive",
+          onPress: () => resolve("proceed"),
+        };
+
+        const instead: ReadonlyArray<AlertButton> =
+          question.instead === undefined
+            ? []
+            : [{ text: question.instead, onPress: () => resolve("instead") }];
+
+        // Android shows the last button as positive, the one before as negative and a third one
+        // apart on the left. iOS puts Abbrechen last on its own.
+        const buttons =
+          Platform.OS === "android"
+            ? instead.length === 0
+              ? [cancel, proceed]
+              : [proceed, cancel, ...instead]
+            : [...instead, proceed, cancel];
+
+        Alert.alert(question.title, question.paragraphs.join("\n\n"), buttons, {
+          cancelable: true,
+          onDismiss: () => resolve("cancel"),
+        });
       }),
     [askable],
   );
