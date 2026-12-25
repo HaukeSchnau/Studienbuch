@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { DatabaseTesting } from "../database/DatabaseTesting.ts";
 import { Jobs } from "./Jobs.ts";
+import { JobsTesting } from "./JobsTesting.ts";
 
 const enabled = (env: Record<string, string>) =>
   Jobs.enabled.pipe(
@@ -82,10 +83,8 @@ describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
           ),
         );
 
-        // A second at a time, once the database has answered, so only a stall makes a query overdue.
-        const second = Effect.andThen(TestClock.adjust("1 second"), DatabaseTesting.idle);
-
-        yield* Effect.repeat(second, { until: () => Deferred.isDone(running) });
+        yield* JobsTesting.start("1 minute");
+        yield* Deferred.await(running);
 
         const { release } = yield* DatabaseTesting.holding(sql`
           do $$ declare name text; begin
@@ -102,9 +101,8 @@ describe.skipIf(Postgres18.socket === null)("Jobs.layer", () => {
 
         yield* release;
         yield* Deferred.succeed(finish, undefined);
-        yield* Effect.repeat(second, {
-          until: () => Effect.sync(() => starts.includes("1970-01-01T00:03:00.000Z")),
-        });
+        yield* JobsTesting.run("2 minutes", "3 minutes");
+        yield* JobsTesting.run("3 minutes", "4 minutes");
 
         assert.deepStrictEqual(starts, [
           "1970-01-01T00:01:00.000Z",
