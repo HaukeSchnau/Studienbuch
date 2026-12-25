@@ -2,6 +2,7 @@ import { assert, it, vi } from "@effect/vitest";
 import { CivilTime, Course, Homework, Notebook } from "@stu/core";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -588,5 +589,39 @@ it.effect("text typed while a save drops its draft stays", () =>
     );
 
     assert.include(stored, later.title);
+  }),
+);
+
+// A long pull holds the database. The write waits for it, and so does the read of a sheet opened
+// again meanwhile, behind the write.
+it.effect("a sheet opened again while the database is busy has what was typed", () =>
+  Effect.gen(function* () {
+    const accountId = "typed-while-busy";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const engine = Atom.runtime(AccountEngine.app(accountId));
+    const draft = HomeworkState.draft({ accountId, key: homeworkA });
+    const holding = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+
+    const pull = engine.atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(
+          Effect.andThen(Deferred.succeed(holding, undefined), Deferred.await(release)),
+        ),
+      ),
+    );
+
+    const close = registry.mount(draft);
+    yield* result(draft);
+    registry.mount(pull);
+    yield* Deferred.await(holding);
+
+    registry.set(draft, { title: "Aufsatz" });
+    close();
+    yield* Effect.promise(() => vi.waitFor(() => assert.isFalse(registry.getNodes().has(draft))));
+    registry.mount(draft);
+    yield* Deferred.succeed(release, undefined);
+
+    assert.deepStrictEqual(yield* result(draft), { title: "Aufsatz" });
   }),
 );

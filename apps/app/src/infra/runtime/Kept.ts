@@ -35,7 +35,12 @@ export const atom = <A, I, E>(options: {
   );
 
   const stored = runtime
-    .atom(Effect.flatMap(store, (each) => each.get(key)))
+    .atom(
+      Effect.flatMap(store, (each) => each.get(key)).pipe(
+        // Kept by a build with another form of the value, which the form can't show.
+        Effect.catchTags({ SchemaError: () => Effect.succeedNone }),
+      ),
+    )
     .pipe(Atom.setIdleTTL(0));
 
   // A database busy with a pull may take the write only once the form has gone.
@@ -47,15 +52,17 @@ export const atom = <A, I, E>(options: {
     ),
   );
 
-  const read = <F>(result: AsyncResult.AsyncResult<Option.Option<A>, F>) =>
-    AsyncResult.map(result, (found) => Option.getOrElse(found, () => empty));
-
   return Atom.writable(
     (get) => {
       get.mount(write);
-      get.subscribe(stored, (result) => get.setSelf(read(result)));
 
-      return read(get.once(stored));
+      const found = AsyncResult.map(get(stored), (kept) => Option.getOrElse(kept, () => empty));
+
+      // What the form wrote counts, however late the store answers.
+      return Option.getOrElse(
+        Option.filter(get.self<typeof found>(), AsyncResult.isSuccess),
+        () => found,
+      );
     },
     (context, value: A) => {
       context.set(write, value);

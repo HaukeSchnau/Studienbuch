@@ -137,3 +137,90 @@ it.effect("says when the device can't keep what was typed, until it can again", 
     yield* reasons(Option.none());
   }).pipe(Effect.scoped),
 );
+
+const typedIn = { title: "Aufsatz" };
+
+// Letting the atom go and letting its read go are two steps. A sheet opened between them reads anew.
+it.effect("a form opened while its last read is on its way out has what was typed", () =>
+  Effect.gen(function* () {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setImmediate", "Date"] });
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+
+    const registry = AtomRegistry.make({ defaultIdleTTL: 400 });
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const runtime = KeyValueStore.layerMemory.pipe(Layer.merge(engine), Atom.runtime);
+    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+    const settle = Effect.promise(() => vi.advanceTimersByTimeAsync(20));
+
+    registry.mount(runtime);
+    const close = registry.mount(draft);
+    yield* settle;
+    registry.set(draft, typedIn);
+    yield* settle;
+    close();
+
+    while (registry.getNodes().has(draft)) vi.advanceTimersToNextTimer();
+
+    registry.mount(draft);
+    yield* settle;
+
+    assert.deepStrictEqual(AsyncResult.getOrThrow(registry.get(draft)), typedIn);
+  }).pipe(Effect.scoped),
+);
+
+/** A memory store that holds `text` and answers no read before `open` completes. */
+const holding = (text: string, open: Deferred.Deferred<void>) =>
+  Layer.effect(
+    KeyValueStore.KeyValueStore,
+    Effect.gen(function* () {
+      const store = yield* KeyValueStore.KeyValueStore;
+      yield* store.set("draft", text);
+
+      return KeyValueStore.make({
+        ...store,
+        get: (key) => Deferred.await(open).pipe(Effect.andThen(store.get(key))),
+      });
+    }),
+  ).pipe(Layer.provide(KeyValueStore.layerMemory));
+
+it.effect("a read that comes late doesn't bring back a draft dropped meanwhile", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const open = yield* Deferred.make<void>();
+    const runtime = holding('{"title":"Alt"}', open).pipe(Layer.merge(engine), Atom.runtime);
+    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+    const seen: Array<unknown> = [];
+
+    registry.mount(draft);
+    registry.subscribe(draft, (now) => seen.push(AsyncResult.getOrElse(now, () => "reading")));
+    registry.set(draft, {});
+    yield* Deferred.succeed(open, undefined);
+    yield* Effect.promise(() => vi.waitFor(() => assert.isAbove(seen.length, 0)));
+    // A second draft on the same store is read only after the first.
+    const second = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+    yield* AtomRegistry.getResult(registry, second);
+
+    assert.deepStrictEqual(seen, [{}]);
+  }).pipe(Effect.scoped),
+);
+
+// A build with another form of the draft kept it. The sheet would offer nothing but "Schließen".
+it.effect("a draft this build can't read counts as none", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const open = yield* Deferred.make<void>();
+    yield* Deferred.succeed(open, undefined);
+
+    const runtime = holding('{"title":7}', open).pipe(Layer.merge(engine), Atom.runtime);
+    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+
+    registry.mount(draft);
+
+    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, draft), {});
+  }).pipe(Effect.scoped),
+);
