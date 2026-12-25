@@ -20,16 +20,16 @@ once: after a restart, a new term's choice or an edit the tabs open directly.
 Given a new account on the demo school's course step, with a name, Biologie and Kunst chosen
 When the student presses "Fertig" and "Studienbuch öffnen", and starts the app again
 Then the Übersicht greets the student by that name
-And Noten lists Mathematik and Geschichte, which need no choice, with Biologie and Kunst
+And Noten lists Deutsch and Geschichte, which need no choice, with Biologie and Kunst
 
 ## Evidence contract
 
-| Outcome                     | Executable evidence                                                                  |
-| --------------------------- | ------------------------------------------------------------------------------------ |
-| The first start ends        | "Studienbuch öffnen" leads to the tabs, not to "Wie soll die App dich nennen?"       |
-| The name survives a restart | After a restart, the Übersicht's heading reads "Moin, <name>!"                       |
-| Required courses survive    | Noten's "Kurse" lists Mathematik and Geschichte, which the course step never offered |
-| The chosen courses survive  | Noten's "Kurse" lists Biologie and Kunst, not Chemie                                 |
+| Outcome                     | Executable evidence                                                               |
+| --------------------------- | --------------------------------------------------------------------------------- |
+| The first start ends        | "Studienbuch öffnen" leads to the tabs, not to "Wie soll die App dich nennen?"    |
+| The name survives a restart | After a restart, the Übersicht's heading reads "Moin, <name>!"                    |
+| Required courses survive    | Noten's "Kurse" lists Deutsch and Geschichte, which the course step never offered |
+| The chosen courses survive  | Noten's "Kurse" lists Biologie and Kunst, not Chemie                              |
 
 ## State
 

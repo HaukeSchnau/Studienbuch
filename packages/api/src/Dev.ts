@@ -109,8 +109,7 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * "Der Demo-Schule beitreten": admits the caller to the demo school as `Dev.admit` does, with a
-   * notebook of its own and the demo courses, one of Kunst and Musik. `UnknownSchool` until the
-   * demo school is seeded.
+   * notebook of its own and Lena's courses. `UnknownSchool` until the demo school is seeded.
    */
   Rpc.make("Dev.admitToDemoSchool", {
     success: Admission,

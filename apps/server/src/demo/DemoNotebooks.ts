@@ -564,7 +564,7 @@ const rows = Effect.fn("DemoNotebooks.rows")(function* (
           kind: mark.kind,
           value: mark.value,
           date: yield* encodeDate(CivilTime.order(date, start) < 0 ? start : date),
-          // The personas are in the Oberstufe this term (`DemoSchool.gradeLevel`).
+          // The personas are in the Oberstufe this term (`DemoSchool.personas`).
           scale: "Points",
         };
 

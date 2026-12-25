@@ -504,10 +504,10 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
         const thursday = yield* lessons;
         yield* TestClock.adjust("2 days");
 
-        // 24 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
+        // 32 lessons a week, and on a weekend up to the next week, which Meine Woche shows then.
         expect({ thursday, saturday: yield* lessons }).toEqual({
-          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 106 },
-          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 120 },
+          thursday: { days: 22, from: "1969-12-04", to: "1970-01-02", all: 141 },
+          saturday: { days: 25, from: "1969-12-08", to: "1970-01-09", all: 160 },
         });
       }),
     );
@@ -890,6 +890,43 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
       expect(seeded.terms).toEqual(["1971-2", "1971-2"]);
       expect(seeded.mia).toEqual(seeded.seed);
     }),
+  );
+
+  it.effect(
+    "a student's one course of Mathematik, without Englisch, stays that way into the next school year",
+    () =>
+      Effect.gen(function* () {
+        yield* seedWith({});
+        yield* SchoolTesting.account("student");
+
+        const { notebook } = yield* Access.admit(
+          "student",
+          DemoSchool.id,
+          Option.some({
+            termId: Term.Id.make("1969-1"),
+            gradeLevel: 11,
+            courseIds: [Course.Id.make("ma-3")],
+          }),
+        );
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const chosen = Effect.map(
+          sql<{ readonly courses: ReadonlyArray<string> }>`
+          select data->'courseIds' as courses from sync_row
+          where space_id = ${notebook} and tbl = 'Enrollment'
+        `,
+          (rows) => rows.map(({ courses }) => courses),
+        );
+
+        const before = yield* chosen;
+        // September 1970, when last school year's offerings are published anew.
+        yield* TestClock.adjust("250 days");
+        yield* seedWith({});
+
+        const courses = ["de-1", "ge-1", "ma-3", "ph-1", "pw-1", "sf-1", "sp-1", "wn-1"];
+        expect({ before, after: yield* chosen }).toEqual({ before: [courses], after: [courses] });
+      }).pipe(Effect.provide(following)),
   );
 
   it.effect("never writes a notebook that isn't a persona's, at the demo school either", () =>
