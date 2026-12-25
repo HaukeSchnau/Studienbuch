@@ -254,6 +254,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           yield* lena.add(phone, yield* passkey("lena-prf-thief", "cred-thief", 13, lena.keys));
           yield* lena.add(phone, yield* cardFrom("lena-card", 14, lena.keys));
           const notebook = yield* sealedNotebook("lena", lena.keys, lena.record);
+          // The card she had before this one opened the notebook, which says nothing about this one.
+          yield* sql`
+            insert into recovery_event (account_id, kind, method, at)
+            values ('lena', 'sealsFetched', 'code', now() - interval '2 days')
+          `;
+          const unused = yield* WaysIn.list("lena", Option.some(lena.browser));
           // A new device opened the notebook with her own passkey and with the card once.
           yield* KeyStore.fetchSeals("lena", Keys.Passkey.make({ credentialId: "cred-own" }));
           yield* KeyStore.fetchSeals("lena", Keys.RecoveryCode.make({}));
@@ -284,6 +290,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           `;
 
           expect({
+            unused: unused.card?.lastUsed,
             listed: {
               devices: listed.devices.map((each) => [each.id, each.current]),
               passkeys: listed.passkeys.map((each) => ({
@@ -309,6 +316,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             keyEpoch: yield* keyEpoch(notebook.space),
             own: yield* opens("lena", "cred-own", 11, renewed.record),
           }).toEqual({
+            unused: null,
             listed: {
               devices: [
                 [phone, false],

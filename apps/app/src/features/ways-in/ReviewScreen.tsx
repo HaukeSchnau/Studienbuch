@@ -271,10 +271,10 @@ function Step({
     >
       <Card padded>
         <WayRow row={lost} struck />
-        <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles von deinem Konto. Bis dahin schützt es seine Displaysperre.`}
-        </Text>
         {/* Words approved by the legal thread on 25.12.2026. */}
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es die Kopie deiner Einträge darauf. Bis dahin kommt jeder an deine Einträge darauf, der es entsperren kann.`}
+        </Text>
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           {`Was ${WaysIn.theDevice(lost.title)} noch nicht übertragen hat, geht dabei verloren.`}
         </Text>

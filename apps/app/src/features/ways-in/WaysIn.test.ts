@@ -55,7 +55,7 @@ const passkey = (id: string, credentialId: string, provider: string | null) =>
     backedUp: true,
     transports: ["internal"],
     createdAt: at("2026-10-03T08:00:00Z"),
-    lastUsed: null,
+    lastUsed: provider === null ? at("2026-12-05T08:00:00Z") : null,
   });
 
 // Lena's iPad holds the key. Her iPhone is lost; whoever has it added a 1Password passkey and
@@ -132,14 +132,14 @@ describe("WaysIn", () => {
       here: "Dieses Gerät · öffnet dein Notizbuch",
       // In Germany's zone: 08:00 UTC is 10:00 in summer time.
       others: [
-        "Angemeldet am 14.08.2026 um 10:00, zuletzt aktiv am 06.12.2026 · öffnet dein Notizbuch",
-        "Angemeldet am 14.08.2026 um 10:00, zuletzt aktiv am 06.12.2026 · öffnet dein Notizbuch",
+        "Angemeldet am 14.08.2026 um 10:00, mindestens bis zum 06.12.2026 aktiv · öffnet dein Notizbuch",
+        "Angemeldet am 14.08.2026 um 10:00, mindestens bis zum 06.12.2026 aktiv · öffnet dein Notizbuch",
       ],
       passkeys: [
         ["Passkey", ["own-ipad", "own-iphone", "own-replaced", "planted"]],
         ["Passkey · 1Password", ["thief"]],
       ],
-      own: "Hinzugefügt am 03.10.2026 auf iPad · synchronisiert · öffnet dein Notizbuch",
+      own: "Hinzugefügt am 03.10.2026 auf iPad · öffnete dein Notizbuch zuletzt am 05.12.2026 · synchronisiert · öffnet dein Notizbuch",
       card: Option.some(["card"]),
       unknown: [["Unbekannter Zugang", ["gone"]]],
     });
@@ -244,7 +244,7 @@ describe("WaysIn", () => {
   });
 
   it("says heute and gestern by Germany's calendar day, across the clock changes", () => {
-    const lastUse = (renewed: string, now: string) =>
+    const lastActive = (renewed: string, now: string) =>
       WaysIn.rows(
         Api.List.make({
           devices: [
@@ -271,27 +271,36 @@ describe("WaysIn", () => {
         }),
         names,
         at(now),
-      ).devices[0]?.detail.replace(/^.*zuletzt aktiv /u, "");
+      ).devices[0]?.detail.replace(/^[^,]*, /u, "");
 
     assert.deepStrictEqual(
       [
         // 00:30 on the Monday after the spring switch (29.03.), used on Sunday at 12:00.
-        lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z"),
+        lastActive("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z"),
         // Midnight exactly, starting that Monday.
-        lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:00:00Z"),
+        lastActive("2026-03-29T10:00:00Z", "2026-03-29T22:00:00Z"),
         // 00:30 on the Monday after the autumn switch (25.10.), used on Sunday at 12:00. Minus 24
         // hours also lands on Sunday; the next row is the one the long Sunday breaks.
-        lastUse("2026-10-25T11:00:00Z", "2026-10-25T23:30:00Z"),
+        lastActive("2026-10-25T11:00:00Z", "2026-10-25T23:30:00Z"),
         // 23:30 on that 25-hour Sunday, used on Saturday at 12:00.
-        lastUse("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z"),
+        lastActive("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z"),
         // A normal day: today, yesterday, two days ago.
-        lastUse("2026-12-11T07:00:00Z", "2026-12-11T12:00:00Z"),
-        lastUse("2026-12-10T22:59:00Z", "2026-12-11T12:00:00Z"),
-        lastUse("2026-12-09T22:59:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-11T07:00:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-10T22:59:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-09T22:59:00Z", "2026-12-11T12:00:00Z"),
         // Across the year.
-        lastUse("2026-12-31T12:00:00Z", "2027-01-01T08:00:00Z"),
+        lastActive("2026-12-31T12:00:00Z", "2027-01-01T08:00:00Z"),
       ],
-      ["gestern", "gestern", "gestern", "gestern", "heute", "gestern", "am 09.12.2026", "gestern"],
+      [
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "zuletzt aktiv heute",
+        "mindestens bis gestern aktiv",
+        "mindestens bis zum 09.12.2026 aktiv",
+        "mindestens bis gestern aktiv",
+      ],
     );
   });
 

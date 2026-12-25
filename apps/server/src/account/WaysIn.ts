@@ -100,7 +100,10 @@ const passkeys = Effect.fn("WaysIn.passkeys")(function* (account: string) {
   );
 });
 
-/** The account's Notfallkarte, or none while it has neither a card login nor a card wrapper. */
+/**
+ * The account's Notfallkarte, or none while it has neither a card login nor a card wrapper. An
+ * opening doesn't say which card it used, so only one after the card was made counts as this one's.
+ */
 const cardOf = Effect.fn("WaysIn.cardOf")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -119,7 +122,11 @@ const cardOf = Effect.fn("WaysIn.cardOf")(function* (account: string) {
         where account_id = ${account} and kind = ${Wrapper.kindByte.code}
       ) as wrapped,
       (select max(at) from recovery_event
-        where account_id = ${account} and method = 'code') as "lastUsed"
+        where account_id = ${account} and method = 'code' and at > (
+          select min(created_at) from key_wrapper
+          where account_id = ${account} and kind = ${Wrapper.kindByte.code}
+            and unconfirmed_login is null
+        )) as "lastUsed"
   `;
 
   if (row === undefined || (!row.signsIn && !row.wrapped)) return null;

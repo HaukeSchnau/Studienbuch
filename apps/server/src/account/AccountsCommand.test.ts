@@ -164,6 +164,10 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           yield* sql`
+            update key_wrapper set created_at = '2026-11-01T09:00:00Z' where id = 'lena-card'
+          `;
+
+          yield* sql`
             insert into recovery_event (account_id, kind, method, credential_id, at) values
               ('lena', 'sealsFetched', 'prf', 'cred-own', '2026-12-01T18:00:00Z'),
               ('lena', 'sealsFetched', 'code', null, '2026-11-20T17:30:00Z')

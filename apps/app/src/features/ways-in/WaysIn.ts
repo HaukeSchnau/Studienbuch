@@ -70,11 +70,16 @@ export interface Rows {
   readonly unknown: ReadonlyArray<Unknown>;
 }
 
-/** "heute", "gestern" or the date, by calendar day in Germany's zone as `Dates` reads it. */
-const lastUse = (at: DateTime.Utc, now: DateTime.Utc) => {
+/**
+ * When a device was last there, by calendar day in Germany's zone as `Dates` reads it. The server
+ * notes it once in 24 hours, so the device may have been there after any day but today.
+ */
+const lastActive = (at: DateTime.Utc, now: DateTime.Utc) => {
   const ago = CivilTime.daysUntil(Dates.date(at), Dates.date(now));
 
-  return ago === 0 ? "heute" : ago === 1 ? "gestern" : `am ${Dates.day(at)}`;
+  return ago === 0
+    ? "zuletzt aktiv heute"
+    : `mindestens bis ${ago === 1 ? "gestern" : `zum ${Dates.day(at)}`} aktiv`;
 };
 
 const joined = (separator: string, ...all: ReadonlyArray<string | undefined>) =>
@@ -137,10 +142,7 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
         title: device.current ? names.here : Option.getOrElse(nameOf(device.id), () => unnamed),
         detail: device.current
           ? parts("Dieses Gerät", opens)
-          : parts(
-              `Angemeldet am ${signedIn}, zuletzt aktiv ${lastUse(device.renewedAt, now)}`,
-              opens,
-            ),
+          : parts(`Angemeldet am ${signedIn}, ${lastActive(device.renewedAt, now)}`, opens),
         wrappers,
       };
     });
@@ -156,7 +158,9 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       passkey.createdAt === null
         ? undefined
         : joined(" ", `Hinzugefügt am ${Dates.day(passkey.createdAt)}`, on(wrappers)),
-      passkey.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(passkey.lastUsed)}`,
+      passkey.lastUsed === null
+        ? undefined
+        : `öffnete dein Notizbuch zuletzt am ${Dates.day(passkey.lastUsed)}`,
       passkey.backedUp ? "synchronisiert" : undefined,
     );
 
