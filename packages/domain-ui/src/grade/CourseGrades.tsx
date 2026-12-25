@@ -81,6 +81,8 @@ export interface GradeLine {
   readonly waiting: boolean;
   /** The grade's scale when the term's is another: it shows on its own and doesn't count. */
   readonly otherScale: GradeRules.Graded | undefined;
+  /** The one that counts of several Mitarbeit grades or Gesamtnoten in the course. */
+  readonly counts: boolean;
 }
 
 export interface GradeListProps {
@@ -127,12 +129,13 @@ function GradeRow({
 
   const value = GradeText.value(grade.value);
 
-  const lines = [
-    [DateText.short(grade.date, today), ...(grade.waiting ? ["wartet auf Verbindung"] : [])].join(
-      " · ",
-    ),
-    ...(grade.otherScale === undefined ? [] : [GradeText.apart(grade.otherScale)]),
+  const details = [
+    DateText.short(grade.date, today),
+    ...(grade.counts ? ["zählt"] : []),
+    ...(grade.waiting ? ["wartet auf Verbindung"] : []),
   ];
+
+  const apart = grade.otherScale === undefined ? [] : [GradeText.apart(grade.otherScale)];
 
   const content = (
     <StackingRow
@@ -153,7 +156,7 @@ function GradeRow({
       <Text variant="headline" weight="heavy">
         {title}
       </Text>
-      {lines.map((line) => (
+      {[details.join(" · "), ...apart].map((line) => (
         <Text
           key={line}
           variant="subhead"
@@ -173,7 +176,7 @@ function GradeRow({
   ) : (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={[`${title}: ${value}`, ...lines].join(", ")}
+      accessibilityLabel={[`${title}: ${value}`, ...details, ...apart].join(", ")}
       onPress={() => onOpen(grade.id)}
       style={({ pressed }) => [...rowStyle, styles.pressable, pressed ? styles.pressed : null]}
     >

@@ -147,6 +147,42 @@ describe("Gradebook.terms", () => {
     );
   });
 
+  it("marks the one that counts among several Mitarbeit grades or Gesamtnoten", () => {
+    const marked = (
+      grades: ReadonlyArray<Gradebook.Stored>,
+      settings: GradeRules.Settings = source.settings,
+    ) =>
+      Gradebook.terms({ ...source, settings, grades }).flatMap((book) =>
+        book.courses.flatMap((each) =>
+          each.entries.filter(({ counts }) => counts).map(({ id }) => id),
+        ),
+      );
+
+    const older = grade("older", "ma-1", "Oral", 9, "2026-10-21");
+    const latest = grade("latest", "ma-1", "Oral", 12, "2026-11-20");
+    const interim = grade("interim", "ma-1", "Overall", 10, "2027-01-22");
+    const report = { ...grade("a-report", "ma-1", "Overall", 11, "2027-01-22"), endOfTerm: true };
+
+    expect(marked([latest])).toEqual([]);
+    expect(marked([older, latest])).toEqual(["latest"]);
+    expect(marked([older, latest, interim])).toEqual(["latest"]);
+    expect(marked([interim, report])).toEqual(["a-report"]);
+
+    // Every Klausur counts, and one of another course or on another scale is no rival.
+    expect(
+      marked([
+        grade("a", "ma-1", "Written", 9, "2026-10-21"),
+        grade("b", "ma-1", "Written", 12, "2026-11-20"),
+        grade("c", "de-1", "Oral", 12, "2026-11-20"),
+        latest,
+        { ...older, scale: "Marks" },
+      ]),
+    ).toEqual([]);
+
+    // Without the state's rules no Stand shows that a grade could count in.
+    expect(marked([older, latest], { state: "DE-BY" })).toEqual([]);
+  });
+
   it("gives each chosen course its exams in the term, in order of time", () => {
     const [book] = Gradebook.terms(source);
 
