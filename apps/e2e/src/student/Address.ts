@@ -72,6 +72,8 @@ export const resetPassword = async (page: Page, email: string, password: string)
   await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
   await page.getByRole("button", { name: "Code schicken" }).click();
   await expect(page.getByText(/^Falls ein Konto zu /)).toBeVisible();
+  // The server answers before it mails, so the newest mail may still hold an earlier code.
+  await expect.poll(() => Mailbox.lastSubject(email)).toMatch(/Code für ein neues Passwort$/);
   await page
     .getByRole("textbox", { name: "Code aus der E-Mail" })
     .fill(await Mailbox.codeFor(email));

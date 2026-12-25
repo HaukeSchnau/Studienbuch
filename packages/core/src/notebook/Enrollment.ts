@@ -358,6 +358,48 @@ export const set = Sync.mutator("enrollment.set", {
 });
 
 /**
+ * The terms without a course choice that follow one in their school year, each with the last choice
+ * made before it. A new school year follows none: old choices end with the year they were made for,
+ * and the student may have left.
+ */
+export const following = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+): ReadonlyArray<{ readonly term: Tx.Entry<Term.Row>; readonly last: Row }> => {
+  const choiceIn = (term: Tx.Entry<Term.Row>) =>
+    Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
+
+  const chosen = terms.filter((term) => Option.isSome(choiceIn(term)));
+
+  return terms.flatMap((term) =>
+    Option.isSome(choiceIn(term))
+      ? []
+      : Term.previous(chosen, term).pipe(
+          Option.flatMap(choiceIn),
+          Option.map((last) => ({ term, last })),
+          Option.toArray,
+        ),
+  );
+};
+
+/**
+ * The rows to read {@link following} terms with beside the chosen ones, so a new Halbjahr shows its
+ * plan before the student has answered: the last choice as the term's `offerings` make it. Nothing
+ * writes them (ADR 0061). A term gets none when it offers none of the last courses, or while the
+ * device doesn't hold its offerings.
+ */
+export const carried = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+  offerings: ReadonlyArray<CourseOffering.Row>,
+): ReadonlyArray<Row> =>
+  following(enrollments, terms).flatMap(({ term, last }) => {
+    const row = asOffered({ ...last, termId: Term.Id.make(term.id) }, offerings);
+
+    return row.courseIds.some((id) => last.courseIds.includes(id)) ? [row] : [];
+  });
+
+/**
  * The courses a student takes on a date: those chosen for the term it falls in, or none while that
  * term has no course choice yet. Outside every term, as before the school's terms arrived, every
  * chosen course.

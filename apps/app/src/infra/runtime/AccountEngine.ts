@@ -43,7 +43,7 @@ export const layer = (
     Layer.Services<typeof WebSocketTransport.layer>
   > = WebSocketTransport.layer,
 ) =>
-  engine.pipe(
+  engine(publicComputer).pipe(
     Layer.provideMerge(transport),
     Layer.provideMerge(SessionStore.session(accountId)),
     Layer.provideMerge(Layers.account(accountId, publicComputer)),
@@ -51,15 +51,24 @@ export const layer = (
 
 /**
  * The engine, which asks for the device's own seal (`Keys.ownSeal`) when the account renewed its
- * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round.
+ * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round. A
+ * public computer keeps files in memory, so it fetches only those a screen opens.
  */
-const engine = Layer.unwrap(
-  Effect.map(KeptRenewals.ownSeal, (ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
-).pipe(
-  Layer.provide(
-    Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),
-  ),
-);
+const engine = (publicComputer: boolean) =>
+  Layer.unwrap(
+    Effect.map(KeptRenewals.ownSeal, (ownSeal) =>
+      SyncClient.layer(Studienbuch.schema, {
+        ownSeal,
+        downloads: publicComputer ? "opened" : "all",
+      }),
+    ),
+  ).pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token)),
+      ),
+    ),
+  );
 
 const forApp = (accountId: string, publicComputer: boolean) =>
   layer(accountId, publicComputer).pipe(
@@ -278,7 +287,7 @@ export const engines = Layer.effect(Engines)(
                 SyncClient.Service,
                 SyncClient.Service.of({
                   ...sync,
-                  mutate: (mutator, args) => gated(sync.mutate(mutator, args)),
+                  mutate: (mutator, args, options) => gated(sync.mutate(mutator, args, options)),
                   mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
                   unlock: (keys, records) => gated(sync.unlock(keys, records)),

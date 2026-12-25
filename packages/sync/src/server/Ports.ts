@@ -8,6 +8,7 @@ import type * as DateTime from "effect/DateTime";
 import type * as Effect from "effect/Effect";
 import type * as Headers from "effect/http/Headers";
 import type * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type * as SqlError from "effect/sql/SqlError";
 import type * as Stream from "effect/Stream";
 
@@ -72,3 +73,35 @@ export class AccountKeys extends Context.Service<
     readonly renewing: (accountId: string) => Effect.Effect<boolean, SqlError.SqlError>;
   }
 >()("@stu/sync/server/Ports/AccountKeys") {}
+
+/** The bucket didn't answer, or answered with a failure. The caller tries again later. */
+export class BucketUnavailable extends Schema.TaggedError<
+  BucketUnavailable,
+  { readonly brand: unique symbol }
+>()("BlobStore.BucketUnavailable", {}) {}
+
+/** An object of the bucket, by its blob's hash. */
+export interface StoredBlob {
+  readonly hash: string;
+  readonly bytes: number;
+  /** When its last upload stored it, by the bucket's clock, which a restore doesn't take back. */
+  readonly storedAt: DateTime.Utc;
+}
+
+/**
+ * The bucket that holds the blobs' ciphertexts, by hash. Every call answers or fails within 10 s,
+ * because some run while a transaction holds locks (`Blobs`).
+ */
+export interface Bucket {
+  readonly put: (hash: string, ct: Uint8Array) => Effect.Effect<void, BucketUnavailable>;
+  readonly get: (hash: string) => Effect.Effect<Option.Option<Uint8Array>, BucketUnavailable>;
+  readonly holds: (hash: string) => Effect.Effect<boolean, BucketUnavailable>;
+  /** Deleting an object that is gone succeeds. */
+  readonly remove: (hash: string) => Effect.Effect<void, BucketUnavailable>;
+  readonly list: Stream.Stream<StoredBlob, BucketUnavailable>;
+}
+
+/** `None` on a server without a bucket: its blob routes answer 503, and nothing else changes. */
+export class BlobStore extends Context.Service<BlobStore, Option.Option<Bucket>>()(
+  "@stu/sync/server/Ports/BlobStore",
+) {}

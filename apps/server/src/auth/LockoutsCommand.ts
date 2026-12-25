@@ -1,8 +1,8 @@
 /**
  * `console accounts remove`, `lock`, `unlock` and `locked`: an operator's levers when someone else
- * holds a student's phone, password, passkey or Notfallkarte (AVV § 7(2), GDPR Art. 32). Without
- * `--confirm`, remove, lock and unlock only say what they would do. They print ids, the operator's
- * tag and counts, nothing else.
+ * holds a student's phone, password, passkey or Notfallkarte (AVV Anlage 1 Nr. 11, GDPR Art. 32).
+ * Without `--confirm`, remove, lock and unlock only say what they would do. They print ids, the
+ * operator's tag and counts, nothing else.
  */
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
@@ -53,7 +53,7 @@ export class NotItsWay extends Schema.TaggedError<NotItsWay, { readonly brand: u
   { account: Schema.String, only: Lockouts.Only },
 ) {
   override get [CliError.userMessage]() {
-    return `${this.account} can't sign in with ${wayText(this.only)}, so nothing changed. \`accounts show\` lists its ways in.`;
+    return `${this.account} can't sign in with ${wayText(this.only)}${this.only === "card" ? ", or the student hasn't confirmed it" : ""}, so nothing changed. \`accounts show\` lists its ways in.`;
   }
 }
 
@@ -145,7 +145,7 @@ const unlock = Effect.fn("LockoutsCommand.unlock")(function* (options: {
     yield* Lockouts.unlock(account);
 
     return yield* Console.log(
-      `Unlocked ${account}. Its devices sign in as before, then send what waited.`,
+      `Unlocked ${account}. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.`,
     );
   }
 

@@ -18,6 +18,7 @@ import type { Command } from "../protocol/Command.ts";
 import { Ids } from "../protocol/Ids.ts";
 import type { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
@@ -96,6 +97,15 @@ export interface Device {
   readonly keyring: Keyring.Keyring;
   /** After a pull: opens boxes that waited for the account's keys, and picks up a renewed key. */
   readonly afterPull: Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * The server lacks blobs a command names and took neither it nor any after it, so what the push
+   * sealed of those goes, and a replay is due: until the blobs are up their keys and rows may change.
+   * Uploads those the device holds again, and refuses the command of one it doesn't. Whether an
+   * upload will bring the push on.
+   */
+  readonly blobsMissing: (
+    outcome: typeof Protocol.BlobsMissing.Type,
+  ) => Effect.Effect<boolean, SqlError.SqlError>;
   /** Fetches the device's own seal and unlocks with it, if it reaches `generation`. */
   readonly renewTo: (generation: number) => Effect.Effect<boolean, SqlError.SqlError>;
 }
@@ -116,6 +126,7 @@ type Step =
   | "key-missing"
   | "old-epoch"
   | "no-verdict"
+  | "uploading"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -328,6 +339,7 @@ export const make = (device: Device) => {
         const waiting = yield* Outbox.after(pushedUpTo, limit);
         const awaiting = yield* Rebase.awaitingSnapshot;
         const rejoined = yield* Rejoin.holds;
+        const uploading = yield* BlobCache.uploading;
 
         // After a restore the server reuses versions, so a version the device saw before it may
         // name another row there now. A write based on one waits for its space's snapshot.
@@ -356,28 +368,31 @@ export const make = (device: Device) => {
             break;
           }
 
-          if (command.sealed !== null) {
-            if (early(command.sealed.writes)) {
-              blocked = Option.some("held");
-              break;
-            }
+          const sent = command.sealed;
 
-            for (const box of command.sealed.boxes) opening.add(box.space);
-            commands.push(command.sealed);
-            continue;
-          }
+          const writes = sent?.writes ?? (command.failure === null ? command.writes : null) ?? [];
 
-          const sealed =
-            command.failure === null && early(command.writes ?? [])
-              ? "held"
-              : yield* Sealing.seal(command, actor, device.keyring, opening);
+          const sealed = early(writes)
+            ? "held"
+            : (sent ?? (yield* Sealing.seal(command, actor, device.keyring, opening)));
 
+          // A reason of its keys or its space comes first, because a photo that uploads would hide
+          // from the student what only they can solve. The upload goes on meanwhile.
           if (Predicate.isString(sealed)) {
             blocked = Option.some(sealed);
             break;
           }
 
-          yield* Outbox.keepSealed(sealed);
+          // The server would answer `BlobsMissing`. The end of the upload runs a round, which seals
+          // the command under the keys of that time.
+          if (uploading.has(command.mutationId)) {
+            blocked = Option.some("uploading");
+            break;
+          }
+
+          if (sent === null) yield* Outbox.keepSealed(sealed);
+          else for (const box of sent.boxes) opening.add(box.space);
+
           commands.push(sealed);
         }
 
@@ -446,7 +461,9 @@ export const make = (device: Device) => {
         // Newer rows or another build give the command a verdict. Everything after it waits too.
         if (reason === "held") return "no-verdict";
 
-        return reason === "key-missing" || reason === "old-epoch" ? reason : "retry";
+        return reason === "key-missing" || reason === "old-epoch" || reason === "uploading"
+          ? reason
+          : "retry";
       }
 
       const result = yield* Effect.result(
@@ -537,6 +554,13 @@ export const make = (device: Device) => {
       if (response.outcomes.some((outcome) => outcome._tag === "Stale")) return "stale";
 
       for (const outcome of response.outcomes) {
+        if (outcome._tag === "BlobsMissing") {
+          const goesUp = yield* device.blobsMissing(outcome);
+          yield* replayIfDue;
+
+          return goesUp ? "uploading" : "stale";
+        }
+
         // Another device of the account may publish the record any time, so the round backs off
         // and asks again.
         if (outcome._tag === "NoKeyRecord") {
@@ -828,6 +852,8 @@ export const make = (device: Device) => {
   /** One round over `remote`. Fails only when the connection does. */
   const round = Effect.fnUntraced(function* (remote: Remote) {
     let counted: number | null = null;
+    /** An earlier pass stopped at a command that waits for its blob, and pulled since. */
+    let uploading = false;
 
     for (let pass = 0; pass < maxPasses; pass++) {
       const { settledMutationId, resumeThrough } = yield* Outbox.meta;
@@ -848,14 +874,29 @@ export const make = (device: Device) => {
 
       if (pushed === "update-required") return pushed;
 
-      if (pushed === "again") continue;
+      // A restored server is pulled whole, whatever an earlier pass saw.
+      if (pushed === "again") {
+        uploading = false;
+        continue;
+      }
+
+      // Still only the blob is missing, and no answer waits for a pull. The end of the upload runs
+      // the next round.
+      if (pushed === "uploading" && uploading && fence.answered === settledMutationId) {
+        yield* hold(Option.none());
+
+        return "idle";
+      }
 
       const part = pushed === "renumber-after-pull";
       const pulled: Step = yield* flagged("pulling", pull(remote, fence, part));
 
       if (pulled === "update-required" || pulled === "revoked") return pulled;
 
-      if (pulled === "again") continue;
+      if (pulled === "again") {
+        uploading = false;
+        continue;
+      }
 
       // The pull settled what the server answered and moved the rest to a new client id, unless it
       // stopped short.
@@ -909,6 +950,13 @@ export const make = (device: Device) => {
       }
 
       if (pushed === "retry" || pushed === "revoked?" || pulled === "retry") return "retry";
+
+      // The pull may have brought a reason the student has to know, such as a key a restore took
+      // back, or the upload may have ended, so the next pass tries once more.
+      if (pushed === "uploading") {
+        uploading = true;
+        continue;
+      }
 
       // A command that arrived during the round goes out in the next pass.
       if ((yield* Outbox.after(fence.pushedUpTo, 1)).length === 0) return "idle";

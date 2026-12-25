@@ -1,7 +1,7 @@
 /**
- * Accounts an operator locked in an incident (AVV § 7(2), GDPR Art. 32). Every way in refuses, or
- * only the one the lock still admits, so the student's device signs in and renews first: Better
- * Auth makes every session through one path, whose hook asks `admitsOn`.
+ * Accounts an operator locked in an incident (AVV Anlage 1 Nr. 11, GDPR Art. 32). Every way in
+ * refuses, or only the one the lock still admits, so the student's device signs in and renews
+ * first: Better Auth makes every session through one path, whose hook asks `admitsOn`.
  */
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";

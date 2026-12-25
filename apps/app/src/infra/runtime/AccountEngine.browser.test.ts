@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Notebook, NotebookProfile } from "@stu/core";
-import { AccountKey, CryptoSuite } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, SealedBlob } from "@stu/e2ee";
 import { SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -566,6 +566,21 @@ it.effect("fails a write that reaches the engine after sign-out stopped it", () 
       );
     }
   }).pipe(Effect.provide(engines("engines-late-write"))),
+);
+
+// The engine dies on a photo no row names, so one that never reached it goes unnoticed.
+it.effect("hands a write's photos on to the engine", () =>
+  Effect.gen(function* () {
+    const sync = yield* lenasEngine;
+    const photo = yield* Effect.provide(SealedBlob.seal(new Uint8Array(4)), CryptoSuite.layer);
+    const profile = { notebook, displayName: lena, adult: false };
+
+    const written = yield* Effect.exit(
+      sync.mutate(NotebookProfile.set, profile, { blobs: [photo] }),
+    );
+
+    assert.isTrue(Exit.isFailure(written));
+  }).pipe(Effect.provide(engines("engines-photo"))),
 );
 
 // Past the note, a sign-out that stopped halfway keeps the account's engine off, even with its

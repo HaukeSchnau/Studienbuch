@@ -193,7 +193,11 @@ both files deleted once the school confirms receipt.
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
+3. Before you create the letter, look into the incident folders on srv-2
+   (`ssh srv-2 sudo -n ls -R /root/incidents/`). If a folder holds data of this school, such as a
+   log extract with ids of its accounts, tell the Urbs legal thread first. The letter says that
+   such extracts stay until the incident closes.
+4. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
    output and the record, with who deleted it and when, on standard error. `school exit show
    --school igs-lilienthal > letter.txt` keeps only the letter. `school exit delete` without
    `--confirm` now says when the school was deleted.
@@ -233,7 +237,8 @@ records of deletions on instruction only when the school has any.
 Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
 
 - Traces within 8 days (ClickHouse drops a day up to 4 hours late), logs within 10. Both hold ids,
-  tags and counts.
+  tags and counts. Only log extracts that a security incident needs stay longer, in
+  `/root/incidents/`, until [the incident closes](incident-response.md#closing-an-incident).
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.

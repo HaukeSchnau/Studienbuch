@@ -12,6 +12,7 @@ import type * as RpcClient from "effect/rpc/RpcClient";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
+import type { Connection } from "../protocol/Connection.ts";
 
 export * as Ports from "./Ports.ts";
 
@@ -107,6 +108,32 @@ export class ConnectFailed extends Schema.TaggedError<
   ]),
 }) {}
 
+/** An upload or a download didn't happen. */
+export class TransferFailed extends Schema.TaggedError<
+  TransferFailed,
+  { readonly brand: unique symbol }
+>()("Transport.TransferFailed", {
+  reason: Schema.Literals([
+    // The account's blobs fill its quota. Only deleting some changes that.
+    "quota-full",
+    // The account isn't in the command's space any more.
+    "not-member",
+    // The server, its bucket or the network didn't take it. The device tries again later.
+    "unreachable",
+  ]),
+}) {}
+
+/** Blobs as they travel, by hash, beside the connection rather than on it. */
+export interface BlobRemote {
+  readonly upload: (
+    hash: string,
+    ct: Uint8Array,
+    from: Connection.Upload,
+  ) => Effect.Effect<void, TransferFailed>;
+  /** `None` when no row the account reads names the blob, or the server has it no more. */
+  readonly download: (hash: string) => Effect.Effect<Option.Option<Uint8Array>, TransferFailed>;
+}
+
 export interface Connected {
   /** Carries `Protocol.Rpcs` with `Protocol.serialization`. */
   readonly protocol: RpcClient.Protocol["Service"];
@@ -116,6 +143,8 @@ export interface Connected {
    * `Sync.DeviceRevoked`.
    */
   readonly closed: Effect.Effect<number>;
+  /** As the session that connected. */
+  readonly blobs: BlobRemote;
 }
 
 /**

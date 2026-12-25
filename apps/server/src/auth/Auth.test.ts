@@ -349,7 +349,11 @@ const mailTo = (email: string, matches: (message: Mail.Message) => boolean) =>
 
 /** The next reset mail to `email`, which the server sends in the background. */
 const resetMailTo = (email: string) =>
-  mailTo(email, (message) => message.subject.includes("Passwort"));
+  mailTo(email, (message) => message.subject.endsWith("Code für ein neues Passwort"));
+
+/** The next notice to `email` that its account's password changed. */
+const changedMailTo = (email: string) =>
+  mailTo(email, (message) => message.subject === "Dein Passwort wurde geändert");
 
 /** The six digits in a mail. */
 const codeOf = <E, R>(mail: Effect.Effect<Mail.Message, E, R>) =>
@@ -1850,6 +1854,63 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             ["400 NEW_CARD_FIRST", "200"],
           );
         }).pipe(Effect.provide(CryptoSuite.layer)),
+      );
+
+      // The student hears of a password they didn't change, also one a thief changed on their phone.
+      it.effect("tells the address of every new password, by a reset or while signed in", () =>
+        Effect.gen(function* () {
+          const email = "lena.post@example.org";
+          const token = yield* signUp(email);
+
+          const changed = yield* call("POST", "/change-password", {
+            token,
+            body: { currentPassword: password, newPassword: "ganz-neu-4567" },
+          });
+
+          const whileSignedIn = yield* changedMailTo(email);
+          yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
+
+          const reset = yield* call("POST", "/email-otp/reset-password", {
+            body: { email, otp: yield* resetCodeFor(email), password: "noch-neuer-8901" },
+          });
+
+          const afterReset = yield* changedMailTo(email);
+
+          assert.deepStrictEqual(
+            {
+              statuses: [changed.status, reset.status],
+              says: [whileSignedIn, afterReset].map(({ text }) =>
+                text.startsWith("Das Passwort deines"),
+              ),
+              link: /https?:|www\./u.test(whileSignedIn.text),
+            },
+            {
+              statuses: [200, 200],
+              says: [true, true],
+              link: false,
+            },
+          );
+        }),
+      );
+
+      it.effect("a new password counts also while no mail goes out", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const token = yield* signUp("lena.stumm@example.org");
+          const email = "lena.stumm@relay-aus.example";
+          yield* sql`update auth_user set email = ${email} where email = 'lena.stumm@example.org'`;
+
+          const changed = yield* call("POST", "/change-password", {
+            token,
+            body: { currentPassword: password, newPassword: "ganz-neu-4567" },
+          });
+
+          const signedIn = yield* call("POST", "/sign-in/email", {
+            body: { email, password: "ganz-neu-4567" },
+          });
+
+          assert.deepStrictEqual([changed.status, signedIn.status], [200, 200]);
+        }),
       );
 
       it.effect("a changed password adds a way in at once, as before", () =>
@@ -3631,6 +3692,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               body: { email, otp: yield* resetCodeFor(email), password: "nach-dem-reset-1" },
             });
 
+            // It goes out in the background.
+            yield* changedMailTo(email);
+
             assert.deepStrictEqual(
               {
                 requested: requested.text,
@@ -3666,6 +3730,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 mails: [
                   "<code> ist dein Code für Studienbuch",
                   "<code> ist dein Code für ein neues Passwort",
+                  "Dein Passwort wurde geändert",
                 ],
                 reset: 200,
                 afterReset: {

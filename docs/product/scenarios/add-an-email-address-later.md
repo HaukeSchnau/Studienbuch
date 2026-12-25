@@ -54,7 +54,7 @@ Then the address and its password sign in nowhere, and the card still does
 | The address recovers the login only  | After "Passwort vergessen", the account is signed in and "Dein Notizbuch ist gesperrt"  |
 | The card keeps signing in            | The card signs in and opens the notebook after the address was added, and after a reset |
 | The card keeps confirming            | "Kurz bestätigen" offers the Notfallkarte beside the password                           |
-| Removal takes the password along     | The address and the last password answer "E-Mail-Adresse oder Passwort stimmt nicht."   |
+| Removal takes the password along     | The address and the last password answer "E-Mail-Adresse oder Passwort stimmt nicht, …" |
 | The last way in stays                | An account with neither a passkey nor a card keeps its address and hears why            |
 | No card is stranded                  | An email account's card is replaced before the address goes, and the new one signs in   |
 | A stop strands nobody                | Left before the read-back, the old card works; left after it, only the removal is asked |

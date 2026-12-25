@@ -52,11 +52,11 @@ const books = AbsenceBook.terms({
   ],
 });
 
-const lesson = (day: string, course: string): Timetable.Timed => ({
+const lesson = (day: string, course: string, start = 0, end = start + 1): Timetable.Timed => ({
   courseId: Course.Id.make(course),
   date: date(day),
-  start: 0,
-  end: 1,
+  start,
+  end,
   teacherIds: [],
   roomIds: [],
   status: "Regular",
@@ -73,12 +73,15 @@ const klausur: Timetable.Written = {
 /** Monday's and Tuesday's lessons, with Biologie, which Lena didn't choose, and Tuesday's Klausur. */
 const plan: Timetable.Plan<Timetable.Timed> = {
   lessons: [
-    lesson("2026-11-16", "ma-1"),
-    lesson("2026-11-16", "ma-1"),
-    lesson("2026-11-16", "de-1"),
-    lesson("2026-11-16", "bi-1"),
+    lesson("2026-11-16", "ma-1", 0),
+    lesson("2026-11-16", "ma-1", 1),
+    lesson("2026-11-16", "de-1", 2),
+    lesson("2026-11-16", "bi-1", 3),
     lesson("2026-11-17", "ku-1"),
     { ...lesson("2026-11-17", "ma-1"), exam: klausur },
+    // An outing of the course, over one of its lessons.
+    lesson("2026-11-18", "ku-1", 0, 5),
+    lesson("2026-11-18", "ku-1", 2),
   ],
   closures: [],
   coveredUntil: date("2026-11-20"),
@@ -192,97 +195,122 @@ describe("AbsenceInput.values", () => {
   });
 });
 
-describe("AbsenceInput.offered and decode", () => {
-  const sheet = (range: string, touched: AbsenceInput.Draft = {}) => {
+describe("AbsenceInput.offer and decode", () => {
+  const source = { courses: names, looks: new Map() };
+
+  const offered = (range: string, touched: AbsenceInput.Draft = {}) => {
     const [start = "", end = start] = range.split(" ");
     const values = { start: date(start), end: date(end), reason: touched.reason ?? "" };
     const term = book(winter.id);
-    const courses = AbsenceInput.offered(plan, term, values, touched, names);
+    const offer = AbsenceInput.offer(plan, term, values, touched, source);
 
-    const exam = ({ courseId, date: on }: Absence.MissedExam) =>
-      `${courseId} ${CivilTime.format(on)}`;
+    return { offer, valid: AbsenceInput.decode(values, days, term, offer) };
+  };
+
+  const sheet = (range: string, touched: AbsenceInput.Draft = {}) => {
+    const { offer, valid } = offered(range, touched);
 
     return {
-      exams: courses.flatMap((course) =>
-        course.exams.map(
-          (each) =>
-            `${each.name}${each.day === undefined ? "" : `, ${each.day}`} ${String(each.picked)}`,
-        ),
+      missable: offer.missable.map(
+        ({ subject, lessons, recorded, picked }) =>
+          `${subject} ${String(lessons)}${recorded ? " recorded" : ""}${picked ? " picked" : ""}`,
       ),
-      notes: Option.map(AbsenceInput.decode(values, days, term, courses), (valid) => ({
-        exams: valid.exams.map(exam),
-        partDays: valid.partDays.map(CivilTime.format),
-      })),
-      courses: courses.map(
-        (course) =>
-          `${course.subject} ${String(course.lessons)}${course.recorded ? " recorded" : ""}${course.picked ? " picked" : ""}`,
+      exams: offer.exams.map(({ name, day, picked }) =>
+        [name, ...(day === undefined ? [] : [day]), String(picked)].join(", "),
       ),
-      valid: Option.map(AbsenceInput.decode(values, days, term, courses), (valid) => ({
-        termId: valid.termId,
-        courses: valid.courses.map(
-          (each) => `${each.courseId} ${each.lessons.map(CivilTime.format).join(" ")}`,
-        ),
-      })),
+      valid: Option.getOrUndefined(
+        Option.map(valid, ({ courses, exams, partDays, reason }) => ({
+          courses: courses.map(
+            (each) => `${each.courseId} ${each.lessons.map(CivilTime.format).join(" ")}`,
+          ),
+          exams: exams.map(AbsenceInput.examKey),
+          partDays: partDays.map(CivilTime.format),
+          reason,
+        })),
+      ),
     };
   };
 
-  it("offers the chosen courses with lessons on the days, all picked, by name", () => {
-    expect(sheet("2026-11-17", { reason: "krank" })).toMatchObject({
-      courses: ["Kunst 1 picked", "Mathematik 1 picked"],
-      valid: Option.some({ termId: "2026-1", courses: ["ku-1 2026-11-17", "ma-1 2026-11-17"] }),
+  it("offers one day lesson by lesson, all of it missed, and keeps a given reason", () => {
+    expect(sheet("2026-11-17", { reason: "krank" })).toEqual({
+      missable: ["Kunst 1 picked", "Mathematik 1 picked"],
+      exams: ["Klausur, true"],
+      valid: {
+        courses: ["ku-1 2026-11-17", "ma-1 2026-11-17"],
+        exams: ["ma-1 2026-11-17"],
+        partDays: [],
+        reason: "krank",
+      },
     });
   });
 
-  it("offers only the lessons no other absence holds", () => {
-    expect(sheet("2026-11-16 2026-11-17", { reason: "krank" }).courses).toEqual([
-      "Deutsch 1 picked",
-      "Kunst 1 picked",
-      "Mathematik 1 picked",
-    ]);
-    expect(sheet("2026-11-16", { reason: "krank" }).courses).toEqual([
-      "Deutsch 1 picked",
-      "Mathematik 2 recorded",
-    ]);
+  it("needs no reason", () => {
+    expect(sheet("2026-11-17", { reason: "   " }).valid?.reason).toBe(Absence.noReason);
+    expect(Absence.statedReason({ reason: Absence.noReason })).toBeUndefined();
+    // One that is too long isn't dropped without a word.
+    expect(sheet("2026-11-17", { reason: "x".repeat(201) }).valid).toBeUndefined();
   });
 
-  it("saves only the picked courses, and nothing without a reason or a course", () => {
-    const skipped = { reason: "Arzttermin", skipped: ["ku-1"] };
+  it("keeps a course put away that an older app's draft names without a time", () => {
+    const old = { skipped: ["ma-1"] };
+    const { offer } = offered("2026-11-17", old);
+    const id = offer.missable.find(({ subject }) => subject === "Mathematik")?.id ?? "";
 
-    expect(sheet("2026-11-17", skipped).valid).toEqual(
-      Option.some({ termId: "2026-1", courses: ["ma-1 2026-11-17"] }),
-    );
-    expect(sheet("2026-11-17", { reason: "   " }).valid).toEqual(Option.none());
-    expect(sheet("2026-11-13 2026-11-17", { reason: "krank" }).valid).toEqual(Option.none());
-    expect(sheet("2026-11-17", { ...skipped, skipped: ["ku-1", "ma-1"] }).valid).toEqual(
-      Option.none(),
-    );
-    expect(sheet("2026-11-16", { reason: "krank" }).valid).toEqual(
-      Option.some({ termId: "2026-1", courses: ["de-1 2026-11-16"] }),
-    );
+    expect(sheet("2026-11-17", old).missable).toEqual(["Kunst 1 picked", "Mathematik 1"]);
+    expect(AbsenceInput.pick(old, offer, id, true)).toEqual({ skipped: [] });
   });
 
-  it("counts a missed course's exam as the student's until they say otherwise", () => {
-    const note = { reason: "krank" };
-
-    expect(sheet("2026-11-17", note)).toMatchObject({
-      exams: ["Klausur true"],
-      notes: Option.some({ exams: ["ma-1 2026-11-17"], partDays: [] }),
+  it("offers several days by course, without the lessons another absence holds", () => {
+    expect(sheet("2026-11-16 2026-11-17")).toMatchObject({
+      missable: ["Deutsch 1 picked", "Kunst 1 picked", "Mathematik 1 picked"],
+      // Several days say which one it was on.
+      exams: ["Klausur, Di, 17. November, true"],
     });
-    // Several days say which one it was on.
-    expect(sheet("2026-11-16 2026-11-17", note).exams).toEqual(["Klausur, Di, 17. November true"]);
-    expect(sheet("2026-11-17", { ...note, notWritten: ["ma-1 2026-11-17"] })).toMatchObject({
-      exams: ["Klausur false"],
-      notes: Option.some({ exams: [], partDays: [] }),
-    });
+    expect(sheet("2026-11-16").missable).toEqual(["Mathematik 2 recorded", "Deutsch 1 picked"]);
   });
 
-  it("notes the days on which the student was at another lesson, and no exam of a course they were in", () => {
-    expect(sheet("2026-11-17", { reason: "krank", skipped: ["ma-1"] }).notes).toEqual(
-      Option.some({ exams: [], partDays: ["2026-11-17"] }),
-    );
+  it("notes the days on which the student was at another lesson, and no exam of one they were in", () => {
+    const attended = (range: string, subject: string) => {
+      const { offer } = offered(range);
+      const id = offer.missable.find((each) => each.subject === subject)?.id ?? "";
+
+      return sheet(range, AbsenceInput.pick({}, offer, id, false)).valid;
+    };
+
+    expect(attended("2026-11-17", "Mathematik")).toMatchObject({
+      courses: ["ku-1 2026-11-17"],
+      exams: [],
+      partDays: ["2026-11-17"],
+    });
     // Monday's Mathematik is in another absence, so with Deutsch the whole day is missed.
-    expect(sheet("2026-11-16 2026-11-17", { reason: "krank", skipped: ["ku-1"] }).notes).toEqual(
-      Option.some({ exams: ["ma-1 2026-11-17"], partDays: ["2026-11-17"] }),
-    );
+    expect(attended("2026-11-16 2026-11-17", "Kunst")).toMatchObject({
+      exams: ["ma-1 2026-11-17"],
+      partDays: ["2026-11-17"],
+    });
+  });
+
+  it("counts a lesson that lies within another one once", () => {
+    expect(sheet("2026-11-18")).toMatchObject({
+      missable: ["Kunst 1 picked", "Kunst 1 picked"],
+      valid: { courses: ["ku-1 2026-11-18 2026-11-18"] },
+    });
+  });
+
+  it("leaves the last lesson missed", () => {
+    const { offer } = offered("2026-11-16");
+    const id = offer.missable.find(({ picked }) => picked)?.id ?? "";
+
+    expect(AbsenceInput.pick({}, offer, id, false)).toEqual({});
+  });
+
+  it("keeps an exam out that the student didn't have to write", () => {
+    expect(sheet("2026-11-17", { notWritten: ["ma-1 2026-11-17"] })).toMatchObject({
+      exams: ["Klausur, false"],
+      valid: { exams: [], partDays: [] },
+    });
+  });
+
+  it("takes no first day outside the term's days", () => {
+    expect(sheet("2026-11-13 2026-11-17").valid).toBeUndefined();
   });
 });

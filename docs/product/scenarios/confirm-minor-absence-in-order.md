@@ -10,7 +10,8 @@ A minor's absence needs the parent's signature, then that of the teacher of each
 drawn on the student's device, and it is excused only while all are there. A teacher's signature counts only under the
 parent's signature it was drawn under. Either one can be removed again. Below the Jahrgang
 the school sets, the class teacher signs once in place of the courses' teachers. Nothing in the app says that
-a signature proves who drew it.
+a signature proves who drew it. So under a teacher's line stands the course, before and after it is signed, and never
+a name.
 
 ## Example
 
@@ -25,7 +26,7 @@ Then the absence is no longer excused, and the teachers have to sign again
 
 | Outcome                                   | Executable evidence                                                                                                          |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Parent confirmation comes first           | The slip has a line for `Eltern` and one per teacher, and offers `Unterschreiben lassen` only for `Eltern`                   |
+| Parent confirmation comes first           | The slip has a line for `Eltern` and one per course, and offers `Unterschreiben lassen` only for `Eltern`                    |
 | Parent confirmation alone is insufficient | The slip stays among what is open after the parent's signature, and after the first teacher's                                |
 | Teacher confirmation is next              | The slip shows the parent's signature and offers `Unterschreiben lassen` for each course's teacher                           |
 | All signatures complete the journey       | The slip gets its stamp `entschuldigt`, then stands under `Erledigt`, also after a relaunch, and every signature can be seen |

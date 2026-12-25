@@ -1,3 +1,4 @@
+import * as NodeModule from "node:module";
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
 import type { BrowserCommand } from "vite-plus/test/node";
@@ -53,6 +54,20 @@ const metroForTheWeb: Plugin = {
   },
 };
 
+// Metro's dev client opens `/hot` and `/message` on the server of the page. Vitest's never answers
+// them, and Firefox keeps an unanswered connection until it exits, six at most per page. After about
+// six test files that load `expo`, Vitest's own WebSocket got none and it gave up after 60 s.
+const withoutMetrosClient: Plugin = {
+  name: "studienbuch:without-metros-client",
+  load: {
+    filter: { id: /\/expo\/build\/async-require\/setup\.js$/u },
+    handler: () => "",
+  },
+};
+
+// Throws when Expo moves that module, because the filter would then match nothing.
+NodeModule.createRequire(import.meta.url).resolve("expo/build/async-require/setup");
+
 const firefox = playwright({
   launchOptions: {
     // Vitest turns this on for `importMapMocks`, and with it Firefox now and then crashes a page that
@@ -65,6 +80,25 @@ const firefox = playwright({
     env: { ...process.env, LD_PRELOAD: process.env.LIBEATMYDATA },
   },
 });
+
+// Playwright's Firefox pages share one window focus, so with several open a press can vanish before it
+// reaches its page, or a hover ends early. The screens' tests (`.tsx`) therefore open one page at a
+// time. The data tests (`.ts`) press nothing and run side by side. No test runs again on a failure.
+const firefoxInstances = [
+  {
+    browser: "firefox" as const,
+    name: "browser (firefox)",
+    provider: firefox,
+    include: ["src/**/*.browser.test.tsx"],
+    fileParallelism: false,
+  },
+  {
+    browser: "firefox" as const,
+    name: "browser (firefox, data)",
+    provider: firefox,
+    include: ["src/**/*.browser.test.ts"],
+  },
+];
 
 export default defineConfig({
   test: {
@@ -112,6 +146,7 @@ export default defineConfig({
             "@journeyapps/wa-sqlite/src/examples/AccessHandlePoolVFS.js",
           ],
           rolldownOptions: {
+            plugins: [withoutMetrosClient],
             resolve: { alias: webAlias, extensions: webExtensions },
             transform: {
               define: {
@@ -134,7 +169,7 @@ export default defineConfig({
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
             instances:
               process.env.CI === "true"
-                ? [{ browser: "chromium" }, { browser: "firefox", provider: firefox }]
+                ? [{ browser: "chromium" }, ...firefoxInstances]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
           },

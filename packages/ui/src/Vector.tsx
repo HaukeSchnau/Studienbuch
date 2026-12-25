@@ -13,16 +13,16 @@ export interface VectorProps {
   readonly height: number | `${number}%`;
   readonly viewBox: string;
   /**
-   * SVG's own: "none" stretches the drawing to the box, as the swoosh does, and "xMidYMax slice"
-   * covers the box from the bottom up and leaves out what sticks out. Without it, all of it shows.
+   * SVG's own: "xMidYMax slice" covers the box from the bottom up and leaves out what sticks out.
+   * Without it, all of the drawing shows.
    */
-  readonly preserveAspectRatio?: "none" | "xMidYMax slice";
+  readonly preserveAspectRatio?: "xMidYMax slice";
   readonly paths: ReadonlyArray<VectorPath>;
   readonly style?: StyleProp<ViewStyle>;
 }
 
 /**
- * A decorative drawing of paths: glyphs, the swoosh, the panel's fold. The phones draw it with
+ * A decorative drawing of paths: glyphs, the wave, the line of a course's grades. The phones draw it with
  * react-native-svg, the web with the DOM's own `<svg>` (Vector.web.tsx).
  */
 export function Vector({ width, height, viewBox, preserveAspectRatio, paths, style }: VectorProps) {

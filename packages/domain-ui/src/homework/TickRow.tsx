@@ -26,6 +26,8 @@ export interface TickRowProps {
   readonly group: HomeworkItem.Group;
   /** Whether that heading stands above it, as on homework's own page. */
   readonly headed: boolean;
+  /** It just joined the list, and its sticker hops. */
+  readonly lands: boolean;
   /** Its box was tapped, or the row swiped, with the box to throw confetti from. */
   readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   /** A swipe passed the point that counts, or went back before it. */
@@ -39,7 +41,16 @@ export interface TickRowProps {
  * to the right marks it done: the tick and the line draw themselves and the sticker hops. A tap on
  * the rest opens the homework. The box of a done one opens it again.
  */
-export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }: TickRowProps) {
+export function TickRow({
+  source,
+  today,
+  group,
+  headed,
+  lands,
+  onTick,
+  onPass,
+  onOpen,
+}: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
 
@@ -55,14 +66,14 @@ export function TickRow({ source, today, group, headed, onTick, onPass, onOpen }
 
   const when =
     open || source.doneOn === undefined
-      ? Due.brief(source.dueOn, today, headed)
+      ? Due.brief(source, today, headed)
       : Due.doneBrief(source.doneOn, today);
 
   const tick = () => onTick(item, control.ref);
 
   const sticker = (
     <View style={item.done ? styles.dimmed : null}>
-      <Hop hops={hops}>
+      <Hop hops={hops || lands}>
         {item.mark.art === undefined ? (
           <SubjectMarker mark={item.mark} size={art} light />
         ) : (

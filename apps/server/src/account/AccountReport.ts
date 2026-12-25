@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountAddress } from "../auth/AccountAddress.ts";
+import { CardLogins } from "../auth/CardLogins.ts";
 import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
 import type { AccountLookup } from "./AccountLookup.ts";
@@ -173,12 +174,15 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
   } satisfies Report;
 });
 
-/** Whether the account can sign in with `only`, as `accounts show` lists its ways in. */
+/**
+ * Whether the account can sign in with `only`, as `accounts show` lists its ways in. Not with a card
+ * the student hasn't confirmed, whose code nobody may have.
+ */
 export const signsInWith = Effect.fn("AccountReport.signsInWith")(
   function* (account: AccountLookup.Account, only: typeof Lockouts.Only.Type) {
-    const { password, ways } = yield* of(account);
+    if (only === "card") return yield* CardLogins.confirmed(account.id);
 
-    if (only === "card") return ways.card?.signsIn === true;
+    const { password, ways } = yield* of(account);
 
     if (only === "password") return password;
 

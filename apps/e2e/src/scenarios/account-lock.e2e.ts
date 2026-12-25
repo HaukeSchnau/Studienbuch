@@ -22,7 +22,7 @@ const during: Homework.Entry = {
   description: "Wartet auf dem Gerät, bis das Konto entsperrt ist",
 };
 
-const expired = /^Deine Anmeldung ist abgelaufen\. Deine Einträge bleiben auf diesem Gerät/;
+const expired = /^Du bist auf diesem Gerät abgemeldet\. Deine Einträge bleiben hier/;
 
 const locked = /^Dein Konto ist gesperrt\. Wende dich an deine Schule\./;
 
@@ -44,6 +44,12 @@ RunSchool.test(
       await expect(device.getByText(expired)).toBeVisible();
       await expect(Homework.rows(device, before)).toHaveCount(1);
     }
+
+    // Profil answers without a session too: its rows ask the server nothing over and over.
+    await a.getByRole("link", { name: "Profil", exact: true }).click();
+    await a.getByRole("button", { name: /^Diagnose/ }).click();
+    await expect(a.getByText(account, { exact: true })).toBeVisible();
+    await a.goto("/app/");
 
     await Homework.add(a, during);
     await expect(Homework.rows(a, during)).toHaveCount(1);

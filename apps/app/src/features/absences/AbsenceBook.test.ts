@@ -256,54 +256,34 @@ describe("AbsenceBook.board", () => {
     });
   });
 
-  it("names each line by the teacher, by the subject without one, and by both for one who signs twice", () => {
+  it("names each line by the course, never by the teacher, with the code of two that share a subject", () => {
     const both = {
       ...absence("a", "2026-1", "2026-11-16", "2026-11-16", ["2026-11-16"]),
       courses: [missed("de-1", "2026-11-16"), missed("ma-1", "2026-11-16")] as const,
     };
 
-    const names = (teachers: ReadonlyMap<string, string>) =>
-      AbsenceBook.slip(both, { ...source, teachers }).signers.map(({ name }) => name);
+    const teachers = new Map([
+      ["ma-1", "Brandt"],
+      ["de-1", "Klein"],
+    ]);
 
-    expect(names(new Map([["ma-1", "Brandt"]]))).toEqual(["Eltern", "Deutsch", "Brandt"]);
+    const names = (desk: Partial<AbsenceBook.Desk & AbsenceBook.Source>) =>
+      AbsenceBook.slip(both, { ...source, teachers, ...desk }).signers.map(({ name }) => name);
+
+    expect(names({})).toEqual(["Eltern", "Deutsch", "Mathe"]);
     expect(
-      names(
-        new Map([
-          ["ma-1", "Brandt"],
-          ["de-1", "Brandt"],
-        ]),
-      ),
-    ).toEqual(["Eltern", "Brandt, Deutsch", "Brandt, Mathe"]);
-
-    // Two Sport courses without a teacher: the timetable's names tell them apart.
-    const sport = new Map([
-      ["ma-1", "Sport"],
-      ["de-1", "Sport"],
-    ]);
-
-    const codes = new Map([
-      ["ma-1", "SP-1"],
-      ["de-1", "SP-2"],
-    ]);
-
-    const inSport = (teachers: ReadonlyMap<string, string>) =>
-      AbsenceBook.slip(both, {
-        ...source,
-        teachers,
+      names({
         looks: new Map(),
-        courses: sport,
-        codes,
-      }).signers.map(({ name }) => name);
-
-    expect(inSport(new Map())).toEqual(["Eltern", "Sport (SP-1)", "Sport (SP-2)"]);
-    expect(
-      inSport(
-        new Map([
-          ["ma-1", "Brandt"],
-          ["de-1", "Brandt"],
+        courses: new Map([
+          ["ma-1", "Sport"],
+          ["de-1", "Sport"],
         ]),
-      ),
-    ).toEqual(["Eltern", "Brandt, Sport (SP-1)", "Brandt, Sport (SP-2)"]);
+        codes: new Map([
+          ["ma-1", "SP-1"],
+          ["de-1", "SP-2"],
+        ]),
+      }),
+    ).toEqual(["Eltern", "Sport (SP-1)", "Sport (SP-2)"]);
   });
 
   describe("AbsenceBook.calendar", () => {
@@ -415,7 +395,7 @@ describe("AbsenceBook.board", () => {
       );
 
       expect(one[0]?.days[0]?.missed?.absences[0].text).toBe(
-        "Mathe. Unterschrift von Brandt fehlt.",
+        "Mathe. Unterschrift der Lehrkraft für Mathematik fehlt.",
       );
     });
   });

@@ -1,14 +1,32 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useEffect, useState, type ReactNode } from "react";
-import { Keyboard, Platform, ScrollView, StyleSheet } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { ReactNode } from "react";
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { SheetRoom } from "./navigation/SheetRoom.ts";
+import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { useKeyboardHeight } from "./useKeyboardHeight.ts";
+import { useNaturalHeight } from "./useNaturalHeight.ts";
+import { useWhen } from "./useWhen.ts";
 
 export interface SheetProps {
   /** The sheet's name for screen readers, such as its heading. The system sheet takes the route's. */
   readonly label: string;
   /** What closes it from outside its content, which the system sheet does by its swipe. */
   readonly onClose: () => void;
+  /**
+   * The new look's sheet (D147): as tall as its content, with this below it, such as "Eintragen",
+   * always in view and above the keyboard. Its route is `StackOptions.useSheet`'s `fitted`.
+   */
+  readonly footer?: ReactNode;
+  /** Its work is done: a fitted sheet goes, and `onClose` follows. */
+  readonly closing?: boolean;
+  /**
+   * A fitted sheet that grows scrolls to its end, where homework's calendar opens. This one grows in the
+   * middle, under the finger, and stays where it is.
+   */
+  readonly steady?: boolean | undefined;
   readonly children: ReactNode;
 }
 
@@ -16,10 +34,68 @@ export interface SheetProps {
  * The content of a sheet route. On the phones the route is a system sheet (`formSheet`), which
  * draws the frame and closes on a swipe down; `Sheet.web.tsx` draws its own on the web.
  */
-export function Sheet({ children }: SheetProps) {
+export function Sheet({ footer, children, ...sheet }: SheetProps) {
+  return footer === undefined ? (
+    <Full>{children}</Full>
+  ) : (
+    <Fitted footer={footer} {...sheet}>
+      {children}
+    </Fitted>
+  );
+}
+
+const android = Platform.OS === "android";
+
+const top = Tokens.space.xl;
+
+// The window's own, as the insets inside iOS's tabs count the tab bar, which the sheet covers.
+const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
+
+function Fitted({ footer, closing = false, steady, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
-  const keyboard = useAndroidKeyboardHeight();
+  const keyboard = useKeyboardHeight();
+  const { height: window } = useWindowDimensions();
+  // iOS keeps its sheets off the home indicator by itself, on top of their height.
+  const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
+  const most = room - insets.top;
+  // Above the keyboard, whose height on Android leaves out the navigation bar below it.
+  const above = window - keyboard - (android ? insets.bottom : 0) - insets.top;
+  const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
+
+  useWhen(closing, onClose);
+
+  return (
+    // The system lifts the sheet for the keyboard by what the screen has left above it. So its height
+    // stays as it is, its inside makes do with what then shows, and the rest lies behind the keyboard.
+    <View
+      // Kept as a view of its own, with the bar's room first in it: on iOS the system sheet stretches a
+      // scroll view it finds among its children, or first within them, over the footer.
+      collapsable={false}
+      style={[{ backgroundColor: color.sheet }, height === undefined ? null : { height }]}
+    >
+      <View style={{ maxHeight: keyboard === 0 ? most : Math.min(most, above) }}>
+        <View collapsable={false} style={styles.top}>
+          {android ? <Grabber /> : null}
+        </View>
+        <SheetBody
+          footer={footer}
+          below={Tokens.space.lg}
+          steady={steady}
+          onContent={onContent}
+          onFooter={onFooter}
+        >
+          {children}
+        </SheetBody>
+      </View>
+    </View>
+  );
+}
+
+function Full({ children }: { readonly children: ReactNode }) {
+  const { color } = Theme.useTheme();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
 
   return (
     // oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the system sheet has no header or tab bar to scroll under.
@@ -27,45 +103,24 @@ export function Sheet({ children }: SheetProps) {
       style={{ backgroundColor: color.surface }}
       contentContainerStyle={[
         styles.content,
-        { paddingBottom: insets.bottom + Tokens.space.xl + keyboard },
+        {
+          paddingBottom: insets.bottom + Tokens.space.xl + (android ? keyboard : 0),
+        },
       ]}
-      // iOS only. Android gets the room from `useAndroidKeyboardHeight` below.
+      // iOS only. Android has no such thing, and KeyboardAvoidingView measures from the sheet's own
+      // top, not the screen's, so the keyboard's height is added as room below the content instead.
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
+      // Off by default on Android, where a drag on scrolled content would then pull the sheet away.
+      nestedScrollEnabled
     >
       {children}
     </ScrollView>
   );
 }
 
-/**
- * The open keyboard's height on Android, 0 elsewhere and while it is closed. The sheet adds it as
- * room below its content, so "Speichern" can scroll above the keyboard: Android has no
- * `automaticallyAdjustKeyboardInsets`, and KeyboardAvoidingView measures from the sheet's own top,
- * not the screen's, so it leaves too little.
- */
-export function useAndroidKeyboardHeight() {
-  const [height, setHeight] = useState(0);
-
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-
-    const shown = Keyboard.addListener("keyboardDidShow", (event) =>
-      setHeight(event.endCoordinates.height),
-    );
-
-    const hidden = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
-
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-
-  return height;
-}
-
 const styles = StyleSheet.create({
+  top: { height: top },
   content: {
     paddingTop: Tokens.space.xxl,
     paddingHorizontal: Tokens.layout.cardPadding + Tokens.space.sm,

@@ -15,10 +15,10 @@ import type { AbsenceLine, SignerLine } from "./AbsenceFacts.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
 import { Stamp, type StampProps } from "./Stamp.tsx";
 
-/** A signer with what stands under their line: "Eltern", or a teacher as the timetable names them. */
+/** A signer with what stands under their line: "Eltern", or a teacher's course, such as "Deutsch". */
 export interface NamedSigner extends SignerLine {
   readonly name: string;
-  /** The teacher's own name, while the timetable gives one. */
+  /** The teacher's own name, while the timetable gives one. Only read out, and only until they signed. */
   readonly teacher?: string | undefined;
 }
 
@@ -36,7 +36,7 @@ export interface AbsenceSlipProps {
   /** Degrees it lies turned by. */
   readonly tilt?: number;
   /** The absence's own page: its reason, its signatures and the way to delete it. */
-  readonly onOpen: () => void;
+  readonly onOpen?: (() => void) | undefined;
   /** The page a signer who is up next signs on. */
   readonly onSign: (signer: Absence.Signer) => void;
   readonly onStamp: StampProps["onLand"];
@@ -50,22 +50,32 @@ export function AbsenceSlip({ slip, today, tilt = 0, onOpen, onSign, onStamp }: 
   const { color } = Theme.useTheme();
   const room = useLineRoom(slip.signers.length);
 
+  const head = (
+    <>
+      <Text variant="headline" weight="heavy" style={[styles.line, { color: color.paperInk }]}>
+        {AbsenceText.long(slip.days)}
+      </Text>
+      <Text variant="subhead" weight="bold" style={[styles.line, { color: color.paperSoft }]}>
+        {slip.brief.join(", ")}
+        {slip.waiting ? " · wartet auf Verbindung" : ""}
+      </Text>
+    </>
+  );
+
   return (
     <Paper pattern="ruled" tilt={tilt}>
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
-        onPress={onOpen}
-        style={styles.head}
-      >
-        <Text variant="headline" weight="heavy" style={[styles.line, { color: color.paperInk }]}>
-          {AbsenceText.long(slip.days)}
-        </Text>
-        <Text variant="subhead" weight="bold" style={[styles.line, { color: color.paperSoft }]}>
-          {slip.brief.join(", ")}
-          {slip.waiting ? " · wartet auf Verbindung" : ""}
-        </Text>
-      </Press>
+      {onOpen === undefined ? (
+        <View style={styles.head}>{head}</View>
+      ) : (
+        <Press
+          accessibilityRole="button"
+          accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
+          onPress={onOpen}
+          style={[styles.head, styles.pressable]}
+        >
+          {head}
+        </Press>
+      )}
       <View style={styles.signers}>
         {slip.signers.map((signer) => (
           <SignatureLine
@@ -137,7 +147,7 @@ function SignatureLine({
   return due ? (
     <Press
       accessibilityRole="button"
-      // With the name that stands there, so a voice command that reads it finds it.
+      // With the teacher's name, which helps to find the right one.
       accessibilityLabel={`Unterschreiben lassen: ${teacher === undefined ? "" : `${teacher}, `}${SignatureText.short(whose)}`}
       onPress={onSign}
       style={[styles.signer, styles.pressable, { width }]}
@@ -157,7 +167,7 @@ function SignatureLine({
 }
 
 const styles = StyleSheet.create({
-  head: { minHeight: Tokens.layout.minTarget, cursor: "pointer" },
+  head: { minHeight: Tokens.layout.minTarget },
   line: { lineHeight: ruledLine },
   signers: {
     flexDirection: "row",

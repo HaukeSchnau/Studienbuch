@@ -186,7 +186,7 @@ const signerLines = (absence: Stored, source: Lines): ReadonlyArray<SignerLine> 
 export const line = (absence: Stored, source: Lines): AbsenceLine => ({
   id: absence.id,
   days: absence.days,
-  reason: absence.reason,
+  reason: Absence.statedReason(absence),
   lessons: Absence.lessons(absence),
   courses: absence.courses
     .map(({ courseId }) => nameIn(absence.courses, source)(courseId))
@@ -196,46 +196,30 @@ export const line = (absence: Stored, source: Lines): AbsenceLine => ({
   waiting: absence.waiting,
 });
 
-/** An absence as its slip: with short subject names, and the teachers by their own names. */
+/**
+ * An absence as its slip, with short subject names. A teacher's line says their course: a name under a
+ * drawing would look as if that person had signed, which nobody checks.
+ */
 export const slip = (absence: Stored, source: Lines & Desk): Slip => {
   const shown = line(absence, source);
-
-  const needed = shown.signers.filter(({ status }) => status !== "Void");
-
-  const named = needed.map((signing) => {
-    if (signing.signer._tag !== "Teacher") {
-      return { ...signing, name: SignatureText.short(signing.whose) };
-    }
-
-    const { courseId } = signing.signer;
-    const teacher = source.teachers.get(courseId);
-
-    return { ...signing, teacher, name: teacher ?? briefOf(source, courseId) };
-  });
+  const brief = nameIn(absence.courses, source, (id) => briefOf(source, id));
 
   return {
     ...shown,
     brief: absence.courses
       .map(({ courseId }) => briefOf(source, courseId))
       .sort((a, b) => a.localeCompare(b, "de")),
-    // Someone who teaches two of the courses signs for each, and two courses can share a subject.
-    signers: named.map((each) => {
-      if (
-        each.signer._tag !== "Teacher" ||
-        named.filter(({ name }) => name === each.name).length === 1
-      ) {
-        return each;
-      }
-
-      const { courseId } = each.signer;
-      const course = nameIn(absence.courses, source, (id) => briefOf(source, id))(courseId);
-
-      return {
-        ...each,
-        name:
-          "teacher" in each && each.teacher !== undefined ? `${each.teacher}, ${course}` : course,
-      };
-    }),
+    signers: shown.signers
+      .filter(({ status }) => status !== "Void")
+      .map((signing) =>
+        signing.signer._tag === "Teacher"
+          ? {
+              ...signing,
+              name: brief(signing.signer.courseId),
+              teacher: source.teachers.get(signing.signer.courseId),
+            }
+          : { ...signing, name: SignatureText.short(signing.whose) },
+      ),
   };
 };
 
@@ -251,11 +235,14 @@ export const openCourses = (source: Source): ReadonlySet<string> =>
       .flatMap(({ courses }) => courses.map(({ courseId }) => courseId)),
   );
 
-const briefOf = (source: Names & Desk, id: string) =>
+const briefOf = (source: Names & Pick<Desk, "looks">, id: string) =>
   source.looks.get(id)?.brief ?? courseName(source, id);
 
 /** The Klausuren an absence notes as missed. */
-const examsOf = (absence: Stored, source: Names & Desk): ReadonlyArray<MissedExam> =>
+const examsOf = (
+  absence: Stored,
+  source: Names & Pick<Desk, "looks"> & Partial<Pick<Desk, "teachers">>,
+): ReadonlyArray<MissedExam> =>
   (absence.exams ?? []).map(({ courseId, date, kind, settled }) => {
     const subject = courseName(source, courseId);
 
@@ -267,7 +254,7 @@ const examsOf = (absence: Stored, source: Names & Desk): ReadonlyArray<MissedExa
       subject,
       brief: briefOf(source, courseId),
       mark: source.looks.get(courseId)?.mark ?? SubjectMark.ofCourse(subject),
-      teacher: source.teachers.get(courseId),
+      teacher: source.teachers?.get(courseId),
       settled,
     };
   });
@@ -314,13 +301,13 @@ const sameDay = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.or
 /** What a missed day says, for each absence on it: what was missed, and what is open. */
 const missedOn = (
   { date, absences, lessons, inPart }: Absence.MissedDay<Stored>,
-  source: Lines & Desk,
+  source: Lines & Pick<Desk, "looks">,
 ): MissedDay => {
   const examsOn = (absence: Stored) =>
     examsOf(absence, source).filter((exam) => sameDay(exam.date, date));
 
   const each = Arr.map(absences, (absence): OnDay => {
-    const { excused, signers } = slip(absence, source);
+    const { excused, signers } = line(absence, source);
     const missed = examsOn(absence).map(({ name, brief }) => `${name} in ${brief} verpasst`);
 
     const courses = absence.courses
@@ -357,7 +344,7 @@ const missedOn = (
 /** The term's school weeks, each day with what was missed on it. */
 export const calendar = (
   term: Pick<TermAbsences, "dates" | "absences">,
-  source: Lines & Desk,
+  source: Lines & Pick<Desk, "looks">,
   closures: ReadonlyArray<Pick<Closure.Row, "dates">>,
   today: CivilTime.PlainDate,
 ): ReadonlyArray<Week> => {

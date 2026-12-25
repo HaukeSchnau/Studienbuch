@@ -52,12 +52,22 @@ describe("Due", () => {
       const due = date(dueOn);
 
       expect([
-        Due.brief(due, today, false),
-        Due.brief(due, today, true),
+        Due.brief({ dueOn: due }, today, false),
+        Due.brief({ dueOn: due }, today, true),
         Due.isPressing(due, today),
       ]).toEqual([alone, headed, pressing]);
     },
   );
+
+  it("adds the lesson's time to what is due today, under its heading too", () => {
+    const homework = { id: "a", dueOn: today, dueAt: (11 * 60 + 40) * 60_000 };
+
+    expect([
+      Due.brief(homework, today, false),
+      Due.brief(homework, today, true),
+      Due.label(homework, today),
+    ]).toEqual(["heute, 11:40", "11:40", "Heute fällig, 11:40"]);
+  });
 
   it.each([
     ["2026-10-28", "heute"],

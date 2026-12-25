@@ -40,7 +40,7 @@ import { Sync } from "@stu/server/src/sync/Sync.ts";
 import { Busy } from "@stu/server/src/routes/Busy.ts";
 import { DeviceDatabase, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
 import { Listener, Spaces, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import { serializeSignedCookie } from "better-call";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
@@ -109,12 +109,14 @@ export const server = Layer.unwrap(
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
 
+    // The blob routes use some of these too.
     const engine = SyncServer.layer(Studienbuch.schema).pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Listener.layer(PgClient.PgClient, (notification) => notification.payload),
           Sync.accountKeys,
           Deletion.accounts,
+          MemoryBucket.layer,
           CryptoSuite.layer,
         ),
       ),
@@ -197,7 +199,12 @@ const layers = (
 
   // As `AccountEngine` builds the engine, whose own imports need React Native.
   const engine = KeptRenewals.ownSeal.pipe(
-    Effect.map((ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
+    Effect.map((ownSeal) =>
+      SyncClient.layer(Studienbuch.schema, {
+        ownSeal,
+        downloads: publicComputer ? "opened" : "all",
+      }),
+    ),
     Layer.unwrap,
     Layer.provide(protocol),
   );

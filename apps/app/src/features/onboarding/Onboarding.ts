@@ -67,12 +67,17 @@ export interface Refused {
   readonly reason: { readonly _tag: string };
 }
 
+/** What a wait is for: the school's first rows (`school`), or the student's own notebook. */
+interface Wait {
+  readonly school: boolean;
+}
+
 /**
  * The device before its first sync or while the notebook's profile is still sealed (`Waiting`),
  * an account no school admitted yet (`NoSchool`), or the notebook with its school's rows.
  */
 export type Reading = Data.TaggedEnum<{
-  Waiting: {};
+  Waiting: Wait;
   NoSchool: {};
   Ready: { readonly snapshot: Snapshot };
 }>;
@@ -81,7 +86,7 @@ export const Reading = Data.taggedEnum<Reading>();
 
 /** What the device holds, read in one go: a {@link Reading} for every day. */
 export type Held = Data.TaggedEnum<{
-  Waiting: {};
+  Waiting: Wait;
   NoSchool: {};
   Ready: {
     readonly student: Student;
@@ -105,7 +110,7 @@ export const on = (held: Held, today: CivilTime.PlainDate): Reading => {
   });
 
   // A name or course choice the notebook's later pages hold would be asked for again.
-  return held.arriving && next(ready) !== "done" ? Reading.Waiting() : ready;
+  return held.arriving && next(ready) !== "done" ? Reading.Waiting({ school: false }) : ready;
 };
 
 /** What can be chosen in `term`, starting from `enrollment`, else `previous`. */

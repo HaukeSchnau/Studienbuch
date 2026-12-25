@@ -281,11 +281,11 @@ describe("AgendaItem", () => {
 
     expect(unpublished("2026-11-23")).toEqual({
       heading: "Das steht am Montag an:",
-      card: { items: [], notice: { lines: ["Für Montag ist noch nichts veröffentlicht."] } },
+      card: { items: [], notice: { lines: ["Für Montag steht hier noch nichts."] } },
     });
 
     expect(unpublished("2026-11-19").card?.notice?.lines).toEqual([
-      "Für morgen ist noch nichts veröffentlicht.",
+      "Für morgen steht hier noch nichts.",
     ]);
   });
 
@@ -385,5 +385,55 @@ describe("AgendaItem", () => {
         hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
     ]);
+  });
+});
+
+describe("AgendaItem.lastCoursesOf", () => {
+  const line = AgendaItem.lastCoursesLine;
+  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+
+  const holidays = (first: Option.Option<AgendaItem.Source>) =>
+    Timetable.Shown.Closed({
+      name: "Halbjahresferien",
+      since: date("2027-01-28"),
+      until: date("2027-02-02"),
+      resumes: date("2027-02-03"),
+      first,
+    });
+
+  it.each([
+    {
+      name: "a day of the Halbjahr read with them",
+      shown: day("2027-02-03"),
+      carried: summer,
+      line,
+    },
+    { name: "a day before it", shown: day("2027-01-29"), carried: summer, line: undefined },
+    {
+      name: "a day once courses are chosen",
+      shown: day("2027-02-03"),
+      carried: [],
+      line: undefined,
+    },
+    {
+      name: "holidays that name its first lesson",
+      shown: holidays(Option.some(lesson())),
+      carried: summer,
+      line,
+    },
+    {
+      name: "holidays that name none",
+      shown: holidays(Option.none()),
+      carried: summer,
+      line: undefined,
+    },
+    {
+      name: "a day not in the plan yet",
+      shown: Timetable.Shown.Unpublished({ date: date("2027-03-01") }),
+      carried: summer,
+      line: undefined,
+    },
+  ])("$name", ({ shown, carried, line: expected }) => {
+    expect(AgendaItem.lastCoursesOf(shown, carried)).toBe(expected);
   });
 });

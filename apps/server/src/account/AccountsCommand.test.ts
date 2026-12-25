@@ -132,7 +132,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           yield* Access.admit("lena", amSee, Option.none(), Notebook.Id.make("nb-lena-see"));
-          yield* Access.admit("lena", imWald, Option.none(), Notebook.Id.make("nb-lena-wald"));
+          yield* SchoolTesting.alsoAt("lena", imWald, Notebook.Id.make("nb-lena-wald"));
 
           // Her browser holds the key. Her phone linked a passkey and then signed out.
           const browser = yield* signedIn("lena", 0);
@@ -234,9 +234,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
 
           yield* Access.admit("jona", anDerBucht, Option.none(), Notebook.Id.make("nb-jona"));
           yield* Access.admit("noah", anDerBucht, Option.none(), Notebook.Id.make("nb-noah-bucht"));
-          yield* Access.admit("noah", amBerg, Option.none(), Notebook.Id.make("nb-noah-berg"));
+          yield* SchoolTesting.alsoAt("noah", amBerg, Notebook.Id.make("nb-noah-berg"));
           yield* Access.admit("lio", anDerBucht, Option.none(), Notebook.Id.make("nb-lio-bucht"));
-          yield* Access.admit("lio", amMoor, Option.none(), Notebook.Id.make("nb-lio-moor"));
+          yield* SchoolTesting.alsoAt("lio", amMoor, Notebook.Id.make("nb-lio-moor"));
 
           yield* sql`
             update school_access set admitted_at = '2026-09-02T08:05:00Z'
@@ -370,6 +370,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
       "removes the device a student names and tells the serving process, locks, unlocks for one way in, and locks every way again",
       () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           yield* withoutAddress("ida");
           const browser = yield* signedIn("ida", 0);
           const phone = yield* signedIn("ida", 1);
@@ -405,6 +406,20 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               : lines.filter((line) => /^(?:lock|sessions|keys) /u.test(line)),
           );
 
+          /** Nobody may have the code of a card the student hasn't confirmed. */
+          const whileUnconfirmed = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+            yield* sql`
+              update key_wrapper set unconfirmed_login = (
+                select "accountId" from auth_account
+                where "userId" = 'ida' and "providerId" = 'recovery-code'
+              ) where id = 'ida-card'
+            `;
+            const answer = yield* step(args);
+            yield* sql`update key_wrapper set unconfirmed_login = null where id = 'ida-card'`;
+
+            return answer;
+          });
+
           const steps = {
             removeCounted: yield* step(["remove", "--account", "ida", "--session", phone]),
             notIts: yield* step(["remove", "--account", "ida", "--session", "ben-0", "--confirm"]),
@@ -415,6 +430,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             notItsWay: [
               yield* step(["unlock", "--account", "ida", "--only", "passkey:pk-thief"]),
               yield* step(["unlock", "--account", "ida", "--only", "password"]),
+              yield* whileUnconfirmed(["unlock", "--account", "ida", "--only", "card"]),
             ],
             noSuchWay: yield* step(["unlock", "--account", "ida", "--only", "fingerprint"]),
             onlyCounted: yield* step(["unlock", "--account", "ida", "--only", "card"]),
@@ -463,7 +479,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "keys      generation 0  renewal due (drops passkey links)  listed: device 1, passkey links 2, card 1",
             ],
             locked: expect.any(Array),
-            notItsWay: ["LockoutsCommand.NotItsWay", "LockoutsCommand.NotItsWay"],
+            notItsWay: Array.from({ length: 3 }, () => "LockoutsCommand.NotItsWay"),
             noSuchWay: "ShowHelp",
             onlyCounted: "LockoutsCommand.NotConfirmed",
             onlyCard: [
@@ -614,7 +630,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
             elsewhereConfirmed: "Deletion.NotAtSchool",
             deleted: [
               `Deleted the data of ben at am-berg (access, memberships, notebook) on the school's instruction ${instruction}, recorded with the school, the time and hauke.`,
-              'am-berg was its only school, so the account is gone too, as "Konto löschen" deletes it. Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices that a lock or `sessions end --account` signed out before do the same when the app next starts or comes back on screen online. Devices signed out otherwise, as by a new password or Notfallkarte, keep their copy.',
+              'am-berg was its only school, so the account is gone too, as "Konto löschen" deletes it. Ended 1 session. Their open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each of those devices wipes its entries and unsent changes when it connects again, and opens at the start. Devices that a lock or `sessions end --account` signed out in the 90 days before do the same when the app next starts or comes back on screen online. Devices signed out otherwise, as by a new password or Notfallkarte, keep their copy.',
               confirmation,
             ],
             again: "AccountLookup.UnknownAccount",
@@ -671,10 +687,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           `;
 
           for (const at of ["am-see", "im-tal"]) {
-            yield* Access.admit(
+            yield* SchoolTesting.alsoAt(
               "kim",
               School.Id.make(at),
-              Option.none(),
               Notebook.Id.make(`nb-kim-${at}`),
             );
           }

@@ -38,13 +38,17 @@ const published = (id: string) =>
     return school;
   });
 
-/** Admits the account to `school` with the course it offers, and answers its notebook there. */
+/** Puts the account at `school` with the course it offers, and answers its notebook there. */
 const admitted = (account: string, school: School.Id) =>
   Effect.gen(function* () {
     const choice = yield* Schools.offered(school, 11);
     const notebook = Notebook.Id.make(`nb-${account}-${school}`);
 
-    return (yield* Access.admit(account, school, choice, notebook)).notebook;
+    yield* SchoolTesting.alsoAt(account, school, notebook);
+
+    if (Option.isSome(choice)) yield* Access.enroll(notebook, choice.value);
+
+    return notebook;
   });
 
 /** An account at `schools`, signed in on its browser and its phone. Answers the phone's session. */
@@ -110,7 +114,11 @@ const tiesTo = (account: string, school: School.Id) =>
           as "signUps",
         (select count(*) from command_log l join sync_client c on c.id = l.client_id
           where c.account_id = ${account} and l.detail -> 'args' is not null
-            and l.space_ids && array(select id from spaces))::int as arguments
+            and l.space_ids && array(select id from spaces))::int as arguments,
+        (select count(*) from blob
+          where account_id = ${account} and hash = ${`photo at ${school}`})::int as photos,
+        (select count(*) from blob
+          where account_id = ${account} and hash = ${`removed at ${school}`})::int as removed
     `,
   ).pipe(
     Effect.map(([counts]) =>
@@ -120,8 +128,8 @@ const tiesTo = (account: string, school: School.Id) =>
 
 /**
  * Ties of the account to the school beside its access and memberships: a spent use of the school's
- * code with a sign-up, a reset its laptop pages through in the School space, and a Kurswahl its
- * phone sent for its notebook there.
+ * code with a sign-up, a reset its laptop pages through in the School space, a Kurswahl its phone
+ * sent for its notebook there, a photo in it, and one the student removed.
  */
 const tied = (account: string, school: School.Id, notebook: string, mutationId: number) =>
   Effect.gen(function* () {
@@ -160,6 +168,24 @@ const tied = (account: string, school: School.Id, notebook: string, mutationId: 
         jsonb_build_object('args', jsonb_build_object('notebook', ${notebook}::text)),
         array[${notebook}]::text[], ${`sha-${mutationId}`}, true, now(), now()
       )
+    `;
+
+    const photo = `photo at ${school}`;
+
+    yield* sql`
+      insert into blob (hash, account_id, bytes)
+      values (${photo}, ${account}, 65564)
+    `;
+
+    yield* sql`
+      insert into blob (hash, account_id, bytes, unreferenced_since)
+      values (${`removed at ${school}`}, ${account}, 65564, now())
+    `;
+
+    yield* sql`
+      insert into sync_row (space_id, tbl, id, version, envelope, ct)
+      values (${notebook}, '', 'with-photo', 1,
+        jsonb_build_object('blobs', jsonb_build_array(${photo}::text)), '\\x00')
     `;
   });
 
@@ -223,6 +249,7 @@ describe.skipIf(Postgres18.socket === null)("InstructedDeletion on PostgreSQL 18
               reservations: 1,
               signUps: 1,
               arguments: 1,
+              photos: 1,
             },
             removed: there,
             recorded: [{ instruction: "IGS nele", school: amSee, by: "hauke" }],

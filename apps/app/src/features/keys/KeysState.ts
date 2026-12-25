@@ -18,6 +18,7 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
@@ -25,6 +26,7 @@ import { passwordManager } from "../../infra/password-manager/platform.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { layer as authenticator } from "../../infra/passkeys/platform.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Dates } from "../../ui/Dates.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
@@ -56,6 +58,18 @@ export const runtime = Atom.family((accountId: string) =>
     ),
   ),
 );
+
+/** What takes the notebook from this device besides losing it (`NotebookKeys.lossHere`). */
+export const risk = Atom.make((get) =>
+  get(
+    StoragePersistence.risk(
+      // Until that is known, nothing asks the browser to keep a public computer's data.
+      AsyncResult.getOrElse(get(AccountState.keepsNothing), () => true),
+    ),
+  ),
+);
+
+export const useRisk = () => useAtomValue(risk);
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>
@@ -460,6 +474,36 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
     get.registry.refresh(reconciled(accountId));
   });
 
+/**
+ * A step that may renew the key first. The notice above the tabs hears at once how the device stands:
+ * the page below says by the same sign what the student does first (`KeyStop`). Not once another
+ * account or none holds the device, and not of a wait, whose end only the next round reads.
+ */
+export const mayRenew =
+  (accountId: string, get: Atom.FnContext) =>
+  <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    Effect.flatMap(EngineScope.Service, (engine) =>
+      step.pipe(
+        Effect.provideService(NotebookKeys.Around, (renewal) =>
+          Effect.provideService(EngineScope.run(renewal), EngineScope.Service, engine),
+        ),
+        Effect.provideService(NotebookKeys.Stood, (found) =>
+          Effect.sync(() => {
+            const signed = Option.flatten(
+              AsyncResult.value(get.registry.get(AccountState.current)),
+            );
+
+            if (
+              found !== "unconfirmed" &&
+              Option.exists(signed, (now) => now.accountId === accountId)
+            ) {
+              get.registry.set(stands, found);
+            }
+          }),
+        ),
+      ),
+    );
+
 // The confirmations that sign in again run as the device's one attempt (`Account.attempt`), with
 // the sign-in screens. A second call of the same one must meet that refusal rather than interrupt
 // the first, so their atoms run `concurrent`.
@@ -486,7 +530,7 @@ export const withPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
         );
 
@@ -516,7 +560,7 @@ export const confirmWithPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
     (_, get) =>
       Effect.gen(function* () {
-        const used = yield* Account.attempt(
+        const used = yield* Account.attemptHere(
           Account.signInWithPasskey(yield* Device.PublicComputer),
         );
 
@@ -532,7 +576,7 @@ export const withPassword = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly email: string; readonly password: string }>()(
     ({ email, password }) =>
       Effect.flatMap(Device.PublicComputer, (publicComputer) =>
-        Account.attempt(Account.signIn(email, password, publicComputer)),
+        Account.attemptHere(Account.signIn(email, password, publicComputer)),
       ),
     oneAttempt,
   ),
@@ -591,7 +635,8 @@ export const signInAfterReset = Atom.family((accountId: string) =>
 );
 
 /**
- * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time it said so. It reads again after a reset here, a new sign-in.
+ * Until when "Kurz bestätigen" takes no password, as the server says it (`Keys.State`), with the time
+ * it said so. It reads again after a reset here, a new sign-in.
  */
 export const newPasswordUntil = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
@@ -607,8 +652,8 @@ export const newPasswordUntil = Atom.family((accountId: string) =>
 );
 
 /**
- * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
- * between two of them may have given the account's card its login.
+ * How "Kurz bestätigen" can confirm the account (`NotebookKeys.waysToConfirm`), asked each time it
+ * shows: a step between two of them may have given the account's card its login.
  */
 export const waysIn = Atom.family((accountId: string) =>
   runtime(accountId)
@@ -620,10 +665,27 @@ export const waysIn = Atom.family((accountId: string) =>
 
         if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-        return yield* api.waysIn(token.value);
+        return yield* NotebookKeys.waysToConfirm(yield* api.waysIn(token.value));
       }),
     )
     .pipe(Atom.setIdleTTL(0)),
+);
+
+/**
+ * Whether the server takes no new card from this account for now: a reset set its password within
+ * the last day, and nothing else confirms a sign-in (ADR 0056), as far as it could say.
+ */
+export const cardWaits = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      AsyncResult.value(get(newPasswordUntil(accountId))).pipe(Option.flatten, Option.isSome) &&
+      AsyncResult.match(get(waysIn(accountId)), {
+        onInitial: () => false,
+        // Nothing asks again while the card step shows, and nobody waits a day for one lost answer.
+        onFailure: () => true,
+        onSuccess: ({ value: { passkey, card } }) => !passkey && !card,
+      }),
+  ),
 );
 
 /**
@@ -633,7 +695,10 @@ export const waysIn = Atom.family((accountId: string) =>
  */
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCard.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -643,7 +708,10 @@ export const createRecoveryCode = Atom.family((accountId: string) =>
  */
 export const createSignInCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
-    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
+    NotebookKeys.replaceCardToSignIn.pipe(
+      mayRenew(accountId, get),
+      Effect.ensuring(refresh(accountId, get)),
+    ),
   ),
 );
 
@@ -658,7 +726,7 @@ export const createFirstCard = Atom.family((accountId: string) =>
         return Option.none<Redacted.Redacted>();
 
       return Option.some((yield* NotebookKeys.firstCard).text);
-    }).pipe(Effect.ensuring(refresh(accountId, get))),
+    }).pipe(mayRenew(accountId, get), Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -712,7 +780,7 @@ export const saveCard = Atom.family((accountId: string) =>
         const again =
           Option.contains(settled.card, "not-fresh") && Option.isSome(cardOnly)
             ? yield* Effect.andThen(
-                Account.attempt(
+                Account.attemptHere(
                   Account.signInWithCard(
                     Redacted.value(cardOnly.value.text),
                     yield* Device.PublicComputer,
@@ -741,10 +809,10 @@ export const leaveCard = Atom.family((accountId: string) =>
   ),
 );
 
-/** The student has the card: the card step ends (`NotebookKeys.cardSaved`). */
+/** The student has the card with this text: the card step ends (`NotebookKeys.cardSaved`). */
 export const cardSaved = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()((_, get) =>
-    Effect.andThen(NotebookKeys.cardSaved, refresh(accountId, get)),
+  runtime(accountId).fn<Redacted.Redacted>()((text, get) =>
+    Effect.andThen(NotebookKeys.cardSaved(text), refresh(accountId, get)),
   ),
 );
 
@@ -756,7 +824,9 @@ export const withCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
     (typed, get) =>
       Effect.gen(function* () {
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        yield* Account.attemptHere(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        );
         const settled = yield* NotebookKeys.settle;
 
         if (Option.isSome(settled.card)) {
@@ -783,7 +853,7 @@ export const readBack = Atom.family((accountId: string) =>
         }
 
         // The device compared the code itself, so without a connection the student goes on.
-        yield* Account.attempt(
+        yield* Account.attemptHere(
           Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
         ).pipe(
           Effect.catchTags({
@@ -791,7 +861,8 @@ export const readBack = Atom.family((accountId: string) =>
               problem.reason === "offline" ? Effect.void : Effect.fail(problem),
           }),
         );
-        yield* NotebookKeys.cardSaved;
+
+        if (Option.isSome(held)) yield* NotebookKeys.cardSaved(held.value.text);
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),
@@ -803,7 +874,11 @@ export const readBack = Atom.family((accountId: string) =>
  */
 export const confirmCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
-    (typed, get) => NotebookKeys.confirmCard(typed).pipe(Effect.ensuring(refresh(accountId, get))),
+    (typed, get) =>
+      NotebookKeys.confirmCard(typed).pipe(
+        mayRenew(accountId, get),
+        Effect.ensuring(refresh(accountId, get)),
+      ),
     oneAttempt,
   ),
 );

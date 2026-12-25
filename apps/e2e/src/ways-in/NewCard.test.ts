@@ -1,8 +1,10 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
+import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
-import { Wrapper } from "@stu/e2ee";
+import { RecoveryCode, Wrapper } from "@stu/e2ee";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Effect from "effect/Effect";
 import * as MutableRef from "effect/MutableRef";
@@ -82,7 +84,7 @@ const outcome = <A, E, R>(step: Effect.Effect<A, E | NotebookKeys.Problem, R>) =
 const opensElsewhere = Effect.fnUntraced(function* (
   account: string,
   minutes: number,
-  card: NotebookKeys.NewCard,
+  card: Pick<NotebookKeys.NewCard, "text">,
 ) {
   const device = yield* signedIn(account, minutes);
   const code = Redacted.value(card.text);
@@ -95,6 +97,29 @@ const opensElsewhere = Effect.fnUntraced(function* (
 
 const opened = { said: "done", homework: ["Seite 42"] };
 const closed = { said: "no-match", homework: [] };
+
+/** A sign-up with a card: the account signs in with it, and the device keeps it to send. */
+const signsUpByCard = Effect.fnUntraced(function* (account: string, device: Device) {
+  const sql = yield* SqlClient.SqlClient;
+  const code = (yield* RecoveryCode.generate).bytes;
+  const login = Redacted.value(yield* NotebookKeys.cardLogin(code));
+  yield* sql.withTransaction(CardLogins.add(account, yield* CardLogins.digest(login)));
+  yield* device.run(NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: true }));
+
+  return { text: RecoveryCode.text(code) };
+});
+
+/** What Better Auth and `onPasswordReset` do, before the sign-in with the new password. */
+const resetsPassword = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql.withTransaction(
+    Effect.andThen(
+      sql`delete from auth_session where "userId" = ${account}`,
+      KeyStore.authSteps.removed(account),
+    ),
+  );
+});
 
 /** Whether "Geräte und Schlüssel" counts a Notfallkarte on the device. */
 const countsCard = (device: Device) =>
@@ -119,7 +144,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* AppServerTesting.student("pia");
         const phone = yield* started("pia", yield* signedIn("pia", 1));
         const old = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         const library = yield* signedIn("pia", 0, {
           publicComputer: true,
@@ -154,7 +179,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           const onLaptop = yield* laptop.run(NotebookKeys.replaceCard);
           const order = first === "phone" ? [phone, laptop] : [laptop, phone];
 
-          for (const device of order) yield* device.run(NotebookKeys.cardSaved);
+          for (const device of order) yield* device.run(NotebookKeysTesting.cardSaved);
 
           const wins = { opens: opened, says: "nothing" };
           const loses = { opens: closed, says: "replaced" };
@@ -210,7 +235,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({ says: yield* cardStep(phone), counts: yield* countsCard(phone) }).toEqual({
           says: "nothing",
@@ -219,9 +244,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
-    // The answer to "Notfallkarte erstellen" was lost, the key step found the card on the server, and
-    // the student pressed again: a second card would leave the first one with nobody to show it.
-    it.effect("is the same one when the student asks again after a lost answer", () =>
+    // The answer to "Notfallkarte erstellen" was lost, and the student pressed again: both wait on the
+    // server until one is confirmed (ADR 0055).
+    it.effect("is another one when the student asks again after a lost answer", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* AppServerTesting.student("bea");
@@ -238,7 +263,6 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         const first = yield* phone.run(outcome(NotebookKeys.replaceCard));
-        yield* phone.run(NotebookKeys.settle);
         const again = yield* phone.run(NotebookKeys.replaceCard);
 
         const cards = yield* sql`
@@ -251,17 +275,155 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           again: yield* opensElsewhere("bea", 3, again),
         }).toEqual({
           first: "offline",
-          cards: 1,
+          cards: 2,
           again: opened,
         });
       }),
     );
 
+    // Two slips from one device: the older one counts once typed somewhere, so the page has to name
+    // the code to throw away. "Heb die neue auf" kept the wrong one.
+    it.effect("is the one to throw away once the student typed an older one elsewhere", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("ilka");
+        const phone = yield* started("ilka", yield* signedIn("ilka", 5));
+        const older = yield* phone.run(NotebookKeys.replaceCard);
+        const newer = yield* phone.run(NotebookKeys.replaceCard);
+        const typed = yield* opensElsewhere("ilka", 3, older);
+        // No press yet: the page says so once the device has the renewed key and asked the server.
+        yield* phone.settled;
+        yield* phone.run(NotebookKeys.settle);
+        const named = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
+
+        expect({
+          typed,
+          says: yield* cardStep(phone),
+          names: Redacted.value(named.text) === Redacted.value(newer.text),
+          older: yield* opensElsewhere("ilka", 2, older),
+          newer: yield* opensElsewhere("ilka", 1, newer),
+        }).toEqual({ typed: opened, says: "replaced", names: true, older: opened, newer: closed });
+      }),
+    );
+
+    // Unconfirmed often means on paper: the student wrote the code down and closed the app.
+    it.effect(
+      "leaves one the student only wrote down opening, though its own answer got lost",
+      () =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student("carl");
+          const loses = MutableRef.make(false);
+
+          const phone = yield* started(
+            "carl",
+            yield* signedIn("carl", 5, {
+              network: (body) =>
+                body.includes("Keys.newCard") && MutableRef.get(loses)
+                  ? "loses the answer"
+                  : "delivers",
+            }),
+          );
+
+          const onPaper = yield* phone.run(NotebookKeys.firstCard);
+          MutableRef.set(loses, true);
+          const next = yield* phone.run(outcome(NotebookKeys.replaceCard));
+
+          expect({ next, onPaper: yield* opensElsewhere("carl", 3, onPaper) }).toEqual({
+            next: "offline",
+            onPaper: opened,
+          });
+        }),
+    );
+
+    // The card opened nothing under the renewed key, as the server had never seen it, and the page
+    // called it a dead one.
+    it.effect.each([
+      { account: "moa", renewed: "here", word: "before" },
+      { account: "nils", renewed: "here", word: "after" },
+      { account: "olli", renewed: "elsewhere", word: "before" },
+      { account: "pelle", renewed: "elsewhere", word: "after" },
+    ])(
+      "the server never got goes out once the key is renewed $renewed, $word the student's word",
+      ({ account, renewed, word }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* AppServerTesting.student(account);
+          const phone = yield* started(account, yield* onAndOff(account, 1));
+          const laptop = yield* signedIn(account, 0);
+          yield* laptop.run(withPasskey(account));
+          yield* laptop.settled;
+          yield* phone.offline(true);
+          const card = yield* signsUpByCard(account, phone);
+
+          if (word === "after") yield* phone.run(NotebookKeysTesting.cardSaved);
+
+          yield* sql`insert into key_renewal (account_id) values (${account})`;
+
+          if (renewed === "elsewhere") yield* laptop.settled;
+
+          yield* phone.offline(false);
+          yield* phone.run(NotebookKeys.settle);
+          const says = yield* cardStep(phone);
+          yield* phone.settled;
+          yield* phone.run(NotebookKeys.settle);
+
+          expect({ says, card: yield* opensElsewhere(account, 3, card) }).toEqual({
+            says: word === "before" ? "the code" : "nothing",
+            card: opened,
+          });
+        }),
+    );
+
+    // The other side of it: here the server says that it retired the card.
+    it.effect.each([
+      { account: "quin", word: "before" },
+      { account: "rike", word: "after" },
+    ])(
+      "still waiting to go out is a dead one once the server says so, $word the student's word",
+      ({ account, word }) =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student(account);
+          const loses = MutableRef.make(false);
+
+          const phone = yield* started(
+            account,
+            yield* signedIn(account, 1, {
+              network: (body) =>
+                MutableRef.get(loses) && /Keys\.(newCard|confirmCard)/u.test(body)
+                  ? "loses the answer"
+                  : "delivers",
+            }),
+          );
+
+          const laptop = yield* signedIn(account, 0);
+          yield* laptop.run(withPasskey(account));
+          yield* laptop.settled;
+          MutableRef.set(loses, true);
+          const card = yield* signsUpByCard(account, phone);
+          const next = yield* laptop.run(NotebookKeys.replaceCard);
+          yield* laptop.run(NotebookKeysTesting.cardSaved);
+          yield* laptop.settled;
+
+          if (word === "after") yield* phone.run(NotebookKeysTesting.cardSaved);
+
+          MutableRef.set(loses, false);
+          yield* phone.settled;
+          yield* phone.run(NotebookKeys.settle);
+
+          expect({
+            says: yield* cardStep(phone),
+            card: yield* opensElsewhere(account, 3, card),
+            next: yield* opensElsewhere(account, 2, next),
+          }).toEqual({ says: "replaced", card: closed, next: opened });
+        }),
+    );
+
     // The student left the new code without a press. A card that counts by now, as they typed it
-    // elsewhere, is the one they want replaced; one they removed is gone.
+    // elsewhere, is the one they want replaced; one they removed is gone; and one from before a
+    // password reset may be known to whoever the reset was against.
     it.effect.each([
       { account: "enya", since: "typed elsewhere" },
       { account: "erna", since: "removed" },
+      { account: "ella", since: "left before a password reset" },
     ])("is a new one after the last was $since", ({ account, since }) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -270,17 +432,65 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const last = yield* phone.run(NotebookKeys.replaceCard);
 
         if (since === "typed elsewhere") yield* opensElsewhere(account, 3, last);
-        else yield* sql.withTransaction(KeyStore.retireCards(account, "unconfirmed"));
+        else if (since === "removed") {
+          yield* sql.withTransaction(KeyStore.retireCards(account, "unconfirmed"));
+        } else {
+          yield* resetsPassword(account);
+          yield* phone.signInAgain(yield* KeyStoreTesting.signedIn(account, 0));
+          const own = `${account}-cred-own`;
+          yield* phone.run(NotebookKeys.afterConfirmation(own, Option.some(output)));
+        }
 
         yield* phone.run(NotebookKeys.settle);
         const next = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({
           another: Redacted.value(next.text) !== Redacted.value(last.text),
           next: yield* opensElsewhere(account, 4, next),
           last: yield* opensElsewhere(account, 2, last),
         }).toEqual({ another: true, next: opened, last: closed });
+      }),
+    );
+
+    // A staged card shows in no list and moves along with "Kurz bestätigen", so a code somebody read
+    // over the student's shoulder came back as the new one.
+    it.effect("that takes over the sign-in is another one after the last was left", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("jule");
+        const phone = yield* started("jule", yield* signedIn("jule", 5));
+        const first = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(first.text)));
+        yield* phone.settled;
+        const last = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.confirm(yield* KeyStoreTesting.signedIn("jule", 0));
+        yield* phone.run(withPasskey("jule"));
+        yield* phone.settled;
+        const next = yield* phone.run(NotebookKeys.replaceCard);
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(next.text)));
+        yield* phone.settled;
+
+        const leads = Effect.fnUntraced(function* (minutes: number, card: NotebookKeys.NewCard) {
+          const code = yield* phone.run(NotebookKeys.typedCard(Redacted.value(card.text)));
+          const login = yield* phone.run(NotebookKeys.cardLogin(code));
+
+          return {
+            signsIn: Option.isSome(yield* CardLogins.owner(Redacted.value(login))),
+            opens: yield* opensElsewhere("jule", minutes, card),
+          };
+        });
+
+        expect({
+          readBack: last.readBack,
+          another: Redacted.value(next.text) !== Redacted.value(last.text),
+          next: yield* leads(3, next),
+          last: yield* leads(2, last),
+        }).toEqual({
+          readBack: true,
+          another: true,
+          next: { signsIn: true, opens: opened },
+          last: { signsIn: false, opens: closed },
+        });
       }),
     );
 
@@ -294,12 +504,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* laptop.settled;
         yield* phone.settled;
         yield* laptop.run(NotebookKeys.replaceCard);
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
         yield* laptop.settled;
         yield* phone.settled;
         yield* phone.run(NotebookKeys.replaceCard);
         yield* laptop.run(NotebookKeys.replaceCard);
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
 
         expect(yield* phone.run(outcome(NotebookKeys.replaceCard))).toBe("done");
       }),
@@ -322,7 +532,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         );
 
         yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const goesOn = yield* phone.run(NotebookKeys.upkeep(() => Effect.void));
         const before = yield* countsCard(phone);
         MutableRef.set(busy, false);
@@ -348,7 +558,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* sql`delete from auth_session where id = 'dora-5'`;
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("dora", 60));
         yield* phone.settled;
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const heard = MutableRef.make(Option.none<NotebookKeys.Reason>());
 
         yield* phone.run(
@@ -396,7 +606,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         // A code nobody confirmed is no way back either.
         yield* laptop.run(NotebookKeys.replaceCard);
         const waiting = yield* both;
-        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
 
         expect({ withThePasskey, devicesOnly, waiting, confirmed: yield* both }).toEqual({
           withThePasskey: ["kept", "kept"],
@@ -411,24 +621,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
     // wanted the password, and "Passwort vergessen?" came only after signing out, which took the key.
     it.effect("can be made on the only device right after a password reset", () =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         yield* AppServerTesting.student("yara");
         const phone = yield* signedIn("yara", 30);
         yield* written("yara", phone);
         const stale = yield* phone.run(outcome(NotebookKeys.replaceCard));
 
-        // What Better Auth and `onPasswordReset` do, then the sign-in with the new password.
-        yield* sql.withTransaction(
-          Effect.andThen(
-            sql`delete from auth_session where "userId" = 'yara'`,
-            KeyStore.authSteps.removed("yara"),
-          ),
-        );
+        yield* resetsPassword("yara");
         yield* phone.signInAgain(yield* KeyStoreTesting.signedIn("yara", 0));
         yield* phone.run(NotebookKeys.settle);
 
         const card = yield* phone.run(NotebookKeys.replaceCard);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
 
         expect({
           stale,
@@ -446,7 +649,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         yield* laptop.run(withPasskey("wim"));
         yield* phone.run(NotebookKeys.firstCard);
         yield* phone.offline(true);
-        yield* phone.run(NotebookKeys.cardSaved);
+        yield* phone.run(NotebookKeysTesting.cardSaved);
         const offline = { step: yield* cardStep(phone), counts: yield* countsCard(laptop) };
         yield* phone.offline(false);
         yield* phone.run(NotebookKeys.settle);
@@ -474,9 +677,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           yield* laptop.settled;
           const late = yield* phone.run(NotebookKeys.replaceCard);
           yield* phone.offline(true);
-          yield* phone.run(NotebookKeys.cardSaved);
+          yield* phone.run(NotebookKeysTesting.cardSaved);
           yield* laptop.run(NotebookKeys.replaceCard);
-          yield* laptop.run(NotebookKeys.cardSaved);
+          yield* laptop.run(NotebookKeysTesting.cardSaved);
           yield* phone.offline(false);
           yield* phone.run(NotebookKeys.settle);
           // A restart changes nothing about it.

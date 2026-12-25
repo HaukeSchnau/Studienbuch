@@ -25,6 +25,7 @@ import { NewPasswordWait } from "../keys/NewPasswordWait.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { AddressRemoval } from "./AddressRemoval.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -111,12 +112,13 @@ export const listed = Atom.family((accountId: string) =>
   }),
 );
 
-/** `WaysIn.withoutAddress` as the server says at the press, for "E-Mail-Adresse entfernen". */
+/** `AddressRemoval.left` at the press, for "E-Mail-Adresse entfernen". */
 export const withoutAddress = Atom.family((accountId: string) =>
-  runtime(accountId).fn<void>()(() =>
-    Effect.flatMap(WaysInServer.Service, (server) => server.list).pipe(
-      Effect.map(WaysIn.withoutAddress),
+  runtime(accountId).fn<void>()((_, get) =>
+    AddressRemoval.left.pipe(
+      KeysState.mayRenew(accountId, get),
       Effect.provide(waysInServer),
+      Effect.ensuring(Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
     ),
   ),
 );
@@ -168,26 +170,36 @@ const seenNotices = Atom.family((accountId: string) =>
 );
 
 /**
- * `WaysIn.passkeyNotice` above the tabs. It asks the server for the list only when the last key
- * round counted a passkey to say something about, and not while `OnboardingGate` shows the first
- * start, which offers the Notfallkarte itself.
+ * The list for the notice above the tabs and the Übersicht's warning. It asks the server for it only
+ * when the last key round counted something to say: no passkey and no card opens the notebook, or a
+ * passkey waits for its use. Not while `OnboardingGate` shows the first start, which offers the
+ * Notfallkarte itself, and not for a demo account, whose notebook the server opens on every device.
  */
-export const passkeyNotice = Atom.family((accountId: string) =>
-  Atom.make((get) => {
-    const counts = get(KeysState.onlyDevices) || get(KeysState.droppedLink);
-
-    const started = AsyncResult.match(get(OnboardingState.reading(accountId)), {
+const noticed = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    (get(KeysState.onlyDevices) || get(KeysState.droppedLink)) &&
+    !get(AccountState.current).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists((signed) => signed.demo),
+    ) &&
+    AsyncResult.match(get(OnboardingState.reading(accountId)), {
       onInitial: () => false,
       onFailure: () => true,
       onSuccess: ({ value }) => Onboarding.next(value) === "done",
-    });
+    })
+      ? AsyncResult.value(get(shown(accountId)))
+      : Option.none(),
+  ),
+);
 
-    return counts && started
-      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), (now) =>
-          WaysIn.passkeyNotice(now, AsyncResult.value(get(seenNotices(accountId)))),
-        )
-      : Option.none();
-  }),
+/** `WaysIn.passkeyNotice` above the tabs, as after a renewal left the passkey out (ADR 0043). */
+export const passkeyNotice = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.flatMap(get(noticed(accountId)), (now) =>
+      WaysIn.passkeyNotice(now, AsyncResult.value(get(seenNotices(accountId)))),
+    ),
+  ),
 );
 
 /** "Später": puts the notice `key` names away for good on this device. */
@@ -227,6 +239,19 @@ export const unconfirmed = Atom.family((accountId: string) =>
 const confirmsFirst = new Set<NotebookKeys.Reconciled>(["unreviewed", "unconfirmed"]);
 
 /**
+ * Whether the Übersicht warns that this browser may delete the notebook: nothing else opens it, as
+ * after the student skipped the Notfallkarte. Not beside `passkeyNotice`, which says it too.
+ */
+export const browserWarns = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      get(KeysState.risk) === "browser" &&
+      Option.exists(get(noticed(accountId)), WaysIn.opensOnlyHere) &&
+      Option.isNone(get(passkeyNotice(accountId))),
+  ),
+);
+
+/**
  * Whether the screens offer a new card or passkey: not before the review after a restore, nor while
  * another renewal is due (`WaysIn.Listed.takesNew`). A list that didn't load hides nothing.
  */
@@ -243,7 +268,7 @@ export const takesNew = Atom.family((accountId: string) =>
 
 /**
  * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
- * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * device lacks a notebook key or is a public computer, which may never renew, so only another one
  * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
 export const whyNotNew = Atom.family((accountId: string) =>

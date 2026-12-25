@@ -98,18 +98,6 @@ export const settled = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<
         onSome: (error) => (SqlError.isSqlError(error) ? error.reason._tag : error._tag),
       });
 
-/**
- * Waits until the database has answered every query of this test. A test that moves its clock only
- * then makes no running query overdue under `Database.limits`.
- */
-export const idle = Effect.flatMap(
-  SqlClient.SqlClient,
-  (sql) => sql<{ readonly busy: number }>`
-    select count(*)::int as busy from pg_stat_activity
-    where datname = current_database() and state <> 'idle' and pid <> pg_backend_pid()
-  `,
-).pipe(Effect.repeat({ until: ([row]) => row?.busy === 0 }));
-
 /** `serve`'s pool with its limits (`Database.layer`), on this test's database. */
 export const serving = Layer.unwrap(
   Effect.gen(function* () {

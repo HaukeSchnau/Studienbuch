@@ -33,6 +33,33 @@ export const spoken = ({ start, end }: CivilTime.DateRange, today: CivilTime.Pla
     ? DateText.full(start, today)
     : `${DateText.full(start, today)} bis ${DateText.full(end, today)}`;
 
+/**
+ * How much of the days was missed: "Den ganzen Mittwoch, 4 Stunden", "Mittwoch, 3 von 4 Stunden" or
+ * "Montag bis Mittwoch, 12 Stunden". In another week than today's, the days carry their date.
+ */
+export const sum = (
+  { start, end }: CivilTime.DateRange,
+  missable: ReadonlyArray<{ readonly lessons: number; readonly picked: boolean }>,
+  today: CivilTime.PlainDate,
+) => {
+  const count = (each: typeof missable) => each.reduce((all, { lessons: more }) => all + more, 0);
+  const all = count(missable);
+  const missed = count(missable.filter(({ picked }) => picked));
+  const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
+
+  const thisWeek = [start, end].every((day) =>
+    CivilTime.contains({ start: monday, end: CivilTime.addDays(monday, 6) }, day),
+  );
+
+  const name = thisWeek ? DateText.weekday : DateText.long;
+
+  return CivilTime.order(start, end) !== 0
+    ? `${name(start)} bis ${name(end)}, ${lessons(missed)}`
+    : missed === all
+      ? `Den ganzen ${name(start)}, ${lessons(all)}`
+      : `${name(start)}, ${String(missed)} von ${lessons(all)}`;
+};
+
 /** "Klausur verpasst", with the school's word for it. */
 export const examMissed = (name: string) => `${name} verpasst`;
 
@@ -43,22 +70,15 @@ export const ask = (teacher: string | undefined) =>
 /** Below a list that calls absences "entschuldigt". The legal thread's wording (D139). */
 export const schoolDecides = "Ob das als Entschuldigung genügt, entscheidet deine Schule.";
 
-/** Whose signature an absence still lacks, by {@link SignatureText.short} or a teacher's own name. */
-export const missing = (
-  signers: ReadonlyArray<{
-    readonly whose: SignatureText.Whose;
-    readonly teacher?: string | undefined;
-  }>,
-) => {
+/** Whose signature an absence still lacks. */
+export const missing = (signers: ReadonlyArray<{ readonly whose: SignatureText.Whose }>) => {
   const [only, ...more] = signers;
 
   return only === undefined
     ? "Entschuldigt."
     : more.length > 0
       ? `${String(signers.length)} Unterschriften fehlen.`
-      : only.teacher === undefined
-        ? `${SignatureText.of(only.whose)} fehlt.`
-        : `Unterschrift von ${only.teacher} fehlt.`;
+      : `${SignatureText.of(only.whose)} fehlt.`;
 };
 
 /** "1 Stunde", "3 Stunden". */

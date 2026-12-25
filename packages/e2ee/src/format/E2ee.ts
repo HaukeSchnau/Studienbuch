@@ -8,6 +8,7 @@ export * as E2ee from "./E2ee.ts";
 
 export const Format = Schema.Literals([
   "row",
+  "blob",
   "keyBox",
   "historyLink",
   "accountKey",

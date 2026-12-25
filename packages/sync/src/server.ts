@@ -1,3 +1,5 @@
+export { Blobs } from "./server/Blobs.ts";
+
 export { Compaction } from "./server/Compaction.ts";
 
 export { Listener } from "./server/Listener.ts";

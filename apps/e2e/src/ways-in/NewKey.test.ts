@@ -2,6 +2,7 @@ import { describe, expect, layer } from "@effect/vitest";
 import { Accounts } from "@stu/api/Accounts";
 import { KeyServer } from "@stu/app/src/features/keys/KeyServer.ts";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Wrapper } from "@stu/e2ee";
 import { AuthTesting } from "@stu/server/src/auth/AuthTesting.ts";
@@ -259,7 +260,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
         Effect.gen(function* () {
           const phone = yield* withPhone("eda", ["own"]);
           const code = yield* cardFrom(phone);
-          yield* phone.run(NotebookKeys.cardSaved);
+          yield* phone.run(NotebookKeysTesting.cardSaved);
           yield* resetPassword("eda");
           const computer = yield* signedIn("eda", 0);
           yield* computer.run(NotebookKeys.unlockWithCode(code));

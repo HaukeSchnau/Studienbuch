@@ -1,5 +1,6 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
+import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
 import { WaysIn as Rows } from "@stu/app/src/features/ways-in/WaysIn.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Wrapper } from "@stu/e2ee";
@@ -58,7 +59,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               yield* AppServerTesting.passkeyRow(account, "second");
               yield* laptop.run(NotebookKeys.addPasskeyWrapper(`${account}-cred-second`, prf(8)));
             } else
-              yield* laptop.run(Effect.andThen(NotebookKeys.replaceCard, NotebookKeys.cardSaved));
+              yield* laptop.run(
+                Effect.andThen(NotebookKeys.replaceCard, NotebookKeysTesting.cardSaved),
+              );
 
             /** Signs in on a new device with the student's own passkey: what it opens there. */
             const elsewhere = Effect.fnUntraced(function* (minutes: number) {
@@ -268,7 +271,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
             });
 
             const { list, rows } = yield* laptop.run(read);
-            const step = Rows.review(list, rows, lost, new Set(), true);
+            const step = Rows.review(list, rows, lost, new Set(), true, "");
 
             yield* laptop.run(
               Effect.flatMap(WaysInServer.Service, (ways) =>

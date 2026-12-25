@@ -175,6 +175,10 @@ export const syncRow = pgTable(
     index("sync_row_written_by")
       .on(table.writtenByClient, table.writtenByMutation)
       .where(sql`written_by_client is not null`),
+    // The rows that name a blob, for `Blobs.names`, whose condition repeats this one.
+    index("sync_row_blobs")
+      .using("gin", sql`(envelope -> 'blobs') jsonb_path_ops`)
+      .where(sql`envelope -> 'blobs' <> '[]'::jsonb`),
     // Tombstones a server before `deleted_on` wrote, which `Compaction` dates.
     index("sync_row_undated")
       .on(table.spaceId)
@@ -254,6 +258,37 @@ export const commandLog = pgTable(
   ],
 );
 
+/**
+ * The blobs in the bucket, one row per blob and account that uploaded it (`Blobs`). Which rows name
+ * a blob is in their envelopes only.
+ */
+export const blob = pgTable(
+  "blob",
+  {
+    hash: id("hash").notNull(),
+    /**
+     * Whose quota the blob counts against. `null` once that account, or its notebook that held the
+     * blob, was deleted, and for an object found in the bucket without a row.
+     */
+    accountId: id("account_id"),
+    bytes: integer("bytes").notNull(),
+    /**
+     * Since when no live row names the blob, by the clock of the device that removed it, `null`
+     * while one does. `Blobs.collect` deletes the blob `Blobs.keptDays` later.
+     */
+    unreferencedSince: timestamp("unreferenced_since", { withTimezone: true, mode: "date" }),
+    /** When the bucket last didn't confirm the object's deletion, which may still happen (`settled`). */
+    removeFailedAt: timestamp("remove_failed_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    uniqueIndex("blob_hash_account").on(table.hash, table.accountId),
+    index("blob_account").on(table.accountId),
+    index("blob_unreferenced_since")
+      .on(table.unreferencedSince)
+      .where(sql`unreferenced_since is not null`),
+  ],
+);
+
 /** Every table, in an order that creates referenced tables first. */
 export const all = {
   syncEpoch,
@@ -264,4 +299,5 @@ export const all = {
   syncRow,
   syncReset,
   commandLog,
+  blob,
 };

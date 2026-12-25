@@ -16,7 +16,7 @@ Most users are minors. Grades, absences, homework, signatures, photos and the di
 
 ### 3. Three platforms
 
-iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. The Übersicht's card, the week and the homework rows are the app's own `AgendaCard`, `WeekGrid` and `HomeworkLine` from `packages/domain-ui`; the other screens are still stand-ins in `apps/web/src/domain-ui/app/`.
+iOS, Android and the web are one Expo app. A feature works on all three, or the PR says why not. The landing page shows the app's screens with demo data. Every screen on it is built from the app's own parts in `packages/domain-ui`, such as `DayWave`, `WeekGrid`, `CourseGrades`, `AbsenceSlip` and `HomeworkLine`, with the demo data in `apps/web/src/features/marketing/Demo.ts`.
 
 ### 4. Long-term maintainability
 
@@ -88,7 +88,7 @@ The domain. UI copy is German, code is English:
 The most common defect is a change that works where you tested it and is missing everywhere else. Before calling work done, walk this list and say which entries applied:
 
 - **Platforms.** iOS, Android and the web app under `/app`. A native-only API needs a web answer, and the reverse.
-- **Apps.** The Expo app, the landing page (its stand-ins mirror app screens) and the operator console.
+- **Apps.** The Expo app, the landing page (its phones show app screens with demo data) and the operator console.
 - **Offline.** The change works offline, survives a restart and converges after reconnecting. A refusal shows with its reason.
 - **Two devices.** The same student on two devices, or `?device=a` and `?device=b` side by side, ends in the same state.
 - **Table class.** Readable tables (school data, `Enrollment`) and encrypted tables (notebook content) take different write paths. A mutator writes one class only.

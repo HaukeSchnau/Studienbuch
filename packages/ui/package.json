@@ -18,7 +18,12 @@
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
     "./Checkable": "./src/Checkable.tsx",
+    "./Chips": "./src/Chips.tsx",
     "./Checkbox": "./src/Checkbox.tsx",
+    "./Dial": {
+      "react-native": "./src/Dial.tsx",
+      "default": "./src/Dial.web.tsx"
+    },
     "./Drawing": {
       "react-native": "./src/Drawing.tsx",
       "default": "./src/Drawing.web.tsx"
@@ -40,7 +45,6 @@
       "react-native": "./src/HeadingPress.tsx",
       "default": "./src/HeadingPress.web.tsx"
     },
-    "./Hero": "./src/Hero.tsx",
     "./Hop": {
       "react-native": "./src/Hop.tsx",
       "default": "./src/Hop.web.tsx"
@@ -48,6 +52,7 @@
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
+    "./PageBar": "./src/PageBar.tsx",
     "./PageHeader": "./src/PageHeader.tsx",
     "./Pager": {
       "react-native": "./src/Pager.tsx",
@@ -60,10 +65,21 @@
       "react-native": "./src/Press.tsx",
       "default": "./src/Press.web.tsx"
     },
+    "./ProfileButton": "./src/ProfileButton.tsx",
     "./RevisionCard": "./src/RevisionCard.tsx",
     "./Segments": "./src/Segments.tsx",
+    "./Shake": {
+      "react-native": "./src/Shake.tsx",
+      "default": "./src/Shake.web.tsx"
+    },
+    "./SheetHeading": "./src/SheetHeading.tsx",
     "./Springs": "./src/Springs.ts",
+    "./ScreenWidth": "./src/ScreenWidth.ts",
     "./StackingRow": "./src/StackingRow.tsx",
+    "./StandOut": {
+      "react-native": "./src/StandOut.tsx",
+      "default": "./src/StandOut.web.tsx"
+    },
     "./Sticker": "./src/Sticker.ts",
     "./Stretch": {
       "react-native": "./src/Stretch.tsx",
@@ -93,6 +109,8 @@
       "react-native": "./src/useFocusGoesOn.ts",
       "default": "./src/useFocusGoesOn.web.ts"
     },
+    "./useArrived": "./src/useArrived.web.ts",
+    "./useDrag": "./src/useDrag.web.ts",
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
@@ -121,9 +139,15 @@
       "default": "./src/useRefocus.web.ts"
     },
     "./useRowsInSteps": "./src/useRowsInSteps.ts",
+    "./useSlide": "./src/useSlide.ts",
     "./useSpring": "./src/useSpring.ts",
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./Wipe": {
+      "react-native": "./src/Wipe.tsx",
+      "default": "./src/Wipe.web.tsx"
+    },
+    "./WritingField": "./src/WritingField.tsx",
     "./memo-by-value": "./src/memo-by-value.ts",
     "./Veil": "./src/Veil.tsx",
     "./wave": "./src/wave.ts",

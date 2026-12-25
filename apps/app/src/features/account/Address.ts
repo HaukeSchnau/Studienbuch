@@ -17,6 +17,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { PendingStep } from "../../infra/auth/PendingStep.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
 
 // The email address of the account signed in here: what the server says it is, and the one waiting
@@ -38,6 +39,7 @@ export const Reason = Schema.Literals([
   "too-many-attempts",
   "demo",
   "offline",
+  "busy",
   "server-error",
   "not-fresh",
   "signed-out",
@@ -68,6 +70,7 @@ export const sentence: Record<Reason, string> = {
   demo: "Dieses Demo-Konto teilen sich alle Tester, darum behält es seine E-Mail-Adresse.",
   offline:
     "Dafür braucht dein Gerät eine Verbindung zum Server. Versuch es noch einmal, wenn du online bist.",
+  busy: NotebookKeys.sentence.busy,
   "server-error": Account.sentence["server-error"],
   "not-fresh": Account.sentence["not-fresh"],
   "signed-out": Account.sentence["not-fresh"],
@@ -299,21 +302,24 @@ const caller = Effect.gen(function* () {
   return { account: Option.some(held.value.accountId), token: held.value.token.value };
 });
 
-/** Changes what the device knows of `account`'s address, unless the device left that account. */
+/**
+ * Changes what the device knows of `account`'s address, unless the device left that account. A
+ * standing that stays the same isn't published: `AddressState.reading` would read again for it.
+ */
 const change = Effect.fn("Address.change")(function* (
   account: Option.Option<string>,
   next: (standing: Standing) => Standing,
 ) {
   const { standing } = yield* Service;
 
-  yield* SubscriptionRef.updateEffect(standing, (now) => {
-    if (!Equal.equals(now.account, account)) return Effect.succeed(now);
+  yield* SubscriptionRef.updateSomeEffect(standing, (now) => {
+    const changed = Equal.equals(now.account, account) ? next(now) : now;
 
-    const changed = next(now);
+    if (changed === now) return Effect.succeedNone;
 
     return Equal.equals(changed.waiting, now.waiting)
-      ? Effect.succeed(changed)
-      : Effect.as(keep(changed), changed);
+      ? Effect.succeedSome(changed)
+      : Effect.as(keep(changed), Option.some(changed));
   });
 });
 

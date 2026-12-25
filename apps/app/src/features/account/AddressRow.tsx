@@ -48,7 +48,8 @@ const stateOf = (
     ? { detail: "Wartet auf den Code" }
     : Address.Known.$match(known, {
         Unread: () => ({ detail: "Wird geprüft …", pending: true }),
-        Unanswered: () => (ended ? {} : { detail: "Zeigt sich, sobald du online bist" }),
+        Unanswered: () =>
+          ended ? {} : { detail: "Zeigt sich, sobald dieses Gerät den Server erreicht" },
         Missing: () => ({ detail: "Keine. Hilft, wenn du dich einmal nicht anmelden kannst" }),
         Confirmed: ({ email }) => ({ detail: email }),
       });

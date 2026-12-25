@@ -6,6 +6,7 @@
  */
 import { Enrollment, Notebook, School } from "@stu/core";
 import { Spaces, SyncWriter } from "@stu/sync/server";
+import * as CliError from "effect/cli/CliError";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -32,6 +33,19 @@ export class DemoAccount extends Schema.TaggedError<
   DemoAccount,
   { readonly brand: unique symbol }
 >()("Access.DemoAccount", { school: Schema.String }) {}
+
+/**
+ * An account is at one school at a time: every screen of the app reads the notebook of one school,
+ * so entries at a second one would be out of the student's sight, and out of their export.
+ */
+export class OtherSchool extends Schema.TaggedError<
+  OtherSchool,
+  { readonly brand: unique symbol }
+>()("Access.OtherSchool", { school: Schema.String, admittedTo: Schema.String }) {
+  override get [CliError.userMessage]() {
+    return `The account already has access to ${this.admittedTo}, and an account is at one school at a time. For ${this.school} it needs an account of its own, or its access to ${this.admittedTo} to end first.`;
+  }
+}
 
 export interface Admission {
   readonly notebook: Notebook.Id;
@@ -70,8 +84,8 @@ export const enroll = Effect.fn("Access.enroll")(function* (
 /**
  * Admits the account with its first course choice, or answers its notebook there with its
  * memberships restored. Admissions of one account hold its lock exclusively (`AccountLock`), so it
- * never gets two notebooks at one school. A refused choice, or another school for a demo account,
- * admits nothing. The notebook's id is random unless the demo seed names it.
+ * never gets two notebooks. A refused choice, another school for a demo account, or a second school
+ * for any account, admits nothing. The notebook's id is random unless the demo seed names it.
  */
 export const admit = Effect.fn("Access.admit")(function* (
   account: string,
@@ -98,10 +112,12 @@ export const admit = Effect.fn("Access.admit")(function* (
         return yield* DemoAccount.make({ school });
       }
 
-      const [admitted] = yield* sql<{ readonly notebook: string }>`
-        select notebook_id as notebook from school_access
-        where account_id = ${account} and school_id = ${school}
+      const accesses = yield* sql<{ readonly school: string; readonly notebook: string }>`
+        select school_id as school, notebook_id as notebook from school_access
+        where account_id = ${account} order by admitted_at
       `;
+
+      const admitted = accesses.find((access) => access.school === school);
 
       if (admitted !== undefined) {
         const notebook = Notebook.Id.make(admitted.notebook);
@@ -117,6 +133,12 @@ export const admit = Effect.fn("Access.admit")(function* (
       `;
 
       if (space?.kind !== School.Space.name) return yield* UnknownSchool.make({ school });
+
+      const [elsewhere] = accesses;
+
+      if (elsewhere !== undefined) {
+        return yield* OtherSchool.make({ school, admittedTo: elsewhere.school });
+      }
 
       const notebook = named ?? Notebook.Id.make(yield* Effect.orDie(crypto.randomUUIDv4()));
       yield* Notebooks.create(notebook, school);

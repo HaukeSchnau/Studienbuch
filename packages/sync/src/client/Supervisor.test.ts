@@ -16,6 +16,7 @@ import { Connection } from "../protocol/Connection.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Ports } from "./Ports.ts";
 import type { Replication } from "./Replication.ts";
+import { Devices } from "./fixture/Devices.ts";
 import { Supervisor } from "./Supervisor.ts";
 
 /** A link the test closes and pokes, which logs its subscription and its end. */
@@ -38,6 +39,7 @@ const makeLink = Effect.fnUntraced(function* (log: Array<string>) {
       }),
     ),
     closed: Deferred.await(closed),
+    blobs: Devices.noBlobs,
   };
 
   return {
@@ -106,6 +108,7 @@ const harnessWith = Effect.fnUntraced(function* (
   yield* Supervisor.run({
     connect,
     replicate: () => round(log),
+    transfer: () => Effect.never,
     session: {
       accountId: "account-lena",
       token: SubscriptionRef.get(token),

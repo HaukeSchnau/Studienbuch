@@ -41,7 +41,7 @@ type LiteralField<E> = E extends { readonly _tag: infer Tag extends string }
   : never;
 
 const busy = {
-  pr: 489,
+  pr: 505,
   oldClients:
     "They read it as a defect, as they read the server's own before: the step fails, and the student presses again.",
 } as const;
@@ -59,12 +59,17 @@ export const errors = {
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": { pr: 506, oldClients: "Never sent: they don't call `Dev.admit`." },
   },
   "Dev.admitToDemoSchool": {
     "Dev.Unavailable": "audited",
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": {
+      pr: 506,
+      oldClients: "Never sent: they don't call `Dev.admitToDemoSchool`.",
+    },
   },
   "Dev.lock": {
     "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },
@@ -134,7 +139,7 @@ export const errors = {
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
     "Keys.NotFresh": {
-      pr: 500,
+      pr: 506,
       oldClients: "Never sent: only a card made with `confirms` gets it, which they don't send.",
     },
     "Busy.TryAgain": busy,

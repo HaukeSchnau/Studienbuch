@@ -101,14 +101,13 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
       ) : !readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
         <Notice
           title="Noch keine Kurse"
-          text="Sobald du deine Kurse gewählt hast, kannst du hier Fehlzeiten eintragen."
+          text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Fehlzeiten ein."
         />
       ) : (
         <View style={styles.content}>
           <Views label="Ansicht" options={views} value={Option.some(view)} onChange={show} />
           {inTerm ? (
             <AbsenceTermView
-              accountId={accountId}
               reading={reading.value}
               books={books}
               term={term.value}

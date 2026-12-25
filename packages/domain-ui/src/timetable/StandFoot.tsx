@@ -31,13 +31,18 @@ export function StandFoot({ stand }: { readonly stand: AgendaItem.Stand }) {
 
 /** The old Stand on the canvas under a day without a card, in one quiet line or two. */
 export function StandLine({ stand }: { readonly stand: AgendaItem.Stand }) {
+  return <QuietLine text={`${stand.title}. ${stand.hint}`} />;
+}
+
+/** What qualifies a day's lessons, on the canvas under them: the Stand, or `AgendaItem.lastCourses`. */
+export function QuietLine({ text }: { readonly text: string }) {
   const { color } = Theme.useTheme();
 
   return (
     <View accessible accessibilityLiveRegion="polite" style={styles.line}>
       <Icon name="clock" color={color.warning} size={18} />
       <Text variant="footnote" weight="bold" style={[styles.grow, { color: color.warning }]}>
-        {`${stand.title}. ${stand.hint}`}
+        {text}
       </Text>
     </View>
   );

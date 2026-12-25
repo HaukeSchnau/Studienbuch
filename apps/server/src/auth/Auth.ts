@@ -51,6 +51,7 @@ import { AccountAddress } from "./AccountAddress.ts";
 import { EmailCodes } from "./EmailCodes.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
+import { PasswordNotice } from "./PasswordNotice.ts";
 import { Requests } from "./Requests.ts";
 import { Sessions } from "./Sessions.ts";
 import { WithoutAddress } from "./WithoutAddress.ts";
@@ -165,9 +166,9 @@ export interface Callbacks {
   /** A sign-out names the token of the session that replaces its own (`Accounts.SignOut`). */
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /**
-   * `request` set a new password, which ended the account's other sessions (`KeySteps.removed`), and
-   * a change of its address that waits for its code. `session` is the one the change began, which a
-   * reset doesn't.
+   * `request` set a new password, which ended the account's other sessions (`KeySteps.removed`) and
+   * a change of its address that waits for its code, and the address hears so. `session` is the one
+   * the change began, which a reset doesn't.
    */
   readonly passwordChanged: (
     account: string,
@@ -822,9 +823,10 @@ const confirmInsteadMail = (to: string, code: string): Mail.Message => ({
     "Hallo,",
     "",
     "wir haben eine Anfrage bekommen, dein Studienbuch-Passwort zurückzusetzen. Deine E-Mail-Adresse ist aber noch nicht bestätigt, darum gibt es noch kein Passwort.",
-    `Dein Code ist ${code}.`,
+    `Dein Code ist ${code}. Er gilt ${Accounts.codeMinutes} Minuten.`,
     "",
-    `Gib ihn in der App ein, um deine Adresse zu bestätigen, und lege dabei dein Passwort fest. Er gilt ${Accounts.codeMinutes} Minuten.`,
+    // "Passwort vergessen?", where the student asked for it, takes no such code.
+    "Gib ihn dort ein, wo du dein Konto angelegt hast. Siehst du das Feld nicht mehr, leg dein Konto mit dem Zugangscode noch einmal an.",
     "",
     "Wenn du das nicht angefordert hast, kannst du diese Mail ignorieren.",
   ].join("\n"),
@@ -1384,8 +1386,12 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
                   ),
               ),
         ),
-      passwordChanged: (account, request, session) =>
-        run(passwordChanged(account, request, session)),
+      passwordChanged: (account, request, session) => {
+        // Whatever becomes of the rest, the password has changed. No request waits for the mailer.
+        background(provided(PasswordNotice.send(account)));
+
+        return run(passwordChanged(account, request, session));
+      },
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },

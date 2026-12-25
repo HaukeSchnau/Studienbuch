@@ -6,7 +6,7 @@ const points = [
   {
     icon: "M12 3v11M7.5 9.5 12 14l4.5-4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",
     title: "Import statt Doppelpflege",
-    body: "Klassen, Kurse, Stundenpläne und Vertretungen kommen aus dem Stundenplansystem der Schule, etwa WebUntis. Niemand tippt einen Plan zweimal ab.",
+    body: "Klassen, Kurse, Stundenpläne und Vertretungen kommen aus WebUntis. Niemand tippt einen Plan zweimal ab.",
   },
   {
     icon: "M14.5 9.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM13.4 12.4 20 19M17 16l2-2M15.5 14.5l1.5-1.5",
@@ -27,7 +27,7 @@ const steps = [
   },
   {
     title: "Testphase",
-    body: "Ein Jahrgang oder ein paar Klassen bekommen Zugang, mit echten Stundenplänen. Passt es nicht, endet die Testphase ohne Folgen. Auch dafür schließen wir vorher den Vertrag zur Auftragsverarbeitung.",
+    body: "Ein Jahrgang oder ein paar Klassen bekommen Zugang, mit echten Stundenplänen. Dafür schließen wir vorher den Vertrag zur Auftragsverarbeitung. Passt es nicht, endet die Testphase ohne Folgen.",
   },
   {
     title: "Für alle",
@@ -46,7 +46,7 @@ const questions = [
   {
     question: "Können Sie die Noten unserer Schülerinnen und Schüler lesen?",
     answer:
-      "Nein. Noten, Fehlzeiten, Hausaufgaben und Unterschriften werden auf dem Gerät verschlüsselt, und nur die Geräte der Schülerin oder des Schülers haben den Schlüssel. Lesbar sind für uns die Anmeldedaten, eine E-Mail-Adresse nur, wenn jemand sie angibt, Schulzugang und Kurswahl, wann und mit welchen Geräten sich jemand meldet, die ungefähre Größe der Einträge und die Schuldaten aus dem Import. Alles steht in der Datenschutzerklärung.",
+      "Nein. Noten, Fehlzeiten, Hausaufgaben und Unterschriften werden auf dem Gerät verschlüsselt, und nur die Geräte der Schülerin oder des Schülers haben den Schlüssel. Lesbar sind für uns vor allem die Anmeldedaten, eine E-Mail-Adresse nur, wenn jemand sie angibt, Schulzugang und Kurswahl, wann und mit welchen Geräten sich jemand meldet, die ungefähre Größe der Einträge und die Schuldaten aus dem Import. Die ganze Liste steht in der Datenschutzerklärung.",
   },
   {
     question: "Was passiert, wenn jemand sein Handy verliert?",
@@ -123,7 +123,7 @@ export function ForSchools() {
           <div className="schools-intro-text">
             <h2>Studienbuch an Ihre Schule holen</h2>
             <p className="schools-lead">
-              Studienbuch ersetzt das Papier-Studienbuch für eine ganze Schule. Die Einführung
+              Studienbuch kann das Papier-Studienbuch einer ganzen Schule ersetzen. Die Einführung
               beginnt mit einem Gespräch, nicht mit einem Vertrag.
             </p>
             <div className="schools-cta">
@@ -132,7 +132,7 @@ export function ForSchools() {
               </a>
               <p>
                 oder an <a href={`mailto:${Site.email}`}>{Site.email}</a>. Wir melden uns innerhalb
-                einer Woche.
+                von zwei Werktagen.
               </p>
             </div>
           </div>

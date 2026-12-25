@@ -37,7 +37,10 @@ export function ConfirmSignIn({
   readonly why: string;
   readonly onConfirmed: () => void;
 }) {
-  const ways = waysOf(useAtomValue(KeysState.waysIn(accountId)));
+  const asked = useAtomValue(KeysState.waysIn(accountId));
+  const ways = waysOf(asked);
+  const until = AsyncResult.value(useAtomValue(KeysState.newPasswordUntil(accountId)));
+  const waits = purpose !== "signs-in" && Option.isSome(Option.flatten(until));
 
   return (
     <Card padded title="Kurz bestätigen">
@@ -52,13 +55,14 @@ export function ConfirmSignIn({
                 accountId={accountId}
                 purpose={purpose}
                 passkey={passkey}
+                sooner={AsyncResult.getOrElse(asked, () => ({ passkey: false, card: false }))}
                 onConfirmed={onConfirmed}
               />
             ) : null}
             {card ? (
               <ConfirmByCard
                 accountId={accountId}
-                kind={passkey || password ? "quiet" : "filled"}
+                kind={passkey || (password && !waits) ? "quiet" : "filled"}
                 onConfirmed={onConfirmed}
               />
             ) : null}
@@ -113,8 +117,13 @@ function WithPasskey({
  */
 function PasswordOrWait({
   purpose,
+  sooner,
   ...props
-}: Parameters<typeof WithPassword>[0] & { readonly purpose: NewPasswordWait.Purpose }) {
+}: Parameters<typeof WithPassword>[0] & {
+  readonly purpose: NewPasswordWait.Purpose;
+  /** Only what the server said, though every way shows when it didn't answer. */
+  readonly sooner: NewPasswordWait.Sooner;
+}) {
   const waits = useAtomValue(KeysState.newPasswordUntil(props.accountId));
 
   if (purpose === "signs-in") return <WithPassword {...props} />;
@@ -132,7 +141,7 @@ function PasswordOrWait({
       onNone: () => <WithPassword {...props} />,
       onSome: (wait) => (
         <>
-          <Text variant="subhead">{NewPasswordWait.sentence(purpose, wait, props.passkey)}</Text>
+          <Text variant="subhead">{NewPasswordWait.sentence(purpose, wait, sooner)}</Text>
           {help === undefined ? null : (
             <Link label="Hilfe holen" {...Links.press(Links.mail(help))} />
           )}

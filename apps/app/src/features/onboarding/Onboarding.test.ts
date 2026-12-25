@@ -148,7 +148,7 @@ const chosen = Option.some({
 });
 
 it("waits for the first sync before it asks anything", () => {
-  assert.strictEqual(Onboarding.next(Onboarding.Reading.Waiting()), "waiting");
+  assert.strictEqual(Onboarding.next(Onboarding.Reading.Waiting({ school: true })), "waiting");
 });
 
 it("asks for the name first, also when the school has no term today", () => {
@@ -276,7 +276,7 @@ it("greets by name once read, and without one when the read failed", () => {
     [AsyncResult.initial(true), Option.none()],
     [AsyncResult.success(ready()), Option.some(Option.some("Lena"))],
     [AsyncResult.success(ready({ profile: {} })), Option.some(Option.none())],
-    [AsyncResult.success(Onboarding.Reading.Waiting()), Option.some(Option.none())],
+    [AsyncResult.success(Onboarding.Reading.Waiting({ school: true })), Option.some(Option.none())],
     [failed, Option.some(Option.none())],
     [
       AsyncResult.fail("SqlError", { previousSuccess: Option.some(AsyncResult.success(ready())) }),
@@ -363,6 +363,7 @@ it("lets a student in while the notebook arrives, but asks nothing before its la
 
   // The summer's course choice may be on a page still to come.
   assert.strictEqual(Onboarding.next(onFirstOfSummer(school)), "courses");
+  assert.deepStrictEqual(arriving(school), Onboarding.Reading.Waiting({ school: false }));
   assert.strictEqual(Onboarding.next(arriving(school)), "waiting");
 
   const summerChoice = { ...winterChoice, termId: summer };

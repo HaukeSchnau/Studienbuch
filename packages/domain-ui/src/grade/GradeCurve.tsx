@@ -1,10 +1,14 @@
 import { CivilTime, DateText } from "@stu/core";
+import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
+import { Glide } from "@stu/ui/Glide";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import type { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
 import { Vector } from "@stu/ui/Vector";
+import { Wipe } from "@stu/ui/Wipe";
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { GradeLine } from "./CourseGrades.tsx";
@@ -21,6 +25,8 @@ export interface GradeCurveProps {
   readonly dates: CivilTime.DateRange;
   /** The course's colour, which the line takes. */
   readonly slot: Tokens.SubjectSlot;
+  /** Its width where that is known before anything is drawn, as on the landing page. */
+  readonly width?: number;
 }
 
 /**
@@ -29,16 +35,23 @@ export interface GradeCurveProps {
  */
 export function GradeCurve(props: GradeCurveProps) {
   const { layout, onLayout } = useLayout();
+  const width = props.width ?? layout?.width;
 
   return (
-    <View onLayout={onLayout} aria-hidden style={styles.curve}>
-      {layout === undefined ? null : <Line {...props} width={layout.width} />}
+    <View
+      onLayout={props.width === undefined ? onLayout : undefined}
+      aria-hidden
+      style={styles.curve}
+    >
+      {width === undefined ? null : <Line {...props} width={width} />}
     </View>
   );
 }
 
 function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonly width: number }) {
   const { color, subject } = Theme.useTheme();
+  const first = useFirstGrades(grades);
+  const box = `0 0 ${String(width)} ${String(tall)}`;
   const placed = grades.filter(({ otherScale }) => otherScale === undefined).reverse();
 
   const axis = GradeText.wholeAxis(
@@ -68,17 +81,12 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
       <Vector
         width={width}
         height={tall}
-        viewBox={`0 0 ${String(width)} ${String(tall)}`}
-        paths={[
-          ...axis.ticks.map((tick) => ({
-            d: `M0 ${String(down(tick))}H${String(width)}`,
-            stroke: color.rule,
-            strokeWidth: 2,
-          })),
-          ...(points.length < 2
-            ? []
-            : [{ d: smooth(points), stroke: subject[slot].text, strokeWidth: 5 }]),
-        ]}
+        viewBox={box}
+        paths={axis.ticks.map((tick) => ({
+          d: `M0 ${String(down(tick))}H${String(width)}`,
+          stroke: color.rule,
+          strokeWidth: 2,
+        }))}
         style={styles.lines}
       />
       {axis.ticks.map((tick) => (
@@ -103,18 +111,63 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
           {DateText.month(first).slice(0, 3)}
         </Text>
       ))}
+      {points.length < 2 ? null : (
+        // Drawn from the left as the page opens, and again with a grade that joins it.
+        <Wipe
+          key={placed.length}
+          width={width}
+          height={tall}
+          delay={placed.length > first.size ? closes : 0}
+          duration={placed.length > first.size ? 420 : 700}
+          style={styles.lines}
+        >
+          <Vector
+            width={width}
+            height={tall}
+            viewBox={box}
+            paths={[{ d: smooth(points), stroke: subject[slot].text, strokeWidth: 5 }]}
+          />
+        </Wipe>
+      )}
       {placed.map((grade, index) => {
         const { x, y } = points[index] ?? { x: 0, y: 0 };
+        const joins = !first.has(grade.id);
 
         return (
-          <View key={grade.id} style={[styles.sticker, { left: x - size / 2, top: y - size / 2 }]}>
-            <Drawing xml={GradeArt.drawings[grade.kind]} size={size} />
-          </View>
+          // A corrected grade springs to its new height.
+          <Glide
+            key={grade.id}
+            spring="grade"
+            x={x - size / 2}
+            y={y - size / 2}
+            style={styles.sticker}
+          >
+            <Arrive
+              from={joins ? "sheet" : "small"}
+              delay={joins ? closes : 120 + index * 110}
+              duration={joins ? 560 : 340}
+            >
+              <Drawing xml={GradeArt.drawings[grade.kind]} size={size} />
+            </Arrive>
+          </Glide>
         );
       })}
     </View>
   );
 }
+
+/**
+ * The ids of the grades there were when the line was first drawn. One that comes later flies up to its
+ * place out of the sheet that entered it.
+ */
+export function useFirstGrades(grades: ReadonlyArray<Pick<GradeLine, "id">>): ReadonlySet<string> {
+  const [first] = useState(() => new Set(grades.map(({ id }) => id)));
+
+  return first;
+}
+
+/** The sheet over the line needs so long to clear it, in ms. */
+const closes = 220;
 
 /** Through each point with level tangents, so the line never rises above a grade it didn't reach. */
 const smooth = (points: ReadonlyArray<Spread.Point>) =>
@@ -153,5 +206,5 @@ const styles = StyleSheet.create({
   lines: { position: "absolute", left: 0, top: 0 },
   tick: { position: "absolute", left: 0 },
   month: { position: "absolute", bottom: 0 },
-  sticker: { position: "absolute" },
+  sticker: { position: "absolute", left: 0, top: 0 },
 });

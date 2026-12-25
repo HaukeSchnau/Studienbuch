@@ -26,7 +26,12 @@ const standing = runtime
 /** The account `standing` is about, which follows the one the device holds a moment later. */
 const about = Atom.make((get) =>
   Option.flatMap(AsyncResult.value(get(standing)), ({ account }) => account),
-).pipe(Atom.withEquality(Equal.equals));
+).pipe(
+  Atom.withEquality(Equal.equals),
+  // While `reading` first builds, nothing observes this yet, and a lazy atom passes a change on
+  // without comparing it: a read that ends in the same tick then starts itself over.
+  Atom.setLazy(false),
+);
 
 /** Whether the device can reach the server, as a value that changes only when that does. */
 const online = Atom.make((get) =>

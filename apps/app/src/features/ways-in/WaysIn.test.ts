@@ -214,6 +214,7 @@ describe("WaysIn", () => {
         "iphone",
         new Set(ticks),
         false,
+        "",
         atHand,
       );
 
@@ -309,7 +310,7 @@ describe("WaysIn", () => {
     });
 
     const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops), ""));
 
     assert.deepStrictEqual(
       {
@@ -347,7 +348,7 @@ describe("WaysIn", () => {
         lastOtherDevice: true,
       },
     );
-    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card", ""), {
       paragraphs: [WaysIn.unchecked("dieses Gerät")],
       offerCard: false,
     });
@@ -357,7 +358,7 @@ describe("WaysIn", () => {
     const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
 
     const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true, "").last);
 
     assert.deepStrictEqual(
       {
@@ -427,6 +428,44 @@ describe("WaysIn", () => {
         otherDevice: Option.some("other-device"),
         otherDeviceAndLinked: Option.none(),
         noPasskey: Option.none(),
+      },
+    );
+  });
+
+  it("knows when this device alone opens the notebook", () => {
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      waiting: Option.none(),
+      unknown: [],
+    };
+
+    const only = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<Omit<WaysIn.Listed, "rows">> = {},
+    ) => WaysIn.opensOnlyHere({ rows: { ...here, ...all }, devicesOnly, takesNew });
+
+    assert.deepStrictEqual(
+      {
+        nothingElse: only({}),
+        // The student may not have it.
+        unconfirmedCard: only({
+          waiting: Option.map(rows.card, (card) => ({ ...card, confirmed: false })),
+        }),
+        notOpenHere: only({}, { devicesOnly: true }),
+        // The list lacks links that still open it.
+        renewalDue: only({}, { takesNew: false }),
+        card: only({ card: rows.card }),
+        otherDevice: only({ devices: rows.devices }),
+      },
+      {
+        nothingElse: true,
+        unconfirmedCard: true,
+        notOpenHere: false,
+        renewalDue: false,
+        card: false,
+        otherDevice: false,
       },
     );
   });
@@ -565,6 +604,7 @@ describe("WaysIn", () => {
         "iphone",
         new Set(),
         false,
+        "",
       );
 
       return {
@@ -683,8 +723,8 @@ describe("WaysIn", () => {
   // A device without the key sends no renewal, so it must not say that links are dropped.
   it("drops and reconnects nothing where the notebook is locked, and takes only device ticks there", () => {
     const keys = new Set(["device:laptop", "passkey:pk-1pw", "card"]);
-    const locked = WaysIn.review(list, rows, "iphone", keys, true);
-    const open = WaysIn.review(list, rows, "iphone", keys, false);
+    const locked = WaysIn.review(list, rows, "iphone", keys, true, "");
+    const open = WaysIn.review(list, rows, "iphone", keys, false, "");
 
     assert.deepStrictEqual(
       {
@@ -719,9 +759,16 @@ describe("WaysIn", () => {
 
     const without = (
       left: Partial<Pick<Api.List, "card" | "passkeys">>,
-      records: ReadonlyArray<AccountKey.Record> = [record],
-      /** The card's wrapper, or both of a card that counts and a newer one that waits. */
-      cards: "counts" | "waits" | "both" = "counts",
+      {
+        records = [record],
+        renewal = false,
+        cards = "counts",
+      }: {
+        readonly records?: ReadonlyArray<AccountKey.Record>;
+        readonly renewal?: boolean;
+        /** The card's wrapper, or both of a card that counts and a newer one that waits. */
+        readonly cards?: "counts" | "waits" | "both";
+      } = {},
     ) => {
       // A restore can take a card's wrapper and leave its login.
       const code = left.card === null || left.card === cardLoginOnly;
@@ -735,7 +782,7 @@ describe("WaysIn", () => {
           ),
           ...(cards === "counts" ? [] : [wrapper("next", "code", "", false)]),
         ],
-        renewal: false,
+        renewal,
         staged: [],
         renewalWaitsUntil: null,
         newPasswordUntil: null,
@@ -757,12 +804,17 @@ describe("WaysIn", () => {
       passkeyThatOpens: without({ card: null }),
       passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
       devicesOnly: without({ card: null, passkeys: [] }),
-      noNotebookYet: without({ card: null, passkeys: signInOnly }, []),
-      nothing: without({ card: null, passkeys: [] }, []),
+      noNotebookYet: without({ card: null, passkeys: signInOnly }, { records: [] }),
+      nothing: without({ card: null, passkeys: [] }, { records: [] }),
+      // The server takes no new card before the renewal.
+      cardThatOpensInRenewal: without({}, { renewal: true }),
+      cardThatSignsInInRenewal: without({ card: signsInToo }, { renewal: true }),
+      devicesOnlyInRenewal: without({ card: null, passkeys: [] }, { renewal: true }),
       // Nobody may have the code of a card that waits, also of one whose login signs in already.
-      onlyAWaitingCard: without({ passkeys: [] }, [record], "waits"),
-      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, [record], "waits"),
-      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, [record], "both"),
+      onlyAWaitingCard: without({ passkeys: [] }, { cards: "waits" }),
+      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, { cards: "waits" }),
+      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, { cards: "both" }),
+      waitingCardInRenewal: without({ passkeys: [] }, { cards: "waits", renewal: true }),
     }).toEqual({
       cardThatOpens: "new-card",
       cardThatSignsIn: "card",
@@ -772,9 +824,13 @@ describe("WaysIn", () => {
       devicesOnly: "first-card",
       noNotebookYet: "passkey",
       nothing: "none",
+      cardThatOpensInRenewal: "later",
+      cardThatSignsInInRenewal: "card",
+      devicesOnlyInRenewal: "later",
       onlyAWaitingCard: "first-card",
       waitingCardWithALogin: "first-card",
       besideTheOneThatCounts: "card",
+      waitingCardInRenewal: "later",
     });
   });
 

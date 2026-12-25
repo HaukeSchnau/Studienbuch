@@ -18,6 +18,7 @@ import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeyServer } from "./KeyServer.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
@@ -226,6 +227,37 @@ it.effect.each([
 
       assert.strictEqual(again, runs);
     }).pipe(Effect.scoped),
+);
+
+// The notice for "unconfirmed" names the time the wait ends, which only the round after the step reads.
+it.effect.each([
+  { found: "keys-missing", notice: "keys-missing" },
+  { found: "unconfirmed", notice: "current" },
+] as const)("a step that may renew tells the notice at once: $found", ({ found, notice }) =>
+  Effect.gen(function* () {
+    const engine = Layer.succeed(EngineScope.Service, yield* Effect.scope);
+
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [KeysState.runtime(accountId).layer, Layer.merge(locked, engine)],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const step = KeysState.runtime(accountId).fn<void>()((_, get) =>
+      Effect.flatMap(NotebookKeys.Stood, (tell) => tell(found)).pipe(
+        KeysState.mayRenew(accountId, get),
+      ),
+    );
+
+    registry.mount(step);
+    registry.set(step, undefined);
+    yield* AtomRegistry.getResult(registry, step, { suspendOnWaiting: true });
+
+    assert.strictEqual(registry.get(KeysState.stands), notice);
+  }).pipe(Effect.scoped),
 );
 
 // "Geräte und Schlüssel" says that a new key is on its way, and has to stop by itself once it's there.

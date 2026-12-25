@@ -1,4 +1,5 @@
 import { Drawing } from "@stu/ui/Drawing";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -20,7 +21,7 @@ import {
   wideCrowd,
   wideDownhill,
 } from "@stu/ui/wave";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { AgendaItem } from "./AgendaItem.ts";
@@ -30,12 +31,16 @@ import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
-import { StandLine } from "./StandFoot.tsx";
+import { QuietLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
+  /** What the app has to say under the wave, before the Stand. */
+  readonly note?: ReactNode;
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /** `AgendaItem.lastCourses`, under the wave. */
+  readonly lastCourses?: string | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
   readonly wide?: boolean;
   readonly onOpen: (id: string) => void;
@@ -49,7 +54,16 @@ export interface DayWaveProps {
  * with the marker at now. Dragging along the wave shows any other moment of the day; a tap opens the
  * lesson. It stands in the hero's green and paints its own ground.
  */
-export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: DayWaveProps) {
+export function DayWave({
+  day,
+  note,
+  stand,
+  lastCourses,
+  wide = false,
+  onOpen,
+  onTake,
+  onLesson,
+}: DayWaveProps) {
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
   const { color } = Theme.useTheme();
@@ -172,11 +186,11 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
           />
         ))}
       </Trail>
-      {stand === undefined ? null : (
-        <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-          <StandLine stand={stand} />
-        </View>
-      )}
+      <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
+        {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+        {note}
+        {stand === undefined ? null : <StandLine stand={stand} />}
+      </View>
     </View>
   );
 }
@@ -211,7 +225,7 @@ const resting = (day: DayLine.Day) =>
 export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
   const [held, setHeld] = useState<{ readonly part: number; readonly of: string }>();
   const { layout, onLayout } = useLayout();
-  const window = useWindowDimensions();
+  const screen = ScreenWidth.useScreenWidth();
   const of = [...day.stops.map((stop) => stop.id), day.holidays?.days.length ?? ""].join(" ");
   const part = held?.of === of ? held.part : undefined;
 
@@ -223,7 +237,7 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
       part === undefined
         ? undefined
         : day.parts.slice(0, part).filter((each) => each.stop !== undefined).length,
-    width: layout?.width ?? window.width,
+    width: layout?.width ?? screen ?? 0,
     onLayout,
     // The part it stands in, whose own words may differ from those of now: in a short break, or with
     // two lessons at once.

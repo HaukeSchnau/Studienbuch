@@ -19,8 +19,8 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
-import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
@@ -124,6 +124,7 @@ function Step({
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
+  const loss = NotebookKeys.lossHere(KeysState.useRisk());
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
@@ -200,7 +201,7 @@ function Step({
     );
   }
 
-  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, atHand);
+  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, loss, atHand);
   const lockedOut = devicesOnly && Option.isSome(step.last);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
   const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
@@ -252,7 +253,7 @@ function Step({
       return answer === "proceed";
     }
 
-    const now = WaysIn.review(read.value.list, read.value.rows, removing, state.ticks, true);
+    const now = WaysIn.review(read.value.list, read.value.rows, removing, state.ticks, true, loss);
 
     if (Option.isSome(step.last) || Option.isNone(now.last)) return true;
     readAgain();

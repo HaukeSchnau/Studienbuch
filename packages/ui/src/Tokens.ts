@@ -22,6 +22,11 @@ const light = {
   accent: "#097D00",
   onAccent: "#FFFFFF",
   accentTint: "#EEF5ED",
+  // Our own tab bar, the pill behind its chosen glyph, and the paler one behind a chosen name in the
+  // wide web page's sidebar, where the name stands on it.
+  tabBar: "#E6F0E3",
+  tabPill: "#C5E3BE",
+  railPill: "#E0F1DC",
   // Button blue for links and secondary buttons (D50), a shade under legacy's #2A6FC7 so a link
   // reads 4.5:1 on the warning tint of a banner too.
   action: "#2869C0",
@@ -69,6 +74,11 @@ const light = {
   panelBand: "#2A5EA5",
   // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
   panelMark: "#FFE27A",
+  // A sheet and the fields to write in on it.
+  sheet: "#FFFFFF",
+  sheetField: "#EEF5ED",
+  // The one chosen of a sheet's choices, with white text.
+  chosen: "#3674C7",
   // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
@@ -110,6 +120,9 @@ const dark = {
   accent: "#65C55B",
   onAccent: "#06210A",
   accentTint: "#15291A",
+  tabBar: "#17221C",
+  tabPill: "#2F5237",
+  railPill: "#24402A",
   action: "#77ADF5",
   onAction: "#0B1B33",
   actionTint: "#132238",
@@ -140,6 +153,9 @@ const dark = {
   panel: "#1B3A63",
   panelBand: "#2C5690",
   panelMark: "#FFE27A",
+  sheet: "#18221F",
+  sheetField: "#22303A",
+  chosen: "#3674C7",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",
@@ -165,21 +181,6 @@ export const highContrast = {
   light: { accent: "#066201", inkSoft: "#3E4C5E", action: "#1F5AA8", hairline: "#9AA6B4" },
   dark: { accent: "#8BDE80", inkSoft: "#CBD3DD", action: "#A4C8FA" },
 } as const satisfies Record<Scheme, Partial<Palette>>;
-
-// Android's tab bar: a static scheme, never Material You (D48). Hand-picked
-// approximations of an M3 static scheme from `accent`.
-export const androidChrome = {
-  light: {
-    container: "#EDF2EA",
-    indicator: "#D5E8CD",
-    onIndicator: "#102010",
-  },
-  dark: {
-    container: "#18201A",
-    indicator: "#3B4B37",
-    onIndicator: "#D5E8CD",
-  },
-} as const;
 
 // Course colours, chosen by subject (D49). `fill` carries white labels at 6:1 or more in both schemes;
 // `tint` and `text` are for list rows and badges; `cell` and `onCell` for a lesson in the week that
@@ -351,6 +352,8 @@ export const layout = {
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
   wideBreakpoint: 768,
+  // From here on the web's tabs show their names beside the icons (useArrangement).
+  sidebarBreakpoint: 1100,
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
   weekMaxWidth: 960,

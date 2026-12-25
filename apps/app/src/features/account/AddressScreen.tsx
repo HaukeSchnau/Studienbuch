@@ -25,10 +25,13 @@ import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { useConfirm } from "../../ui/useConfirm.tsx";
+import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useRunning } from "../../ui/useRunning.ts";
+import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { KeyProblemBox, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { KeyStop } from "../keys/KeyStop.tsx";
+import { keyReasonOfExit } from "../keys/KeysUi.tsx";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReadBackCard } from "../keys/ReadBackCard.tsx";
 import { WithoutCard } from "../keys/WithoutCard.ts";
@@ -197,7 +200,7 @@ const reasonIn = <E,>(cause: Cause.Cause<E>): Option.Option<Address.Reason> =>
     isProblem(error)
       ? Option.some(error.reason)
       : isUnreachable(error)
-        ? Option.some("offline")
+        ? Option.some(error.why)
         : isSignedOut(error)
           ? Option.some("signed-out")
           : Option.none(),
@@ -280,6 +283,7 @@ function NewAddress({
   const sending = useRunning(AddressState.request);
   const forget = useForgetAnswer(AddressState.request);
   const [after, setAfter] = useAfterSignIn<"request">();
+  const whileShown = useWhileShown();
   const { email } = typed;
 
   const submit = async () => {
@@ -348,10 +352,10 @@ function NewAddress({
           accountId={accountId}
           purpose="address"
           why={reasonToConfirm}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void submit();
-          }}
+          })}
         />
       ) : null}
     </Step>
@@ -380,6 +384,7 @@ function WaitingForCode({
   const code = useCode(forget);
   const { password, setPassword } = useCredentials();
   const [after, setAfter] = useAfterSignIn<"confirm" | "resend">();
+  const whileShown = useWhileShown();
 
   // A confirmation without an answer may have set its password, so the next try sends that one.
   const unanswered = useUnanswered<string>();
@@ -427,14 +432,15 @@ function WaitingForCode({
       <Step title="Schau in dein Postfach">
         <ConfirmSignIn
           accountId={accountId}
-          purpose="address"
+          // The code itself needs no fresh sign-in, only a session.
+          purpose={after.value === "confirm" ? "signs-in" : "address"}
           why={asksPassword ? why.add : why.change}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
 
             if (after.value === "confirm") void submit();
             else void sendAgain().then((went) => (went ? newCode() : undefined));
-          }}
+          })}
         />
       </Step>
     );
@@ -533,10 +539,13 @@ function SavedUnder({ email }: { readonly email: string }) {
   );
 }
 
+/** What the question before a removal can say would be left. */
+type Left = Exclude<WaysIn.WithoutAddress, "later" | "none">;
+
 /** What the student said yes to: this address goes, by what the question said would be left. */
 interface Agreed {
   readonly email: string;
-  readonly left: WaysIn.WithoutAddress;
+  readonly left: Left;
 }
 
 /** The new card that goes before the address, while it shows. */
@@ -545,10 +554,11 @@ interface CardFirst {
   readonly text: Redacted.Redacted;
   /** It takes the place of an older card. */
   readonly replaces: boolean;
+  readonly again: boolean;
 }
 
 /** Whether a card comes before the address goes. */
-const needsCard = (left: WaysIn.WithoutAddress) => left === "new-card" || left === "first-card";
+const needsCard = (left: Left) => left === "new-card" || left === "first-card";
 
 /** Why a removal stopped: at the address, or at the new card. */
 type Stopped =
@@ -574,7 +584,7 @@ const by = (email: string) =>
 const notice = "An die Adresse geht noch ein letzter Hinweis.";
 
 /** What the question before a removal says, by what stays (`WaysIn.withoutAddress`). */
-const question = (email: string, left: WaysIn.WithoutAddress): ReadonlyArray<string> => {
+const question = (email: string, left: Left): ReadonlyArray<string> => {
   switch (left) {
     case "new-card":
       return [
@@ -582,15 +592,14 @@ const question = (email: string, left: WaysIn.WithoutAddress): ReadonlyArray<str
         `${by(email)} mit deiner neuen Notfallkarte. ${notice}`,
       ];
     case "passkey":
-      return [`${by(email)} nur noch mit deinem Passkey. ${notice}`, WithoutCard.risk.passkey];
+      return [`${by(email)} nur noch mit deinem Passkey. ${notice}`, WithoutCard.onlyPasskey];
     case "first-card":
       return [
         "Ohne E-Mail-Adresse brauchst du einen anderen Weg in dein Konto und dein Notizbuch. Deshalb erstellst du zuerst eine Notfallkarte.",
         `${by(email)} mit deiner Notfallkarte. ${notice}`,
       ];
     case "card":
-    case "none":
-      return [`${by(email)} mit deiner Notfallkarte oder deinem Passkey. ${notice}`];
+      return [`${by(email)} mit deiner Notfallkarte. ${notice}`];
   }
 };
 
@@ -610,11 +619,13 @@ function Confirmed({
   readonly onChange: () => void;
   readonly onRemoved: (staysBy: StaysBy) => void;
 }) {
-  const router = useRouter();
   const confirm = useConfirm();
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
   const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
+  useEndsWithPage(WaysInState.withoutAddress(accountId));
+  useEndsWithPage(KeysState.createSignInCard(accountId));
+  const whileShown = useWhileShown();
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
@@ -635,7 +646,7 @@ function Confirmed({
     });
   };
 
-  const agree = async (left: WaysIn.WithoutAddress) => {
+  const agree = async (left: Left) => {
     const answer = await confirm.ask({
       title: "E-Mail-Adresse entfernen?",
       paragraphs: question(email, left),
@@ -657,6 +668,8 @@ function Confirmed({
     if (Exit.isFailure(asked)) return failed(asked, earlier);
 
     const left = asked.value;
+
+    if (left === "none") return stop("last-way-in");
 
     // The student typed a card back that should sign in, and the server took it without a login.
     if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {
@@ -686,18 +699,20 @@ function Confirmed({
         email: agreed.value.email,
         text: card.value.text,
         replaces: left === "new-card",
+        again: card.value.again,
       }),
     );
   };
 
   if (Option.isSome(cardFirst)) {
-    const { email: agreedTo, text, replaces } = cardFirst.value;
+    const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
       <ReadBackCard
         accountId={accountId}
         text={text}
         replaces={replaces}
+        again={again}
         then={
           replaces
             ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
@@ -740,15 +755,7 @@ function Confirmed({
                 why.at === "address" ? (
                   <Problem reason={Option.some(why.reason)} />
                 ) : (
-                  <>
-                    <KeyProblemBox reason={Option.some(why.reason)} />
-                    {why.reason === "locked" ? (
-                      <Link
-                        label="Notizbuch entsperren"
-                        onPress={() => router.push("/notizbuch-entsperren")}
-                      />
-                    ) : null}
-                  </>
+                  <KeyStop accountId={accountId} reason={Option.some(why.reason)} />
                 ),
             })}
           </>
@@ -759,10 +766,10 @@ function Confirmed({
           accountId={accountId}
           purpose="address"
           why={why.remove}
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setAfter(Option.none());
             void go(after.value.agreed);
-          }}
+          })}
         />
       ) : null}
       {confirm.dialog}

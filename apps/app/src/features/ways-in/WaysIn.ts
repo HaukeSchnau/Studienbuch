@@ -108,6 +108,16 @@ const isSecurityKey = ({ deviceType, transports }: Api.Passkey) =>
   deviceType === "singleDevice" &&
   transports.some((transport) => ["usb", "nfc", "ble"].includes(transport));
 
+/**
+ * Whether the account's Notfallkarte, if any, is one the student confirmed: nobody may have the code
+ * of one that waits. A card with no wrapper listed counts by its login alone, as after a restore.
+ */
+export const cardCounts = (wrappers: Api.List["keys"]["wrappers"]) => {
+  const cards = wrappers.filter(({ statement }) => statement.kind === Wrapper.kindByte.code);
+
+  return cards.length === 0 || cards.some(({ confirmed }) => confirmed);
+};
+
 /** What a row says of a passkey that opens the notebook again once it is used here. */
 export const opensAgain = "öffnet dein Notizbuch wieder, wenn du ihn hier einmal benutzt";
 
@@ -213,21 +223,21 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc, locked = f
   const codes = all.filter((code) => code.confirmed);
   const unconfirmed = all.filter((code) => !code.confirmed);
 
-  // Its login alone signs in, as after a restore.
-  const counts = codes.length > 0 || unconfirmed.length === 0;
-
-  const card = Option.map(Option.fromNullishOr(counts ? list.card : null), (found): Card => ({
-    kind: "card",
-    key: "card",
-    confirmed: true,
-    title: "Notfallkarte",
-    detail: parts(
-      made(codes),
-      found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
-      found.signsIn ? "meldet dich an" : undefined,
-    ),
-    wrappers: codes.map(({ statement }) => statement.id),
-  }));
+  const card = Option.map(
+    Option.fromNullishOr(cardCounts(listed) ? list.card : null),
+    (found): Card => ({
+      kind: "card",
+      key: "card",
+      confirmed: true,
+      title: "Notfallkarte",
+      detail: parts(
+        made(codes),
+        found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
+        found.signsIn ? "meldet dich an" : undefined,
+      ),
+      wrappers: codes.map(({ statement }) => statement.id),
+    }),
+  );
 
   const waiting = Option.map(Option.fromNullishOr(made(unconfirmed)), (since): Card => ({
     kind: "card",
@@ -453,6 +463,13 @@ export const passkeyNotice = (
 };
 
 /**
+ * Whether this device opens the notebook and nothing else does. Not while a renewal is due, when the
+ * list lacks links that still open it.
+ */
+export const opensOnlyHere = ({ rows: all, devicesOnly, takesNew }: Listed) =>
+  !devicesOnly && takesNew && !opensElsewhere(all);
+
+/**
  * What "Geräte und Schlüssel" says about a passkey that only signed in: asks the student to use it
  * there, or that the one `linkedHere`, by its credential, opens the notebook, for as long as it does.
  */
@@ -467,18 +484,18 @@ export const linkStep = (
       : "nothing";
 
 /**
- * What the question before a removal adds when nothing but this device opens the notebook after it.
+ * What the question before a removal adds when nothing but this device opens the notebook after it,
+ * with how the student could lose it then (`NotebookKeys.lossHere`).
  * Where nothing else did before, the removal changes nothing about that.
  */
 export const lastWayElsewhere = (
   all: Rows,
   drops: ReadonlySet<string>,
+  loss: string,
   links: Option.Option<string> = Option.none(),
 ): Option.Option<string> =>
   opensElsewhere(all) && !opensElsewhere(all, drops, links)
-    ? Option.some(
-        "Danach öffnet nur noch dieses Gerät dein Notizbuch. Geht es verloren oder kaputt, sind deine Einträge weg.",
-      )
+    ? Option.some(`Danach öffnet nur noch dieses Gerät dein Notizbuch. ${loss}`)
     : Option.none();
 
 /**
@@ -505,13 +522,14 @@ export const removalWarning = (
     readonly atHand: Option.Option<string>;
   }>,
   key: string,
+  loss: string,
 ): RemovalWarning =>
   Option.match(read, {
     onNone: () => ({ paragraphs: [unchecked("dieses Gerät")], offerCard: false }),
     onSome: ({ list, rows: all, atHand }) => {
       const choice = chosen(all, new Set([key]));
-
-      const last = lastWayElsewhere(all, dropped(list, all, choice), linking(all, choice, atHand));
+      const links = linking(all, choice, atHand);
+      const last = lastWayElsewhere(all, dropped(list, all, choice), loss, links);
 
       return { paragraphs: Option.toArray(last), offerCard: Option.isSome(last) };
     },
@@ -565,6 +583,7 @@ export const review = (
   removing: string,
   ticks: ReadonlySet<string>,
   locked: boolean,
+  loss: string,
   /** The credential of the passkey at hand, which links itself again (`PasskeyAtHand`). */
   atHand: Option.Option<string> = Option.none(),
 ): Review => {
@@ -600,7 +619,7 @@ export const review = (
     others:
       choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card || choice.unconfirmed),
     last: !locked
-      ? lastWayElsewhere(all, drops, links)
+      ? lastWayElsewhere(all, drops, loss, links)
       : opensElsewhere(all) && !opensElsewhere(all, ended)
         ? Option.some(lockedOut)
         : Option.none(),
@@ -608,22 +627,18 @@ export const review = (
 };
 
 /**
- * How an account's email address goes, by what then signs in and what opens the notebook besides the
- * devices: a card that signs in stays (`card`), or a passkey that opens it (`passkey`). Else a card
- * comes first, in place of one that only opens (`new-card`) or as the only one (`first-card`).
- * `none` for an account without a key yet and without either.
+ * How an account's email address goes: by what stays, a card that signs in (`card`) or a passkey that
+ * opens the notebook. Else a card comes first, in place of one that only opens (`new-card`) or as the
+ * only one, or `later`, after a due renewal, before which the server takes none. `none`: nothing stays.
  */
-export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "none";
+export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "later" | "none";
 
 /** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
 export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
-  const cardsHeld = keys.wrappers.filter(
-    ({ statement }) => statement.kind === Wrapper.kindByte.code,
-  );
-
   const opens = {
-    // Nobody may have the code of a card the student hasn't confirmed.
-    card: cardsHeld.some(({ confirmed }) => confirmed),
+    card: keys.wrappers.some(
+      ({ statement, confirmed }) => confirmed && statement.kind === Wrapper.kindByte.code,
+    ),
     // A link whose passkey is gone opens nothing any more.
     passkey: keys.wrappers.some(
       ({ statement }) =>
@@ -633,11 +648,13 @@ export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddre
   };
 
   // `signsIn` is true for the login of a card that waits, too.
-  const signsIn = card?.signsIn === true && (opens.card || cardsHeld.length === 0);
+  const signsIn = card?.signsIn === true && cardCounts(keys.wrappers);
 
-  if (opens.card && !signsIn) return "new-card";
+  if (opens.card && !signsIn) return keys.renewal ? "later" : "new-card";
 
-  if (keys.records.length > 0 && !opens.card && !opens.passkey) return "first-card";
+  if (keys.records.length > 0 && !opens.card && !opens.passkey) {
+    return keys.renewal ? "later" : "first-card";
+  }
 
   return signsIn ? "card" : passkeys.length > 0 ? "passkey" : "none";
 };

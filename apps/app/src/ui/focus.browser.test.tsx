@@ -1,14 +1,15 @@
 import { RegistryProvider, useAtom } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
 import { CivilTime } from "@stu/core";
-import { HomeworkForm } from "@stu/domain-ui/homework/HomeworkForm";
+import { HomeworkDue, HomeworkForm } from "@stu/domain-ui/homework/HomeworkForm";
+import { useHomeworkForm } from "@stu/domain-ui/homework/useHomeworkForm";
 import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { useRef, type ComponentRef } from "react";
+import { useRef, type ComponentRef, type ReactNode } from "react";
 import { View } from "react-native";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -75,22 +76,31 @@ it.each([
 
 const day = Schema.decodeUnknownSync(CivilTime.PlainDate);
 
-it("the month's name takes the focus from the arrow that reaches the last month", async () => {
-  await using view = await render(
+const nothing = () => undefined;
+
+/** The homework sheet's form, with the button that opens its calendar. */
+function Entering() {
+  const values = { courseId: null, title: "", description: "", dueOn: null };
+  const { form } = useHomeworkForm({ values, onSave: nothing, onFeel: nothing });
+  const shared = { values, onChange: nothing, today: day("2026-12-24"), form, onFeel: nothing };
+
+  return (
     <HomeworkForm
-      heading="Hausaufgabe hinzufügen"
-      values={{ courseId: null, title: "", description: "", dueOn: null }}
-      onChange={() => undefined}
+      heading="Hausaufgabe"
+      leave={undefined}
       choices={[]}
       days={{ range: { start: day("2026-12-24"), end: day("2027-01-31") } }}
-      today={day("2026-12-24")}
-      canSave={false}
-      onSave={() => undefined}
-      onCancel={() => undefined}
-    />,
+      {...shared}
+    >
+      <HomeworkDue next={undefined} onNext={nothing} {...shared} />
+    </HomeworkForm>
   );
+}
 
-  await userEvent.click(view.getByRole("button", { name: "Datum wählen, Abgabetermin" }));
+it("the month's name takes the focus from the arrow that reaches the last month", async () => {
+  await using view = await render(<Entering />);
+
+  await userEvent.click(view.getByRole("button", { name: "Datum wählen" }));
   await expect.element(view.getByText("Dezember 2026")).toBeVisible();
   await userEvent.tab();
   await expect.element(view.getByRole("button", { name: "Nächster Monat" })).toHaveFocus();
@@ -182,11 +192,11 @@ it("what a waiting link says takes its focus, and leaves it where the student go
 const loaded = Atom.make(false);
 
 /** A sheet that shows a way out until its content is read, as the lesson's. */
-function Lesson() {
+function Lesson({ footer }: { readonly footer?: ReactNode }) {
   const [ready, setReady] = useAtom(loaded);
 
   return (
-    <Sheet label="Stunde" onClose={() => undefined}>
+    <Sheet label="Stunde" onClose={() => undefined} footer={footer}>
       {ready ? (
         <Button label="Hausaufgabe eintragen" onPress={() => undefined} />
       ) : (
@@ -196,10 +206,13 @@ function Lesson() {
   );
 }
 
-it("a sheet keeps the focus when its content replaces what had it", async () => {
+it.each([
+  { sheet: "a sheet", foot: "" },
+  { sheet: "the new look's sheet", foot: "Speichern" },
+])("$sheet keeps the focus when its content replaces what had it", async ({ foot }) => {
   await using _view = await render(
     <RegistryProvider>
-      <Lesson />
+      <Lesson footer={foot === "" ? undefined : <Text>{foot}</Text>} />
     </RegistryProvider>,
   );
 
@@ -211,7 +224,7 @@ it("a sheet keeps the focus when its content replaces what had it", async () => 
   await userEvent.keyboard("{Enter}");
 
   await expect.element(page.getByText("Hausaufgabe eintragen")).toBeVisible();
-  await expect.poll(() => document.activeElement?.textContent).toBe("Hausaufgabe eintragen");
+  await expect.poll(() => document.activeElement?.textContent).toBe(`Hausaufgabe eintragen${foot}`);
   expect(ringed()).toBe(true);
 });
 

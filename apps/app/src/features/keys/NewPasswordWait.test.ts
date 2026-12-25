@@ -11,7 +11,11 @@ describe("NewPasswordWait", () => {
   it("names the minute the new password counts from, by Germany's calendar day", () => {
     const says = (until: string, now: string) =>
       /ab ([^,]+, \S+ Uhr),/u.exec(
-        NewPasswordWait.sentence("adds", { until: at(until), now: at(now) }, false),
+        NewPasswordWait.sentence(
+          "adds",
+          { until: at(until), now: at(now) },
+          { passkey: false, card: false },
+        ),
       )?.[1];
 
     assert.deepStrictEqual(
@@ -38,23 +42,33 @@ describe("NewPasswordWait", () => {
     );
   });
 
-  it("names the passkey as the faster way only where the account has one", () => {
+  it("names the passkey and the card as the faster way only where the account has them", () => {
     const wait = { until: at("2026-12-26T13:30:00Z"), now: at("2026-12-25T13:30:00Z") };
 
-    const until =
-      "Dein Passwort ist neu. Zur Sicherheit kannst du damit erst ab morgen, 14:30 Uhr,";
-
-    const sooner = "Mit einem Passkey geht es sofort.";
+    const says = (purpose: "adds" | "removes" | "deletes" | "address", ...has: Array<string>) =>
+      NewPasswordWait.sentence(purpose, wait, {
+        passkey: has.includes("passkey"),
+        card: has.includes("card"),
+      }).replace(/^.*ab morgen, 14:30 Uhr, /u, "");
 
     assert.deepStrictEqual(
-      (["deletes", "address"] as const).flatMap((purpose) =>
-        [false, true].map((passkey) => NewPasswordWait.sentence(purpose, wait, passkey)),
-      ),
       [
-        `${until} dein Konto löschen.`,
-        `${until} dein Konto löschen. ${sooner}`,
-        `${until} deine E-Mail-Adresse ändern oder entfernen.`,
-        `${until} deine E-Mail-Adresse ändern oder entfernen. ${sooner}`,
+        says("deletes"),
+        says("deletes", "passkey"),
+        says("deletes", "card"),
+        says("deletes", "passkey", "card"),
+        says("address", "card"),
+        says("removes", "passkey"),
+        says("adds", "card"),
+      ],
+      [
+        "dein Konto löschen.",
+        "dein Konto löschen. Mit einem Passkey geht es sofort.",
+        "dein Konto löschen. Mit deiner Notfallkarte geht es sofort.",
+        "dein Konto löschen. Mit einem Passkey oder deiner Notfallkarte geht es sofort.",
+        "deine E-Mail-Adresse ändern oder entfernen. Mit deiner Notfallkarte geht es sofort.",
+        "Geräte, Passkeys oder die Notfallkarte entfernen. Mit einem Passkey geht es sofort.",
+        "eine Notfallkarte oder einen Passkey anlegen. Mit deiner Notfallkarte geht es sofort. Dein Notizbuch bleibt hier offen.",
       ],
     );
   });

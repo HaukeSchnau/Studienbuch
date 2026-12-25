@@ -1,15 +1,16 @@
-import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-
 import { Demo } from "./Demo.ts";
+import { PhoneWindow } from "./PhoneFrame.tsx";
+import { AbsencesScreen } from "./Screens.tsx";
 
-/** What the booklet did to some of the days, by absence id. */
-const wear = new Map([
-  ["ab-14", { className: "paper-struck", trail: "" }],
-  ["ab-15", { className: "paper-smudge", trail: " ent…" }],
-]);
+/** What the booklet did to the days, in their order. */
+const wear = [
+  { className: "", trail: "" },
+  { className: "paper-struck", trail: "" },
+  { className: "paper-smudge", trail: " ent…" },
+];
 
 /**
- * Why the product exists, shown rather than said: the same record, a day of absences, in the paper
+ * Why the product exists, shown rather than said: the same three days of absences, in the paper
  * booklet and in the app. The paper is drawn, not photographed: ruled lines, a coffee ring, a
  * crossed-out entry and a missing signature are enough for anyone who has held one.
  */
@@ -23,15 +24,11 @@ export function PaperContrast() {
             <div aria-hidden className="paper-page">
               <span className="paper-coffee" />
               <p className="paper-heading">Fehlzeiten</p>
-              {Demo.absences.map((entry) => {
-                const worn = wear.get(entry.id);
-
-                return (
-                  <p className={`paper-line ${worn?.className ?? ""}`} key={entry.id}>
-                    {`${entry.date} ${String(entry.hours)} Std.${worn?.trail ?? ""}`}
-                  </p>
-                );
-              })}
+              {Demo.absences.map((slip, index) => (
+                <p className={`paper-line ${wear[index]?.className ?? ""}`} key={slip.id}>
+                  {`${Demo.dated(slip)} ${String(slip.lessons)} Std.${wear[index]?.trail ?? ""}`}
+                </p>
+              ))}
               <p className="paper-signature">Unterschrift</p>
               <span className="paper-signature-line" />
             </div>
@@ -44,7 +41,12 @@ export function PaperContrast() {
           <div className="paper-side reveal app-settle">
             <p className="paper-label paper-label-app">Nachher</p>
             <div className="paper-app">
-              <AbsenceCard entries={Demo.absences} />
+              <PhoneWindow
+                height={624}
+                label="Fehlzeiten in der App: Donnerstag, 1. Oktober, mit Unterschriften für Eltern, Deutsch und Spanisch und dem Stempel „entschuldigt“. Darunter zwei weitere, beide erledigt, und der Satz: Ob das als Entschuldigung genügt, entscheidet deine Schule."
+              >
+                <AbsencesScreen />
+              </PhoneWindow>
             </div>
           </div>
         </div>
