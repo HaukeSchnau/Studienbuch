@@ -116,4 +116,4 @@ export const newCardFirst = "NEW_CARD_FIRST";
 export const noticeNotSent = "NOTICE_NOT_SENT";
 
 /** The answer to an account's sixth code request for an address within an hour. */
-export const rateLimited = "RATE_LIMITED";
+export const tooManyCodes = "TOO_MANY_CODES";

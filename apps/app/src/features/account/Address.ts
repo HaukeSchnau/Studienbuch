@@ -34,6 +34,7 @@ export const Reason = Schema.Literals([
   "last-way-in",
   "new-card-first",
   "notice-not-sent",
+  "too-many-codes",
   "too-many-attempts",
   "demo",
   "offline",
@@ -62,7 +63,8 @@ export const sentence: Record<Reason, string> = {
     "Deine Notfallkarte meldet dich noch nicht an, darum bleibt deine E-Mail-Adresse. Versuch es später noch einmal.",
   "notice-not-sent":
     "Es hat sich nichts geändert, weil wir den Hinweis an deine Adresse gerade nicht verschicken konnten. Versuch es später noch einmal.",
-  "too-many-attempts": "Zu viele Versuche. Versuch es in ein paar Minuten noch einmal.",
+  "too-many-codes": "Zu viele Versuche. Versuch es in einer Stunde noch einmal.",
+  "too-many-attempts": Account.sentence["too-many-attempts"],
   demo: "Dieses Demo-Konto teilen sich alle Tester, darum behält es seine E-Mail-Adresse.",
   offline:
     "Dafür braucht dein Gerät eine Verbindung zum Server. Versuch es noch einmal, wenn du online bist.",
@@ -86,7 +88,9 @@ const reasons = new Map<string, Reason>(
     [Accounts.lastWayIn]: "last-way-in",
     [Accounts.newCardFirst]: "new-card-first",
     [Accounts.noticeNotSent]: "notice-not-sent",
-    [Accounts.rateLimited]: "too-many-attempts",
+    // The account's own limit lasts an hour, the one its whole network shares a quarter of that.
+    [Accounts.tooManyCodes]: "too-many-codes",
+    RATE_LIMITED: "too-many-attempts",
     DEMO_ACCOUNT: "demo",
     SESSION_NOT_FRESH: "not-fresh",
     UNAUTHORIZED: "signed-out",

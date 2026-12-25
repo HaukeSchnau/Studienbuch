@@ -82,9 +82,9 @@ const noticeNotSent = {
   message: "The old address's notice wasn't sent, so the address stays",
 };
 
-const rateLimited = {
-  code: Accounts.rateLimited,
-  message: "Too many requests. Please try again later.",
+const tooManyCodes = {
+  code: Accounts.tooManyCodes,
+  message: "Too many codes requested within an hour",
 };
 
 /** The address a request names, as Better Auth stores it. A placeholder is none. */
@@ -332,7 +332,7 @@ export const make = (callbacks: Callbacks) => {
         const now = yield* Clock.currentTimeMillis;
 
         if (Option.isSome(asked.blocked(account, EmailCodes.mailsPerHour, now))) {
-          return yield* Requests.refused("TOO_MANY_REQUESTS", rateLimited);
+          return yield* Requests.refused("TOO_MANY_REQUESTS", tooManyCodes);
         }
 
         // As for every code mail, one within the cooldown answers alike and mails nothing. A code

@@ -3553,7 +3553,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.deepStrictEqual(
             [answers, yield* Effect.forEach(addresses, mailCount, { concurrency: 1 })],
             [
-              ["200", "200", "200", "200", "200", "429 RATE_LIMITED"],
+              ["200", "200", "200", "200", "200", "429 TOO_MANY_CODES"],
               [1, 1, 1, 1, 1, 0],
             ],
           );
