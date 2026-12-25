@@ -13,8 +13,9 @@ import { StyleSheet, TextInput, View } from "react-native";
 import { focusOutline, useFocused } from "@stu/ui/Field";
 import { Text } from "@stu/ui/Text";
 
+import { useRunning } from "../../ui/useRunning.ts";
 import type { Account } from "./Account.ts";
-import { ProblemText, reasonOf, useRunning } from "./AccountForm.tsx";
+import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { TypedCode } from "./TypedCode.ts";
 
 // The code from a mail, on "E-Mail bestätigen" and "Passwort vergessen?": its six boxes, what they

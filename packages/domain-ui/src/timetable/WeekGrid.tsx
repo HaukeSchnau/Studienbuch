@@ -1,554 +1,281 @@
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
+import { Pager } from "@stu/ui/Pager";
 import { Text } from "@stu/ui/Text";
+import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import {
-  Pressable,
-  type StyleProp,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { useLayout } from "@stu/ui/useLayout";
+import { useSettled } from "@stu/ui/useSettled";
+import { useStableCallback } from "@stu/ui/useStableCallback";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { DateText } from "@stu/core";
 import type { AgendaItem } from "./AgendaItem.ts";
-import { Spoken } from "./Spoken.ts";
 import { StandFoot } from "./StandFoot.tsx";
+import { useGrewOn } from "./useGrewOn.ts";
+import { WeekDays } from "./WeekDays.tsx";
 import type { WeekItem } from "./WeekItem.ts";
+import { WeekLayout } from "./WeekLayout.ts";
 
 export interface WeekGridProps {
-  readonly week: WeekItem.Week;
-  /**
-   * Full subject names, and teacher and room on one line with the change's note under them. Phones
-   * get short names and a line each (D105), which is what fits about 55 points.
-   */
-  readonly wide: boolean;
-  /** The Stand in the card's foot, once it is old. */
+  /** The shown week's number. The week before it is one less. */
+  readonly page: number;
+  /** A week by its number, for the shown one and its neighbours. `undefined` while it is read. */
+  readonly week: (page: number) => WeekItem.Week | undefined;
+  /** The finger turned to this week. Without it, the grid shows one week and doesn't move. */
+  readonly onTurn?: ((page: number) => void) | undefined;
+  /** The times of the school's lessons in all weeks, so turning to another week moves none. */
+  readonly hours?: WeekLayout.Hours | undefined;
+  /** From 768 points on: larger heads and times, and room for more than two lessons at once. */
+  readonly wide?: boolean;
+  /** The grown weekday, by its index. */
+  readonly grown?: number | undefined;
+  /** Grows a weekday, or with the grown one makes them all equal again. */
+  readonly onGrow?: ((day: number) => void) | undefined;
+  /** The grid's size where it is known before anything is drawn, as on the landing page's phone. */
+  readonly size?: { readonly width: number; readonly height: number };
+  /** The Stand under the grid, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** Opens a lesson. Without it, cells open nothing. */
   readonly onOpen?: ((id: string) => void) | undefined;
 }
 
-const minute = 60_000;
+// The weekdays' heads and the hours' rail at the left with its times, on a phone and from 768 points on.
+const sizes = {
+  phone: { head: 52, rail: 38, time: 12.5 },
+  wide: { head: 40, rail: 52, time: 14 },
+} as const;
 
-// Cells grow with the text size up to this, as their text does, so a single period keeps two lines.
-const { maxScale } = Tokens.type.caption;
+type Sizes = (typeof sizes)[keyof typeof sizes];
 
-// A week without lessons, or with closures, unpublished or expired days, is at least this tall.
-const emptyHeight = 280;
+// The room at the right.
+const edge = Tokens.space.sm;
 
-// Room above the first start and below the last end, for the first label and the cells' shadows.
-const edge = 6;
+// The pages reach under the rail by this much, for the dot at now in a Monday.
+const lap = 6;
 
-// Between the card's edge and the columns.
-const inset = Tokens.space.sm;
+/** A weekday has grown after this many milliseconds, to within a point. */
+const growing = 400;
+
+/** Two times on the rail closer than this would run into each other. */
+const apart = 17;
+
+/** The clock at now reaches higher than a time does, so one closer above it than this would stick out. */
+const aboveNow = 28;
+
+/** What a picture of holidays needs, so its title stands over the hills and the sticker. */
+const pictureHeight = 320;
 
 /**
- * Legacy's week: a column per day with time running down in proportion, a coloured cell per lesson,
- * today's column tinted with the line at now, and what legacy never had: the changes as notes,
- * Entfall struck in red, the school's closures and the days it hasn't published yet.
+ * Meine Woche: a column per day from edge to edge, as tall as the screen has room, with time running
+ * down. Weeks follow the finger while the times stand still. It scrolls only where a
+ * lesson would get too low for its words. The parent gives it its height, as with `flexGrow: 1`.
  */
-export function WeekGrid({ week, wide, stand, onOpen }: WeekGridProps) {
-  const { color } = Theme.useTheme();
-  const scale = Math.min(Math.max(useWindowDimensions().fontScale, 1), maxScale);
-  const columns = week.days.length;
-  // Wide enough for "08:00" at the text's scale.
-  const gutter = (wide ? 52 : 36) * scale;
-  const hours = week.hours;
+export function WeekGrid({
+  page,
+  week,
+  onTurn,
+  hours: usual,
+  wide = false,
+  grown,
+  onGrow,
+  size,
+  stand,
+  onOpen,
+}: WeekGridProps) {
+  const measured = useLayout();
+  const grewOn = useGrewOn(grown, page);
+  // The neighbours' days follow unseen once this week's have come to rest, so a tap moves them at once.
+  const [followed, follow] = useSettled(grown, growing);
+  const grownBeside = grewOn === page ? followed : grown;
+  const grow = useStableCallback((day: number) => onGrow?.(day));
+  const open = useStableCallback((id: string) => onOpen?.(id));
+  const { width, height } = size ?? measured.layout ?? { width: 0, height: 0 };
 
-  const y = (time: number) => (hours === undefined ? 0 : ((time - hours.start) / minute) * scale);
+  // Text in the grid grows with the setting only so far; from large text on, a day list replaces it.
+  const scale = Math.min(
+    Math.max(useWindowDimensions().fontScale, 1),
+    Tokens.type.caption.maxScale,
+  );
 
-  const drawn =
-    hours === undefined ? emptyHeight : ((hours.end - hours.start) / minute) * scale + 2 * edge;
+  const shown = week(page);
 
-  // A closure's or an old day's words need room even beside a short day of lessons.
-  const height = week.spans.length > 0 ? Math.max(drawn, emptyHeight) : drawn;
+  // The neighbours count too, so nothing moves as one of them becomes the shown week.
+  const drawn = (onTurn === undefined ? [shown] : [week(page - 1), shown, week(page + 1)]).filter(
+    (each) => each !== undefined,
+  );
 
-  const across = (from: number, to: number) => ({
-    left: `${String((from / columns) * 100)}%` as const,
-    width: `${String(((to - from + 1) / columns) * 100)}%` as const,
-  });
+  const hours = WeekLayout.span([usual, ...drawn.map((each) => each.hours)]);
+  const { head, rail } = wide ? sizes.wide : sizes.phone;
+  const heads = head * scale;
+
+  const least = Math.max(
+    0,
+    ...drawn.map((each) =>
+      Math.max(
+        WeekLayout.of({ hours, cells: each.cells }, scale, wide).height,
+        each.spans.length === 0 ? 0 : pictureHeight * scale,
+      ),
+    ),
+  );
+
+  // At least what the words need, also on the landing page's phone and before a new layout.
+  const lessons = Math.max(height - heads, least);
+
+  const days = (each: number) => {
+    const drawnWeek = week(each);
+
+    return drawnWeek === undefined ? null : (
+      <View style={styles.page}>
+        <WeekDays
+          week={drawnWeek}
+          hours={hours}
+          width={width - rail - edge}
+          height={lessons}
+          heads={heads}
+          scale={scale}
+          wide={wide}
+          grown={each === page ? grown : grownBeside}
+          still={each !== grewOn}
+          onGrow={onGrow === undefined ? undefined : grow}
+          onOpen={onOpen === undefined ? undefined : open}
+        />
+      </View>
+    );
+  };
 
   return (
-    <Card>
-      <View style={[styles.head, { paddingLeft: gutter + inset }]}>
-        {week.days.map((day) => (
-          <View
-            key={day.id}
-            style={[styles.day, day.today ? { backgroundColor: color.accent } : null]}
-          >
-            <Text
-              variant="footnote"
-              style={{ color: day.today ? color.onAccent : color.inkSoft }}
-              numberOfLines={1}
-            >
-              {wide ? day.long : day.short}
-            </Text>
-            <Text variant="headline" style={{ color: day.today ? color.onAccent : color.ink }}>
-              {day.date}
-            </Text>
-          </View>
-        ))}
-      </View>
-      <View style={[styles.body, { height }]}>
-        <View style={{ width: gutter }}>
-          {labels(hours?.labels ?? [], y).map((time) => (
-            <Text
-              key={time}
-              variant="caption"
-              weight="semibold"
-              style={[styles.label, { top: edge + y(time) - 8, color: color.inkSoft }]}
-            >
-              {DateText.time(time)}
-            </Text>
-          ))}
-        </View>
-        <View style={styles.columns}>
-          {(hours?.labels ?? []).map((time) => (
-            <View
-              key={time}
-              style={[styles.line, { top: edge + y(time), backgroundColor: color.hairline }]}
+    <View style={styles.screen}>
+      <View
+        onLayout={size === undefined ? measured.onLayout : undefined}
+        style={size === undefined ? [styles.grid, { minHeight: heads + least }] : size}
+      >
+        {width === 0 ? null : (
+          <>
+            {onTurn === undefined ? (
+              <View style={[styles.pages, { left: rail - lap }]}>{days(page)}</View>
+            ) : (
+              <Pager
+                page={page}
+                onTurn={onTurn}
+                onTouch={() => follow(grown)}
+                render={days}
+                style={[styles.pages, { left: rail - lap }]}
+              />
+            )}
+            {/* Over the days, which pass under the times' last points. */}
+            <Rail
+              times={shown?.hours?.labels ?? []}
+              now={shown?.now?.time}
+              y={WeekLayout.scaled(hours, lessons)}
+              top={heads}
+              scale={scale}
+              sizes={wide ? sizes.wide : sizes.phone}
             />
-          ))}
-          {week.days.map((day, index) =>
-            day.today ? (
-              <View
-                key={day.id}
-                style={[styles.today, across(index, index), { backgroundColor: color.accentTint }]}
-              />
-            ) : null,
-          )}
-          {week.cells.map((cell) => (
-            <View
-              key={cell.id}
-              style={[
-                styles.slot,
-                {
-                  top: edge + y(cell.start),
-                  height: y(cell.end) - y(cell.start),
-                  left: `${String(((cell.day + cell.lane / cell.lanes) / columns) * 100)}%`,
-                  width: `${String((1 / columns / cell.lanes) * 100)}%`,
-                },
-              ]}
-            >
-              <LessonCell
-                cell={cell}
-                day={week.days[cell.day]?.long ?? ""}
-                wide={wide}
-                tall={y(cell.end) - y(cell.start) >= 64 * scale}
-                onOpen={onOpen}
-              />
-            </View>
-          ))}
-          {week.spans.map((span) => (
-            <View
-              key={`${span.kind}-${String(span.from)}`}
-              style={[styles.spanSlot, across(span.from, span.to)]}
-            >
-              <View
-                accessible
-                style={[
-                  styles.span,
-                  span.kind === "closure"
-                    ? { backgroundColor: color.accentTint, borderColor: color.hairline }
-                    : [styles.unpublished, { borderColor: color.inkSoft }],
-                ]}
-              >
-                <SpanText span={span} upright={!wide && span.from === span.to} length={height} />
-              </View>
-            </View>
-          ))}
-          {week.now === undefined ? null : (
-            <View
-              style={[
-                styles.now,
-                across(week.now.day, week.now.day),
-                { top: edge + y(week.now.time) - 1 },
-              ]}
-            >
-              <View style={[styles.nowLine, { backgroundColor: color.accent }]} />
-              <View style={[styles.nowDot, { backgroundColor: color.accent }]} />
-            </View>
-          )}
-        </View>
+          </>
+        )}
       </View>
-      {stand === undefined ? null : <StandFoot stand={stand} />}
-    </Card>
+      {stand === undefined ? null : (
+        <View style={styles.stand}>
+          <StandFoot stand={stand} />
+        </View>
+      )}
+    </View>
   );
 }
 
-/** The labels that don't run into the one above, when a lesson starts minutes after another. */
-const labels = (times: ReadonlyArray<number>, y: (time: number) => number) => {
+/** "8:00" at each start, and now in red. A cell's label says its times, so a screen reader skips it. */
+function Rail({
+  times,
+  now,
+  y,
+  top,
+  scale,
+  sizes: { rail, time: size },
+}: {
+  readonly times: ReadonlyArray<number>;
+  readonly now: number | undefined;
+  readonly y: (time: number) => number;
+  readonly top: number;
+  readonly scale: number;
+  readonly sizes: Sizes;
+}) {
+  const { color } = Theme.useTheme();
   const kept: Array<number> = [];
 
   for (const time of times) {
     const last = kept.at(-1);
+    const free = last === undefined || y(time) - y(last) >= apart * scale;
 
-    if (last === undefined || y(time) - y(last) >= 16) kept.push(time);
+    const clear =
+      now === undefined ||
+      y(now) - y(time) >= aboveNow * scale ||
+      y(time) - y(now) >= apart * scale;
+
+    if (free && clear) kept.push(time);
   }
 
-  return kept;
-};
+  const written = (time: number) => {
+    const text = DateText.time(time).replace(/^0/u, "");
 
-function LessonCell({
-  cell,
-  day,
-  wide,
-  tall,
-  onOpen,
-}: {
-  readonly cell: WeekItem.Cell;
-  readonly day: string;
-  readonly wide: boolean;
-  /** Room for three lines on a phone, or two and a note under them from 768 points on. */
-  readonly tall: boolean;
-  readonly onOpen: ((id: string) => void) | undefined;
-}) {
-  const { color, subject } = Theme.useTheme();
-  const off = cell.off !== undefined;
-  const label = `${day}, ${Spoken.lesson(cell)}`;
-  const ink = off ? color.danger : "#FFFFFF";
-  const name = wide ? cell.subject : cell.short;
+    const fitted = TextWidth.fit({ texts: [text] }, "700", { size: size * scale, room: rail - 6 });
 
-  // Which of the cell's details the change replaced, if either.
-  const changed =
-    cell.teacher?.was === undefined
-      ? cell.room?.was === undefined
-        ? undefined
-        : "room"
-      : "teacher";
+    return { text, style: { fontSize: fitted.size, lineHeight: 16 * scale } };
+  };
 
-  const changedRoom = changed === "room";
-  const changedTo = (changedRoom ? cell.room?.now : cell.teacher?.now) ?? "";
+  return (
+    <View aria-hidden pointerEvents="none" style={[styles.rail, { top, width: rail }]}>
+      {kept.map((time) => {
+        const { text, style } = written(time);
 
-  // On a phone the note says the new teacher or room; from 768 points on the details line does.
-  const note =
-    cell.note === undefined
-      ? undefined
-      : !wide && changed !== undefined && changedTo !== ""
-        ? changedTo
-        : cell.note;
-
-  // On a phone a tall cell writes the note in place of its changed line, so the text above places
-  // it at any text size; from 768 points on it goes under the lines. A short cell writes it in its
-  // second line, unless from 768 points on the details line already shows the change.
-  const rows: ReadonlyArray<Row> = off
-    ? [{ kind: "text", key: "off", text: cell.off ?? "" }]
-    : wide
-      ? tall || note === undefined || changed !== undefined
-        ? [{ kind: "details" }]
-        : [{ kind: "note", text: note }]
-      : tall
-        ? [
-            changed === "teacher" && note !== undefined
-              ? { kind: "note", text: note }
-              : { kind: "text", key: "teacher", text: cell.teacher?.now ?? "" },
-            changedRoom && note !== undefined
-              ? { kind: "note", text: note }
-              : { kind: "text", key: "room", text: cell.room?.now ?? "" },
-          ]
-        : note === undefined
-          ? [{ kind: "text", key: "room", text: cell.room?.now ?? "" }]
-          : [{ kind: "note", text: note }];
-
-  const floating =
-    !tall || off || note === undefined || (!wide && changed !== undefined)
-      ? undefined
-      : styles.noteLow;
-
-  const content = (
-    <>
-      <View
-        style={[
-          styles.fill,
-          off
-            ? [styles.off, { backgroundColor: color.dangerTint, borderColor: color.danger }]
-            : { backgroundColor: subject[cell.mark.slot].fill },
-        ]}
-      >
-        <View style={styles.name}>
+        return (
           <Text
-            variant={wide ? "subhead" : "caption"}
-            weight="bold"
-            maxFontSizeMultiplier={maxScale}
-            numberOfLines={1}
-            ellipsizeMode="clip"
-            style={{ color: ink }}
+            key={time}
+            variant="lessonRoom"
+            allowFontScaling={false}
+            style={[styles.time, style, { top: y(time) + 3, color: color.inkSoft }]}
           >
-            {name}
+            {text}
           </Text>
-          {off ? <View style={[styles.strike, { backgroundColor: ink }]} /> : null}
-        </View>
-        {rows.map((row) =>
-          row.kind === "details" ? (
-            <WideDetails key="details" cell={cell} />
-          ) : row.kind === "note" ? (
-            <Note key="note" text={row.text} style={styles.noteInLine} />
-          ) : (
-            <Text
-              key={row.key}
-              variant="caption2"
-              maxFontSizeMultiplier={maxScale}
-              numberOfLines={1}
-              ellipsizeMode="clip"
-              style={{ color: ink }}
-            >
-              {row.text === "" ? " " : row.text}
-            </Text>
-          ),
-        )}
-      </View>
-      {floating === undefined || note === undefined ? null : (
-        <Note text={note} style={[styles.note, floating]} />
-      )}
-      {cell.exam === undefined ? null : (
-        <View style={[styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]}>
-          <Icon name="edit" color={color.surface} size={11} />
-        </View>
-      )}
-      {cell.homework === true ? (
+        );
+      })}
+      {now === undefined ? null : (
         <View
           style={[
-            styles.homework,
-            cell.exam === undefined ? null : styles.besideExam,
-            { backgroundColor: color.homework, borderColor: color.surface },
+            styles.clock,
+            { top: y(now) - 9 * scale, width: rail - 4, backgroundColor: color.danger },
           ]}
-        />
-      ) : null}
-    </>
-  );
-
-  return onOpen === undefined ? (
-    <View accessible accessibilityLabel={label} style={styles.cell}>
-      {content}
+        >
+          <Text
+            variant="lessonNote"
+            allowFontScaling={false}
+            style={[styles.centred, written(now).style, { color: color.surface }]}
+          >
+            {written(now).text}
+          </Text>
+        </View>
+      )}
     </View>
-  ) : (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      onPress={() => onOpen(cell.id)}
-      style={({ pressed }) => [styles.cell, styles.pressable, pressed ? styles.pressed : null]}
-    >
-      {content}
-    </Pressable>
-  );
-}
-
-/** A line of a cell under its subject. */
-type Row =
-  | { readonly kind: "text"; readonly key: string; readonly text: string }
-  | { readonly kind: "details" }
-  | { readonly kind: "note"; readonly text: string };
-
-/** The yellow note of a change (D76), stuck on the cell or written in its line. */
-function Note({ text, style }: { readonly text: string; readonly style: StyleProp<ViewStyle> }) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View style={[styles.notePaper, { backgroundColor: color.note }, style]}>
-      <Text
-        variant="caption"
-        maxFontSizeMultiplier={maxScale}
-        numberOfLines={1}
-        style={{ color: color.noteInk }}
-      >
-        {text}
-      </Text>
-    </View>
-  );
-}
-
-/**
- * "Voss Brandt · A101" on one line from 768 points on: what changed first, its new value before
- * the struck old one, so a narrow column clips what didn't change.
- */
-function WideDetails({ cell }: { readonly cell: WeekItem.Cell }) {
-  const parts = [
-    { named: cell.teacher, key: "teacher" },
-    { named: cell.room, key: "room" },
-  ].flatMap(({ named, key }) => (named === undefined ? [] : [{ named, key }]));
-
-  // A room change leads only when the teacher stayed.
-  const ordered =
-    cell.room?.was !== undefined && cell.teacher?.was === undefined ? [...parts].reverse() : parts;
-
-  return (
-    <Text
-      variant="footnote"
-      maxFontSizeMultiplier={maxScale}
-      numberOfLines={1}
-      ellipsizeMode="clip"
-      style={styles.onFill}
-    >
-      {ordered.map(({ named, key }, index) => (
-        <Text key={key} variant="footnote" maxFontSizeMultiplier={maxScale} style={styles.onFill}>
-          {index === 0 ? null : " · "}
-          {named.was === undefined ? (
-            named.now
-          ) : (
-            <>
-              {named.now === "" ? null : (
-                <Text
-                  variant="footnote"
-                  weight="bold"
-                  maxFontSizeMultiplier={maxScale}
-                  style={styles.onFill}
-                >
-                  {`${named.now} `}
-                </Text>
-              )}
-              <Text
-                variant="footnote"
-                maxFontSizeMultiplier={maxScale}
-                style={[styles.onFill, styles.struck]}
-              >
-                {named.was}
-              </Text>
-            </>
-          )}
-        </Text>
-      ))}
-    </Text>
-  );
-}
-
-/**
- * A closure's name and last day, "Noch nicht veröffentlicht", or why an old day is empty. In a
- * single column of a phone it runs upwards along the column, which is `length` tall.
- */
-function SpanText({
-  span,
-  upright,
-  length,
-}: {
-  readonly span: WeekItem.Span;
-  readonly upright: boolean;
-  readonly length: number;
-}) {
-  const { color } = Theme.useTheme();
-
-  const text =
-    span.kind === "closure" ? (
-      <>
-        <Text variant="headline" weight="bold" style={[styles.centred, { color: color.ink }]}>
-          {span.name}
-        </Text>
-        <Text variant="footnote" style={[styles.centred, { color: color.inkSoft }]}>
-          {span.until}
-        </Text>
-      </>
-    ) : (
-      <Text variant="footnote" style={[styles.centred, { color: color.inkSoft }]}>
-        {span.kind === "unpublished"
-          ? "Noch nicht veröffentlicht"
-          : "Ältere Stunden hebt Studienbuch nicht auf."}
-      </Text>
-    );
-
-  // Laid out as wide as the column is tall, then turned: a turn moves nothing in the layout.
-  return upright ? (
-    <View style={[styles.upright, { width: length - 2 * Tokens.space.md }]}>{text}</View>
-  ) : (
-    text
   );
 }
 
 const styles = StyleSheet.create({
-  head: {
-    flexDirection: "row",
-    paddingTop: Tokens.space.sm,
-    paddingRight: inset,
-    paddingBottom: Tokens.space.xs,
-  },
-  day: {
-    flex: 1,
-    alignItems: "center",
-    marginHorizontal: Tokens.space.xxs,
-    paddingVertical: Tokens.space.xs,
-    borderRadius: 14,
-  },
-  body: { flexDirection: "row", marginHorizontal: inset, marginBottom: Tokens.space.sm },
-  label: { position: "absolute", left: 0 },
-  columns: { flex: 1 },
-  line: { position: "absolute", left: -4, right: 0, height: StyleSheet.hairlineWidth },
-  today: { position: "absolute", top: 0, bottom: 0, borderRadius: Tokens.radius.cell },
-  slot: { position: "absolute", padding: Tokens.space.xxs },
-  cell: { flex: 1 },
-  pressable: { cursor: "pointer" },
-  pressed: { opacity: 0.8 },
-  fill: {
-    flex: 1,
-    borderRadius: Tokens.radius.cell,
-    paddingTop: Tokens.space.xxs,
-    paddingLeft: Tokens.space.xs,
-    paddingRight: 1,
+  screen: { flexGrow: 1 },
+  grid: { flexGrow: 1 },
+  stand: {
+    marginHorizontal: Tokens.space.md,
+    marginTop: Tokens.space.sm,
+    borderRadius: Tokens.radius.field,
     overflow: "hidden",
   },
-  off: { borderWidth: 1.5, borderStyle: "dashed" },
-  struck: { textDecorationLine: "line-through", textDecorationStyle: "solid" },
-  name: { alignSelf: "flex-start", maxWidth: "100%" },
-  // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
-  // cell's 12 sp, lost in bold text of the same red; iOS and browsers draw about 1 pt. Once Android
-  // draws that too, textDecorationLine can return. 56% is the middle of Nunito's x-height.
-  strike: { position: "absolute", left: 0, right: 0, top: "56%", height: 1, marginTop: -0.5 },
-  onFill: { color: "#FFFFFF" },
-  note: { position: "absolute" },
-  notePaper: {
-    paddingHorizontal: Tokens.space.xs,
-    paddingBottom: 1,
-    borderTopLeftRadius: 2,
-    borderTopRightRadius: 2,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 7,
-    transform: [{ rotate: "-4deg" }],
-    boxShadow: "0 2px 5px rgba(32, 55, 85, 0.22)",
-  },
-  noteLow: { right: -4, bottom: 6 },
-  noteInLine: { alignSelf: "flex-start", marginTop: 1, marginLeft: -Tokens.space.xxs },
-  // The amber of the exam's pill on the Übersicht, with its pencil.
-  exam: {
+  pages: { position: "absolute", top: 0, right: 0, bottom: 0 },
+  page: { position: "absolute", top: 0, right: edge, bottom: 0, left: lap },
+  rail: { position: "absolute", left: 0, bottom: 0 },
+  time: { position: "absolute", right: 2 },
+  clock: {
     position: "absolute",
-    top: -4,
-    right: -4,
-    width: 18,
-    height: 18,
+    left: 2,
+    paddingVertical: 1,
     borderRadius: 9,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
   },
-  homework: {
-    position: "absolute",
-    top: -3,
-    right: -3,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-  },
-  besideExam: { right: 12 },
-  spanSlot: { position: "absolute", top: 0, bottom: 0, padding: Tokens.space.xxs },
-  span: {
-    flex: 1,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: Tokens.space.sm,
-    overflow: "hidden",
-  },
-  unpublished: { borderStyle: "dashed" },
   centred: { textAlign: "center" },
-  upright: { alignItems: "center", transform: [{ rotate: "-90deg" }] },
-  // Over the cells, so taps on the line reach the lesson under it.
-  now: {
-    position: "absolute",
-    height: 2,
-    paddingHorizontal: Tokens.space.xxs,
-    pointerEvents: "none",
-  },
-  nowLine: { flex: 1 },
-  nowDot: { position: "absolute", left: -2, top: -4, width: 10, height: 10, borderRadius: 5 },
 });

@@ -50,6 +50,11 @@ export const Row = Sync.table("School", {
     state: Schema.optional(Schema.String),
     /** Lower grade levels get Lernentwicklungsberichte instead of grades. */
     firstGradedLevel: Schema.optional(GradeLevel),
+    /**
+     * From this grade level on, the teacher of each missed course signs an absence. Below it the
+     * class teacher signs once for all of them. Without it, each course's teacher always signs.
+     */
+    courseTeachersSignFrom: Schema.optional(GradeLevel),
     /** The written shares the school publishes per subject, over its state's default. */
     writtenShareBySubject: WrittenShare.SubjectShare.pipe(Schema.Array, Schema.optional),
   },

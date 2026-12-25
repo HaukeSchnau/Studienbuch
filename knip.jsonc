@@ -26,6 +26,8 @@
       // Expo loads fingerprint.config.js by name, Metro bundles the worker from a `new URL`, and
       // browsers load the service worker from /app/sw.js.
       "entry": ["fingerprint.config.js", "src/infra/sqlite/opfs.worker.ts", "public/sw.js"],
+      // app.config.ts hands the font files to expo-font by path.
+      "ignoreDependencies": ["@expo-google-fonts/nunito"],
     },
     "apps/e2e": {
       // Playwright runs the scenarios and global setup of playwright.config.ts, whose plugin knip

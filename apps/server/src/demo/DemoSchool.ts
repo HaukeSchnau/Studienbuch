@@ -38,12 +38,13 @@ const gradeLevels = [11, 12, 13] as const;
 /** Where a student joins by the dev shortcut: Lena's Jahrgang. */
 export const gradeLevel = gradeLevels[0];
 
-/** Niedersachsen's grade rules, grading from Jahrgang 8 as IGS Lilienthal does. */
+/** Niedersachsen's grade rules, with IGS Lilienthal's limits for grades and signatures. */
 const school = {
   name: "Demoschule am Wiesengrund",
   timeZone: School.defaultTimeZone,
   state: "DE-NI",
   firstGradedLevel: 8,
+  courseTeachersSignFrom: 11,
 };
 
 /**
@@ -148,13 +149,13 @@ const timetable: ReadonlyArray<ReadonlyArray<ReadonlyArray<SubjectId>>> = [
   [["ma"], ["de"], ["bi", "ch"], ["sf"]],
   [["en"], ["ge"], ["sp"], ["de"]],
   [["de"], ["ma"], ["ku", "mu"], ["wn"]],
-  [["bi", "ch"], ["en"], ["ge"], ["ph"]],
+  [["bi", "ch"], ["en", "sf"], ["ge"], ["ph"]],
   [["ma"], [], ["ku", "mu"], ["pw"]],
 ];
 
 /**
  * What changes in the week: Monday's Biologie moves to another room, a substitute takes
- * Wednesday's Mathematik, and Thursday's Englisch is off.
+ * Wednesday's Mathematik, and Thursday's Englisch is off, with Seminarfach in its place.
  */
 const changes: ReadonlyArray<{
   readonly day: number;
@@ -195,11 +196,14 @@ const changes: ReadonlyArray<{
   {
     day: 3,
     block: 1,
-    change: (lesson) => ({
-      ...lesson,
-      status: "Cancelled",
-      change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
-    }),
+    change: (lesson) =>
+      lesson.courseId === course("en")
+        ? {
+            ...lesson,
+            status: "Cancelled",
+            change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
+          }
+        : { ...lesson, status: "Added" },
   },
 ];
 

@@ -227,7 +227,7 @@ function Swoosh({
       width="100%"
       height={height}
       viewBox={`0 0 1000 ${String(height)}`}
-      stretch
+      preserveAspectRatio="none"
       paths={[
         { d: below(0), fill: line },
         { d: below(edge), fill: canvas },

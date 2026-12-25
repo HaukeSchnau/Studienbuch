@@ -100,6 +100,7 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
       disabled={Demo.weeks[week + step] === undefined}
       icon={step === -1 ? "back" : "chevron"}
       iconOnly
+      bare
       label={label}
       onPress={() => onShow(week + step)}
     />
@@ -113,18 +114,23 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
           {arrow(1, "Nächste Woche")}
         </View>
       }
-      dates
+      // Beside the arrows, with the margin and the gap between them.
+      dates={{ room: 270 }}
+      fill
       subtitle={`KW ${String(shown.number)}, ${shown.kind}`}
       title={shown.dates}
     >
-      <WeekGrid week={shown.grid} wide={false} />
+      <WeekGrid page={week} size={weekSize} week={() => shown.grid} />
     </PhonePage>
   );
 }
 
+// The 844-point phone without its status bar, the week's dates and its tab bar.
+const weekSize = { width: 390, height: 640 };
+
 const styles = StyleSheet.create({
   screen: { width: 390, minHeight: "100%" },
-  arrows: { flexDirection: "row", gap: Tokens.space.sm },
+  arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   artTile: {
     width: 96,
     height: 96,

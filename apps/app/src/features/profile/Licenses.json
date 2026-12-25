@@ -586,6 +586,15 @@
       "source": null
     },
     {
+      "name": "expo-haptics",
+      "version": "58.0.8",
+      "license": "MIT",
+      "author": "650 Industries, Inc.",
+      "platforms": ["ios", "android"],
+      "texts": [7],
+      "source": null
+    },
+    {
       "name": "expo-json-utils",
       "version": "58.0.1",
       "license": "MIT",
