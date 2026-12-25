@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Keys } from "@stu/api/Keys";
-import { AccountKey } from "@stu/e2ee";
+import { AccountKey, RecoveryCode } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -18,6 +18,7 @@ import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeyServer } from "./KeyServer.ts";
 import { KeysState } from "./KeysState.ts";
@@ -279,4 +280,120 @@ it.effect(
         { atFirst: false, onlyDevices: true, secured: false },
       );
     }).pipe(Effect.scoped),
+);
+
+// A public computer has no seal of its own, so a renewal elsewhere leaves it behind until the student
+// unlocks. Each look asked for the card's seal again, and the account has 20 such requests a day.
+it.effect("a device the renewed key hasn't reached asks about its card once, then at a press", () =>
+  Effect.gen(function* () {
+    const code = (yield* RecoveryCode.generate).bytes;
+    const old = yield* AccountKey.generate(accountId, 0);
+    const first = yield* AccountKey.record(old, "first");
+    const next = yield* AccountKey.generate(accountId, 1);
+    const renewed = yield* AccountKey.record(next, { keys: old, record: first });
+    const records = [first, renewed];
+    let asked = 0;
+
+    const server = Layer.mock(KeyServer.Service)({
+      state: Effect.succeed(
+        Keys.State.make({
+          records,
+          wrappers: [],
+          renewal: false,
+          staged: [],
+          newPasswordUntil: null,
+          droppedCard: false,
+          restoredTo: null,
+        }),
+      ),
+      fetchSeals: () =>
+        Effect.sync(() => {
+          asked += 1;
+
+          return Keys.Seals.make({ records, wrappers: [] });
+        }),
+    });
+
+    // The student pressed "Ich habe ihn gesichert", and the server hasn't heard it yet.
+    const kept = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const secrets = yield* Ports.DeviceSecrets;
+        yield* secrets.set("root-key", Redacted.value(old.rootKey));
+        yield* NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: false });
+      }),
+    );
+
+    const behind = device(
+      {
+        held: () => Effect.succeedNone,
+        renewTo: () => Effect.succeed(false),
+        toResend: () => Effect.succeed([]),
+      },
+      { ...offline, connection: "online" },
+    );
+
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [
+          KeysState.runtime(accountId).layer,
+          Layer.mergeAll(
+            kept.pipe(Layer.provideMerge(behind)),
+            server,
+            Layer.effect(EngineScope.Service, Effect.scope),
+            TestClock.layer(),
+          ),
+        ],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+        [
+          AppLifecycle.state,
+          AsyncResult.success({ foreground: true, online: true }),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const round = KeysState.reconciled(accountId);
+    registry.mount(round);
+    yield* AtomRegistry.getResult(registry, KeysState.connected(accountId));
+    yield* AtomRegistry.getResult(registry, KeysState.status(accountId), {
+      suspendOnWaiting: true,
+    });
+    yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+    const stands = registry.get(KeysState.stands);
+    let rounds = 0;
+
+    registry.subscribe(round, (now) => {
+      if (!now.waiting) rounds += 1;
+    });
+
+    registry.mount(KeysState.watched(accountId));
+    const atFirst = asked;
+
+    for (let minutes = 0; minutes < 60; minutes += 5) {
+      yield* AtomRegistry.getResult(
+        registry,
+        KeysState.runtime(accountId).atom(TestClock.adjust("5 minutes")),
+        { suspendOnWaiting: true },
+      );
+      yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+    }
+
+    const inTheHour = asked - atFirst;
+    registry.set(KeysState.cardSaved(accountId), RecoveryCode.text(code));
+    yield* Effect.exit(
+      AtomRegistry.getResult(registry, KeysState.cardSaved(accountId), { suspendOnWaiting: true }),
+    );
+
+    assert.deepStrictEqual(
+      {
+        stands,
+        looks: rounds >= 12,
+        atFirst,
+        inTheHour,
+        atAPress: asked > atFirst + inTheHour,
+      },
+      { stands: "behind", looks: true, atFirst: 1, inTheHour: 0, atAPress: true },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("KeysState.test"))),
 );
