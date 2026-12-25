@@ -925,7 +925,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
 
           const before = yield* herDay;
 
-          // A lesson that is gone leaves with the second run that misses it.
+          // Twice, so the second one builds on what the first one kept.
           for (const minutes of [60, 70]) {
             const { outcome } = yield* runAt(
               minutesAfter(minutes),
@@ -1731,10 +1731,10 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
-    // The live run is a daytime one, which creates no course, two days after the dark nightly run,
+    // The live run is a daytime one, which creates no course to choose, two days after the dark nightly run,
     // as beta's first publish is.
     // An outing ahead in the dark checkpoint, at a first publish whose snapshot lacks it because
-    // WebUntis withdrew it, and at a daytime one, which offers no course, whose snapshot has it.
+    // WebUntis withdrew it, and at a daytime one, whose snapshot has it.
     it.effect.each([
       { name: "a first publish writes no outing's course its snapshot lacks", has: false },
       { name: "a daytime first publish writes the outing's course its snapshot has", has: true },

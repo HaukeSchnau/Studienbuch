@@ -246,6 +246,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const teacherId = (id: number) => ImportIds.teacher(school, id);
       const roomId = (id: number) => ImportIds.room(school, id);
       const knownCourses = new Set(previous.courses.map(({ id }) => id));
+      const offeredTerms = new Set<string>(previous.offerings.map(({ termId }) => termId));
 
       const before = CourseFiling.before(
         previous,
@@ -282,8 +283,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
       /**
        * Names the course `id` and offers it, required where its classes join it, else as a choice
-       * of its own. False for a subject the directory lacks, whose name could be anything, and by day
-       * for a new course that students choose. An event or an outing may be today, so it doesn't wait.
+       * of its own. False for a subject the directory lacks, whose name could be anything, and for a
+       * new course by day, unless it is an event or an outing, which may be today.
        */
       const nameCourse = (
         id: Course.Id,
@@ -293,7 +294,11 @@ export const layer = Layer.effect(SchoolImport.Service)(
 
         if (Option.isSome(subject) && subjectId === undefined) return false;
 
-        const offers = nightly || kind !== "Own";
+        const term = termOf(date);
+
+        // A Kurswahl keeps only what its term offers, so an event never comes before the courses.
+        const offers =
+          nightly || (kind !== "Own" && term !== undefined && offeredTerms.has(term.id));
 
         if (!offers && !knownCourses.has(id)) return false;
 
@@ -309,8 +314,6 @@ export const layer = Layer.effect(SchoolImport.Service)(
           id,
           new Set([...(courseClasses.get(id) ?? []), ...read.map((each) => each.classId)]),
         );
-
-        const term = termOf(date);
 
         if (offers && term !== undefined) {
           const offeringId = CourseOffering.idFor(id, term.id);
