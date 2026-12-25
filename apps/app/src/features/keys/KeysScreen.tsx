@@ -376,7 +376,7 @@ function UnheardCard({
 
   const until = Option.filter(reason, (each) => each === "busy" || each === "server-error").pipe(
     Option.match({
-      onNone: () => "Das passiert von selbst, sobald dieses Gerät wieder Internet hat.",
+      onNone: () => "Das passiert von selbst, sobald dieses Gerät den Server erreicht.",
       onSome: (each) => NotebookKeys.sentence[each],
     }),
   );

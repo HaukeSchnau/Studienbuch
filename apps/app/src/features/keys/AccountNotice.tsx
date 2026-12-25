@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
-import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
@@ -10,7 +9,6 @@ import type { ReactNode } from "react";
 import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
-import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
@@ -24,25 +22,9 @@ const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
 
 const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
 
-/**
- * Only another device can confirm. With the day of the backup where the server knows it. Words
- * approved by the legal thread on 25.12.2026.
- */
-const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>) => {
-  const { state, used } = Option.match(restoredTo, {
-    onNone: () => ({ state: "einen älteren Stand", used: "zuletzt" }),
-    onSome: (at) => ({
-      state: `den Stand vom ${DateText.formal(Dates.date(at))}`,
-      used: "seitdem",
-    }),
-  });
-
-  return `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
-};
-
 /** Why the notebook hasn't opened here yet, while nobody knows whether it is locked. */
 const unopenedSentence: Record<ServerCall.Why | "not-stored", string> = {
-  offline: "Dein Notizbuch öffnet sich, sobald du Internet hast.",
+  offline: "Dein Notizbuch ist hier noch nicht offen. Dafür brauchst du einmal Internet.",
   busy: "Unser Server hat gerade sehr viel zu tun, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
   "server-error":
     "Beim Server ist gerade etwas schiefgelaufen, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
@@ -168,7 +150,7 @@ function Notice({
               }
             : stands === "unreviewed"
               ? {
-                  text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                  text: Kept.unreviewed(kept),
                   action: (
                     <Link
                       label="Kurz bestätigen"
@@ -178,7 +160,7 @@ function Notice({
                 }
               : entryWaits
                 ? {
-                    text: onTheOtherDevice(restoredTo),
+                    text: Kept.onTheOtherDevice(restoredTo, kept),
                     action: <Link label="Hilfe holen" {...Links.press(support)} />,
                   }
                 : stands === "mismatch" || held === "old-epoch"
@@ -214,8 +196,7 @@ function Notice({
                           }
                         : held === "no-verdict"
                           ? {
-                              // Words approved by the legal thread on 25.12.2026.
-                              text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
+                              text: Kept.stuck(kept),
                               action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
                           : Option.isSome(unlinkedPasskey)
