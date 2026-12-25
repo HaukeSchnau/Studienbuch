@@ -289,6 +289,30 @@ export const next = (reading: Reading): Step => {
 export const asksForCard = (snapshot: Snapshot, passed: boolean) =>
   snapshot.profile.displayName === undefined && !passed;
 
+/** The answers of the course step, which hold for one Jahrgang. */
+export interface LevelAnswers {
+  readonly classId: string | null;
+  readonly chosen: ReadonlyArray<string> | null;
+}
+
+/**
+ * The dial turned `from` a Jahrgang, answered with `now`, `to` another, which it may only pass on its
+ * way: `given` keeps each one's answers, so turned back to it they are there again.
+ */
+export const turned = (
+  given: ReadonlyMap<number, LevelAnswers>,
+  from: Option.Option<number>,
+  now: LevelAnswers,
+  to: number,
+) => {
+  const all = Option.match(from, {
+    onNone: () => given,
+    onSome: (level) => new Map([...given, [level, now] as const]),
+  });
+
+  return { given: all, answers: all.get(to) ?? { classId: null, chosen: null } };
+};
+
 export interface TermChoices {
   readonly id: Term.Id;
   /** Such as "1. Halbjahr 2025/26". */
@@ -435,6 +459,20 @@ export const electiveGroups = (
         .sort(byLabel),
     }))
     .sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), "de"));
+};
+
+/** The whole plan's subjects, each once: those of the electives first, then the required courses'. */
+export const planSubjects = (
+  term: TermChoices,
+  chooser: CourseOffering.Chooser,
+  chosen: ReadonlySet<Course.Id>,
+) => {
+  const courses = Enrollment.courses(term.offerings, chooser, chosen);
+  const electives = courses.filter((id) => chosen.has(id));
+
+  return Arr.dedupe(
+    [...electives, ...courses].flatMap((id) => term.courses.get(id)?.subjectId ?? []),
+  ).flatMap((id) => term.subjects.get(id) ?? []);
 };
 
 /**

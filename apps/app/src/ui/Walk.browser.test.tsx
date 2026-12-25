@@ -44,10 +44,21 @@ it("a scene above the open tabs doesn't count as the way in, and one after them 
     },
   });
 
+  const openTabs = () => view.getByText("Übersicht").elements().length;
+
   await expect.element(view.getByText("auf dem Weg")).toBeVisible();
   router.replace("/uebersicht");
   await expect.element(view.getByText("in der App")).toBeVisible();
 
+  router.push("/entsperren");
+  await expect.element(view.getByText("Noch verschlossen")).toBeVisible();
+  await expect.element(view.getByText("in der App")).toBeVisible();
+
+  // "Öffnen" puts new tabs above the ones that are open. Those stay when the new ones go.
+  router.replace("/uebersicht");
+  await expect.poll(openTabs).toBe(2);
+  router.back();
+  await expect.poll(openTabs).toBe(1);
   router.push("/entsperren");
   await expect.element(view.getByText("Noch verschlossen")).toBeVisible();
   await expect.element(view.getByText("in der App")).toBeVisible();

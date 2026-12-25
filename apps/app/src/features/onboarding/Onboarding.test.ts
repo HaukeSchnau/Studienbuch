@@ -88,6 +88,40 @@ it("shows the elective groups open to the chooser's class, each named by its sub
   );
 });
 
+it("names the plan's subjects once each, the chosen ones before the required", () => {
+  const [maths, music] = [Subject.Id.make("maths"), Subject.Id.make("music")];
+
+  const plan = {
+    ...choices,
+    // Both required courses are Mathematik.
+    courses: new Map([
+      ["ma", { name: "MA1", subjectId: maths }],
+      ["de", { name: "MA2", subjectId: maths }],
+      ["mu", { name: "MU1", subjectId: music }],
+    ]),
+    subjects: new Map([
+      [maths, { name: "Mathematik", shortName: "MA" }],
+      [music, { name: "Musik", shortName: "MU" }],
+    ]),
+  };
+
+  const names = Onboarding.planSubjects(plan, chooser, new Set([Course.Id.make("mu")])).map(
+    (subject) => subject.name,
+  );
+
+  assert.deepStrictEqual(names, ["Musik", "Mathematik"]);
+});
+
+it("a Jahrgang the dial only passes takes no answers, and turned back to it has its own again", () => {
+  const eleven = { classId: "11b", chosen: ["bi", "ku"] };
+  const none = { classId: null, chosen: null };
+
+  const passed = Onboarding.turned(new Map(), Option.some(11), eleven, 12);
+  const back = Onboarding.turned(passed.given, Option.some(12), none, 11);
+
+  assert.deepStrictEqual([passed.answers, back.answers], [none, eleven]);
+});
+
 it("choosing an elective leaves the other of its group, and choosing it again leaves it only where the group allows none", () => {
   const groups = Onboarding.electiveGroups(choices, chooser);
 

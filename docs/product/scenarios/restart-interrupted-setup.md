@@ -21,11 +21,11 @@ And no tab is reachable
 
 ## Evidence contract
 
-| Outcome                              | Executable evidence                                                   |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| An unfinished first start isn't done | After the restart, "Klassen und Kurse" or "Kurse" shows, not the tabs |
-| The answers survive the restart      | The two picked courses are still picked; "Zurück" shows the name      |
-| Nothing partial reaches the app      | "Übersicht" and "Moin, <name>!" are absent                            |
+| Outcome                              | Executable evidence                                              |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| An unfinished first start isn't done | After the restart, "Was hast du gewählt?" shows, not the tabs    |
+| The answers survive the restart      | The two picked courses are still picked; "Zurück" shows the name |
+| Nothing partial reaches the app      | "Übersicht" and "Moin, <name>!" are absent                       |
 
 ## State
 

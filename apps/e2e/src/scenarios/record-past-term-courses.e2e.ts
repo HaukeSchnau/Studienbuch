@@ -36,7 +36,7 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   const card = await Student.createAccount(page, Dev.demoSchoolCode);
   await Student.confirmCard(page, card);
   await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill("Ida");
-  await pick(page, "Jahrgang", "11");
+  await Student.turnToLevel(page, 11);
   await page.getByRole("button", { name: "Weiter" }).click();
 
   for (const elective of ["Biologie", "Kunst"]) {
@@ -44,6 +44,7 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   }
 
   await page.getByRole("button", { name: "Fertig" }).click();
+  await page.getByRole("button", { name: "Studienbuch öffnen" }).click();
   await expect(page.getByRole("heading", { name: "Moin, Ida!" })).toBeVisible();
 
   await page.getByRole("link", { name: "Noten" }).first().click();
