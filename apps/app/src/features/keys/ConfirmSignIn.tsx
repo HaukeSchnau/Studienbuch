@@ -17,6 +17,7 @@ import { ProblemText, reasonOf, useCredentials } from "../account/AccountForm.ts
 import { Steps } from "../account/Steps.ts";
 import { ConfirmByCard } from "./ConfirmByCard.tsx";
 import { KeysState } from "./KeysState.ts";
+import { KeyProblem, keyReasonOf } from "./KeysUi.tsx";
 import { NewPasswordWait } from "./NewPasswordWait.ts";
 
 /**
@@ -225,6 +226,7 @@ function WithPassword({
       />
       <Link label="Passwort vergessen?" variant="subhead" onPress={() => void forgot()} />
       <ProblemText reason={reasonOf(asked)} />
+      <KeyProblem reason={keyReasonOf(asked)} />
     </>
   );
 }

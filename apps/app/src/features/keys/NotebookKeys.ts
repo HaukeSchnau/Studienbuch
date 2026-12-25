@@ -1405,8 +1405,22 @@ export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
   const link = yield* relink(stands);
 
   if (link === "linked") yield* report(stands);
+  const word = yield* sendWord;
 
-  return link === "waits" || waiting.has(stands);
+  if (word === "heard") yield* report(stands);
+
+  return link === "waits" || word === "waits" || waiting.has(stands);
+});
+
+/**
+ * Sends the student's word on a new card (`cardSaved`) that the server hasn't heard: it `waits` while
+ * the server gives no answer, as when it was busy and the device stayed online.
+ */
+const sendWord = Effect.gen(function* () {
+  if (!Option.exists(yield* pendingCard, isUnheard)) return "none" as const;
+  const { card } = yield* settle;
+
+  return Option.exists(card, isUnanswered) ? ("waits" as const) : ("heard" as const);
 });
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
@@ -1473,10 +1487,21 @@ export interface NewCard {
  */
 const makeCard = Effect.fn("NotebookKeys.makeCard")(function* (first: boolean) {
   const { keys, state } = yield* current;
-  const waiting = Option.filter(yield* pendingCard, (held) => held.replacing);
+
+  // The one the student hasn't saved comes again, or nothing would show it any more.
+  const waiting = Option.filter(
+    yield* pendingCard,
+    (held) => held.replacing || (held.unsaved && !held.replaced),
+  );
 
   const code = Option.isSome(waiting) ? waiting.value.code : (yield* RecoveryCode.generate).bytes;
-  const card = { code, endsAtSaved: true, unsaved: true };
+
+  const endsAtSaved = Option.match(waiting, {
+    onNone: () => true,
+    onSome: (held) => held.endsAtSaved,
+  });
+
+  const card = { code, endsAtSaved, unsaved: true };
 
   yield* writeCard(card, "replacing");
 

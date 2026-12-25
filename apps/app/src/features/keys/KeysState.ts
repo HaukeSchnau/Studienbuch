@@ -77,6 +77,9 @@ export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
  */
 export const signInProblem = AccountState.memory(Option.none<NotebookKeys.Reason>());
 
+/** Why the server hasn't taken the card the device holds yet, as the last key step heard it. */
+export const cardProblem = AccountState.memory(Option.none<NotebookKeys.Reason>());
+
 const ofAccount =
   (accountId: string) =>
   <A extends { readonly accountId: string }>(offered: Option.Option<A>) =>
@@ -173,6 +176,7 @@ export const status = Atom.family((accountId: string) =>
           ? NotebookKeys.Status.Unanswered({ why: why.value })
           : found;
 
+      get.set(cardProblem, settled.card);
       get.set(
         signInProblem,
         now._tag === "Locked"
@@ -239,6 +243,7 @@ export const reconciled = Atom.family((accountId: string) =>
         Effect.sync(() => {
           get.set(stands, found);
           get.registry.refresh(summary(accountId));
+          get.registry.refresh(pendingCard(accountId));
         });
 
       // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
@@ -487,7 +492,13 @@ export const requestPasswordReset = Atom.family((accountId: string) =>
       const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
       if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
-      const address = yield* Account.ownAddress(token.value);
+
+      const address = yield* Account.ownAddress(token.value).pipe(
+        // The server knows no session by the token, or the address went on another device.
+        Effect.flatMap(
+          Effect.fromOption(() => NotebookKeys.Problem.make({ reason: "signed-out" })),
+        ),
+      );
 
       yield* Account.requestPasswordReset(address);
 

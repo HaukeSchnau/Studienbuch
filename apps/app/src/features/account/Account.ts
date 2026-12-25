@@ -373,12 +373,9 @@ export const sendCode = Effect.fn("Account.sendCode")(function* (email: string) 
 });
 
 /** Mails a reset code to `email` if it has an account. The answer doesn't say whether it has. */
-/** The address of the signed-in account, which has one where it has a password. */
+/** The signed-in account's address. None without one, or once the server ended the session. */
 export const ownAddress = Effect.fn("Account.ownAddress")(function* (token: Redacted.Redacted) {
-  const api = yield* AuthApi.Service;
-  const address = yield* api.address(token).pipe(Effect.mapError(problem));
-
-  return yield* Effect.fromOption(address, () => Problem.make({ reason: "invalid-email" }));
+  return yield* (yield* AuthApi.Service).address(token).pipe(Effect.mapError(problem));
 });
 
 export const requestPasswordReset = Effect.fn("Account.requestPasswordReset")(function* (

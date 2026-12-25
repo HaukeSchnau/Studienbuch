@@ -5,6 +5,7 @@ import { Access } from "@stu/api/Access";
 import { DateText, School, Studienbuch } from "@stu/core";
 import { Ports, type Spaces, SyncServer, type SyncWriter } from "@stu/sync/server";
 import { System } from "@stu/api/System";
+import type { GenericEndpointContext } from "better-auth";
 import { type AuthContext, type BetterAuthOptions, betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP } from "better-auth/plugins";
@@ -47,7 +48,6 @@ import { ContentSecurityPolicy } from "../routes/ContentSecurityPolicy.ts";
 import { AccessCodes } from "../school/AccessCodes.ts";
 import { AccountAddress } from "./AccountAddress.ts";
 import { EmailCodes } from "./EmailCodes.ts";
-import { FreshSignIn } from "./FreshSignIn.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { NativeApps } from "./NativeApps.ts";
 import { Requests } from "./Requests.ts";
@@ -152,8 +152,6 @@ export interface Callbacks {
   readonly signingOut: (headers: Headers | undefined, replacedBy: string) => Promise<void>;
   /** A new password ended the account's other sessions (`KeySteps.removed`). */
   readonly passwordChanged: (account: string) => Promise<void>;
-  /** "Passwort vergessen?" is about to set the password of the account with this address. */
-  readonly passwordResetting: (email: string) => Promise<void>;
   /** Whether the request's session belongs to a demo account. */
   readonly isDemo: (headers: Headers | undefined) => Promise<boolean>;
   readonly isDemoAddress: (email: string) => Promise<boolean>;
@@ -249,16 +247,15 @@ const serverOnly = <const Type extends "string" | "date">(type: Type) => ({
 
 /** Better Auth's configuration without its database. `AuthTables.test.ts` reads its tables. */
 export const options = (settings: Settings, callbacks: Callbacks) => {
-  const noteReset = (
-    context: { readonly path?: string | undefined; readonly body?: unknown } | null,
-  ) =>
+  // Through Better Auth's own adapter, so it joins the transaction that sets the password. A second
+  // connection could wait for a lock that transaction's sessions hold, which PostgreSQL can't see.
+  const noteReset = (context: GenericEndpointContext | null) =>
     context?.path === "/email-otp/reset-password"
-      ? callbacks.passwordResetting(
-          Option.match(decodeAddress(context.body), {
-            onNone: () => "",
-            onSome: ({ email }) => email,
-          }),
-        )
+      ? context.context.internalAdapter
+          .updateUserByEmail(emailIn(context.body).toLowerCase(), {
+            passwordResetAt: DateTime.toDateUtc(DateTime.nowUnsafe()),
+          })
+          .then(() => undefined)
       : Promise.resolve();
 
   return {
@@ -1334,7 +1331,6 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
               ),
         ),
       passwordChanged: (account) => run(keys.removed(account)),
-      passwordResetting: (email) => run(FreshSignIn.passwordResetting(email)),
       isDemo: demoSession,
       isDemoAddress: (email) => run(DemoAccounts.isDemoAddress(email).pipe(Effect.orDie)),
       withoutAddress: { run, session: sessionOf },

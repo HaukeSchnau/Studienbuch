@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
@@ -40,6 +40,9 @@ export function KeysScreen() {
     onSome: (accountId) => <Keys accountId={accountId} />,
   });
 }
+
+const whyAdds =
+  "Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen.";
 
 const passkeyOpens = "Passkey gespeichert. Er meldet dich an und öffnet dein Notizbuch.";
 
@@ -169,15 +172,7 @@ function Overview({
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
-      {unheard ? (
-        <Card padded>
-          <Text variant="subhead">
-            Deine neue Notfallkarte ist noch nicht bestätigt. Das passiert von selbst, sobald dieses
-            Gerät wieder Internet hat.
-            {screen.replaces ? " Bis dahin gilt auch deine alte noch." : ""}
-          </Text>
-        </Card>
-      ) : null}
+      {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
       {/* A review comes before "Abgesichert", which would say that all is well. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
         {AsyncResult.match(summary, {
@@ -227,12 +222,7 @@ function Overview({
       {/* The actions need the device's key, which the summary waits for, and the server takes no new
           way in before the student's review (`ConfirmWaysIn`). */}
       {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
-        <ConfirmSignIn
-          accountId={accountId}
-          purpose="adds"
-          why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
-          onConfirmed={retry}
-        />
+        <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={retry} />
       ) : (
         <View style={styles.actions}>
           <Button
@@ -286,6 +276,48 @@ function Overview({
         </View>
       )}
     </HeroScreen>
+  );
+}
+
+/**
+ * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
+ * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
+ */
+function UnheardCard({
+  accountId,
+  replaces,
+}: {
+  readonly accountId: string;
+  readonly replaces: boolean;
+}) {
+  const reason = useAtomValue(KeysState.cardProblem);
+  const again = useAtomRefresh(KeysState.status(accountId));
+  const waits = "Deine neue Notfallkarte ist noch nicht bestätigt.";
+
+  if (Option.contains(reason, "not-fresh")) {
+    return (
+      <>
+        <Card padded>
+          <Text variant="subhead">{waits}</Text>
+        </Card>
+        <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={again} />
+      </>
+    );
+  }
+
+  const until = Option.filter(reason, (each) => each === "busy" || each === "server-error").pipe(
+    Option.match({
+      onNone: () => "Das passiert von selbst, sobald dieses Gerät wieder Internet hat.",
+      onSome: (each) => NotebookKeys.sentence[each],
+    }),
+  );
+
+  return (
+    <Card padded>
+      <Text variant="subhead">
+        {[waits, until, ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : [])].join(" ")}
+      </Text>
+    </Card>
   );
 }
 

@@ -12,12 +12,12 @@ export type Purpose = "adds" | "removes" | "other";
 
 const minute = 60_000;
 
-/** "morgen, 14:30 Uhr", rounded up, so that the password counts at the minute it names. */
+/** "morgen, 14:30 Uhr", rounded up, so the password counts at the minute it names, or past midnight. */
 const from = (until: DateTime.Utc, now: DateTime.Utc) => {
   const at = DateTime.makeUnsafe(Math.ceil(DateTime.toEpochMillis(until) / minute) * minute);
-  const today = CivilTime.daysUntil(Dates.date(now), Dates.date(at)) === 0;
+  const day = ["heute", "morgen"][CivilTime.daysUntil(Dates.date(now), Dates.date(at))];
 
-  return `${today ? "heute" : "morgen"}, ${DateText.time(Dates.timeOfDay(at))} Uhr`;
+  return `${day ?? "übermorgen"}, ${DateText.time(Dates.timeOfDay(at))} Uhr`;
 };
 
 /** Words approved by the legal thread on 25.12.2026. */
