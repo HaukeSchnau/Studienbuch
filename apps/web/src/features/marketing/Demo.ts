@@ -67,11 +67,18 @@ type Grade = Readonly<ReturnType<typeof written> | ReturnType<typeof oral>>;
 const course = (name: string, shortName: string, grades: ReadonlyArray<Grade>) => {
   // Grades have no signatures, so each counts, as the app's `Grade.counted` has it.
   const counted = grades.map((grade) => ({ ...grade, confirmed: true }));
+  const parts = Standing.parts(counted);
+
+  // Of several Mitarbeit grades the latest counts, and its row says so, as in the app.
+  const latest = Option.filter(
+    parts.oral,
+    ({ kind }) => counted.filter((grade) => grade.kind === kind).length > 1,
+  );
 
   return {
     name,
     mark: SubjectMark.ofSubject({ name, shortName }),
-    parts: Standing.parts(counted),
+    parts,
     // Half and half, Niedersachsen's share in the Oberstufe.
     standing: Standing.ofCourse(counted, { ratio: { written: 1, other: 1 }, from: "State" }),
     grades: grades.map((grade): GradeLine => ({
@@ -79,6 +86,7 @@ const course = (name: string, shortName: string, grades: ReadonlyArray<Grade>) =
       endOfTerm: false,
       waiting: false,
       otherScale: undefined,
+      counts: Option.exists(latest, ({ id }) => id === grade.id),
     })),
   };
 };
