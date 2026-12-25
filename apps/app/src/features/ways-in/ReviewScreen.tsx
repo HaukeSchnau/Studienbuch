@@ -19,6 +19,7 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { RemoveTick, WayRow, refusalOf, type Refusal } from "./WaysInUi.tsx";
@@ -51,8 +52,6 @@ interface Done {
 
 const why =
   "Bevor du ein Gerät entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine anderen Wege in dein Notizbuch entfernen.";
-
-const linkedText = "Passkey verbunden. Er öffnet dein Notizbuch wieder.";
 
 const capitalized = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
@@ -353,14 +352,6 @@ function Step({
 function DoneView({ accountId, done }: { readonly accountId: string; readonly done: Done }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
-  const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
-  const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
-
-  // The list says which passkey the student used; the prompt alone doesn't.
-  const unlinked = done.reconnecting.filter(
-    (row) => !Option.exists(now, ({ rows }) => WaysIn.linkedAgain(row, rows)),
-  );
-
   const back = () => router.replace("/notizbuch-schluessel");
 
   return (
@@ -391,41 +382,12 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
           </View>
         ) : null}
       </Card>
-      {unlinked.length < done.reconnecting.length ? (
-        <Card padded>
-          <Alert announcement={linkedText} style={styles.status}>
-            <StatusSticker status="confirmed" size={32} />
-            <View style={styles.grow}>
-              <Text variant="subhead" style={{ color: color.inkSoft }}>
-                {linkedText}
-              </Text>
-            </View>
-          </Alert>
-        </Card>
-      ) : null}
-      {unlinked.length === 0 ? null : (
-        <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
-          <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">
-            Passkey neu verbinden
-          </Text>
-          <Text variant="subhead" style={{ color: color.warning }}>
-            {`Dein Passkey ${WaysIn.fromDevice(done.name)} meldet dich weiter an. Dein Notizbuch öffnet er wieder, sobald du ihn hier einmal benutzt.`}
-          </Text>
-          <View>
-            {unlinked.map((row) => (
-              <WayRow key={row.key} row={row} detail={row.facts} />
-            ))}
-          </View>
-          <Button
-            label="Passkey jetzt verbinden"
-            kind="outline"
-            block
-            busy={linking.waiting}
-            onPress={() => void link()}
-          />
-          <KeyProblem reason={keyReasonOf(linking)} />
-        </View>
-      )}
+      <ReconnectPasskeys
+        accountId={accountId}
+        passkeys={done.reconnecting}
+        dropped
+        whose={`Dein Passkey ${WaysIn.fromDevice(done.name)}`}
+      />
       {done.cardRemoved ? (
         <View style={[styles.marked, { backgroundColor: color.warningTint }]}>
           <Text variant="title2" style={{ color: color.warning }} accessibilityRole="header">

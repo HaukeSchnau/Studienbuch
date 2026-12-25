@@ -205,6 +205,7 @@ const testClockAhead = Task.make("test-clock-ahead", {
     "suite test . --project root",
     "suite test-app apps/app --project node",
     "suite test-server apps/server",
+    "suite test-app-server apps/e2e",
     "suite test-sync packages/sync",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',
     // The run's excerpt is the log's last 40 lines. A suite that failed without a failed test, such
@@ -226,6 +227,7 @@ const tests = [
       "**/*.test.ts",
       "!apps/app/**",
       "!apps/server/**",
+      "!apps/e2e/**",
       "!packages/sync/**",
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
@@ -284,6 +286,17 @@ const tests = [
     dir: "apps/server",
     tests: ["src/**/*.test.ts"],
     inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    before: postgres18,
+    vitest: ["vp", "test"],
+  }),
+  // The app's key steps and engine against the server's own code, which neither may import.
+  Vitest.files({
+    name: "test-app-server",
+    shell,
+    setup: install,
+    dir: "apps/e2e",
+    tests: ["src/**/*.test.ts"],
+    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),

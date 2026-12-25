@@ -20,15 +20,25 @@ const entrances = {
     from: { opacity: 0, transform: [{ translateY: -6 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
   },
+  small: {
+    from: { opacity: 0, transform: [{ scale: 0.7 }] },
+    to: { opacity: 1, transform: [{ scale: 1 }] },
+  },
 };
+
+const settling = cubicBezier(0.2, 0.8, 0.3, 1);
+
+/** A little past its size and back, for joy. */
+const popping = cubicBezier(0.2, 1.5, 0.4, 1);
 
 export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error that drops in over the button that failed,
    * "here" for what fades in where it stays while its frame arrives, "line" for a line of words
-   * that takes another's place.
+   * that takes another's place, "small" for what pops up for joy, such as the sun of a finished
+   * afternoon.
    */
-  readonly from?: "below" | "above" | "here" | "line";
+  readonly from?: "below" | "above" | "here" | "line" | "small";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
@@ -60,7 +70,7 @@ export function Arrive({
               animationName: entrances[from],
               animationDuration: duration,
               animationDelay: delay,
-              animationTimingFunction: cubicBezier(0.2, 0.8, 0.3, 1),
+              animationTimingFunction: from === "small" ? popping : settling,
               animationFillMode: "both",
             },
       ]}

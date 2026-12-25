@@ -57,6 +57,13 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    * the time the restore took back, which the device asks the student to make anew.
    */
   droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * For 35 days after a restore of the server, the last moment its backup holds: what came later is
+   * gone there. `null` without such a restore, or where the backup didn't tell.
+   */
+  restoredTo: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 }) {}
 
 /**
@@ -282,8 +289,8 @@ export const Rpcs = RpcGroup.make(
   }),
   /**
    * `rotate`, answering the renewal as the server keeps it, which the device keeps to send again
-   * after a restore. For 35 days after a restore of the server, it needs a fresh sign-in until a
-   * device sent the account's renewals again (`NotFresh`); `rotate` answers `Stale` there.
+   * after a restore. For 35 days after a restore of the server it answers `NotFresh`, and `rotate`
+   * `Stale`: the student reviews the ways in first, and `WaysIn.removeKept` renews.
    */
   Rpc.make("Keys.rotateKept", {
     payload: { rotation: Rotation },

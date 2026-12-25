@@ -17,7 +17,51 @@ const done = (doneOn: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
       : `Erledigt am ${ago < 7 ? DateText.weekday(doneOn) : DateText.dayMonth(doneOn, today)}`;
 };
 
-/** The due date as the list and the panel show it. */
+/**
+ * When an open homework is due, in its row: "heute", "Freitag", "11. Januar", "seit Montag
+ * überfällig". Under a heading that says "Heute" or "Überfällig" the row doesn't say it again.
+ */
+export const brief = (
+  dueOn: CivilTime.PlainDate,
+  today: CivilTime.PlainDate,
+  headed: boolean,
+): string | undefined => {
+  const words = near(dueOn, today) ?? dayWithin(dueOn, today);
+  const days = PlainDateFns.diffDays(today, dueOn);
+
+  return days > 0
+    ? words
+    : days < 0
+      ? `seit ${words}${headed ? "" : " überfällig"}`
+      : headed
+        ? undefined
+        : words;
+};
+
+/** The day a homework was done, in its row under "Erledigt": "heute", "am Dienstag". */
+export const doneBrief = (doneOn: CivilTime.PlainDate, today: CivilTime.PlainDate): string =>
+  near(doneOn, today) ?? `am ${dayWithin(doneOn, today)}`;
+
+/** Due today or late, so its row carries a mark. */
+export const isPressing = (dueOn: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  PlainDateFns.diffDays(today, dueOn) <= 0;
+
+/** "heute", "morgen" and "gestern". */
+const near = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  ({ "-1": "gestern", "0": "heute", "1": "morgen" })[String(PlainDateFns.diffDays(today, date))];
+
+/** "Freitag" within a week, else "11. Januar", with the year only where it could be another one. */
+const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
+  const days = Math.abs(PlainDateFns.diffDays(today, date));
+
+  return days < 7
+    ? DateText.weekday(date)
+    : days < 180
+      ? `${String(date.day)}. ${DateText.month(date)}`
+      : DateText.formal(date);
+};
+
+/** The due date as a lesson's sheet and a screen reader say it. */
 export const label = (homework: HomeworkDates.Listed, today: CivilTime.PlainDate): string => {
   if (homework.doneOn !== undefined) return done(homework.doneOn, today);
 

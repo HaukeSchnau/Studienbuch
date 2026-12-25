@@ -1,3 +1,4 @@
+import * as PgClient from "@effect/sql-pg/PgClient";
 import { SyncEpoch } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import * as Cause from "effect/Cause";
@@ -124,6 +125,26 @@ export const serving = Layer.unwrap(
 );
 
 /**
+ * A pool on this test's database whose commits hang, as they do while the disk stalls
+ * (`Postgres18.setup.ts`). One at `synchronous_commit=off` ends at once. So does one at `local`,
+ * though that one waits for a real disk.
+ */
+export const stalled = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
+
+    return PgClient.layer({
+      host: Postgres18.socket ?? "",
+      username: "postgres",
+      database: row?.name,
+      startupOptions: "-c synchronous_commit=on",
+      startupParameters: { lock_timeout: `${Database.limits.lock}` },
+    });
+  }),
+);
+
+/**
  * A fresh database on the test run's PostgreSQL 18 at the release's schema, as `prepare` leaves it
  * before any seed. Each build is a database of its own.
  */
@@ -133,6 +154,6 @@ export const prepared = Layer.effectDiscard(
     yield* Migrations.apply(
       yield* Migrations.read(path.join(import.meta.dirname, "../../../migrations")),
     );
-    yield* SyncEpoch.initialize;
+    yield* SyncEpoch.start(Option.none());
   }),
 ).pipe(Layer.provideMerge(Postgres18.database(Postgres18.socket ?? "")));

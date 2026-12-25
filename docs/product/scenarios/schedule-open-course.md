@@ -8,7 +8,7 @@ Confidence: established
 
 A lesson in Meine Woche opens its lesson sheet, as a lesson on the Übersicht does: when it is, what
 changed about it, teacher and room, the course's open homework and the done homework still in reach
-(the Übersicht's panel rule, D72), and "Hausaufgabe eintragen". The course's grades live in Noten
+(for 7 days after its due date or its tick, whichever is later), and "Hausaufgabe eintragen". The course's grades live in Noten
 (D83), so the sheet has no course page behind it.
 
 ## Example

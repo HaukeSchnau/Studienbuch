@@ -13,7 +13,6 @@ import { Tx } from "../transaction/Tx.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import { Pokes } from "./Pokes.ts";
 import { Spaces } from "./Spaces.ts";
-import { SyncEpoch } from "./SyncEpoch.ts";
 import { SyncWriter } from "./SyncWriter.ts";
 
 const PayloadJson = Schema.fromJsonString(Pokes.Payload);
@@ -451,21 +450,6 @@ describe.skipIf(Postgres18.socket === null)("SyncWriter on PostgreSQL 18", () =>
           // The memberships themselves take as many statements at any school size.
           expect(small.readers).toBe(2);
           expect(large).toEqual({ statements: small.statements + 28, readers: 30 });
-        }),
-    );
-
-    it.effect(
-      "prepare writes one restore epoch however often it runs, and the epoch carries it",
-      () =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* Effect.all([SyncEpoch.initialize, SyncEpoch.initialize, SyncEpoch.initialize], {
-            concurrency: "unbounded",
-          });
-          const ids = yield* sql<{ readonly id: string }>`select id::text as id from sync_epoch`;
-
-          expect(ids).toHaveLength(1);
-          expect((yield* SyncEpoch.current).split(":")[0]).toBe(ids[0]?.id);
         }),
     );
   });

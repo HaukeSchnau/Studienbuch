@@ -50,7 +50,11 @@ export function setup(project: TestProject) {
   const icu = ["--locale-provider=icu", "--icu-locale=en", "--locale=C.UTF-8"];
   // Every statement goes to the log with its parameters, so the simulation's leak scan reads what
   // the server sent even when it succeeded.
-  const socket = ["-o", `-k ${directory} -c listen_addresses= -c log_statement=all`];
+  const log = "-c log_statement=all";
+  // A commit at `synchronous_commit=on` waits for a standby that never comes, as on a disk that
+  // never answers. Only a session that asks for it does: the default waits for the disk alone.
+  const commits = "-c synchronous_standby_names=nobody -c synchronous_commit=local";
+  const socket = ["-o", `-k ${directory} -c listen_addresses= ${log} ${commits}`];
 
   const started =
     run("initdb", [...initdb, ...icu]) &&

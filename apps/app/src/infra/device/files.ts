@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import { requireOptionalNativeModule } from "expo";
+import { Directory, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
 import { Platform } from "react-native";
 
@@ -57,5 +58,22 @@ export const clearUrlCache = Effect.suspend(() =>
     ? Effect.try(() => native.value.clearUrlCache()).pipe(
         Effect.catch((error) => Effect.logWarning("The URL cache stays", error)),
       )
+    : Effect.void,
+);
+
+/**
+ * Deletes the PDFs iOS's print sheet copied to the app's `tmp`, such as the Notfallkarte with its
+ * code in plain text. iOS deletes them when the sheet closes, but they stay when the app ends
+ * before that. Android has none: the print spooler, another app, takes the PDF from memory.
+ */
+export const clearPrintCopies = Effect.suspend(() =>
+  Platform.OS === "ios"
+    ? Effect.try(() => {
+        const copies = new Directory(Paths.document.parentDirectory, "tmp")
+          .list()
+          .filter(({ name }) => name === "PrintPreviewPDF" || name.endsWith(".pdf"));
+
+        for (const copy of copies) copy.delete();
+      }).pipe(Effect.catch((error) => Effect.logWarning("The print sheet's copies stay", error)))
     : Effect.void,
 );

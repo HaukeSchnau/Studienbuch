@@ -20,7 +20,7 @@ export interface HomeworkRowProps {
 }
 
 /**
- * One homework in the full list: the subject's blob and name in its colour, the title, and when it
+ * One homework on a lesson's sheet: the subject's blob and name in its colour, the title, and when it
  * is due. The box at the right ticks it done; the rest of the row opens the homework.
  */
 export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProps) {

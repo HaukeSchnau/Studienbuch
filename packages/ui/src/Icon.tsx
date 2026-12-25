@@ -10,6 +10,8 @@ const glyphs = {
   check: stroked("M5 12.5l4.5 4.5L19 7.5"),
   chevron: stroked("M9.5 6l6 6-6 6"),
   back: stroked("M14.5 6l-6 6 6 6"),
+  /** There is more text, such as a homework's description. */
+  lines: stroked("M5 7.5h14M5 12h14M5 16.5h8.5"),
   /** The Flutter app's way back: an arrow with its shaft. */
   arrowBack: stroked("M19.5 12h-15M11 5.5 4.5 12l6.5 6.5"),
   plus: stroked("M12 5v14M5 12h14"),
