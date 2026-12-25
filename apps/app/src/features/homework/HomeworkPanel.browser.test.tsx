@@ -32,7 +32,11 @@ const list = Atom.make<ReadonlyArray<HomeworkItem.Source>>([
   homework("schreiben", "2026-12-29"),
 ]);
 
+/** The homework whose page lies over the Übersicht, which closes once it is ticked there. */
+const page = Atom.make<string | undefined>(undefined);
+
 function Overview() {
+  const [opened, setOpened] = useAtom(page);
   const [homework, setHomework] = useAtom(list);
   const undoes = homework.find(({ id }) => id === "lesen")?.doneOn !== undefined;
 
@@ -49,10 +53,20 @@ function Overview() {
         evening={false}
         onToggle={toggle}
         onFeel={() => undefined}
-        seen={{ visible: true, reader: false }}
-        onOpen={() => undefined}
+        seen={{ visible: opened === undefined, reader: false }}
+        onOpen={setOpened}
         onAll={() => undefined}
       />
+      {opened === undefined ? null : (
+        <Button
+          label="Fertig?"
+          onPress={() => {
+            keepFocusFor(opened);
+            toggle(opened, true);
+            setOpened(undefined);
+          }}
+        />
+      )}
       {/* It goes with its press, as HomeworkUndo's does. */}
       {undoes ? (
         <Button
@@ -137,4 +151,26 @@ it("what brings a homework back hands its focus to the homework's box", async ()
 
   await expect.poll(focused, { timeout: 5000 }).toBe("Deutsch: lesen");
   expect(ringed()).toBe(true);
+});
+
+it("a homework ticked on its own page hands its focus on once that page has closed", async () => {
+  await using view = await renderOverview();
+
+  for (const [homework, next] of [
+    ["lesen", "Deutsch: schreiben"],
+    ["schreiben", "Hausaufgaben"],
+  ] as const) {
+    await userEvent.click(
+      view.getByRole("button", { name: new RegExp(`^Deutsch: ${homework}, `, "u") }),
+    );
+
+    const done = view.getByRole("button", { name: "Fertig?" });
+
+    await expect.element(done).toBeVisible();
+    await tabTo(done);
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(focused).toBe(next);
+    expect(ringed()).toBe(true);
+  }
 });

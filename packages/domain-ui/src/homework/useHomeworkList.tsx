@@ -100,7 +100,7 @@ export function useHomeworkList({
       onFeel("light");
     } else {
       onFeel("success");
-      burst(from, { colors: [Tokens.subject[item.mark.slot].fill, ...paper] });
+      burst(from, { colors: confetti(item) });
     }
 
     onToggle(item.id, !item.done);
@@ -134,5 +134,8 @@ const foldTime = Springs.takes("rowClose");
 /** Milliseconds a line stays before it closes. */
 export const stays = (key: string, motion: Lines.Shown["motion"]) =>
   motion !== "leaves" ? 0 : /^(done|Erledigt)/u.test(key) ? lingers.reopened : lingers.done;
+
+/** The confetti of one homework: its subject's colour among the app's. */
+export const confetti = ({ mark }: HomeworkItem.Item) => [Tokens.subject[mark.slot].fill, ...paper];
 
 const paper = [Sticker.color.yellow, Sticker.color.white, "#7BD672"];

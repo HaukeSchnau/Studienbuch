@@ -119,6 +119,8 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
         ],
         [`${slot} text on ${slot} tint`, text, tint, body],
         [`${slot} text on surface`, text, palette.surface, body],
+        // Paper is light in both schemes.
+        [`${slot} text on paper`, colors.text, palette.paper, body],
       ] as const;
     }),
   ] as const;

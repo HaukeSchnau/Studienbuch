@@ -3,10 +3,10 @@ import { type ComponentRef, useRef } from "react";
 import type { View } from "react-native";
 
 import { Springs } from "./Springs.ts";
-import type { SwipeRowProps } from "./SwipeRow.tsx";
 import { passed, pull } from "./swiping.ts";
 import { useDrag } from "./useDrag.web.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
+import type { Swipe } from "./useSwipeRow.ts";
 
 declare module "react-native" {
   interface ViewStyle {
@@ -22,13 +22,9 @@ const back = Springs.css("rowBack");
 
 /**
  * useSwipeRow.ts on the web: the refs of the row and of the band below it, and the handlers for the
- * view around both. It writes the transform itself, so a drag draws no row again.
+ * view around both. A browser keeps the swipe from its own edge to itself, so it takes no `edge`. It writes the transform itself, so a drag draws no row again.
  */
-export function useSwipeRow({
-  onPass,
-  onSwipe,
-  disabled = false,
-}: Pick<SwipeRowProps, "onPass" | "onSwipe" | "disabled">) {
+export function useSwipeRow({ onPass, onSwipe, disabled = false, turn = 0 }: Omit<Swipe, "edge">) {
   const row = useRef<ComponentRef<typeof View>>(null);
   const band = useRef<ComponentRef<typeof View>>(null);
   const past = useRef(false);
@@ -37,7 +33,7 @@ export function useSwipeRow({
   const place = (x: number, transition: string) => {
     Object.assign(elementOf(row.current)?.style ?? {}, {
       transition,
-      transform: x === 0 ? "" : `translateX(${String(x)}px)`,
+      transform: x === 0 ? "" : `translateX(${String(x)}px) rotate(${String(x * turn)}deg)`,
     });
   };
 

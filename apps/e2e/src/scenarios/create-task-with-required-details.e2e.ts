@@ -57,7 +57,11 @@ RunSchool.test(
     await expect(relaunched.getByRole("heading", { name: entry.title, level: 1 })).toBeVisible();
 
     // The overview stays mounted behind the page, hidden.
-    for (const detail of [entry.description, entry.course, `Abgabe: ${due}`])
+    for (const detail of [entry.description, entry.course, due])
       await expect(relaunched.getByText(detail).filter({ visible: true })).toBeVisible();
+
+    await expect(
+      relaunched.getByRole("img", { name: `${entry.course}, Abgabe: ${due}` }),
+    ).toBeVisible();
   },
 );
