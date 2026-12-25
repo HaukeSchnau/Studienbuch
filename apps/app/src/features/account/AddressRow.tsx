@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import { useIsFocused, useRouter } from "expo-router";
 
 import { SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "./AccountState.ts";
 import { Address } from "./Address.ts";
 import { AddressState } from "./AddressState.ts";
@@ -21,9 +22,7 @@ export function AddressRow({ accountId }: { readonly accountId: string }) {
     <>
       {useIsFocused() ? <ReadAddress /> : null}
       <SettingsRow
-        icon="mail"
-        tint="blue"
-        seed={4}
+        art={WayArt.mail}
         title="E-Mail-Adresse"
         {...stateOf(standing, access === "ended")}
         onPress={() => router.push("/e-mail-adresse")}

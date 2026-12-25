@@ -45,7 +45,7 @@ const sentences = {
   "Enrollment.InvalidId":
     "Diese Kurswahl nennt etwas, das es an deiner Schule nicht gibt. Aktualisiere die App.",
   "CourseHistory.TermOpen":
-    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil & Kurse bearbeiten“.",
+    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil und Kurse“.",
   "CourseHistory.KurswahlHeld":
     "Für dieses Halbjahr gilt deine Kurswahl. Vielleicht hast du sie auf einem anderen Gerät getroffen.",
   "CourseHistory.NoCourses": "Wähl mindestens einen Kurs.",

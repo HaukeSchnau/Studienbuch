@@ -231,14 +231,7 @@ it.each([
 it("a switch in the settings is one stop for the keyboard", async () => {
   await using view = await render(
     <>
-      <SettingsSwitch
-        icon="alert"
-        tint="red"
-        seed={1}
-        title="Absturzberichte senden"
-        value
-        onChange={() => undefined}
-      />
+      <SettingsSwitch title="Absturzberichte senden" value onChange={() => undefined} />
       <Button label="Weiter" onPress={() => undefined} />
     </>,
   );

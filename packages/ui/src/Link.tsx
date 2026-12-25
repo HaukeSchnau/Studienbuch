@@ -20,10 +20,11 @@ declare module "react-native" {
 export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   readonly label: string;
   /**
-   * "action" in the link blue leads somewhere; "danger" in red removes something, as "Abmelden";
-   * "noteInk" stands on a `Note`, such as "Verwerfen".
+   * "action" in the link blue leads somewhere; "danger" in red removes something, as "Konto löschen";
+   * "accent" in green does something on a page's canvas, as Profil's "Abmelden"; "noteInk" stands on
+   * a `Note`, such as "Verwerfen".
    */
-  readonly tone?: "action" | "danger" | "noteInk";
+  readonly tone?: "action" | "danger" | "accent" | "noteInk";
   /** A glyph before the label. */
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */

@@ -9,7 +9,7 @@ import { Profile } from "./Profile.ts";
 
 const sizes = {
   small: { width: 42, height: 42, variant: "headline", icon: 22 },
-  large: { width: 64, height: 64, variant: "title2", icon: 30 },
+  large: { width: 72, height: 72, variant: "title1", icon: 34 },
 } as const;
 
 /** The initials in a blue circle, as legacy's profile had them, or a person without a name. */
