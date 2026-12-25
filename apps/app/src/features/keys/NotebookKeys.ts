@@ -742,7 +742,7 @@ export const reconcile = guarded(
             Effect.catchTags({
               // Without an answer the device stands as it did before, and tries again (`untilAnswered`).
               "NotebookKeys.Problem": (refused) =>
-                refused.reason === "offline"
+                isUnanswered(refused.reason)
                   ? Effect.fail(refused)
                   : Effect.as(
                       Effect.logWarning("The account's key wasn't renewed", {

@@ -1414,6 +1414,41 @@ describe("NotebookKeys", () => {
 
   // The server opens a seal to such a wrapper. `KeyStore.listed` leaves it out, and a server that
   // lists it anyway gets no new key through it.
+  // `reconcile` must not call the device current then, or nothing tries the renewal again.
+  it.effect.each(["offline", "busy", "server-error"] as const)(
+    "a renewal the server gave no answer to goes again: %s",
+    (why) =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const silent = yield* Ref.make(true);
+
+        const phone = yield* device({
+          ...server,
+          server: {
+            ...server.server,
+            rotate: (rotation) =>
+              Effect.flatMap(Ref.getAndSet(silent, false), (now) =>
+                now
+                  ? Effect.fail(KeyServer.Unreachable.make({ why }))
+                  : server.server.rotate(rotation),
+              ),
+          },
+        });
+
+        yield* phone.run(NotebookKeys.status);
+        yield* phone.run(NotebookKeys.reconcile);
+        yield* Ref.set(server.due, true);
+
+        const first = yield* reasonOf(phone.run(NotebookKeys.reconcile));
+        const stands = yield* phone.run(NotebookKeys.reconcile);
+
+        assert.deepStrictEqual(
+          { first, stands, due: yield* Ref.get(server.due) },
+          { first: why, stands: "current", due: false },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   it.effect("a renewal seals nothing to a passkey wrapper an empty PRF output made", () =>
     Effect.gen(function* () {
       const fake = yield* fakeServer;
