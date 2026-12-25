@@ -150,8 +150,6 @@ export const file = (input: {
     ofTerm: ReadonlyArray<Row>,
     filings: ReadonlyArray<Filing>,
     earlier: ReadonlyArray<Filing>,
-    /** The groups the Halbjahr knows by more than an added or a substituted lesson. */
-    lasting: ReadonlySet<string>,
   ) => {
     const byName = new Map(filings.map((filing) => [filing.group, filing]));
     const once = CourseKey.once(ofTerm);
@@ -225,13 +223,13 @@ export const file = (input: {
 
     /**
      * Whether the row is another group's, in a cancelled lesson's slot: a course of that day. It
-     * isn't when it stands where a course lost its lesson, which it takes over, nor when the
-     * Halbjahr knows the group.
+     * isn't when it stands where a course lost its lesson, which it takes over, nor when a filing
+     * names the group.
      */
     const isOnce = (row: Row) =>
-      row.status === "Regular" &&
+      row.status !== "Added" &&
       isTaught(row) &&
-      !lasting.has(groupOf(row)) &&
+      filingOf(row) === undefined &&
       (once.has(CourseKey.onceKey(groupOf(row), row.date)) || before.known(ofDay(row))) &&
       followed(row).length === 0;
 
@@ -372,8 +370,7 @@ export const file = (input: {
     earlier: ReadonlyArray<Filing>,
   ) => {
     // Every new group is filed against the same filings, so their order decides nothing.
-    const isStored = new Set(stored.map(({ group }) => group));
-    const known = termOf(term, ofTerm, stored, earlier, isStored);
+    const known = termOf(term, ofTerm, stored, earlier);
     const groups = ofTerm.filter((row) => !known.isOnce(row));
     const taught = groups.filter(isTaught);
     const fresh = groups.filter((row) => known.filingOf(row) === undefined);
@@ -394,13 +391,19 @@ export const file = (input: {
       };
     });
 
+    const filings = split([...stored, ...found], taught);
+
+    // What only an added or a substituted lesson shows is filed anew each time.
+    const lasting = new Set([
+      ...stored.map(({ group }) => group),
+      ...groups.flatMap((row) => (isPlanned(row) ? [groupOf(row)] : [])),
+    ]);
+
     return {
-      filings: split([...stored, ...found], taught),
-      // What only an added or a substituted lesson shows is filed anew each time.
-      lasting: new Set([
-        ...isStored,
-        ...groups.flatMap((row) => (isPlanned(row) ? [groupOf(row)] : [])),
-      ]),
+      ...termOf(term, ofTerm, filings, earlier),
+      lasting: filings.filter(({ group }) => lasting.has(group)),
+      // Asked before the filing: after it, a row that took a lesson over stands in no gap any more.
+      isOnce: (row: Row) => known.isOnce(row) && !lasting.has(groupOf(row)),
     };
   };
 
@@ -409,7 +412,7 @@ export const file = (input: {
     ...rows.flatMap(({ term }) => term ?? []),
   ]);
 
-  const filed = new Map<Term.Id, ReturnType<typeof termOf>>();
+  const filed = new Map<Term.Id, ReturnType<typeof fileTerm>>();
   const kept: Array<Filing> = [];
 
   for (const term of terms) {
@@ -417,10 +420,10 @@ export const file = (input: {
     const earlier = [...kept];
     const past = before.filings.filter(({ termId }) => termId === term);
     const stored = [...past, ...adopted(term, ofTerm, past)];
-    const { filings, lasting } = fileTerm(term, ofTerm, stored, earlier);
+    const known = fileTerm(term, ofTerm, stored, earlier);
 
-    filed.set(term, termOf(term, ofTerm, filings, earlier, lasting));
-    kept.push(...filings.filter(({ group }) => lasting.has(group)));
+    filed.set(term, known);
+    kept.push(...known.lasting);
   }
 
   const of = (row: Row): Courses => {

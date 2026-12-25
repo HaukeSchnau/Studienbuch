@@ -170,6 +170,21 @@ const added = (teacher: string) => row(teacher, "2026-11-05", { status: "Added",
 /** A double lesson of `LC`'s, two entries as one. */
 const double = row("LC", "2026-11-09", { start: 28_800_000, ids: [1001, 1002] });
 
+/** `LC`'s lessons with the first one cancelled, and `LB`'s in its slot. */
+const stoodIn = [
+  ...weekly("LC", mondays.slice(0, 1), { status: "Cancelled" }),
+  ...weekly("LC", mondays.slice(1)),
+  ...beside("LB", mondays.slice(0, 1)),
+];
+
+/** The same once `LC`'s lesson is back and `LB`'s is called off. */
+const calledOff = [...weekly("LC"), ...beside("LB", mondays.slice(0, 1), { status: "Cancelled" })];
+
+/** The same when `LB`'s has another room. */
+const inAnotherRoom = stoodIn.map((each) =>
+  each.teachers.includes("LB") ? { ...each, status: "Changed" as const } : each,
+);
+
 interface Case {
   readonly name: string;
   readonly rows: ReadonlyArray<ReadonlyArray<CourseFiling.Row> | Run>;
@@ -401,16 +416,31 @@ describe("CourseFiling from run to run", () => {
     },
     {
       name: "gives another group in a cancelled lesson's slot its day, though its teacher adds one",
-      rows: [
-        weekly("LC"),
-        [
-          ...weekly("LC", mondays.slice(0, 1), { status: "Cancelled" }),
-          ...weekly("LC", mondays.slice(1)),
-          ...beside("LB", mondays.slice(0, 1)),
-          added("LB"),
-        ],
-      ],
+      rows: [weekly("LC"), [...stoodIn, added("LB")]],
       held: { "MA/12": 5, "MA/12/LB@2026-11-02": 1 },
+    },
+    {
+      name: "leaves that day's course its lesson when it is called off",
+      rows: [stoodIn, calledOff],
+      held: { "MA/12": 4, "MA/12/LB@2026-11-02": 1 },
+    },
+    {
+      name: "leaves it that by day too",
+      rows: [stoodIn, { rows: calledOff, byDay: true }],
+      held: { "MA/12": 4, "MA/12/LB@2026-11-02": 1 },
+    },
+    {
+      name: "leaves it that when its room changes",
+      rows: [stoodIn, inAnotherRoom],
+      held: { "MA/12": 4, "MA/12/LB@2026-11-02": 1 },
+    },
+    {
+      name: "keeps a lesson that a teacher with a course of that day takes over in another room",
+      rows: [
+        [...stoodIn, row("LC", "2026-11-02", { start: 28_800_000, ids: [10] })],
+        [row("LB", "2026-11-02", { start: 28_800_000, ids: [10], status: "Changed" })],
+      ],
+      held: { "MA/12": 1 },
     },
     {
       name: "files a moved lesson with its group's new teacher by day",
@@ -491,11 +521,7 @@ describe("CourseFiling from run to run", () => {
     },
     {
       name: "has a course of one day",
-      rows: [
-        ...weekly("LC", mondays.slice(0, 1), { status: "Cancelled" }),
-        ...weekly("LC", mondays.slice(1)),
-        ...beside("LB", mondays.slice(0, 1)),
-      ],
+      rows: stoodIn,
       before: weekly("LC"),
     },
   ])("changes nothing on a checkpoint without filings that $name", ({ rows, before }) => {
