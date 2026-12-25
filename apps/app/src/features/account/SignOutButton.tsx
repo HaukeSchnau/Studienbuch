@@ -72,9 +72,6 @@ function SignOut({
   // Reading what only this device holds starts the account's engine, so it is current at the press.
   useAtomMount(AccountState.unsent(accountId));
 
-  const status = KeysState.status(accountId);
-  useAtomMount(status);
-
   const press = async (): Promise<void> => {
     const notebook = AsyncResult.fromExit(await check());
     // After the check, which can take seconds: a change saved meanwhile counts too.
@@ -82,11 +79,13 @@ function SignOut({
 
     const warning = Account.signOutWarning(unsent, notebook);
 
-    // A locked notebook's pages show no refused changes.
-    const readable = Option.contains(NotebookKeys.unlocked(registry.get(status)), true);
+    // A locked notebook's pages show no refused changes. Read only at a press inside the tabs, as
+    // reading the status starts work on the key, which waits behind the app lock.
+    const readable = () =>
+      Option.contains(NotebookKeys.unlocked(registry.get(KeysState.status(accountId))), true);
 
     const page =
-      offerRefusals && readable
+      offerRefusals && readable()
         ? AsyncResult.value(unsent).pipe(
             Option.flatMapNullishOr(({ refusals }) => pageOf(refusals)),
           )
