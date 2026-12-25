@@ -46,7 +46,7 @@ pkgs.runCommand "studienbuch-server-smoke"
       GARAGE_DEFAULT_BUCKET=$S3_BUCKET \
       garage -c garage.toml server --single-node --default-bucket 2>garage.log &
     bucket=$!
-    trap 'kill -KILL $bucket; stop_release' EXIT
+    trap 'kill -KILL $bucket 2>/dev/null || true; stop_release' EXIT
 
     source ${./start-release.sh} ${bundle} "$TMPDIR"
     get() { curl -sS --max-time 5 "$@"; }
