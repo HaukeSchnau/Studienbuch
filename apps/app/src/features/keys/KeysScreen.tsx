@@ -23,7 +23,9 @@ import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
-import { LinkPasskey } from "../ways-in/LinkPasskey.tsx";
+import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
+import { LinkPasskey, useUsedHere } from "../ways-in/LinkPasskey.tsx";
+import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
@@ -95,13 +97,16 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
+  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const opened = useOpenedBefore();
+
+  const used = useUsedHere();
 
   // From the list this page shows, which is newer than the last key check behind the notice.
-  const unlinkedPasskey = useAtomValue(WaysInState.shown(accountId)).pipe(
-    AsyncResult.value,
-    Option.flatMap(WaysIn.passkeyUnlinked),
-    Option.isSome,
-  );
+  const step = Option.match(AsyncResult.value(useAtomValue(WaysInState.shown(accountId))), {
+    onNone: () => "nothing" as const,
+    onSome: (listed) => WaysIn.linkStep(listed, used.credentialId),
+  });
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -143,7 +148,7 @@ function Overview({
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =
-    unlinkedPasskey || (AsyncResult.isSuccess(summary) && summary.value.securedBy === "devices");
+    step === "ask" || (AsyncResult.isSuccess(summary) && summary.value.securedBy === "devices");
 
   const confirmAbove = cardAbove && Option.contains(screen.waiting, "code");
 
@@ -172,69 +177,80 @@ function Overview({
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
-      {/* The confirmation shows where the student pressed. */}
-      {confirmAbove ? (
-        confirmation
-      ) : (
-        <LinkPasskey
-          accountId={accountId}
-          creating={created.waiting}
-          cardProblem={cardProblem}
-          onCard={() => void newCard()}
-        />
-      )}
-      {AsyncResult.match(summary, {
-        onInitial: () => null,
-        onFailure: () => (
-          <Card padded>
-            {summary.pipe(keyReasonOf, Option.isNone) ? (
-              <Text variant="subhead" style={{ color: color.danger }}>
-                Das hat nicht geklappt. Versuch es noch einmal.
-              </Text>
-            ) : null}
-            <KeyProblem reason={keyReasonOf(summary)} />
-            {Option.contains(keyReasonOf(summary), "locked") ? (
-              <Link
-                label="Notizbuch entsperren"
-                onPress={() => router.push("/notizbuch-entsperren")}
-              />
-            ) : null}
-          </Card>
-        ),
-        onSuccess: ({ value: { securedBy } }) => (
-          <Card padded>
-            <View style={styles.status}>
-              <StatusSticker
-                status={securedBy === "card-or-passkey" ? "confirmed" : "attention"}
-                size={32}
-              />
-              <View style={styles.grow}>
-                <Text
-                  variant="title2"
-                  style={{
-                    color: securedBy === "card-or-passkey" ? color.accent : color.warning,
-                  }}
-                >
-                  {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
+      {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
+          in, which the server takes only after it. */}
+      <ConfirmWaysIn accountId={accountId} opened={opened}>
+        {unreviewed ? null : confirmAbove ? (
+          // The confirmation shows where the student pressed.
+          confirmation
+        ) : (
+          <LinkPasskey
+            accountId={accountId}
+            step={step}
+            used={used}
+            creating={created.waiting}
+            cardProblem={cardProblem}
+            onCard={() => void newCard()}
+          />
+        )}
+        {AsyncResult.match(summary, {
+          onInitial: () => null,
+          onFailure: () => (
+            <Card padded>
+              {summary.pipe(keyReasonOf, Option.isNone) ? (
+                <Text variant="subhead" style={{ color: color.danger }}>
+                  Das hat nicht geklappt. Versuch es noch einmal.
                 </Text>
-                <Text variant="subhead" style={{ color: color.inkSoft }}>
-                  {securedText[securedBy]}
-                </Text>
+              ) : null}
+              <KeyProblem reason={keyReasonOf(summary)} />
+              {Option.contains(keyReasonOf(summary), "locked") ? (
+                <Link
+                  label="Notizbuch entsperren"
+                  onPress={() => router.push("/notizbuch-entsperren")}
+                />
+              ) : null}
+            </Card>
+          ),
+          onSuccess: ({ value: { securedBy } }) => (
+            <Card padded>
+              <View style={styles.status}>
+                <StatusSticker
+                  status={securedBy === "card-or-passkey" ? "confirmed" : "attention"}
+                  size={32}
+                />
+                <View style={styles.grow}>
+                  <Text
+                    variant="title2"
+                    style={{
+                      color: securedBy === "card-or-passkey" ? color.accent : color.warning,
+                    }}
+                  >
+                    {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
+                  </Text>
+                  <Text variant="subhead" style={{ color: color.inkSoft }}>
+                    {securedText[securedBy]}
+                  </Text>
+                </View>
               </View>
-            </View>
-            {securedBy === "devices" && !unlinkedPasskey && !confirmAbove ? (
-              <>
-                <KeyProblem reason={cardProblem} />
-                {cardButton}
-              </>
-            ) : null}
-          </Card>
-        ),
-      })}
-      {/* Also where the notebook is locked here, which removes devices only. */}
-      <WaysInSections accountId={accountId} onCard={() => void newCard()} />
+              {securedBy === "devices" && step !== "ask" && !confirmAbove && !unreviewed ? (
+                <>
+                  <KeyProblem reason={cardProblem} />
+                  {cardButton}
+                </>
+              ) : null}
+            </Card>
+          ),
+        })}
+        {/* Also where the notebook is locked here, which removes devices only. */}
+        <WaysInSections
+          accountId={accountId}
+          opened={opened}
+          asksAbove={step !== "nothing" && !unreviewed}
+          onCard={unreviewed ? undefined : () => void newCard()}
+        />
+      </ConfirmWaysIn>
       {/* The actions need the device's key, which the summary waits for. */}
-      {!AsyncResult.isSuccess(summary) ? null : Option.isSome(screen.waiting) ? (
+      {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
         confirmAbove ? null : (
           confirmation
         )

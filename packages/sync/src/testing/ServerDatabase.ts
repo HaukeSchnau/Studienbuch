@@ -6,6 +6,7 @@
  */
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api-postgres";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { Tables } from "../server/Tables.ts";
@@ -25,5 +26,5 @@ export const create = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   for (const statement of yield* statements) yield* sql.unsafe(statement);
-  yield* SyncEpoch.initialize;
+  yield* SyncEpoch.start(Option.none());
 }).pipe(Effect.withSpan("ServerDatabase.create"));

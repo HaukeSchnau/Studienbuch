@@ -932,6 +932,72 @@ const cases = {
     ],
     reaches: ['13 {"_tag":"Sync","device":"a"} idle'],
   },
+  // No device writes. The restore takes back a change of the school's plan that every device has
+  // seen, and the next import's change takes its version number. c comes back after that.
+  "after a restore of the server, a device that only reads gets the plan's next change": {
+    seed: 3,
+    steps: [
+      Simulation.ServerBackup.make({}),
+      Simulation.Offer.make({ course: "course-ma", offered: false }),
+      Simulation.Sync.make({ device: "c" }),
+      Simulation.Offline.make({ device: "c", offline: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offer.make({ course: "course-bio", offered: false }),
+      Simulation.Offline.make({ device: "c", offline: false }),
+      Simulation.Sync.make({ device: "c" }),
+    ],
+    reaches: ['7 {"_tag":"Sync","device":"c"} idle'],
+  },
+  // b, a tablet, first wrote after the backup, as one that signed in since then, so the restored
+  // server doesn't know its client id.
+  // a's entries, made offline, take the version numbers of b's before b comes back.
+  "after a restore of the server, a tablet's first entries go again": {
+    seed: 1,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de", "course-ma"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Pin.make({ device: "a", course: "course-ma" }),
+      Simulation.Add.make({ device: "b", course: "course-de" }),
+      Simulation.Pin.make({ device: "b", course: "course-de" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['16 {"_tag":"Sync","device":"b"} idle'],
+  },
+  // b renamed a's entry after the backup, and again offline. a marked it done offline, which takes
+  // the version number b's second rename names. b must not write over it unseen.
+  "after a restore of the server, a tablet's edit keeps what the phone marked done": {
+    seed: 4,
+    steps: [
+      Simulation.Choose.make({ device: "a", courses: ["course-de"] }),
+      Simulation.Add.make({ device: "a", course: "course-de" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.ServerBackup.make({}),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Toggle.make({ device: "a", pick: 0, done: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['15 {"_tag":"Sync","device":"b"} idle'],
+  },
   // The phone's choice waited when it was backed up, and the old copy sent it and one more. The
   // restored phone sends it again: the server answers it applied, and counts more commands than the
   // phone made. The choice settles, and only what is left moves to a new client id.

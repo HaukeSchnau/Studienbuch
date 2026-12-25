@@ -10,6 +10,7 @@ import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as WaysInApi } from "@stu/api/WaysIn";
 import { KeyServer } from "@stu/app/src/features/keys/KeyServer.ts";
+import { KeptRenewals } from "@stu/app/src/infra/runtime/KeptRenewals.ts";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { AuthApi } from "@stu/app/src/infra/auth/AuthApi.ts";
@@ -131,15 +132,8 @@ const layers = (account: string, tokens: SubscriptionRef.SubscriptionRef<string>
   );
 
   // As `AccountEngine` builds the engine, whose own imports need React Native.
-  const engine = RpcClient.make(Keys.Rpcs).pipe(
-    Effect.map((keys) =>
-      SyncClient.layer(Studienbuch.schema, {
-        ownSeal: keys["Keys.ownSeal"]().pipe(
-          Effect.map(Option.fromNullishOr),
-          Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-        ),
-      }),
-    ),
+  const engine = KeptRenewals.ownSeal.pipe(
+    Effect.map((ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
     Layer.unwrap,
     Layer.provide(protocol),
   );
@@ -218,15 +212,25 @@ export const device = Effect.fnUntraced(function* (account: string, sessionId: s
 
   const run = <A, E>(effect: Effect.Effect<A, E, Running>) => Effect.provide(effect, context);
 
-  const online = run(
-    Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.status.changes.pipe(
-        Stream.filter((status) => status.connection === "online"),
-        Stream.runHead,
-        Effect.timeout("10 seconds"),
+  const until = (connection: "online" | "offline") =>
+    run(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.status.changes.pipe(
+          Stream.filter((status) => (status.connection === "online") === (connection === "online")),
+          Stream.runHead,
+          Effect.timeout("10 seconds"),
+        ),
       ),
-    ),
-  );
+    );
+
+  const online = until("online");
+
+  const latch = (offline: boolean) =>
+    SyncClient.Service.pipe(
+      Effect.flatMap((sync) => sync.setOffline(offline)),
+      run,
+      Effect.andThen(until(offline ? "offline" : "online")),
+    );
 
   /**
    * What the app does once its engine is online (`KeysState.reconciled`): the key steps, with sync
@@ -237,7 +241,7 @@ export const device = Effect.fnUntraced(function* (account: string, sessionId: s
 
     for (let round = 0; round < 3; round += 1) {
       yield* run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
-      stands = yield* run(NotebookKeys.reconcile);
+      stands = yield* run(Effect.tap(NotebookKeys.reconcile, NotebookKeys.keepServed));
     }
 
     yield* run(Effect.flatMap(SyncClient.Service, (sync) => sync.refresh));
@@ -258,6 +262,11 @@ export const device = Effect.fnUntraced(function* (account: string, sessionId: s
     }),
   );
 
+  const status = run(Effect.flatMap(SyncClient.Service, (sync) => sync.status.get));
+  const waiting = Effect.map(status, (now) => now.waiting);
+  /** Why the engine holds what waits back. */
+  const held = Effect.map(status, (now) => now.held);
+
   /** "Kurz bestätigen" as `Account.keep` does it: a new session, then the old one signs out. */
   const confirm = Effect.fnUntraced(function* (next: string) {
     const token = yield* tokenOf(next);
@@ -269,7 +278,7 @@ export const device = Effect.fnUntraced(function* (account: string, sessionId: s
     );
   });
 
-  return { confirm, run, online, settled, write, homework };
+  return { confirm, run, online, latch, settled, write, homework, waiting, held };
 });
 
 /** A student's account with a notebook nobody wrote in yet, at a school. */

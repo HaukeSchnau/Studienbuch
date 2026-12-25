@@ -184,13 +184,26 @@ export const remove = Atom.family((accountId: string) =>
       card: choice.card,
     };
 
-    return Effect.flatMap(WaysInServer.Service, (server) =>
-      renew
-        ? NotebookKeys.removeRenewing(list.keys, dropped, (rotation) =>
-            server.remove({ ...removal, rotation }),
-          )
-        : server.remove(removal),
-    ).pipe(
+    return Effect.gen(function* () {
+      const server = yield* WaysInServer.Service;
+
+      if (!renew) return yield* server.remove(removal);
+
+      yield* NotebookKeys.removeRenewing(list.keys, dropped, (rotation) =>
+        server.removeRenewing(removal, rotation),
+      );
+
+      const kept = list.keys.wrappers
+        .map(({ statement }) => statement.id)
+        .filter((id) => !dropped.has(id));
+
+      // The removal went through, so a failure from here on leaves the rest to the next review.
+      yield* NotebookKeys.renewReviewed(new Set(kept), (rotation) =>
+        server.removeRenewing({ sessions: [], passkeys: [], card: false }, rotation),
+      ).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("A renewal after a review waits", cause)),
+      );
+    }).pipe(
       Effect.provide(waysInServer),
       Effect.ensuring(
         Effect.sync(() => {

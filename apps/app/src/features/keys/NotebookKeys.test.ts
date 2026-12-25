@@ -71,6 +71,8 @@ const device = (
 ) =>
   Effect.gen(function* () {
     const unlocked = yield* Ref.make<ReadonlyArray<AccountKey.Keys>>([]);
+    // The renewals the device keeps to send again.
+    const renewals = yield* Ref.make<ReadonlyArray<Keys.Kept>>([]);
     // The session the device's calls come from, which a sign-in replaces.
     const serverSession = yield* Ref.make(yield* server.signIn);
 
@@ -121,7 +123,7 @@ const device = (
           const own = yield* server.ownSeal(yield* Ref.get(serverSession));
 
           if (Option.isNone(own)) return false;
-          const { seal, records } = own.value;
+          const { seal, records, kept } = own.value;
           const trusted = yield* AccountKey.record(last, "first");
 
           const keys = yield* Effect.result(
@@ -129,6 +131,10 @@ const device = (
           );
 
           if (Result.isFailure(keys) || keys.success.generation < generation) return false;
+          yield* Ref.update(renewals, (all) => [
+            ...all,
+            ...kept.filter(({ receipt }) => all.every((each) => each.receipt !== receipt)),
+          ]);
           yield* unlock(keys.success);
 
           return true;
@@ -150,7 +156,25 @@ const device = (
               Effect.orDie,
             ),
           // No notebook was sealed on these devices.
-          rekey: () => Effect.succeedSome([]),
+          rekey: () => Effect.succeedSome({ boxes: [], basis: [] }),
+          keep: (renewal) => Ref.update(renewals, (all) => [...all, renewal]),
+          keepServed: Ref.get(serverSession).pipe(
+            Effect.flatMap(server.ownSeal),
+            Effect.flatMap((own) =>
+              Ref.update(renewals, (all) => [
+                ...all,
+                ...Option.match(own, { onNone: () => [], onSome: ({ kept }) => kept }).filter(
+                  ({ receipt }) => all.every((each) => each.receipt !== receipt),
+                ),
+              ]),
+            ),
+          ),
+          toResend: (newest) =>
+            Effect.map(Ref.get(renewals), (all) =>
+              all
+                .filter(({ rotation }) => rotation.record.generation > newest)
+                .sort((a, b) => a.rotation.record.generation - b.rotation.record.generation),
+            ),
           opened: () => Effect.void,
         });
       }),
@@ -1361,7 +1385,8 @@ describe("NotebookKeys", () => {
               rotation.wrappers.map(({ statement }) => statement.id),
             );
             yield* Ref.set(server.unbound, [...dropped]);
-            yield* server.server.rotate(rotation);
+
+            return yield* server.server.rotate(rotation);
           });
 
         // Dropping every way in reaches no server and says what to do first.
@@ -2068,6 +2093,243 @@ describe("NotebookKeys", () => {
 // A server that kept generation 0's root key from a lost phone forks the chain after the honest
 // renewal to generation 1 (recovery-freshness, ADR 0026). The device's pin is the newest record
 // it verified, and it outlives sign-out and the wipe that a removal the server reports starts.
+// The server went back to a backup from before a renewal (M5.35, ADR 0046).
+describe("after a restore of the server", () => {
+  const prf = Redacted.make(new Uint8Array(32).fill(1));
+
+  /** Two of Lena's devices that hold her key, and a backup of the server. */
+  const twoDevices = Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const laptop = yield* device(server);
+    const tablet = yield* device(server);
+    yield* laptop.run(NotebookKeys.status);
+    yield* laptop.run(NotebookKeys.usePasskey("cred-1", Option.some(prf)));
+    yield* tablet.run(NotebookKeys.usePasskey("cred-1", Option.some(prf)));
+    yield* laptop.run(NotebookKeys.reconcile);
+    yield* tablet.run(NotebookKeys.reconcile);
+    yield* server.backup;
+
+    return { server, laptop, tablet };
+  });
+
+  type Two = Effect.Success<typeof twoDevices>;
+
+  const renewedBy = (one: Two["laptop"], server: FakeServer) =>
+    Effect.andThen(Ref.set(server.due, true), one.run(NotebookKeys.reconcile));
+
+  const generations = (server: FakeServer) =>
+    Effect.map(Ref.get(server.stored), ({ records }) => records.map((each) => each.generation));
+
+  it.effect("a device sends the renewals the restore took back again, before it judges", () =>
+    Effect.gen(function* () {
+      const { server, laptop, tablet } = yield* twoDevices;
+      yield* renewedBy(laptop, server);
+      yield* renewedBy(laptop, server);
+      // The tablet made neither, and learned of both with its own seal.
+      const behind = yield* tablet.run(NotebookKeys.reconcile);
+      yield* server.restore;
+      const restored = yield* generations(server);
+      // The first try's answer is lost, so the device sends them once more.
+      yield* Ref.set(server.loseAnswer, true);
+      const lost = yield* reasonOf(tablet.run(NotebookKeys.reconcile));
+
+      const stands = yield* Effect.all(
+        [tablet.run(NotebookKeys.reconcile), laptop.run(NotebookKeys.reconcile)],
+        { concurrency: "unbounded" },
+      );
+
+      assert.deepStrictEqual(
+        { behind, restored, lost, stands, after: yield* generations(server) },
+        {
+          behind: "current",
+          restored: [0],
+          lost: "offline",
+          stands: ["current", "current"],
+          after: [0, 1, 2],
+        },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a device that unlocked after the renewal sends it again for one that is gone", () =>
+    Effect.gen(function* () {
+      const { server, laptop } = yield* twoDevices;
+      yield* renewedBy(laptop, server);
+      const phone = yield* device(server);
+      yield* phone.run(NotebookKeys.usePasskey("cred-1", Option.some(prf)));
+      yield* phone.run(Effect.tap(NotebookKeys.reconcile, NotebookKeys.keepServed));
+      yield* server.restore;
+
+      assert.deepStrictEqual(
+        { stands: yield* phone.run(NotebookKeys.reconcile), after: yield* generations(server) },
+        { stands: "current", after: [0, 1] },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect(
+    "a renewal left due waits for the student's review, which renews to what they kept",
+    () =>
+      Effect.gen(function* () {
+        const { server, laptop, tablet } = yield* twoDevices;
+        yield* renewedBy(laptop, server);
+        yield* server.restore;
+        yield* Ref.set(server.reopened, true);
+
+        const waits = yield* laptop.run(NotebookKeys.reconcile);
+        // The tablet saw the restored server before the laptop came back, and is open all along.
+        const tabletFinds = yield* tablet.run(NotebookKeys.unsettled);
+        // An answer lost on the way hides no notice.
+        yield* Ref.set(server.loseRotation, true);
+        const lost = yield* reasonOf(laptop.run(NotebookKeys.reconcile));
+        // Signing in for another reason reviews nothing.
+        const still = yield* laptop.run(NotebookKeys.reconcile);
+        const unrenewed = yield* generations(server);
+        const reviewed = yield* laptop.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
+
+        // The review's renewal leaves the next one due, as when the notebook is two epochs behind.
+        yield* laptop.run(
+          NotebookKeys.removeRenewing(reviewed, new Set(), (rotation) =>
+            Effect.tap(server.take(rotation), () => Ref.set(server.due, true)),
+          ),
+        );
+        yield* laptop.run(
+          NotebookKeys.renewReviewed(
+            new Set(reviewed.wrappers.map(({ statement }) => statement.id)),
+            server.take,
+          ),
+        );
+
+        assert.deepStrictEqual(
+          {
+            waits,
+            tabletFinds,
+            lost,
+            still,
+            unrenewed,
+            stands: [
+              yield* laptop.run(NotebookKeys.reconcile),
+              yield* tablet.run(NotebookKeys.reconcile),
+            ],
+            settled: yield* tablet.run(NotebookKeys.unsettled),
+            after: yield* generations(server),
+          },
+          {
+            waits: "unreviewed",
+            tabletFinds: true,
+            lost: "offline",
+            still: "unreviewed",
+            unrenewed: [0, 1],
+            stands: ["current", "current"],
+            settled: false,
+            after: [0, 1, 2, 3],
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a renewal made on the restored chain first leaves the other device a mismatch", () =>
+    Effect.gen(function* () {
+      const { server, laptop, tablet } = yield* twoDevices;
+      yield* renewedBy(laptop, server);
+      yield* server.restore;
+      const listed = yield* tablet.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
+      yield* Ref.set(server.due, true);
+      yield* tablet.run(NotebookKeys.removeRenewing(listed, new Set(), server.take));
+      const [before] = yield* Ref.get(server.kept);
+
+      assert.deepStrictEqual(
+        {
+          laptop: yield* laptop.run(NotebookKeys.reconcile),
+          tablet: yield* tablet.run(NotebookKeys.reconcile),
+          kept: before?.rotation.record.generation,
+          after: yield* generations(server),
+        },
+        { laptop: "mismatch", tablet: "current", kept: 1, after: [0, 1] },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  it.effect("a card the re-send dropped shows, so the student makes a new one", () =>
+    Effect.gen(function* () {
+      const { server, laptop } = yield* twoDevices;
+      yield* Ref.set(server.droppedCard, true);
+      const dropped = yield* laptop.run(NotebookKeys.reconcile);
+      yield* Ref.set(server.droppedCard, false);
+
+      assert.deepStrictEqual(
+        [dropped, yield* laptop.run(NotebookKeys.reconcile)],
+        ["card-dropped", "current"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+});
+
+it.effect("a passkey that signs in while a renewal is due links itself after it", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.reconcile);
+    yield* Ref.set(server.due, true);
+
+    const waits = yield* reasonOf(
+      phone.run(
+        NotebookKeys.usePasskey("cred-1", Option.some(Redacted.make(new Uint8Array(32).fill(1)))),
+      ),
+    );
+
+    const linked = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+      wrappers.some(({ statement }) => statement.kind === Wrapper.kindByte.prf),
+    );
+
+    const before = yield* linked;
+    const stands = yield* phone.run(NotebookKeys.reconcile);
+
+    assert.deepStrictEqual(
+      { waits, before, stands, after: yield* linked },
+      { waits: "renewal-due", before: false, stands: "current", after: true },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+// "Kurz bestätigen" by passkey ends the session that linked it, and the review's renewal drops every
+// link of an ended session.
+it.effect("the passkey that confirmed a review opens the notebook again after it", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const prf = Option.some(Redacted.make(new Uint8Array(32).fill(1)));
+    yield* phone.run(NotebookKeys.status);
+    yield* phone.run(NotebookKeys.usePasskey("cred-1", prf));
+    yield* phone.run(NotebookKeys.reconcile);
+    yield* Ref.set(server.due, true);
+    yield* Ref.set(server.quarantined, true);
+
+    const links = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+      wrappers.flatMap(({ statement }) =>
+        statement.kind === Wrapper.kindByte.prf ? [statement.id] : [],
+      ),
+    );
+
+    const old = yield* links;
+    yield* phone.run(NotebookKeys.afterConfirmation("cred-1", prf));
+    const state = yield* phone.run(Effect.flatMap(KeyServer.Service, (each) => each.state));
+    yield* phone.run(
+      NotebookKeys.removeRenewing(state, new Set(old), (rotation) =>
+        Effect.andThen(Ref.set(server.unbound, old), server.take(rotation)),
+      ),
+    );
+    const dropped = yield* links;
+    const stands = yield* phone.run(NotebookKeys.reconcile);
+
+    assert.deepStrictEqual(
+      { old: old.length, dropped, stands, again: (yield* links).length },
+      { old: 1, dropped: [], stands: "current", again: 1 },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
 describe("the device's pin", () => {
   /**
    * The account's generation 1 with a root key from `fill`, linked from generation 0, and every

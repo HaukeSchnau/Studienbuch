@@ -627,6 +627,7 @@ export const state = Effect.fn("KeyStore.state")(function* (
     ),
     renewal: yield* renewalDue(account),
     droppedCard: yield* droppedCard(account),
+    restoredTo: Option.getOrNull(Option.flatMap(yield* recentRestore, (each) => each.dataUntil)),
     staged: (yield* stagedCards(account)).newest
       .map((card) => card.statement)
       .filter((statement) => statement.endorsedGeneration === newest),
@@ -820,6 +821,7 @@ const store = Effect.fn("KeyStore.store")(function* (
   login: Option.Option<string>,
   replacing: boolean,
 ) {
+  const sql = yield* SqlClient.SqlClient;
   const { statement } = wrapper;
 
   if (statement.kind !== Wrapper.kindByte.code) {
@@ -828,6 +830,8 @@ const store = Effect.fn("KeyStore.store")(function* (
     return [];
   }
 
+  // The student has the card a restore cost them back, so nothing asks for it again.
+  yield* sql`update key_resent set dropped_card = false where account_id = ${account}`;
   const ended = replacing ? yield* replaceLogin(account, session, login) : [];
 
   // Whoever found the old card, or held a session it ended, may hold the root key, so a renewal is
@@ -1181,15 +1185,6 @@ const endorsed = Effect.fn("KeyStore.endorsed")(function* (
   return kept;
 });
 
-/** Records the restore epoch the server starts on, the first time it does (`prepare`). */
-export const restoreStarted = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`
-    insert into restore_start (epoch) values (${yield* SyncEpoch.current}) on conflict do nothing
-  `;
-});
-
 /**
  * Whether a device sent the account's renewals again since the server started on a restored
  * backup, as in `resend`. Then its renewal due needs a basis, which an old client doesn't send.
@@ -1205,16 +1200,15 @@ const resentHere = Effect.fn("KeyStore.resentHere")(function* (account: string) 
 });
 
 /**
- * Whether the server started on a restored backup in the last 35 days. A renewal due then would
- * seal to a device the restore signed in again, so it waits for a fresh sign-in, which shows the
- * student the ways in first. A re-send lifts nothing: the removed phone may send an older one.
+ * The restored backup the server started on in the last 35 days, if any, with the last moment the
+ * backup holds where `prepare` found one (`SyncEpoch.start`).
  */
-export const quarantined = Effect.gen(function* () {
+const recentRestore = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const epoch = yield* SyncEpoch.current;
 
-  const [row] = yield* sql`
-    select 1 from restore_start now
+  const [row] = yield* sql<{ readonly dataUntil: Date | null }>`
+    select now.data_until as "dataUntil" from restore_start now
     where now.epoch = ${epoch} and now.started_at > now() - make_interval(days => ${keptDays})
       and exists (
         select 1 from restore_start before
@@ -1222,8 +1216,19 @@ export const quarantined = Effect.gen(function* () {
       )
   `;
 
-  return row !== undefined;
-}).pipe(Effect.withSpan("KeyStore.quarantined"));
+  return Option.map(Option.fromUndefinedOr(row), ({ dataUntil }) => ({
+    dataUntil: Option.map(Option.fromNullOr(dataUntil), DateTime.fromDateUnsafe),
+  }));
+});
+
+/**
+ * Whether the server started on a restored backup in the last 35 days. A renewal due then would
+ * seal to a device the restore signed in again, so it waits for the student's review of the ways in
+ * (`WaysIn.remove`). A re-send lifts nothing: the removed phone may send an older one.
+ */
+export const quarantined = Effect.map(recentRestore, Option.isSome).pipe(
+  Effect.withSpan("KeyStore.quarantined"),
+);
 
 /**
  * Whether each of `boxes` has one basis, at its space's current epoch in `spaces`, and the server
@@ -1415,7 +1420,7 @@ export const renew = Effect.fn("KeyStore.renew")(function* (
 
 /**
  * `renew` after a removal by another device (`Keys.rotateKept`), holding the account and the
- * caller's session. In the 35 days after a restore, it needs a fresh sign-in (`quarantined`).
+ * caller's session. In the 35 days after a restore the server takes none (`quarantined`).
  */
 export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
   account: string,
@@ -1434,9 +1439,8 @@ export const rotateKept = Effect.fn("KeyStore.rotateKept")(function* (
         return yield* Keys.Invalid.make({ reason: "record" });
       }
 
-      if ((yield* quarantined) && !(yield* FreshSignIn.isFresh(account, session))) {
-        return yield* Keys.NotFresh.make();
-      }
+      // Whatever the sign-in's age: a student who signs in for another reason saw no ways in.
+      if (yield* quarantined) return yield* Keys.NotFresh.make();
 
       return yield* renew(account, rotation, Keys.Ended.make({ sessions: [], passkeys: [] }));
     }),

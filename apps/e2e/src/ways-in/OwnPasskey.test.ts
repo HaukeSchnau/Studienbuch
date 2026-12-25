@@ -117,12 +117,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
                   list.keys,
                   Rows.dropped(list, rows, choice),
                   (rotation) =>
-                    ways.remove({
-                      sessions: [...choice.sessions],
-                      passkeys: [...choice.passkeys],
-                      card: choice.card,
+                    ways.removeRenewing(
+                      {
+                        sessions: [...choice.sessions],
+                        passkeys: [...choice.passkeys],
+                        card: choice.card,
+                      },
                       rotation,
-                    }),
+                    ),
                 );
               }),
             );

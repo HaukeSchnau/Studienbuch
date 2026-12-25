@@ -13,25 +13,17 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
-import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
+import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { RemoveLink, WayRow, refusalOf } from "./WaysInUi.tsx";
 
-/**
- * The removal waiting for a fresh sign-in, what the last one said, and the passkeys that opened the
- * notebook before it, in this screen's memory only.
- */
+/** The removal waiting for a fresh sign-in, and what the last one said. */
 export function useSectionsState() {
   const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState(Option.none<string>());
-  const [linked, setLinked] = useState<ReadonlyArray<WaysIn.Passkey>>([]);
 
-  // The first list counts: a confirmation or a removal may take links away.
-  const remember = (rows: WaysIn.Rows) =>
-    setLinked((known) => (known.length > 0 ? known : WaysIn.linked(rows)));
-
-  return { waiting, setWaiting, said, setSaid, linked, remember };
+  return { waiting, setWaiting, said, setSaid };
 }
 
 /** What the question before removing a passkey or the card says. */
@@ -51,11 +43,19 @@ const question = (row: WaysIn.Passkey | WaysIn.Card) =>
  */
 export function WaysInSections({
   accountId,
+  opened,
+  asksAbove,
   onCard,
 }: {
   readonly accountId: string;
-  /** "Notfallkarte erstellen", which the question offers when nothing else would open the notebook. */
-  readonly onCard: () => void;
+  readonly opened: ReturnType<typeof useOpenedBefore>;
+  /** The page speaks about the passkey above (`LinkPasskey`), so the list doesn't ask as well. */
+  readonly asksAbove: boolean;
+  /**
+   * "Notfallkarte erstellen", which the question offers when nothing else would open the notebook.
+   * None while the server takes no card.
+   */
+  readonly onCard: (() => void) | undefined;
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
@@ -87,14 +87,14 @@ export function WaysInSections({
       title: `${row.title} entfernen?`,
       paragraphs: [...question(row), ...warning.paragraphs],
       proceed: "Entfernen",
-      instead: warning.offerCard ? "Notfallkarte erstellen" : undefined,
+      instead: warning.offerCard && onCard !== undefined ? "Notfallkarte erstellen" : undefined,
     });
 
-    if (answer === "instead") return onCard();
+    if (answer === "instead") return onCard?.();
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
-    state.remember(rows);
+    opened.remember(rows);
     const choice = WaysIn.chosen(rows, new Set([row.key]));
     const dropped = WaysIn.dropped(list, rows, choice);
     const exit = await remove({ list, choice, dropped, renew: true });
@@ -192,7 +192,9 @@ export function WaysInSections({
           </Alert>
         ),
       })}
-      <ReconnectPasskeys accountId={accountId} passkeys={state.linked} whose="Dein Passkey" />
+      {asksAbove ? null : (
+        <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
+      )}
       {confirm.dialog}
     </>
   );

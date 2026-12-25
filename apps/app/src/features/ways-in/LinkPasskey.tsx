@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom } from "@effect/atom-react";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
@@ -7,7 +7,6 @@ import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -15,19 +14,18 @@ import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { WaysIn } from "./WaysIn.ts";
-import { WaysInState } from "./WaysInState.ts";
+import type { WaysIn } from "./WaysIn.ts";
 
 const opens = "Passkey verbunden. Er öffnet dein Notizbuch.";
 
 const signsInOnly =
   "Dein Passkey meldet dich an. Dein Notizbuch kann er nicht öffnen, deshalb ist eine Notfallkarte wichtig.";
 
-/** What the passkey the student used here can do, in this screen's memory only. */
-export function useLinkedHere() {
+/** The passkey the student used here and what it can do, in this screen's memory only. */
+export function useUsedHere() {
   const [found, setFound] = useState(Option.none<KeysState.UsedPasskey>());
 
-  return { found, setFound };
+  return { found, setFound, credentialId: Option.map(found, (used) => used.credentialId) };
 }
 
 /**
@@ -38,30 +36,25 @@ export function useLinkedHere() {
  */
 export function LinkPasskey({
   accountId,
+  step,
+  used,
   creating,
   cardProblem,
   onCard,
 }: {
   readonly accountId: string;
+  /** `WaysIn.linkStep` for the list the screen shows. */
+  readonly step: ReturnType<typeof WaysIn.linkStep>;
+  readonly used: ReturnType<typeof useUsedHere>;
   readonly creating: boolean;
   /** Why "Notfallkarte erstellen" failed. */
   readonly cardProblem: Option.Option<NotebookKeys.Reason>;
   /** "Notfallkarte erstellen", as the screen below does it. */
   readonly onCard: () => void;
 }) {
-  const now = AsyncResult.value(useAtomValue(WaysInState.shown(accountId)));
   const [linking, link] = useAtom(KeysState.withPasskey(accountId), { mode: "promiseExit" });
-  const { found, setFound } = useLinkedHere();
+  const { found, setFound } = used;
   const onlySignsIn = Option.exists(found, ({ can }) => can === "signs-in-only");
-
-  const step = Option.match(now, {
-    onNone: () => "nothing" as const,
-    onSome: (listed) =>
-      WaysIn.linkStep(
-        listed,
-        Option.map(found, ({ credentialId }) => credentialId),
-      ),
-  });
 
   if (step === "nothing") return null;
 

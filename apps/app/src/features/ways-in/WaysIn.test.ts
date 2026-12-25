@@ -78,6 +78,7 @@ const list = Api.List.make({
     renewal: false,
     staged: [],
     droppedCard: false,
+    restoredTo: null,
   }),
   fresh: true,
 });
@@ -401,6 +402,7 @@ describe("WaysIn", () => {
             renewal: false,
             staged: [],
             droppedCard: false,
+            restoredTo: null,
           }),
           fresh: true,
         }),
