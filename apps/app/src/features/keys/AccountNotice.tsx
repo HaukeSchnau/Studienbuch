@@ -119,8 +119,14 @@ function Notice({
   const card = Option.flatten(AsyncResult.value(useAtomValue(KeysState.pendingCard(accountId))));
   // The card step says itself what keeps it waiting.
   const cardStep = Option.exists(card, NotebookKeys.inCardStep);
+  const cardProblem = useAtomValue(KeysState.cardProblem);
+
   // The step ended, and only a new sign-in lets the card count.
-  const cardWaits = Option.exists(card, (each) => each.late);
+  const cardWaits = Option.exists(
+    card,
+    (each) =>
+      each.late || (NotebookKeys.isUnheard(each) && Option.contains(cardProblem, "not-fresh")),
+  );
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const stands = useAtomValue(KeysState.stands);

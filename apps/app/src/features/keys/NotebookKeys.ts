@@ -1346,7 +1346,17 @@ export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function*
 
   const recover = Effect.andThen(
     recoverWith("code", code, Keys.RecoveryCode.make({})),
-    typedCounts(code),
+    Effect.flatMap(typedCounts(code), (refused) =>
+      // A public computer has no key of its own to renew with, so there the card is what a renewal
+      // goes to, once a passkey confirmed the sign-in.
+      Effect.when(
+        holdCard({ code, endsAtSaved: true, unsaved: false }),
+        Effect.map(
+          Device.PublicComputer,
+          (publicComputer) => publicComputer && Option.contains(refused, "not-fresh"),
+        ),
+      ),
+    ),
   );
 
   // An unlocked device whose key the account renewed elsewhere recovers the newest one.
@@ -2065,9 +2075,13 @@ const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" 
 
 /**
  * Keeps a card whose word came when the sign-in was too old. The student says it again with the code
- * in view (`PendingCard.late`).
+ * in view (`PendingCard.late`), except on a public computer, whose tab ends with the student's
+ * visit: there the word waits for the next sign-in.
  */
-const tooLate = (card: CardIn) => writeCard(card, "late");
+const tooLate = (card: CardIn) =>
+  Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+    writeCard(card, publicComputer ? "held" : "late"),
+  );
 
 /**
  * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
