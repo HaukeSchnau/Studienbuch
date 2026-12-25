@@ -247,7 +247,7 @@ function Entry({
   const [removed, remove] = useAtom(GradesState.remove(accountId), { mode: "promiseExit" });
   const clearRemoved = useClearRefusal(GradesState.remove(accountId));
   const confirm = useConfirm(true);
-  const { touched, closing, send, close } = useEntered(draft);
+  const { touched, closing, done, send, close } = useEntered(draft);
   // The form still shows what was typed, but closing it would lose it.
   const unkept = useAtomValue(GradesState.draft({ accountId, key: draftKey }).unkept);
   const isNew = current === undefined;
@@ -271,7 +271,7 @@ function Entry({
   );
 
   const change = (next: GradeInput.Draft) => {
-    if (closing) return;
+    if (done) return;
 
     clearSaved();
     clearRemoved();
@@ -295,15 +295,21 @@ function Entry({
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
     });
 
+    if (!Exit.isSuccess(exit)) {
+      send(undefined);
+
+      return;
+    }
+
     // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!Exit.isSuccess(exit) || !navigation.isFocused()) return;
+    if (!navigation.isFocused()) return;
 
     haptic("success");
 
     GradesState.Saved.$match(exit.value, {
       Done: close,
       // What was picked after the press stays here, over the saved grade.
-      Kept: () => undefined,
+      Kept: () => send(undefined),
     });
   };
 
@@ -314,14 +320,14 @@ function Entry({
     // A second press while the first save runs would save the grade again under a new id. The button
     // stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!busy() && !closing) {
+      if (!busy() && !done) {
         Option.map(GradeInput.decode(values, scale, days), (valid) => void submit(valid));
       }
     },
   });
 
   const askToDelete = async (id: string) => {
-    if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || closing) return;
+    if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || done) return;
 
     // Until it has gone, the sheet shows the grade as it is now, with what was touched over it.
     send(touched);
@@ -329,8 +335,10 @@ function Entry({
 
     const exit = await remove({ notebook, id });
 
-    if (!Exit.isSuccess(exit)) opened.release();
-    else if (navigation.isFocused()) close();
+    if (!Exit.isSuccess(exit)) {
+      opened.release();
+      send(undefined);
+    } else if (navigation.isFocused()) close();
   };
 
   const drop = () => {
@@ -368,7 +376,7 @@ function Entry({
         values={values}
         onChange={(changes) => {
           // The dial ticks by itself.
-          if (!closing && changes.note === undefined && changes.value === undefined) haptic("tick");
+          if (!done && changes.note === undefined && changes.value === undefined) haptic("tick");
 
           const next = DraftBase.touch(touched, changes, texts);
 
