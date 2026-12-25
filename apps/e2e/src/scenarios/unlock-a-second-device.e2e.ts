@@ -19,7 +19,10 @@ RunSchool.test(
     await Student.unlockWithCard(b, card);
 
     await expect(b.getByRole("heading", { name: "Moin, Nele!" })).toBeVisible();
-    await expect(b.getByText("Dein Notizbuch ist gesperrt.")).toBeHidden();
+    // The tabs from before the card stay below the new ones, so the page can hold the notice twice.
+    await expect(b.getByText("Dein Notizbuch ist gesperrt.").filter({ visible: true })).toHaveCount(
+      0,
+    );
 
     await context.close();
   },

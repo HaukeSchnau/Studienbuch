@@ -90,7 +90,8 @@ export function useTurn() {
   return wait;
 }
 
-const open = Atom.make(false).pipe(Atom.keepAlive);
+// How many times the tabs are mounted: "Öffnen" puts new ones above those that are open already.
+const open = Atom.make(0).pipe(Atom.keepAlive);
 
 /**
  * Whether a scene of the way in has shown and the app hasn't opened since. A scene above the open app,
@@ -99,7 +100,7 @@ const open = Atom.make(false).pipe(Atom.keepAlive);
 export const useUnderway = () => {
   const shown = Option.isSome(useAtomValue(reached));
 
-  return !useAtomValue(open) && shown;
+  return useAtomValue(open) === 0 && shown;
 };
 
 /**
@@ -110,9 +111,9 @@ export function useArrived() {
   const registry = use(RegistryContext);
 
   useEffect(() => {
-    registry.set(open, true);
+    registry.update(open, (count) => count + 1);
 
-    return () => registry.set(open, false);
+    return () => registry.update(open, (count) => count - 1);
   }, [registry]);
 
   useFocusEffect(useStableCallback(useArrive()));
