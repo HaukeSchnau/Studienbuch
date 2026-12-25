@@ -177,7 +177,7 @@ export const week = (
 export const lastCourses = (
   columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
   notes: ReadonlyArray<AgendaItem.CourseNote>,
-): string | undefined =>
+): AgendaItem.CourseLine | undefined =>
   AgendaItem.lastCourses(
     columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
     notes,

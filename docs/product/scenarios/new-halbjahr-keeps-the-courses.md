@@ -15,7 +15,7 @@ of a day is called free. Where three or more are missing, or none goes on, the c
 the Halbjahr's first day.
 
 Something for the whole Jahrgang, such as project days, reaches a student only with an answer. Until then
-the slip and the Halbjahr's days say that it is missing.
+the slip and the line under the Halbjahr's days say that it is missing, and both lead to the courses.
 
 Without an answer, and while every course goes on, the app saves them, two school weeks after the
 Halbjahr began and after the student first saw the slip on that device. If the slip named a course in

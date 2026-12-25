@@ -348,6 +348,17 @@ export const choiceChange = <C extends Omit<Enrollment.Row, "termId">>(
 export const termOf = (reading: Reading): Option.Option<Term.Id> =>
   reading._tag === "Ready" ? Option.map(reading.snapshot.term, (term) => term.id) : Option.none();
 
+/** What the change of Halbjahr asks about the term `termId`, if it does. */
+export const askedAbout = (
+  reading: AsyncResult.AsyncResult<Reading, unknown>,
+  termId: string,
+): Option.Option<Asked> =>
+  reading.pipe(
+    AsyncResult.value,
+    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
+    Option.filter(({ term }) => term.id === termId),
+  );
+
 /** Whether the slip on the Übersicht asks about the new Halbjahr, not the course step. */
 export const asksOnSlip = (reading: AsyncResult.AsyncResult<Reading, unknown>): boolean =>
   reading.pipe(

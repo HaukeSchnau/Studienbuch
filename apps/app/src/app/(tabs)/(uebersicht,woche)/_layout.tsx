@@ -8,8 +8,8 @@ import { AppStack } from "../../../ui/navigation/AppStack.tsx";
 export const unstable_settings = { uebersicht: { anchor: "index" }, woche: { anchor: "woche" } };
 
 /**
- * The stacks of the Übersicht and Meine Woche. The lesson sheet, homework's and Fehlzeiten's pages
- * open in the tab they were opened from, and back returns there: a link without a group resolves to the
+ * The stacks of the Übersicht and Meine Woche. The lesson sheet, the pages of homework, Fehlzeiten and
+ * the new Halbjahr open in the tab they were opened from, and back returns there: a link without a group resolves to the
  * current tab's copy. `segment` names the tab, as `(uebersicht)`.
  */
 export default function PlannerLayout({ segment }: { readonly segment: string }) {
@@ -28,12 +28,10 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       ) : (
         <Stack.Screen name="index" options={{ title: "Übersicht", headerShown: false }} />
       )}
-      {segment === "(uebersicht)" ? (
-        <Stack.Screen
-          name="neues-halbjahr"
-          options={{ title: "Neues Halbjahr", headerShown: false }}
-        />
-      ) : null}
+      <Stack.Screen
+        name="neues-halbjahr"
+        options={{ title: "Neues Halbjahr", headerShown: false }}
+      />
       {/* Homework's pages draw their own way back. */}
       <Stack.Screen
         name="hausaufgaben/index"

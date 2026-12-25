@@ -50,6 +50,7 @@ export interface Reading {
   readonly weekLabels: ReadonlyMap<string, string>;
   /** The terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
   readonly carried: ReadonlyArray<{
+    readonly termId: string;
     readonly dates: CivilTime.DateRange;
     /** `Enrollment.hasMore`: lessons are missing until the student answers. */
     readonly hasMore: boolean;
@@ -182,7 +183,13 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     carried: Enrollment.following(enrollments, terms).flatMap(({ term, last }) =>
       carried.flatMap((row) =>
         row.termId === term.id
-          ? [{ dates: term.row.dates, hasMore: Enrollment.hasMore(row, last.courseIds) }]
+          ? [
+              {
+                termId: term.id,
+                dates: term.row.dates,
+                hasMore: Enrollment.hasMore(row, last.courseIds),
+              },
+            ]
           : [],
       ),
     ),

@@ -10,24 +10,29 @@ const date = Schema.decodeSync(CivilTime.PlainDate);
 const summer = { start: date("2027-02-01"), end: date("2027-07-31") };
 const student = AsyncResult.success(Onboarding.Reading.NoSchool());
 
-it("says under an unanswered Halbjahr's days when something for the whole Jahrgang is missing", () => {
-  const texts = (hasMore: boolean) =>
+it("says under an unanswered Halbjahr's days what only an answer brings, and opens its courses", () => {
+  const line = (hasMore: boolean, today: string) =>
     CourseNotes.of(
-      { carried: [{ dates: summer, hasMore }], ungranted: [] },
+      { carried: [{ termId: "summer", dates: summer, hasMore }], ungranted: [] },
       student,
       false,
-    ).notes.map(({ text }) => text);
+      date(today),
+    ).notes.map(({ text, answers }) => [text, answers]);
 
-  expect(texts(false)).toEqual(["Noch mit deinen bisherigen Kursen."]);
-  expect(texts(true)).toEqual([
-    "Für deinen Jahrgang steht noch etwas im Plan. Es fehlt hier, bis du antwortest.",
+  const last = ["Noch mit deinen bisherigen Kursen.", undefined];
+
+  expect(line(false, "2027-03-31")).toEqual([last]);
+  expect(line(true, "2027-07-31")).toEqual([
+    ["Für deinen Jahrgang steht noch etwas im Plan. Es fehlt hier, bis du antwortest.", "summer"],
   ]);
+  // Nobody can answer for a Halbjahr that is over.
+  expect(line(true, "2027-08-01")).toEqual([last]);
 });
 
 it("names a course chosen offline only while offline, and calls no gap free until it is there", () => {
   const held = { carried: [], ungranted: [{ dates: summer, subjects: ["Musik"] }] };
-  const offline = CourseNotes.of(held, student, true);
-  const online = CourseNotes.of(held, student, false);
+  const offline = CourseNotes.of(held, student, true, date("2027-02-03"));
+  const online = CourseNotes.of(held, student, false, date("2027-02-03"));
 
   expect(offline.notes.map(({ text }) => text)).toEqual([
     "Die Stunden von Musik fehlen hier noch. Dafür muss dein Gerät einmal online sein.",

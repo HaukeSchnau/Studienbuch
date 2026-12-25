@@ -28,7 +28,10 @@ export interface Grid {
    * (`WeekItem.lastCourses`). `undefined` while no week of the timetable has one.
    */
   readonly lastCourses:
-    | { readonly week: string | undefined; readonly days: ReadonlyArray<string | undefined> }
+    | {
+        readonly week: AgendaItem.CourseLine | undefined;
+        readonly days: ReadonlyArray<AgendaItem.CourseLine | undefined>;
+      }
     | undefined;
 }
 
@@ -156,7 +159,7 @@ export const week = Atom.family(
                   return Card.NoTimetable();
                 }
 
-                const { notes, lacking } = CourseNotes.of(reading, student, disconnected);
+                const { notes, lacking } = CourseNotes.of(reading, student, disconnected, today);
                 const shown = Timetable.week({ ...reading.plan, lacking }, monday, today);
 
                 return Card.Week({

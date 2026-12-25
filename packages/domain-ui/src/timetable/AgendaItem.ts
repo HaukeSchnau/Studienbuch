@@ -347,20 +347,32 @@ export interface CourseNote {
   readonly text: string;
   /** It says why a day has no lesson, so it stands under one not in the plan too. */
   readonly explains?: boolean;
+  /** The Halbjahr an answer is missing for: the line is the way to its courses. */
+  readonly answers?: string;
 }
+
+/** The line a day or a week shows of them. */
+export type CourseLine = Pick<CourseNote, "text" | "answers">;
+
+/** What a press on the line does, or nothing where it only informs. */
+export const opens = (
+  { answers }: CourseLine,
+  onAnswer: ((termId: string) => void) | undefined,
+): (() => void) | undefined =>
+  answers === undefined || onAnswer === undefined ? undefined : () => onAnswer(answers);
 
 /** The first of `notes` that holds for one of `dates`. */
 export const lastCourses = (
   dates: ReadonlyArray<CivilTime.PlainDate>,
   notes: ReadonlyArray<CourseNote>,
-): string | undefined =>
-  notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)))?.text;
+): CourseLine | undefined =>
+  notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)));
 
 /** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
 export const lastCoursesOf = (
   shown: Timetable.Shown<Source>,
   notes: ReadonlyArray<CourseNote>,
-): string | undefined =>
+): CourseLine | undefined =>
   lastCourses(
     Timetable.Shown.$match(shown, {
       Day: ({ date }) => [date],

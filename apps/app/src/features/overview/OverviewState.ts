@@ -36,7 +36,7 @@ export interface Agenda extends AgendaItem.Agenda {
   readonly day: DayLine.Day;
   readonly stand: AgendaItem.Stand | undefined;
   /** The line about the day's courses (`AgendaItem.lastCourses`). */
-  readonly lastCourses: string | undefined;
+  readonly lastCourses: AgendaItem.CourseLine | undefined;
 }
 
 /**
@@ -111,6 +111,7 @@ export const agenda = Atom.family((accountId: string) =>
                 Onboarding.asksOnSlip(student) ? { ...value, carried: [] } : value,
                 student,
                 disconnected,
+                now.value.date,
               ),
             ),
         }),

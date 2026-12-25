@@ -1,4 +1,4 @@
-// Where the new Halbjahr's course step lives, which the slip on the Übersicht opens.
+// Where the new Halbjahr's course step lives, a page of the tab it was opened from.
 
 export * as TermChangeRoutes from "./TermChangeRoutes.ts";
 

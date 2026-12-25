@@ -5,14 +5,14 @@ import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { TermSlip } from "@stu/domain-ui/term/TermSlip";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { RefusalsState } from "../refusals/RefusalsState.ts";
-import { TermChangeRoutes } from "./TermChangeRoutes.ts";
 import { TermChangeSlip } from "./TermChangeSlip.ts";
+import { useOpenCourses } from "./useOpenCourses.ts";
 import { useSeenSlip } from "./useSeenSlip.ts";
 
 /**
@@ -27,11 +27,10 @@ export function TermChangeOverview({
   readonly accountId: string;
   readonly white: boolean;
 }) {
-  const router = useRouter();
+  const openCourses = useOpenCourses(accountId);
   const isOpen = useIsOpen();
   const haptic = useHaptics();
   const reading = useAtomValue(OnboardingState.reading(accountId));
-  const startSteps = useAtomSet(OnboardingState.aheadDraft(accountId));
   const [result, answer] = useAtom(OnboardingState.answer(accountId));
   const dismiss = useAtomSet(RefusalsState.dismiss(accountId));
   const isFocused = useIsFocused();
@@ -94,15 +93,7 @@ export function TermChangeOverview({
             problem={Option.getOrUndefined(problem)}
             onSame={Option.getOrUndefined(Option.map(slip.same, (row) => () => save(row)))}
             onPick={(id) => save(slip.withGroup(id))}
-            onChange={() => {
-              // Without the missing courses, which the old choice still holds.
-              startSteps({
-                ...OnboardingState.emptyDraft,
-                termId: each.term.id,
-                chosen: each.change.row.courseIds,
-              });
-              router.push(TermChangeRoutes.courses(each.term.id));
-            }}
+            onChange={() => openCourses(each.term.id)}
           />
         );
       },

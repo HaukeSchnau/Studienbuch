@@ -31,7 +31,7 @@ import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
-import { QuietLine, StandLine } from "./StandFoot.tsx";
+import { CoursesLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
@@ -40,7 +40,9 @@ export interface DayWaveProps {
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** `AgendaItem.lastCourses`, under the wave. */
-  readonly lastCourses?: string | undefined;
+  readonly lastCourses?: AgendaItem.CourseLine | undefined;
+  /** Opens the courses of the Halbjahr that line asks about. */
+  readonly onAnswer?: ((termId: string) => void) | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
   readonly wide?: boolean;
   readonly onOpen: (id: string) => void;
@@ -59,6 +61,7 @@ export function DayWave({
   note,
   stand,
   lastCourses,
+  onAnswer,
   wide = false,
   onOpen,
   onTake,
@@ -187,7 +190,7 @@ export function DayWave({
         ))}
       </Trail>
       <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-        {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+        {lastCourses === undefined ? null : <CoursesLine line={lastCourses} onAnswer={onAnswer} />}
         {note}
         {stand === undefined ? null : <StandLine stand={stand} />}
       </View>

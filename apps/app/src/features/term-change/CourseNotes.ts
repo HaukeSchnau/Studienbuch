@@ -1,4 +1,4 @@
-import type { CivilTime } from "@stu/core";
+import { CivilTime } from "@stu/core";
 import { TermText } from "@stu/domain-ui/term/TermText";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
@@ -20,22 +20,25 @@ export interface CourseNotes {
 
 /**
  * The notes for what the device holds of the timetable. Online, a new course's lessons arrive within
- * a second, so only a `disconnected` device names them.
+ * a second, so only a `disconnected` device names them. What only an answer brings, a Halbjahr says
+ * until it is over by `today`: nobody can answer for it then.
  */
 export const of = (
   { carried, ungranted }: Pick<TimetableState.Reading, "carried" | "ungranted">,
   student: AsyncResult.AsyncResult<Onboarding.Reading, unknown>,
   disconnected: boolean,
+  today: CivilTime.PlainDate,
 ): CourseNotes => ({
   notes: [
     ...(disconnected ? ungranted : []).map(({ dates, subjects }) => ({
       dates,
       text: AgendaItem.awaited(subjects),
     })),
-    ...carried.map(({ dates, hasMore }) => ({
-      dates,
-      text: hasMore ? TermText.more : AgendaItem.lastCoursesLine,
-    })),
+    ...carried.map(({ termId, dates, hasMore }) =>
+      hasMore && CivilTime.order(today, dates.end) <= 0
+        ? { dates, text: TermText.more, answers: termId }
+        : { dates, text: AgendaItem.lastCoursesLine },
+    ),
     ...Option.toArray(Onboarding.unchosen(student)).map((dates) => ({
       dates,
       text: AgendaItem.noCoursesLine,

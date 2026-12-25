@@ -188,7 +188,11 @@ const around = (held: Option.Option<TimetableState.Reading>) => {
     firstWeek: columns.map((column) =>
       column._tag === "Open" ? column.lessons.map(({ lesson: { id } }) => id) : column._tag,
     ),
-    carried: carried.map(({ dates, hasMore }) => [CivilTime.format(dates.start), hasMore]),
+    carried: carried.map(({ termId, dates, hasMore }) => [
+      termId,
+      CivilTime.format(dates.start),
+      hasMore,
+    ]),
     august: plan.lessons.some(({ id }) => id === "ma-august"),
   };
 };
@@ -215,7 +219,7 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
       lastWeekend: ["2027-02-03", "ma-february"],
       holidays: ["Halbjahresferien", "2027-02-03", "ma-february"],
       firstWeek: ["Closed", "Closed", ["ma-february"], [], []],
-      carried: [["2027-02-01", false]],
+      carried: [["summer", "2027-02-01", false]],
       august: false,
     };
 
@@ -229,7 +233,7 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
         `,
       ),
       "with project days for the whole Jahrgang",
-    ).toEqual({ ...february, carried: [["2027-02-01", true]] });
+    ).toEqual({ ...february, carried: [["summer", "2027-02-01", true]] });
 
     // The app started before the school's offerings for the Halbjahr arrived.
     expect(

@@ -8,11 +8,12 @@ import { StepPage } from "../../ui/StepPage.tsx";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Choices } from "../onboarding/OnboardingScreen.tsx";
+import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 
 /**
- * The course step for the new Halbjahr as a page: "Ändern" on the slip opens it, and Profil's row once
- * the courses are chosen, until the Halbjahr begins. It stays open when the app or another device saves
+ * The course step for the new Halbjahr as a page: "Ändern" on the slip opens it, the line under a day
+ * that lacks what only an answer brings, and Profil's row from the answer until the Halbjahr begins. It stays open when the app or another device saves
  * meanwhile, so what the student has picked isn't lost.
  */
 export function TermChangeScreen() {
@@ -40,10 +41,7 @@ function Courses({ accountId, termId }: { readonly accountId: string; readonly t
   if (Option.isNone(snapshot)) return <Redirect href="/" />;
 
   // The subjects to name beside the button, while the slip still asks about them.
-  const asked = AsyncResult.value(reading).pipe(
-    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
-    Option.filter(({ term }) => term.id === termId),
-  );
+  const asked = Onboarding.askedAbout(reading, termId);
 
   return (
     <Choices

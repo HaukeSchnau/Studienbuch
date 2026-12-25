@@ -447,7 +447,7 @@ describe("AgendaItem.lastCoursesOf", () => {
       line: AgendaItem.noCoursesLine,
     },
   ])("$name", ({ shown, notes, line: expected }) => {
-    expect(AgendaItem.lastCoursesOf(shown, notes)).toBe(expected);
+    expect(AgendaItem.lastCoursesOf(shown, notes)?.text).toBe(expected);
   });
 });
 
