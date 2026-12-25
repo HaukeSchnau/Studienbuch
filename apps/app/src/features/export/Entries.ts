@@ -281,26 +281,30 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
         "subheading",
         `${term.name} · ${AbsenceText.lessons(term.counted.lessons)} ${AbsenceText.onDays(term.counted.days)}`,
       ),
-      ...term.absences.flatMap((absence) => [
-        lead(
-          `${
-            CivilTime.order(absence.days.start, absence.days.end) === 0
-              ? date(absence.days.start)
-              : `${date(absence.days.start)} bis ${date(absence.days.end)}`
-          } · ${absence.reason}${AbsenceBook.line(absence, read).excused ? " · entschuldigt" : ""}`,
-        ),
-        block(
-          "note",
-          absence.courses
-            .map(
-              ({ courseId, lessons }) =>
-                `${courseName(source.courses, courseId)}: ${AbsenceText.lessons(lessons.length)}`,
-            )
-            .join(", "),
-          1,
-        ),
-        ...AbsenceBook.line(absence, read).signers.flatMap(signature),
-      ]),
+      ...term.absences.flatMap((absence) => {
+        const line = AbsenceBook.line(absence, read);
+
+        return [
+          lead(
+            `${
+              CivilTime.order(absence.days.start, absence.days.end) === 0
+                ? date(absence.days.start)
+                : `${date(absence.days.start)} bis ${date(absence.days.end)}`
+            }${line.reason === undefined ? "" : ` · ${line.reason}`}${line.excused ? " · entschuldigt" : ""}`,
+          ),
+          block(
+            "note",
+            absence.courses
+              .map(
+                ({ courseId, lessons }) =>
+                  `${courseName(source.courses, courseId)}: ${AbsenceText.lessons(lessons.length)}`,
+              )
+              .join(", "),
+            1,
+          ),
+          ...line.signers.flatMap(signature),
+        ];
+      }),
     ]),
   ];
 };

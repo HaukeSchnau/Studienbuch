@@ -1,7 +1,9 @@
-import { Absence, CivilTime, DateText, Term, type Timetable } from "@stu/core";
-import type { Offered, OfferedExam, Values } from "@stu/domain-ui/absence/AbsenceForm";
+import { Absence, CivilTime, type Course, DateText, Term, Timetable } from "@stu/core";
+import type { OfferedExam, Values } from "@stu/domain-ui/absence/AbsenceForm";
+import type { Missable } from "@stu/domain-ui/absence/MissedStickers";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import { ExamLine } from "@stu/domain-ui/exam/ExamLine";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
@@ -24,7 +26,7 @@ export const Draft = Schema.Struct({
   start: Schema.optionalKey(CivilTime.PlainDate),
   end: Schema.optionalKey(CivilTime.PlainDate),
   reason: Schema.optionalKey(Schema.String),
-  /** The courses the student unpicked. Every course with lessons on the days starts picked. */
+  /** The lessons the student was at, or the courses over several days (`Missable`). */
   skipped: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The exams (`examKey`) the student didn't have to write. Every one starts as missed. */
   notWritten: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -49,6 +51,10 @@ export const firstDay = (today: CivilTime.PlainDate) => {
 
   return weekday <= 5 ? today : CivilTime.addDays(today, 8 - weekday);
 };
+
+/** Monday to Friday of the week that holds `day`. */
+export const weekOf = (day: CivilTime.PlainDate): ReadonlyArray<CivilTime.PlainDate> =>
+  Arr.makeBy(5, (weekday) => CivilTime.addDays(day, weekday + 1 - CivilTime.dayOfWeek(day)));
 
 const earlier = Order.min(CivilTime.order);
 
@@ -157,79 +163,142 @@ export const values = (touched: Draft, today: CivilTime.PlainDate, days: Pickabl
   return { start, end, reason: touched.reason ?? "" };
 };
 
-/** A course the sheet offers, with what an absence would keep of it. */
-export interface Course extends Offered {
-  readonly missed: Absence.Missed;
-  readonly exams: ReadonlyArray<OfferedExam & { readonly missed: Absence.MissedExam }>;
+/** The lessons of one course at one time of a day, a double period as one. */
+interface Block {
+  readonly courseId: Course.Id;
+  readonly date: CivilTime.PlainDate;
+  readonly start: number;
+  readonly lessons: number;
+  /** Another absence already holds the course on that day. */
+  readonly recorded: boolean;
+  readonly exam: Absence.MissedExam | undefined;
 }
+
+/** What the sheet offers on the days, and what an absence would keep of it. */
+export interface Offer {
+  /** The one day's lessons in order of time, or over several days each course by name. */
+  readonly missable: ReadonlyArray<Missable>;
+  /** The exams in the picked lessons, by day. */
+  readonly exams: ReadonlyArray<OfferedExam & { readonly missed: Absence.MissedExam }>;
+  readonly missed: ReadonlyArray<Block>;
+  /** Lessons on the days at which the student was, and which no absence holds. */
+  readonly attended: ReadonlyArray<Block>;
+}
+
+/** What the sheet offers on days without a timetable. */
+export const nothing: Offer = { missable: [], exams: [], missed: [], attended: [] };
+
+/** An app before this one put a course away on one day too, where a lesson's id now has its start. */
+const covers = (id: string) => (each: string) => each === id || id.startsWith(`${each} `);
+
+/** The `ids` a draft leaves out, with `id` in them unless it is `picked`. */
+export const toggled = (ids: ReadonlyArray<string> = [], id: string, picked: boolean) =>
+  picked ? ids.filter((each) => !covers(id)(each)) : [...ids, id];
+
+/** The draft with a lesson put away or taken back. The last one stays, as an absence misses something. */
+export const pick = (draft: Draft, { missable }: Offer, id: string, picked: boolean): Draft =>
+  !picked && missable.every((each) => each.id === id || !each.picked)
+    ? draft
+    : { ...draft, skipped: toggled(draft.skipped, id, picked) };
 
 /** An exam of a course on a day, as the draft names it. */
 export const examKey = ({ courseId, date }: Pick<Absence.MissedExam, "courseId" | "date">) =>
   `${courseId} ${CivilTime.format(date)}`;
 
+const byTime: Order.Order<Block> = Order.combineAll([
+  Order.mapInput(CivilTime.order, (block: Block) => block.date),
+  Order.mapInput(Order.Number, (block: Block) => block.start),
+  Order.mapInput(Order.String, (block: Block) => block.courseId),
+]);
+
+const sameDay = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+
+/** The term's chosen courses' lessons that take place on the days. */
+const blocksOf = (
+  plan: Timetable.Plan<Timetable.Timed>,
+  term: Pick<AbsenceBook.TermAbsences, "courseIds" | "absences">,
+  days: CivilTime.DateRange,
+): ReadonlyArray<Block> => {
+  const taken = Timetable.takingPlace(plan, days).filter(({ courseId }) =>
+    term.courseIds.includes(courseId),
+  );
+
+  const blocks = Timetable.joined(taken).map((halves) => {
+    const [{ courseId, date, start, exam }] = halves;
+
+    return {
+      courseId,
+      date,
+      start,
+      lessons: halves.length,
+      recorded: Absence.holds(term.absences, courseId, date),
+      exam: exam === undefined ? undefined : Absence.missedExam(exam),
+    };
+  });
+
+  return Arr.sort(blocks, byTime);
+};
+
 /**
- * The term's chosen courses with a lesson that takes place on the days, by name, with the lessons
- * no other absence holds yet. Each starts picked, except one the student unpicked and one whose
- * lessons other absences hold all (`recorded`).
+ * What the days held of the term's chosen courses. All of it starts as missed, except what the student
+ * put away and what other absences hold. One day is offered lesson by lesson, several by course.
  */
-export const offered = (
+export const offer = (
   plan: Timetable.Plan<Timetable.Timed>,
   term: AbsenceBook.TermAbsences,
-  values: Pick<Values, "start" | "end">,
+  { start, end }: Pick<Values, "start" | "end">,
   touched: Draft,
-  names: ReadonlyMap<string, string>,
-): ReadonlyArray<Course> => {
-  const days = { start: values.start, end: values.end };
+  source: { readonly courses: ReadonlyMap<string, string> } & Pick<AbsenceBook.Desk, "looks">,
+): Offer => {
+  const one = sameDay(start, end);
   const skipped = touched.skipped ?? [];
   const notWritten = touched.notWritten ?? [];
-  const exams = Absence.missedExams(plan, days);
 
-  /** The course's exams on `lessons`, with their day where the absence has several. */
-  const examsOn = (courseId: string, lessons: ReadonlyArray<CivilTime.PlainDate>) =>
-    exams
-      .filter(
-        (exam) =>
-          exam.courseId === courseId &&
-          lessons.some((day) => CivilTime.order(day, exam.date) === 0),
-      )
-      .map((exam) => ({
-        id: examKey(exam),
-        name: ExamLine.short(ExamLine.name(exam)),
-        day: CivilTime.order(days.start, days.end) === 0 ? undefined : DateText.medium(exam.date),
-        picked: !notWritten.includes(examKey(exam)),
-        missed: exam,
-      }));
+  const idOf = (block: Block) =>
+    one ? `${block.courseId} ${String(block.start)}` : block.courseId;
 
-  return Absence.missed(plan, days)
-    .filter((missed) => term.courseIds.includes(missed.courseId))
-    .map((missed) => {
-      const open = Arr.filter(
-        missed.lessons,
-        (day) => !Absence.holds(term.absences, missed.courseId, day),
-      );
+  const isPicked = (block: Block) => !block.recorded && !skipped.some(covers(idOf(block)));
+  const nameOf = (courseId: string) => source.courses.get(courseId) ?? "Ein Kurs";
+  const blocks = blocksOf(plan, term, { start, end });
+  const count = (each: ReadonlyArray<Block>) => each.reduce((sum, { lessons }) => sum + lessons, 0);
 
-      return Arr.match(open, {
-        onEmpty: () => ({
-          id: missed.courseId,
-          subject: names.get(missed.courseId) ?? "Ein Kurs",
-          lessons: missed.lessons.length,
-          recorded: true,
-          picked: false,
-          missed,
-          exams: [],
-        }),
-        onNonEmpty: (lessons) => ({
-          id: missed.courseId,
-          subject: names.get(missed.courseId) ?? "Ein Kurs",
-          lessons: lessons.length,
-          recorded: false,
-          picked: !skipped.includes(missed.courseId),
-          missed: { courseId: missed.courseId, lessons },
-          exams: examsOn(missed.courseId, lessons),
-        }),
-      });
-    })
-    .sort((a, b) => a.subject.localeCompare(b.subject, "de"));
+  const missable = Object.entries(Arr.groupBy(blocks, idOf)).map(([id, each]): Missable => {
+    const [{ courseId }] = each;
+    const open = each.filter((block) => !block.recorded);
+    const subject = nameOf(courseId);
+    const look = source.looks.get(courseId);
+
+    return {
+      id,
+      subject,
+      brief: look?.brief ?? subject,
+      mark: look?.mark ?? SubjectMark.ofCourse(subject),
+      lessons: count(open.length === 0 ? each : open),
+      recorded: open.length === 0,
+      picked: open.some(isPicked),
+    };
+  });
+
+  const missed = blocks.filter(isPicked);
+
+  const exams = Arr.dedupeWith(
+    missed.flatMap(({ exam }) => (exam === undefined ? [] : [exam])),
+    (a, b) => examKey(a) === examKey(b),
+  ).map((exam) => ({
+    id: examKey(exam),
+    name: ExamLine.short(ExamLine.name(exam)),
+    subject: nameOf(exam.courseId),
+    day: one ? undefined : DateText.medium(exam.date),
+    picked: !notWritten.includes(examKey(exam)),
+    missed: exam,
+  }));
+
+  return {
+    missable: one ? missable : missable.sort((a, b) => a.subject.localeCompare(b.subject, "de")),
+    exams,
+    missed,
+    attended: blocks.filter((block) => !block.recorded && !isPicked(block)),
+  };
 };
 
 /** Values that decode, ready for `absence.record`. */
@@ -242,53 +311,44 @@ export interface Valid {
   readonly partDays: ReadonlyArray<CivilTime.PlainDate>;
 }
 
-/** The days of the picked lessons on which the student was there for another one. */
-const partDays = (courses: ReadonlyArray<Course>): ReadonlyArray<CivilTime.PlainDate> => {
-  const there = courses.flatMap(({ picked, recorded, missed }) =>
-    picked || recorded ? [] : [...missed.lessons],
-  );
-
-  return Arr.sort(
-    Arr.dedupeWith(
-      courses
-        .flatMap(({ picked, missed }) => (picked ? [...missed.lessons] : []))
-        .filter((day) => there.some((other) => CivilTime.order(day, other) === 0)),
-      (a, b) => CivilTime.order(a, b) === 0,
-    ),
-    CivilTime.order,
-  );
-};
-
 const decodeReason = Schema.decodeUnknownOption(Absence.Reason);
 
 /**
- * The values as the mutator's arguments, or `None` without a reason or a picked course, as legacy's
- * sheet kept "Speichern" disabled, or for a first day outside the term's `days`, whose lessons the
- * device may no longer hold.
+ * The values as the mutator's arguments, or `None` without a missed lesson, or for a first day outside
+ * the term's `days`, whose lessons the device may no longer hold. Nobody has to give a reason.
  */
 export const decode = (
   values: Values,
   days: Pickable.Days,
   term: Pick<AbsenceBook.TermAbsences, "id">,
-  courses: ReadonlyArray<Course>,
+  { missed, exams, attended }: Offer,
 ): Option.Option<Valid> => {
-  const picked = courses.flatMap((course) => (course.picked ? [course.missed] : []));
+  const reason =
+    values.reason.trim() === "" ? Option.some(Absence.noReason) : decodeReason(values.reason);
 
-  if (!CivilTime.contains(days.range, values.start)) return Option.none();
+  if (!CivilTime.contains(days.range, values.start) || Option.isNone(reason)) return Option.none();
 
-  return Option.all({
-    reason: decodeReason(values.reason),
-    courses: Arr.match(picked, { onEmpty: Option.none, onNonEmpty: Option.some }),
-  }).pipe(
-    Option.map(({ reason, courses: missed }) => ({
-      termId: Term.Id.make(term.id),
-      days: { start: values.start, end: values.end },
-      reason,
-      courses: missed,
-      exams: courses.flatMap((course) =>
-        course.picked ? course.exams.flatMap((exam) => (exam.picked ? [exam.missed] : [])) : [],
-      ),
-      partDays: partDays(courses),
-    })),
+  const courses = Object.values(Arr.groupBy(missed, ({ courseId }) => courseId)).map((blocks) => ({
+    courseId: blocks[0].courseId,
+    // A day once per lesson, so twice for a double period.
+    lessons: Arr.flatMap(blocks, ({ date, lessons }) => Arr.makeBy(lessons, () => date)),
+  }));
+
+  const partDays = Arr.dedupeWith(
+    missed.map(({ date }) => date).filter((day) => attended.some(({ date }) => sameDay(date, day))),
+    sameDay,
   );
+
+  return Arr.match(courses, {
+    onEmpty: () => Option.none(),
+    onNonEmpty: (some) =>
+      Option.some({
+        termId: Term.Id.make(term.id),
+        days: { start: values.start, end: values.end },
+        reason: reason.value,
+        courses: some,
+        exams: exams.flatMap(({ picked, missed: exam }) => (picked ? [exam] : [])),
+        partDays,
+      }),
+  });
 };

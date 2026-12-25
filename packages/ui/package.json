@@ -131,6 +131,7 @@
       "default": "./src/useRefocus.web.ts"
     },
     "./useRowsInSteps": "./src/useRowsInSteps.ts",
+    "./useSlide": "./src/useSlide.ts",
     "./useSpring": "./src/useSpring.ts",
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",

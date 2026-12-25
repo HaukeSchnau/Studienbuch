@@ -15,7 +15,14 @@ import { useSheetMotion } from "./useSheetMotion.web.ts";
  * The new look's sheet on the web (`Sheet` with a `footer`): it springs up from the window's bottom, and
  * the finger pulls it down by its top. A wide window shows it in the middle, where it fades.
  */
-export function FittedSheet({ label, onClose, footer, closing = false, children }: SheetProps) {
+export function FittedSheet({
+  label,
+  onClose,
+  footer,
+  closing = false,
+  steady,
+  children,
+}: SheetProps) {
   const { color, elevation } = Theme.useTheme();
   const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
   const keyboard = useKeyboardHeight();
@@ -64,7 +71,11 @@ export function FittedSheet({ label, onClose, footer, closing = false, children 
               <View {...grab} style={styles.handle} />
             </>
           )}
-          <SheetBody footer={footer} below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}>
+          <SheetBody
+            footer={footer}
+            below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
+            steady={steady}
+          >
             {children}
           </SheetBody>
         </View>

@@ -109,6 +109,11 @@ export function Datenschutz() {
         herausgeben oder wiederherstellen.
       </p>
       <p>
+        Den Grund einer Fehlzeit können Sie angeben, müssen es aber nicht. Ein Wort wie „krank“ ist
+        bereits eine Gesundheitsangabe; eine Diagnose braucht die App nie. Auch der Grund wird nur
+        verschlüsselt gespeichert.
+      </p>
+      <p>
         Die Verschlüsselung schützt Ihre Inhalte, wenn Daten von unseren Servern abfließen oder
         jemand unbefugt auf sie zugreift. Sie hat drei Grenzen. Zwei davon gelten für jede
         vergleichbare App: Wir liefern die App selbst aus, im Browser bei jedem Aufruf, und eine

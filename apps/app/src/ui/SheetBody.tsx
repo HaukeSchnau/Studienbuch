@@ -13,6 +13,7 @@ export function SheetBody({
   footer,
   children,
   below,
+  steady = false,
   onContent,
   onFooter,
 }: {
@@ -20,11 +21,13 @@ export function SheetBody({
   readonly children: ReactNode;
   /** The room under the footer. */
   readonly below: number;
+  /** `SheetProps.steady`. */
+  readonly steady?: boolean | undefined;
   /** How tall the content and the footer are, for a frame that needs to know. */
   readonly onContent?: (height: number) => void;
   readonly onFooter?: (height: number) => void;
 }) {
-  const reveal = useRevealFocused();
+  const reveal = useRevealFocused(steady);
 
   return (
     <>

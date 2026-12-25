@@ -22,6 +22,11 @@ export interface SheetProps {
   readonly footer?: ReactNode;
   /** Its work is done: a fitted sheet goes, and `onClose` follows. */
   readonly closing?: boolean;
+  /**
+   * A fitted sheet that grows scrolls to its end, where homework's calendar opens. This one grows in the
+   * middle, under the finger, and stays where it is.
+   */
+  readonly steady?: boolean | undefined;
   readonly children: ReactNode;
 }
 
@@ -46,7 +51,7 @@ const top = Tokens.space.xl;
 // The window's own, as the insets inside iOS's tabs count the tab bar, which the sheet covers.
 const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
 
-function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
+function Fitted({ footer, closing = false, steady, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
@@ -76,6 +81,7 @@ function Fitted({ footer, closing = false, onClose, children }: SheetProps) {
         <SheetBody
           footer={footer}
           below={Tokens.space.lg}
+          steady={steady}
           onContent={onContent}
           onFooter={onFooter}
         >

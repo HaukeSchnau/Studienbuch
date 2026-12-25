@@ -53,7 +53,7 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         name="hausaufgaben/[id]/bearbeiten"
         options={sheet("Hausaufgabe bearbeiten", true)}
       />
-      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
+      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen", true)} />
     </AppStack>
   );
 }

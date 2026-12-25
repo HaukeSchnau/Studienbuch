@@ -316,7 +316,7 @@ export interface Lessons {
 
 /**
  * The device's lessons from the first of `terms` on, which it holds a few weeks back, and the days
- * an absence may start on. `None` until they are read.
+ * an absence may start on. `None` until they are read. Where that fails, the device holds none.
  */
 export const useLessons = (
   accountId: string,
@@ -325,9 +325,12 @@ export const useLessons = (
   const from = terms[0] === undefined ? "" : CivilTime.format(terms[0].dates.start);
   const timetable = useAtomValue(TimetableState.reading({ accountId, from }));
 
-  if (!AsyncResult.isSuccess(timetable)) return Option.none();
+  if (AsyncResult.isInitial(timetable)) return Option.none();
 
-  const plan = Option.map(timetable.value, (held) => held.plan);
+  const plan = AsyncResult.value(timetable).pipe(
+    Option.flatten,
+    Option.map((held) => held.plan),
+  );
 
   return Option.some({
     plan,

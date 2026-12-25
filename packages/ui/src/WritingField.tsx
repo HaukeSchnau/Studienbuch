@@ -12,6 +12,8 @@ export interface WritingFieldProps extends Omit<
 > {
   /** What to write, in the empty field and as its name. */
   readonly label: string;
+  /** The label stands above the field instead of in it, so it stays there with a text. */
+  readonly named?: boolean;
   /** The sheet's main line, in large type. */
   readonly large?: boolean;
   /** "100 von 500" in its corner: how much of a limit the text uses. */
@@ -23,11 +25,18 @@ export interface WritingFieldProps extends Omit<
  * A field to write in on a sheet: filled, without an edge, and named by the question in it. It grows
  * with its text on the phones. A blue ring shows where the keyboard types.
  */
-export function WritingField({ label, large = false, counter, ref, ...input }: WritingFieldProps) {
+export function WritingField({
+  label,
+  named = false,
+  large = false,
+  counter,
+  ref,
+  ...input
+}: WritingFieldProps) {
   const { color } = Theme.useTheme();
   const focus = useFocused(input);
 
-  return (
+  const field = (
     // The frame wears the fill and the ring: on Android a text field loses its padding once its own
     // background changes.
     <View
@@ -43,8 +52,10 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
       <TextInput
         ref={ref}
         multiline
+        // The browser gives a field without it two lines.
+        numberOfLines={named ? 1 : undefined}
         accessibilityLabel={label}
-        placeholder={label}
+        placeholder={named ? undefined : label}
         placeholderTextColor={color.inkSoft}
         selectionColor={color.accent}
         {...input}
@@ -52,7 +63,7 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
         onBlur={focus.onBlur}
         style={[
           styles.field,
-          large ? styles.large : styles.body,
+          large ? styles.large : named ? styles.line : styles.body,
           counter === undefined ? null : styles.counted,
           { color: color.ink },
         ]}
@@ -63,6 +74,17 @@ export function WritingField({ label, large = false, counter, ref, ...input }: W
         </Text>
       )}
     </View>
+  );
+
+  return named ? (
+    <View style={styles.named}>
+      <Text variant="subhead" weight="heavy" aria-hidden>
+        {label}
+      </Text>
+      {field}
+    </View>
+  ) : (
+    field
   );
 }
 
@@ -78,6 +100,9 @@ const styles = StyleSheet.create({
     fontFamily: Theme.fontFamily,
     textAlignVertical: "top",
   },
+  named: { gap: Tokens.space.sm },
+  // One line, which grows.
+  line: { minHeight: Tokens.layout.minTarget, fontSize: 17, lineHeight: 24, fontWeight: "700" },
   // Two lines.
   large: { minHeight: 78, fontSize: 20, lineHeight: 26, fontWeight: "800" },
   body: { minHeight: 112, fontSize: 16, lineHeight: 22, fontWeight: "700" },

@@ -234,6 +234,57 @@ describe("Timetable.examOf", () => {
   });
 });
 
+describe("Timetable.takingPlace", () => {
+  const off = { previousTeacherIds: [], previousRoomIds: [] };
+
+  const plan: Timetable.Plan<Listed> = {
+    lessons: [
+      lesson("2026-11-13 08:00-08:45 ma"),
+      lesson("2026-11-16 08:00-08:45 ma"),
+      lesson("2026-11-16 08:45-09:30 ma"),
+      lesson("2026-11-16 09:50-11:20 bi", cancelled),
+      lesson("2026-11-17 08:00-08:45 ge", {
+        status: "Changed",
+        change: { kind: "Released", ...off },
+      }),
+      lesson("2026-11-17 09:50-11:20 de", {
+        status: "Changed",
+        change: { kind: "Substitution", ...off },
+      }),
+      lesson("2026-11-18 08:00-08:45 ku"),
+      lesson("2026-11-19 08:00-08:45 sp"),
+      lesson("2026-11-23 08:00-08:45 ma"),
+    ],
+    closures: [
+      { name: "Studientag", dates: [{ start: date("2026-11-18"), end: date("2026-11-18") }] },
+    ],
+    coveredUntil: date("2026-11-20"),
+  };
+
+  it.each([
+    {
+      rule: "the halves of a double period apart, and no Entfall",
+      from: "2026-11-16",
+      to: "2026-11-16",
+      is: ["ma", "ma"],
+    },
+    {
+      rule: "a substitution, but no Freisetzung",
+      from: "2026-11-17",
+      to: "2026-11-17",
+      is: ["de"],
+    },
+    { rule: "nothing in a closure", from: "2026-11-18", to: "2026-11-18", is: [] },
+    { rule: "nothing after the Stand", from: "2026-11-19", to: "2026-11-27", is: ["sp"] },
+  ])("counts $rule", ({ from, to, is }) => {
+    expect(
+      Timetable.takingPlace(plan, { start: date(from), end: date(to) }).map(
+        ({ courseId }) => courseId,
+      ),
+    ).toEqual(is);
+  });
+});
+
 describe("Timetable.teachers", () => {
   it("names who gives most of a course's lessons as planned, not who stands in", () => {
     const by = (...ids: ReadonlyArray<string>) => ids.map((id) => Teacher.Id.make(id));
