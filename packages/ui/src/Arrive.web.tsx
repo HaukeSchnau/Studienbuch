@@ -4,7 +4,7 @@ import type { ArriveProps } from "./Arrive.tsx";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 declare module "react-native" {
-  // React Native for the web's CSS animation and transition props, which the `.web.tsx` motion
+  // React Native for the web's CSS animation props, which the `.web.tsx` motion
   // pieces use. Keyframes take CSS values, transforms as strings.
   interface ViewStyle {
     readonly animationKeyframes?: ReadonlyArray<
@@ -16,9 +16,6 @@ declare module "react-native" {
     readonly animationFillMode?: "none" | "forwards" | "backwards" | "both";
     readonly animationIterationCount?: number | "infinite";
     readonly animationDirection?: "normal" | "reverse" | "alternate" | "alternate-reverse";
-    readonly transitionProperty?: string;
-    readonly transitionDuration?: string;
-    readonly transitionTimingFunction?: string;
   }
 }
 

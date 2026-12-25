@@ -1,6 +1,6 @@
+import { Press } from "./Press.tsx";
 import type { ReactNode } from "react";
 import {
-  Pressable,
   StyleSheet,
   type PressableStateCallbackType,
   type StyleProp,
@@ -47,7 +47,7 @@ export function Checkable({
   };
 
   return (
-    <Pressable
+    <Press
       ref={kept?.ref}
       onFocus={kept?.onFocus}
       accessibilityRole={kind}
@@ -60,7 +60,7 @@ export function Checkable({
       style={(state) => [styles.target, disabled ? styles.disabled : null, style?.(state)]}
     >
       {children}
-    </Pressable>
+    </Press>
   );
 }
 
