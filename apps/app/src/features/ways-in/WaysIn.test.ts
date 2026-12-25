@@ -3,7 +3,7 @@ import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
-import { Wrapper } from "@stu/e2ee/schemas";
+import { AccountKey, Wrapper } from "@stu/e2ee/schemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -80,6 +80,18 @@ const list = Api.List.make({
     droppedCard: false,
   }),
   fresh: true,
+});
+
+/** The account started its notebook's key. Only that it did counts here. */
+const record = AccountKey.Record.make({
+  format: 1,
+  suite: 1,
+  accountId: "lena",
+  generation: 0,
+  reset: false,
+  signingKey: new Uint8Array(1),
+  sealingKey: new Uint8Array(1),
+  signature: new Uint8Array(1),
 });
 
 const names: WaysIn.Names = {
@@ -256,6 +268,48 @@ describe("WaysIn", () => {
         marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
       },
     );
+  });
+
+  // What the question before "E-Mail-Adresse entfernen" goes by.
+  it("lets an address go only where a card or a passkey leads to account and notebook", () => {
+    const { devices, passkeys, card, added, fresh } = list;
+
+    const without = (
+      left: Partial<Pick<Api.List, "card" | "passkeys">>,
+      records: ReadonlyArray<AccountKey.Record> = [record],
+    ) => {
+      const keys = Keys.State.make({
+        records,
+        wrappers: list.keys.wrappers,
+        renewal: false,
+        staged: [],
+        droppedCard: false,
+      });
+
+      return WaysIn.withoutAddress(
+        Api.List.make({ devices, passkeys, card, added, keys, fresh, ...left }),
+      );
+    };
+
+    const signInOnly = [passkey("pk-new", "cred-unlinked", null)];
+
+    expect({
+      cardThatOpens: without({}),
+      cardThatSignsIn: without({ card: Api.Card.make({ signsIn: true, lastUsed: null }) }),
+      passkeyThatOpens: without({ card: null }),
+      passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
+      devicesOnly: without({ card: null, passkeys: [] }),
+      noNotebookYet: without({ card: null, passkeys: signInOnly }, []),
+      nothing: without({ card: null, passkeys: [] }, []),
+    }).toEqual({
+      cardThatOpens: "new-card",
+      cardThatSignsIn: "card",
+      passkeyThatOpens: "passkey",
+      passkeyThatSignsIn: "first-card",
+      devicesOnly: "first-card",
+      noNotebookYet: "passkey",
+      nothing: "none",
+    });
   });
 
   it("names the button after the lost device and counts the rest", () => {

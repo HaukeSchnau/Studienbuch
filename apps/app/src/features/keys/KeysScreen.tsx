@@ -16,13 +16,13 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
-import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
+import { CardPdfButton } from "./CardPdfButton.tsx";
 import { ConfirmSignIn } from "./ConfirmSignIn.tsx";
 import { CardCode, KeyProblem, keyReasonOf, keyReasonOfExit, newCardLead } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
-import { ReadBackForm } from "./SaveCardScreen.tsx";
+import { ReadBackCard } from "./ReadBackCard.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 
 /**
@@ -62,6 +62,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
         <ReadBackCard
           accountId={accountId}
           text={card.text}
+          then="Deine alte gilt dann nicht mehr, und deine anderen Geräte werden abgemeldet."
           onDone={() => screen.setCard(Option.none())}
         />
       ) : (
@@ -274,76 +275,7 @@ function NewCard({
   );
 }
 
-/** Where a new card that waits for its read-back is: its code, or typing it back. */
-export function useReadBackStep() {
-  return useState<"card" | "read-back">("card");
-}
-
-/**
- * A new card of an account whose card signs in: the code, then typed back once (D97 Q7). Only the
- * read-back makes it count, retires the old card and signs out the other devices
- * (`NotebookKeys.confirmCard`). Leaving before that changes nothing, and the old card works on.
- */
-function ReadBackCard({
-  accountId,
-  text,
-  onDone,
-}: {
-  readonly accountId: string;
-  readonly text: Redacted.Redacted;
-  readonly onDone: () => void;
-}) {
-  const { color } = Theme.useTheme();
-  const [step, setStep] = useReadBackStep();
-  const pdf = useCardPdf();
-
-  if (step === "read-back") {
-    return (
-      <HeroScreen
-        title="Einmal abtippen"
-        subtitle="Tipp den Code von deiner neuen Karte ab."
-        back="/profil"
-      >
-        <Card padded>
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            So weißt du, dass du ihn richtig aufgeschrieben hast. Erst dann gilt die neue Karte.
-            Deine alte gilt dann nicht mehr, und deine anderen Geräte werden abgemeldet.
-          </Text>
-          <ReadBackForm action={KeysState.confirmCard(accountId)} onChecked={onDone} />
-        </Card>
-        <View style={styles.again}>
-          <Link label="Code noch einmal zeigen" variant="subhead" onPress={() => setStep("card")} />
-        </View>
-      </HeroScreen>
-    );
-  }
-
-  return (
-    <HeroScreen title="Deine Notfallkarte" subtitle={newCardLead} back="/profil">
-      <Card padded>
-        <CardCode text={text} />
-      </Card>
-      <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-        Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein Screenshot: Fotos sieht jeder,
-        der dein entsperrtes Gerät hat. Bis du ihn gleich einmal abgetippt hast, gilt deine alte
-        Notfallkarte weiter.
-      </Text>
-      <View style={styles.actions}>
-        <SaveToPasswordManager text={text} />
-        <CardPdfButton text={text} />
-        {/* The student says so either way: a download the browser asked about may not have happened. */}
-        <Button
-          label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
-          block
-          onPress={() => setStep("read-back")}
-        />
-      </View>
-    </HeroScreen>
-  );
-}
-
 const styles = StyleSheet.create({
-  again: { alignItems: "center" },
   status: { flexDirection: "row", gap: Tokens.space.md, alignItems: "flex-start" },
   grow: { flex: 1, gap: Tokens.space.xs },
   actions: { gap: Tokens.space.md },

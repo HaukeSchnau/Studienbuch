@@ -1925,10 +1925,11 @@ describe("NotebookKeys", () => {
       const login = yield* loginNow;
       const pending = Option.isNone(yield* phone.run(NotebookKeys.pendingCard));
 
-      // An account that has an address by now takes the card staged again at once.
+      // Another account's card no longer signs in by now. The one typed back still will.
       const next = yield* phone.run(NotebookKeys.replaceCard);
       const staged = yield* Ref.get(server.staged);
       const nextId = Option.map(staged, ({ wrapper }) => wrapper.statement.id);
+      const nextLogin = Option.map(staged, (card) => card.login);
 
       yield* Ref.set(server.staged, Option.none());
       yield* Ref.set(server.cardOnly, false);
@@ -1946,6 +1947,7 @@ describe("NotebookKeys", () => {
           pending,
           withAddress: cards,
           withAddressPending: Option.isNone(yield* phone.run(NotebookKeys.pendingCard)),
+          withAddressLogin: yield* Ref.get(server.cardLogin),
         },
         {
           stale: "not-staged",
@@ -1954,9 +1956,61 @@ describe("NotebookKeys", () => {
           pending: true,
           withAddress: Option.toArray(nextId),
           withAddressPending: true,
+          withAddressLogin: nextLogin,
         },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
+  // Before an email account's address goes. A card the server took without a login, as one whose
+  // answer was lost, would sign in nowhere afterwards, so it makes way for one that does.
+  it.effect(
+    "an email account's card that shall sign in waits for its read-back, and gets a login",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* fakeServer;
+        const phone = yield* device(server);
+        yield* phone.run(NotebookKeys.status);
+        yield* phone.run(Effect.tap(NotebookKeys.firstCard, () => NotebookKeys.cardSaved));
+
+        const cards = Effect.map(Ref.get(server.stored), ({ wrappers }) =>
+          wrappers
+            .filter(({ statement }) => statement.kind === Wrapper.kindByte.code)
+            .map(({ statement }) => statement.id),
+        );
+
+        yield* Ref.set(server.loseAnswer, true);
+        const lost = yield* reasonOf(phone.run(NotebookKeys.replaceCard));
+        const before = yield* cards;
+
+        const made = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        const waiting = { cards: yield* cards, login: yield* Ref.get(server.cardLogin) };
+        // The student left and came back: the same card shows again.
+        const again = yield* phone.run(NotebookKeys.replaceCardToSignIn);
+        const staged = yield* Ref.get(server.staged);
+
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(made.text)));
+
+        assert.deepStrictEqual(
+          {
+            lost,
+            readBack: made.readBack,
+            waiting,
+            same: Redacted.value(again.text) === Redacted.value(made.text),
+            confirmed: { cards: yield* cards, login: yield* Ref.get(server.cardLogin) },
+          },
+          {
+            lost: "offline",
+            readBack: true,
+            waiting: { cards: before, login: Option.none() },
+            same: true,
+            confirmed: {
+              cards: Option.toArray(Option.map(staged, ({ wrapper }) => wrapper.statement.id)),
+              login: Option.map(staged, ({ login }) => login),
+            },
+          },
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
   // Another device made a new card while this one still showed the old one, or held it to send.

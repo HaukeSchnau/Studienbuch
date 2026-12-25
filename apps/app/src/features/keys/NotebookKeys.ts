@@ -1144,18 +1144,21 @@ export interface NewCard {
 }
 
 /**
- * A new card, which retires the old one once the server holds it. It waits as `pending-card`
- * before it goes out, so after a lost answer, even after a restart, the card the server holds is
- * one the device can still show; a retry sends the same card. `send` answers whether the server
- * only staged it for its read-back; a card the server holds stays until the student saved it.
+ * A new card, which retires the old one once the server holds it. It waits as `pending-card` before
+ * it goes out, so after a lost answer a retry, also after a restart, shows and sends the same one.
+ * `send` answers whether the server only staged it for its read-back. For one that `signsIn`, a
+ * waiting card the server took without a login makes way.
  */
 const makeCard = <R>(
   send: (wrapper: Keys.Sealed, login: Redacted.Redacted) => Effect.Effect<boolean, Problem, R>,
+  signsIn = false,
 ) =>
   guarded(
     Effect.gen(function* () {
       const { keys, state } = yield* current;
-      const waiting = Option.filter(yield* pendingCard, (held) => held.replacing);
+      const replacing = Option.filter(yield* pendingCard, (held) => held.replacing);
+      const taken = Option.isSome(replacing) && (yield* listed(replacing.value.code, keys, state));
+      const waiting = Option.filter(replacing, () => !(signsIn && taken));
 
       const code = Option.isSome(waiting)
         ? waiting.value.code
@@ -1190,8 +1193,20 @@ const makeCard = <R>(
  * Where the card signs in, the server only stages the new one, and the old card works everywhere
  * until the student typed the new one back (`confirmCard`).
  */
-export const replaceCard = makeCard((wrapper, login) =>
-  Effect.flatMap(KeyServer.Service, (server) => server.newCard(wrapper, login)).pipe(
+export const replaceCard = makeCard((wrapper, login) => sendNewCard(wrapper, login, false));
+
+/**
+ * The new card of an email account whose address is about to go: the old one only opens the
+ * notebook, and this one signs in too once the student typed it back (`confirmCard`). Until then the
+ * old one and the address stay as they are.
+ */
+export const replaceCardToSignIn = makeCard(
+  (wrapper, login) => sendNewCard(wrapper, login, true),
+  true,
+);
+
+const sendNewCard = (wrapper: Keys.Sealed, login: Redacted.Redacted, signsIn: boolean) =>
+  Effect.flatMap(KeyServer.Service, (server) => server.newCard(wrapper, login, signsIn)).pipe(
     Effect.map((made) => made === "staged"),
     Effect.catchTags({
       ...fromServer,
@@ -1199,8 +1214,7 @@ export const replaceCard = makeCard((wrapper, login) =>
       "Keys.Stale": () => Effect.fail(problem("stale")),
       "Keys.Invalid": () => Effect.fail(problem("no-match")),
     }),
-  ),
-);
+  );
 
 /**
  * The first start's card, for an account that holds none: it counts at once, as the card of a new
@@ -1244,8 +1258,8 @@ export const confirmCard = (typed: string) =>
         const { keys } = yield* current;
         const wrapper = yield* wrap("code", code, keys, { place: "card", id });
 
-        // An account whose card doesn't sign in takes the new one at once.
-        if ((yield* server.newCard(wrapper, login)) === "staged") yield* confirm;
+        // The student typed back a card that signs in, so it is staged as one here too.
+        if ((yield* server.newCard(wrapper, login, true)) === "staged") yield* confirm;
       });
 
       yield* confirm.pipe(

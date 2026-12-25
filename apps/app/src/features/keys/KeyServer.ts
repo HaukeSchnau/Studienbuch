@@ -41,10 +41,15 @@ export class Service extends Context.Service<
       void,
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
-    /** "Notfallkarte erstellen": `staged` when the card waits for its read-back (`Keys.newCard`). */
+    /**
+     * "Notfallkarte erstellen": `staged` when the card waits for its read-back (`Keys.newCard`).
+     * `signsIn` asks for that where the account's card doesn't sign in yet, and only `staged` says
+     * that the server took it so.
+     */
     readonly newCard: (
       wrapper: Keys.Sealed,
       login: Redacted.Redacted,
+      signsIn: boolean,
     ) => Effect.Effect<
       "added" | "staged",
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
@@ -86,8 +91,8 @@ export const layer = Layer.effect(Service)(
           wrapper,
           login: Option.getOrUndefined(Option.map(login, Redacted.value)),
         }).pipe(Effect.catchTags({ ...unreachable }), inTime),
-      newCard: (wrapper, login) =>
-        client["Keys.newCard"]({ wrapper, login: Redacted.value(login) }).pipe(
+      newCard: (wrapper, login, signsIn) =>
+        client["Keys.newCard"]({ wrapper, login: Redacted.value(login), signsIn }).pipe(
           Effect.catchTags({ ...unreachable }),
           inTime,
         ),

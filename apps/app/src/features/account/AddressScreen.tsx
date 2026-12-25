@@ -1,15 +1,20 @@
 import { useAtom, useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
+import { Keys } from "@stu/api/Keys";
+import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
+import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
+import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { Redirect, useRouter } from "expo-router";
@@ -20,9 +25,16 @@ import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { useConfirm } from "../../ui/useConfirm.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { ProblemBox, useCredentials, useRunning } from "./AccountForm.tsx";
+import { KeyProblemBox, keyReasonOf, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { ReadBackCard } from "../keys/ReadBackCard.tsx";
+import { WithoutCard } from "../keys/WithoutCard.ts";
+import type { WaysIn } from "../ways-in/WaysIn.ts";
+import { WaysInServer } from "../ways-in/WaysInServer.ts";
+import { WaysInState } from "../ways-in/WaysInState.ts";
+import { ProblemBox, useCredentials } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Address } from "./Address.ts";
 import { ReadAddress } from "./AddressRow.tsx";
@@ -32,7 +44,8 @@ import { CodeField, ResendCode, useCode, useForgetAnswer, useUnanswered } from "
 /**
  * "E-Mail-Adresse", behind Profil: adding an address to an account that signed up without one,
  * changing it and taking it off (ADR 0050). The mailed code and, for an account without one, the
- * password confirm it in one step. Every step needs the server, and none touches the notebook.
+ * password confirm it in one step. Every step needs the server. Only a removal that has to replace
+ * the Notfallkarte touches the notebook's key.
  */
 export function AddressScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -46,13 +59,18 @@ export function AddressScreen() {
   });
 }
 
+/** The way in that stays after a removal, as the screen says it. */
+type StaysBy = "mit deiner Notfallkarte" | "mit deinem Passkey";
+
 /**
- * The address typed for the next code, and whether it replaces the one the account has, in this
- * screen's memory only. "Andere Adresse" brings the waiting one back here to correct.
+ * The address typed for the next code, whether it replaces the one the account has, and what stays
+ * after a removal here, in this screen's memory only. "Andere Adresse" brings the waiting one back
+ * to correct.
  */
 export function useTypedAddress() {
   const [email, setEmail] = useState("");
   const [replacing, setReplacing] = useState(false);
+  const [removed, setRemoved] = useState(Option.none<StaysBy>());
 
   return {
     email,
@@ -62,16 +80,16 @@ export function useTypedAddress() {
     done: () => {
       setReplacing(false);
       setEmail("");
+      setRemoved(Option.none());
     },
+    removed,
+    remove: (staysBy: StaysBy) => setRemoved(Option.some(staysBy)),
   };
 }
 
-/**
- * What a step runs again once "Kurz bestätigen" made the sign-in fresh, in its memory only: its name,
- * or the address whose removal the student agreed to.
- */
-export function useAfterSignIn<Again extends string>() {
-  return useState(Option.none<Again>());
+/** What a step runs again once "Kurz bestätigen" made the sign-in fresh, in its memory only. */
+export function useAfterSignIn<Step extends string>() {
+  return useState(Option.none<Step>());
 }
 
 /** The steps of the wait this component shows (`AddressState.waitSteps`), as long as it shows. */
@@ -120,7 +138,12 @@ function Steps({ accountId }: { readonly accountId: string }) {
           onCancel={typed.done}
         />
       ) : (
-        <Confirmed accountId={accountId} email={email} onChange={typed.replace} />
+        <Confirmed
+          accountId={accountId}
+          email={email}
+          onChange={typed.replace}
+          onRemoved={typed.remove}
+        />
       ),
   });
 }
@@ -162,10 +185,18 @@ function Problem({ reason }: { readonly reason: Option.Option<Address.Reason> })
 }
 
 const isProblem = Schema.is(Address.Problem);
+const isUnreachable = Schema.is(WaysInServer.Unreachable);
+const isSignedOut = Schema.is(Keys.SignedOut);
 
-const reasonIn = <E,>(cause: Cause.Cause<E>) =>
+const reasonIn = <E,>(cause: Cause.Cause<E>): Option.Option<Address.Reason> =>
   Option.flatMap(Cause.findErrorOption(cause), (error) =>
-    isProblem(error) ? Option.some(error.reason) : Option.none(),
+    isProblem(error)
+      ? Option.some(error.reason)
+      : isUnreachable(error)
+        ? Option.some("offline")
+        : isSignedOut(error)
+          ? Option.some("signed-out")
+          : Option.none(),
   );
 
 const reasonOf = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
@@ -174,8 +205,10 @@ const reasonOf = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 const reasonOfExit = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? reasonIn(exit.cause) : Option.none();
 
+/** Whether a step needs "Kurz bestätigen" first, the new card's included. */
 const signInFirst = (exit: Exit.Exit<unknown, unknown>) =>
-  Option.exists(reasonOfExit(exit), Address.needsSignIn);
+  Option.exists(reasonOfExit(exit), Address.needsSignIn) ||
+  Option.contains(keyReasonOfExit(exit), "not-fresh");
 
 /** The server didn't say what the address is. An ended session signs in again first. */
 function Unanswered({ accountId }: { readonly accountId: string }) {
@@ -195,6 +228,25 @@ function Unanswered({ accountId }: { readonly accountId: string }) {
         </Card>
       )}
     </Step>
+  );
+}
+
+/** That a removal here worked, read out as it shows, above the form for a new address. */
+function Removed({ staysBy }: { readonly staysBy: StaysBy }) {
+  const { color } = Theme.useTheme();
+  const text = `Deine E-Mail-Adresse ist entfernt. Du meldest dich jetzt ${staysBy} an. Vor einer Löschung wegen langer Nichtnutzung warnt dich jetzt nur noch die App.`;
+
+  return (
+    <Card padded>
+      <Alert announcement={text} style={styles.removed}>
+        <StatusSticker status="confirmed" size={32} />
+        <View style={styles.grow}>
+          <Text variant="subhead" style={{ color: color.inkSoft }}>
+            {text}
+          </Text>
+        </View>
+      </Alert>
+    </Card>
   );
 }
 
@@ -231,6 +283,10 @@ function NewAddress({
 
   return (
     <Step title={title}>
+      {Option.match(typed.removed, {
+        onNone: () => null,
+        onSome: (staysBy) => <Removed staysBy={staysBy} />,
+      })}
       <Card padded>
         <Lead>
           <Text>
@@ -463,34 +519,161 @@ function SavedUnder({ email }: { readonly email: string }) {
   );
 }
 
+/** The new card that goes before the address, while it shows, for the address the student agreed to. */
+interface CardFirst {
+  readonly agreed: string;
+  readonly text: Redacted.Redacted;
+  /** It takes the place of an older card. */
+  readonly replaces: boolean;
+}
+
+/** Whether a card comes before the address goes. */
+const needsCard = (left: WaysIn.WithoutAddress) => left === "new-card" || left === "first-card";
+
+/** What goes on after "Kurz bestätigen": the removal the student agreed to, or else the question. */
+interface Again {
+  readonly agreed: Option.Option<string>;
+}
+
+/**
+ * A removal under way, in this screen's memory only: the card it makes first, what waits for a
+ * sign-in, and why it stopped where no step's own answer says so. After a restart the account
+ * stands where the last step left it, and "Entfernen" goes on from there.
+ */
+export function useRemoval() {
+  const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
+  const [after, setAfter] = useState(Option.none<Again>());
+  const [stopped, setStopped] = useState(Option.none<Address.Reason>());
+
+  return { cardFirst, setCardFirst, after, setAfter, stopped, setStopped };
+}
+
+const by = (email: string) =>
+  `Du meldest dich dann nicht mehr mit ${email} und deinem Passwort an, sondern`;
+
+const notice = "An die Adresse geht noch ein letzter Hinweis.";
+
+/** What the question before a removal says, by what stays (`WaysIn.withoutAddress`). */
+const question = (email: string, left: WaysIn.WithoutAddress): ReadonlyArray<string> => {
+  switch (left) {
+    case "new-card":
+      return [
+        "Deine Notfallkarte öffnet nur dein Notizbuch und meldet dich nicht an. Deshalb erstellst du zuerst eine neue. Deine alte Notfallkarte gilt dann nicht mehr.",
+        `${by(email)} mit deiner neuen Notfallkarte. ${notice}`,
+      ];
+    case "passkey":
+      return [`${by(email)} nur noch mit deinem Passkey. ${notice}`, WithoutCard.risk.passkey];
+    case "first-card":
+      return [
+        "Ohne E-Mail-Adresse brauchst du einen anderen Weg in dein Konto und dein Notizbuch. Deshalb erstellst du zuerst eine Notfallkarte.",
+        `${by(email)} mit deiner Notfallkarte. ${notice}`,
+      ];
+    case "card":
+    case "none":
+      return [`${by(email)} mit deiner Notfallkarte oder deinem Passkey. ${notice}`];
+  }
+};
+
+/**
+ * The confirmed address, with the ways to change it and take it off. An account whose card only
+ * opens the notebook makes one that signs in first, in the same go: without the address the old one
+ * would reach no account. Every step asks the server where the account stands and goes by that.
+ */
 function Confirmed({
   accountId,
   email,
   onChange,
+  onRemoved,
 }: {
   readonly accountId: string;
   readonly email: string;
   readonly onChange: () => void;
+  readonly onRemoved: (staysBy: StaysBy) => void;
 }) {
+  const router = useRouter();
   const confirm = useConfirm();
+  const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
+  const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
-  const [after, setAfter] = useAfterSignIn<string>();
+  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
-  const run = async (agreed: string) => {
-    if (signInFirst(await remove(agreed))) setAfter(Option.some(agreed));
+  /** "Kurz bestätigen" where `exit` asks for it, then on with `agreed`, or with the question. */
+  const orSignIn = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<string>) => {
+    if (signInFirst(exit)) setAfter(Option.some({ agreed }));
+  };
+
+  /** Goes on with a removal the student agreed to. `typedBack` once they did so with the new card. */
+  const run = async (agreed: string, typedBack = false) => {
+    const left = await ask();
+
+    if (Exit.isFailure(left)) return orSignIn(left, Option.some(agreed));
+
+    if (!needsCard(left.value)) {
+      const gone = await remove(agreed);
+
+      if (Exit.isSuccess(gone)) {
+        return onRemoved(left.value === "card" ? "mit deiner Notfallkarte" : "mit deinem Passkey");
+      }
+
+      return orSignIn(gone, Option.some(agreed));
+    }
+
+    // A server that took the card without a login.
+    if (typedBack) return setStopped(Option.some("new-card-first"));
+
+    const card = await makeCard();
+
+    if (Exit.isFailure(card)) return orSignIn(card, Option.some(agreed));
+
+    return card.value.readBack
+      ? setCardFirst(
+          Option.some({
+            agreed,
+            text: card.value.text,
+            replaces: left.value === "new-card",
+          }),
+        )
+      : setStopped(Option.some("new-card-first"));
   };
 
   const press = async () => {
+    setStopped(Option.none());
+
+    const left = await ask();
+
+    if (Exit.isFailure(left)) return orSignIn(left, Option.none());
+
     const answer = await confirm.ask({
       title: "E-Mail-Adresse entfernen?",
-      paragraphs: [
-        `Du meldest dich dann nicht mehr mit ${email} und deinem Passwort an, sondern mit deiner Notfallkarte oder deinem Passkey. An die Adresse geht noch ein letzter Hinweis.`,
-      ],
-      proceed: "Entfernen",
+      paragraphs: question(email, left.value),
+      ...(needsCard(left.value) ? { proceed: "Weiter", harmless: true } : { proceed: "Entfernen" }),
     });
 
     if (answer === "proceed") await run(email);
   };
+
+  if (Option.isSome(cardFirst)) {
+    const { agreed, text, replaces } = cardFirst.value;
+
+    return (
+      <ReadBackCard
+        accountId={accountId}
+        text={text}
+        replaces={replaces}
+        then={
+          replaces
+            ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
+            : "Dann entfernen wir deine E-Mail-Adresse."
+        }
+        onDone={() => {
+          setCardFirst(Option.none());
+          void run(agreed, true);
+        }}
+      />
+    );
+  }
+
+  const keyReason = Option.filter(keyReasonOf(made), (reason) => reason !== "not-fresh");
 
   return (
     <Step title="E-Mail-Adresse">
@@ -512,10 +695,22 @@ function Confirmed({
               label="Entfernen"
               kind="danger"
               block
-              busy={removed.waiting}
+              busy={asked.waiting || made.waiting || removed.waiting}
               onPress={() => void press()}
             />
-            <Problem reason={reasonOf(removed)} />
+            <Problem
+              reason={stopped.pipe(
+                Option.orElse(() => reasonOf(asked)),
+                Option.orElse(() => reasonOf(removed)),
+              )}
+            />
+            <KeyProblemBox reason={keyReason} />
+            {Option.contains(keyReason, "locked") ? (
+              <Link
+                label="Notizbuch entsperren"
+                onPress={() => router.push("/notizbuch-entsperren")}
+              />
+            ) : null}
           </>
         )}
       </Card>
@@ -525,7 +720,10 @@ function Confirmed({
           why={why.remove}
           onConfirmed={() => {
             setAfter(Option.none());
-            void run(after.value);
+            void Option.match(after.value.agreed, {
+              onNone: press,
+              onSome: (agreed) => run(agreed),
+            });
           }}
         />
       ) : null}
@@ -542,5 +740,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     columnGap: Tokens.space.xl,
   },
+  removed: { flexDirection: "row", gap: Tokens.space.md, alignItems: "flex-start" },
+  grow: { flex: 1 },
   savedUnder: { position: "absolute", width: 1, height: 1, opacity: 0 },
 });

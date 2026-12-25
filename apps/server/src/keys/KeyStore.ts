@@ -872,15 +872,16 @@ export const addWrapper = Effect.fn("KeyStore.addWrapper")(function* (
 
 /**
  * "Notfallkarte erstellen" (`Keys.newCard`). A card that doesn't sign in, as an email account's, is
- * added at once (D60). One that does (`CardLogins.signsIn`) is staged for this session, and signs
- * in nowhere, opens nothing and retires nothing until `confirmCard`. A newer card of the session
- * takes its place.
+ * added at once (D60). One that does (`CardLogins.signsIn`), or shall from now on (`signsIn`), is
+ * staged for this session, and signs in nowhere, opens nothing and retires nothing until
+ * `confirmCard`. A newer card of the session takes its place.
  */
 export const newCard = Effect.fn("KeyStore.newCard")(function* (
   account: string,
   session: string,
   wrapper: Keys.Sealed,
   login: string,
+  signsIn?: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -893,7 +894,7 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
       yield* admit(account, session, wrapper, "share");
       yield* verify(account, wrapper);
 
-      if (!(yield* CardLogins.signsIn(account))) {
+      if (signsIn !== true && !(yield* CardLogins.signsIn(account))) {
         yield* store(account, session, wrapper, Option.none(), false);
 
         return "added" as const;

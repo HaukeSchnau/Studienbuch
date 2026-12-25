@@ -375,6 +375,30 @@ export const review = (
   };
 };
 
+/**
+ * How an account's email address goes, by what then signs in and what opens the notebook besides the
+ * devices: a card that signs in stays (`card`), or a passkey that opens it (`passkey`). Else a card
+ * comes first, in place of one that only opens (`new-card`) or as the only one (`first-card`).
+ * `none` for an account without a key yet and without either.
+ */
+export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "none";
+
+/** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
+export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
+  if (card !== null) return card.signsIn ? "card" : "new-card";
+
+  // A link whose passkey is gone opens nothing any more.
+  const opens = keys.wrappers.some(
+    ({ statement }) =>
+      statement.kind === Wrapper.kindByte.prf &&
+      passkeys.some((passkey) => passkey.credentialId === statement.credentialId),
+  );
+
+  if (keys.records.length > 0 && !opens) return "first-card";
+
+  return passkeys.length > 0 ? "passkey" : "none";
+};
+
 const decodeName = Schema.decodeUnknownOption(DeviceName.Name);
 
 /**

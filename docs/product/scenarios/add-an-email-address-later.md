@@ -18,8 +18,17 @@ Until the code confirms it, the account stays as it was. The step waits on the d
 connection and a restart, without the password, and in memory only on a public computer. The same
 screen changes the address, which stays until the new one is confirmed, and takes it off again, with
 its password, as long as a passkey or a Notfallkarte still signs in. The old address gets one notice
-either way. Adding, changing and removing need the network, end no session and renew no key. Another
-device of the account shows the address the next time Profil opens there.
+either way. Adding, changing and removing need the network and end no session. Another device of the
+account shows the address the next time Profil opens there.
+
+The Notfallkarte of an account that signed up with an address opens the notebook and signs in
+nowhere. Without the address it would reach no account, so taking the address off makes a new card
+that does both, in the same go: one question, the new card, typing it back, and the address goes.
+Until the student typed it back, the old card and the address stay as they are; from then on the new
+card opens and signs in, whether or not the address went yet, and the old one is worth nothing.
+Coming back after a stop asks only for what is left. An account without a card whose passkey opens the
+notebook takes the address off without one, after the question said that the passkey is then the only
+way back. Without such a passkey, a Notfallkarte comes first there too.
 
 ## Example
 
@@ -36,18 +45,20 @@ Then the address and its password sign in nowhere, and the card still does
 
 ## Evidence contract
 
-| Outcome                              | Executable evidence                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------------ |
-| The code confirms the address        | Profil's row reads the address, and "Wartet auf den Code" before                           |
-| The wait survives a restart          | After a restart, the screen asks for the code sent before and for the password             |
-| A wrong code changes nothing         | "Der Code stimmt nicht. Schau, ob es der neueste ist.", and the right one still works      |
-| Another account's address is refused | Its owner gets a notice instead of a code                                                  |
-| The address recovers the login only  | After "Passwort vergessen", the account is signed in and "Dein Notizbuch ist gesperrt"     |
-| The card keeps signing in            | The card signs in and opens the notebook after the address was added, and after a reset    |
-| The card keeps confirming            | "Kurz bestätigen" offers the Notfallkarte beside the password                              |
-| Removal takes the password along     | The address and the last password answer "E-Mail-Adresse oder Passwort stimmt nicht."      |
-| The last way in stays                | An account with neither a passkey nor a card that signs in keeps its address and hears why |
-| Offline changes nothing              | Each step says it needs a connection and keeps what was typed                              |
+| Outcome                              | Executable evidence                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------- |
+| The code confirms the address        | Profil's row reads the address, and "Wartet auf den Code" before                        |
+| The wait survives a restart          | After a restart, the screen asks for the code sent before and for the password          |
+| A wrong code changes nothing         | "Der Code stimmt nicht. Schau, ob es der neueste ist.", and the right one still works   |
+| Another account's address is refused | Its owner gets a notice instead of a code                                               |
+| The address recovers the login only  | After "Passwort vergessen", the account is signed in and "Dein Notizbuch ist gesperrt"  |
+| The card keeps signing in            | The card signs in and opens the notebook after the address was added, and after a reset |
+| The card keeps confirming            | "Kurz bestätigen" offers the Notfallkarte beside the password                           |
+| Removal takes the password along     | The address and the last password answer "E-Mail-Adresse oder Passwort stimmt nicht."   |
+| The last way in stays                | An account with neither a passkey nor a card keeps its address and hears why            |
+| No card is stranded                  | An email account's card is replaced before the address goes, and the new one signs in   |
+| A stop strands nobody                | Left before the read-back, the old card works; left after it, only the removal is asked |
+| Offline changes nothing              | Each step says it needs a connection and keeps what was typed                           |
 
 ## State
 

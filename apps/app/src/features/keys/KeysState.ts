@@ -359,19 +359,24 @@ export const withPassword = Atom.family((accountId: string) =>
   ),
 );
 
-/** How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked when it shows. */
+/**
+ * How "Kurz bestätigen" can confirm the account (`AuthApi.waysIn`), asked each time it shows: a step
+ * between two of them may have given the account's card its login.
+ */
 export const waysIn = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Effect.gen(function* () {
-      const store = yield* SessionStore.Service;
-      const api = yield* AuthApi.Service;
-      const token = Option.flatMap(yield* store.current, (signed) => signed.token);
+  runtime(accountId)
+    .atom(
+      Effect.gen(function* () {
+        const store = yield* SessionStore.Service;
+        const api = yield* AuthApi.Service;
+        const token = Option.flatMap(yield* store.current, (signed) => signed.token);
 
-      if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
+        if (Option.isNone(token)) return yield* NotebookKeys.Problem.make({ reason: "signed-out" });
 
-      return yield* api.waysIn(token.value);
-    }),
-  ),
+        return yield* api.waysIn(token.value);
+      }),
+    )
+    .pipe(Atom.setIdleTTL(0)),
 );
 
 /**
@@ -382,6 +387,16 @@ export const waysIn = Atom.family((accountId: string) =>
 export const createRecoveryCode = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()((_, get) =>
     NotebookKeys.replaceCard.pipe(Effect.ensuring(refresh(accountId, get))),
+  ),
+);
+
+/**
+ * The new card before the account's address goes (`NotebookKeys.replaceCardToSignIn`), as
+ * `createRecoveryCode`.
+ */
+export const createSignInCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    NotebookKeys.replaceCardToSignIn.pipe(Effect.ensuring(refresh(accountId, get))),
   ),
 );
 
@@ -569,11 +584,12 @@ export const addPasskey = Atom.family((accountId: string) =>
   ),
 );
 
-/** "Als PDF sichern": the card's text as a PDF made on the device, dated today (`PdfFile.save`). */
-export const cardPdf = Logging.runtime.fn((text: Redacted.Redacted, get) =>
-  Effect.flatMap(DateTime.now, (now) =>
-    PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now))),
-  ),
+/** "Als PDF sichern": the card as a PDF made on the device, dated today (`PdfFile.save`). */
+export const cardPdf = Logging.runtime.fn(
+  ({ text, signsIn }: { readonly text: Redacted.Redacted; readonly signsIn: boolean }, get) =>
+    Effect.flatMap(DateTime.now, (now) =>
+      PdfFile.save(get, CardPdf.fileName, CardPdf.document(text, Dates.day(now), signsIn)),
+    ),
 );
 
 const store = Effect.fromOption(passwordManager, () => PasswordManager.Unavailable.make());

@@ -32,6 +32,7 @@ export const Reason = Schema.Literals([
   "wrong-code",
   "address-taken",
   "last-way-in",
+  "new-card-first",
   "notice-not-sent",
   "too-many-attempts",
   "demo",
@@ -57,6 +58,8 @@ export const sentence: Record<Reason, string> = {
   "address-taken": "Diese Adresse gehört schon zu einem anderen Konto.",
   "last-way-in":
     "Ohne E-Mail-Adresse brauchst du einen anderen Weg in dein Konto. Leg zuerst einen Passkey an.",
+  "new-card-first":
+    "Deine Notfallkarte meldet dich noch nicht an, darum bleibt deine E-Mail-Adresse. Versuch es später noch einmal.",
   "notice-not-sent":
     "Es hat sich nichts geändert, weil wir den Hinweis an deine Adresse gerade nicht verschicken konnten. Versuch es später noch einmal.",
   "too-many-attempts": "Zu viele Versuche. Versuch es in ein paar Minuten noch einmal.",
@@ -81,6 +84,7 @@ const reasons = new Map<string, Reason>(
     INVALID_OTP: "wrong-code",
     [Accounts.addressTaken]: "address-taken",
     [Accounts.lastWayIn]: "last-way-in",
+    [Accounts.newCardFirst]: "new-card-first",
     [Accounts.noticeNotSent]: "notice-not-sent",
     [Accounts.rateLimited]: "too-many-attempts",
     DEMO_ACCOUNT: "demo",

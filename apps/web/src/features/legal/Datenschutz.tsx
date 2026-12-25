@@ -230,12 +230,12 @@ export function Datenschutz() {
         Kopie Ihrer Schlüssel besitzen. Konto, Stundenplan und Kurswahl bleiben erhalten.
       </p>
       <p>
-        Haben Sie Ihr Konto ohne E-Mail-Adresse angelegt, meldet die Notfallkarte Sie an, auch
-        nachdem Sie eine Adresse hinzugefügt haben. Eine E-Mail-Adresse bringt Sie über „Passwort
-        vergessen“ nur in Ihr Konto zurück; Ihre verschlüsselten Einträge öffnet sie nicht. Wer die
-        Karte hat, kommt in Ihr Konto und kann Ihre Einträge lesen. Bewahren Sie sie deshalb sicher
-        auf, und ersetzen Sie sie in der App, wenn Sie sie verloren haben; die alte Karte gilt dann
-        nicht mehr.
+        Haben Sie Ihr Konto ohne E-Mail-Adresse angelegt oder Ihre Adresse entfernt, meldet die
+        Notfallkarte Sie an, auch wenn Sie später eine Adresse hinzufügen. Eine E-Mail-Adresse
+        bringt Sie über „Passwort vergessen“ nur in Ihr Konto zurück; Ihre verschlüsselten Einträge
+        öffnet sie nicht. Wer die Karte hat, kommt in Ihr Konto und kann Ihre Einträge lesen.
+        Bewahren Sie sie deshalb sicher auf, und ersetzen Sie sie in der App, wenn Sie sie verloren
+        haben; die alte Karte gilt dann nicht mehr.
       </p>
 
       <h3>Übernahme aus dem Stundenplansystem</h3>

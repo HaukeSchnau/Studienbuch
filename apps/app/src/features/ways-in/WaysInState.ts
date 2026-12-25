@@ -99,6 +99,16 @@ export const listed = Atom.family((accountId: string) =>
   }),
 );
 
+/** `WaysIn.withoutAddress` as the server says at the press, for "E-Mail-Adresse entfernen". */
+export const withoutAddress = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() =>
+    Effect.flatMap(WaysInServer.Service, (server) => server.list).pipe(
+      Effect.map(WaysIn.withoutAddress),
+      Effect.provide(waysInServer),
+    ),
+  ),
+);
+
 /** One read of the list and its rows, named by what each device wrote. */
 export interface Shown {
   readonly list: Api.List;

@@ -243,13 +243,13 @@ export const Rpcs = RpcGroup.make(
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
-   * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
-   * Where the card signs in, as for an account that signed up without an address, the new one is
-   * `staged`: it signs in nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
-   * Needs a fresh sign-in and no renewal due either way.
+   * "Notfallkarte erstellen", within a fresh sign-in and with no renewal due. An email account's card
+   * is `added` at once and has no login. One that signs in, as the account's does already or
+   * `signsIn` asks for, is `staged`: it signs in nowhere and retires nothing until
+   * `Keys.confirmCard`.
    */
   Rpc.make("Keys.newCard", {
-    payload: { wrapper: Sealed, login: Accounts.Login },
+    payload: { wrapper: Sealed, login: Accounts.Login, signsIn: Schema.optional(Schema.Boolean) },
     success: Schema.Literals(["added", "staged"]),
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),

@@ -795,6 +795,73 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           });
         }),
     );
+    // The card that stays once the address goes. The old one never signed in, so nobody else can
+    // have signed in with it, and the other devices stay signed in.
+    it.effect(
+      "a new card of an email account signs in once typed back, retires the old one and ends no session",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* SchoolTesting.account("romy");
+          const romy = yield* firstDevice("romy", 250);
+          const session = yield* signedIn("romy", 0);
+          const laptop = yield* signedIn("romy", 30);
+
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              "romy",
+              romy.record,
+              Option.some({ wrapper: romy.device, session }),
+            ),
+          );
+          yield* KeyStore.newCard(
+            "romy",
+            session,
+            yield* cardFrom("romy-card-1", 251, romy.keys),
+            loginOf(251),
+          );
+
+          const now = Effect.gen(function* () {
+            const cards = yield* sql<{ readonly id: string }>`
+              select id from key_wrapper
+              where account_id = 'romy' and kind = ${Wrapper.kindByte.code}
+            `;
+
+            const sessions = yield* sql<{ readonly id: string }>`
+              select id from auth_session where "userId" = 'romy' order by id
+            `;
+
+            return {
+              opens: cards.map(({ id }) => id),
+              signsIn: yield* CardLogins.signsIn("romy"),
+              sessions: sessions.map(({ id }) => id),
+              due: yield* KeyStore.renewalDue("romy"),
+            };
+          });
+
+          const before = yield* now;
+
+          const answer = yield* KeyStore.newCard(
+            "romy",
+            session,
+            yield* cardFrom("romy-card-2", 252, romy.keys),
+            loginOf(252),
+            true,
+          );
+
+          const waiting = yield* now;
+          const ended = yield* KeyStore.confirmCard("romy", session, loginOf(252));
+          const both = [laptop, session].toSorted();
+
+          expect({ before, answer, waiting, ended, confirmed: yield* now }).toEqual({
+            before: { opens: ["romy-card-1"], signsIn: false, sessions: both, due: false },
+            answer: "staged",
+            waiting: before,
+            ended: [],
+            confirmed: { opens: ["romy-card-2"], signsIn: true, sessions: both, due: true },
+          });
+        }),
+    );
     it.effect(
       "names the session that made a device wrapper, takes one per session, and keeps wrapper ids per account",
       () =>

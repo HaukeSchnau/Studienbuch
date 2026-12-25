@@ -255,10 +255,11 @@ export const make = Effect.gen(function* () {
     newCard: Effect.fn("KeyServerTesting.newCard")(function* (
       wrapper: Keys.Sealed,
       login: Redacted.Redacted,
+      signsIn: boolean,
     ) {
       yield* admit(wrapper);
 
-      if (!(yield* Ref.get(cardOnly))) {
+      if (!signsIn && !(yield* Ref.get(cardOnly))) {
         return yield* answer(Effect.as(add(wrapper, Option.some(login)), "added" as const));
       }
 
@@ -278,9 +279,9 @@ export const make = Effect.gen(function* () {
 
       if (Option.isSome(card)) {
         return yield* answer(
-          Effect.andThen(
-            add(card.value.wrapper, Option.some(login)),
-            Ref.set(staged, Option.none()),
+          add(card.value.wrapper, Option.some(login)).pipe(
+            Effect.andThen(Ref.set(cardLogin, Option.some(Redacted.value(login)))),
+            Effect.andThen(Ref.set(staged, Option.none())),
           ),
         );
       }
