@@ -50,7 +50,8 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
 
   // This school year's Halbjahr and last year's two, which Jahrgang 10 had courses in.
   await expect(pills(page)).toHaveCount(3);
-  const [first] = await pills(page).allInnerTexts();
+  // The part shows "10.1" and is named by the Halbjahr too, which the steps' heading takes.
+  const first = (await pills(page).first().getAttribute("aria-label"))?.split(", ")[1];
   await pills(page).first().click();
   await expect(page.getByText(missingText)).toBeVisible();
 

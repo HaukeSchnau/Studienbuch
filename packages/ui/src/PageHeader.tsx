@@ -7,6 +7,7 @@ import { Text } from "./Text.tsx";
 import { TextWidth } from "./TextWidth.ts";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useLargeFont } from "./useLargeText.ts";
 
 declare module "react-native" {
   // What React Native for the web passes on to the browser.
@@ -71,6 +72,7 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   const { color } = Theme.useTheme();
+  const above = useLargeFont() && leading !== undefined;
 
   const besideAction =
     dates === undefined || action === undefined || subtitle === undefined
@@ -80,9 +82,15 @@ export function PageHeader({
   return (
     <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      <View style={[styles.heading, dates === undefined ? null : styles.close]}>
+      <View
+        style={[
+          styles.heading,
+          dates === undefined ? null : styles.close,
+          above ? styles.above : null,
+        ]}
+      >
         {leading}
-        <View style={[styles.text, dates?.wide === true ? styles.beside : null]}>
+        <View style={[above ? null : styles.text, dates?.wide === true ? styles.beside : null]}>
           <Text
             variant={dates === undefined ? "screen" : "dates"}
             accessibilityRole="header"
@@ -172,6 +180,8 @@ const styles = StyleSheet.create({
   back: { flexDirection: "row", marginBottom: Tokens.space.sm },
   heading: { flexDirection: "row", alignItems: "center", gap: Tokens.space.lg },
   close: { gap: Tokens.space.xs },
+  // At large text a word of the title needs the whole width, so the art stands above it.
+  above: { flexDirection: "column", alignItems: "flex-start", gap: Tokens.space.sm },
   text: { flex: 1 },
   beside: {
     flexDirection: "row",
