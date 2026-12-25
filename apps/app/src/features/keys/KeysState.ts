@@ -626,7 +626,15 @@ export const readBack = Atom.family((accountId: string) =>
           return yield* NotebookKeys.Problem.make({ reason: "not-this-card" });
         }
 
-        yield* Account.attempt(Account.signInWithCard(typed, yield* Device.PublicComputer, kept));
+        // The device compared the code itself, so without a connection the student goes on.
+        yield* Account.attempt(
+          Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
+        ).pipe(
+          Effect.catchTags({
+            "Account.Problem": (problem) =>
+              problem.reason === "offline" ? Effect.void : Effect.fail(problem),
+          }),
+        );
         yield* NotebookKeys.cardSaved;
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,

@@ -235,7 +235,7 @@ function Step({
     const outcome: Done = {
       name: lost.title,
       renewed: !devicesOnly,
-      keeps: [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card)].filter(
+      keeps: [...rows.devices, ...rows.passkeys, ...WaysIn.cards(rows)].filter(
         (row) =>
           row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
           !(row.kind === "device" && step.choice.sessions.has(row.session)),

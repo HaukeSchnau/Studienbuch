@@ -27,13 +27,18 @@ export function useSectionsState() {
 }
 
 /** What the question before removing a passkey or the card says. */
-const question = (row: WaysIn.Passkey | WaysIn.Card) =>
+const question = (row: WaysIn.Passkey | WaysIn.Card, waits: boolean) =>
   row.kind === "passkey"
     ? [
         "Damit meldest du dich nicht mehr an, und dein Notizbuch bekommt einen neuen Schlüssel. Lösch den Passkey auch in deinem Passwort-Manager.",
       ]
     : [
-        "Die Karte meldet dich nicht mehr an und öffnet dein Notizbuch nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel.",
+        row.confirmed
+          ? "Die Karte meldet dich nicht mehr an und öffnet dein Notizbuch nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel."
+          : "Ihr Code öffnet dein Notizbuch dann nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel.",
+        ...(row.confirmed && waits
+          ? ["Auch die neue Notfallkarte, die du noch nicht bestätigt hast, gilt dann nicht mehr."]
+          : []),
       ];
 
 /**
@@ -73,7 +78,7 @@ export function WaysInSections({
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,
-      paragraphs: question(row),
+      paragraphs: question(row, Option.isSome(rows.waiting)),
       proceed: "Entfernen",
     });
 
@@ -136,14 +141,22 @@ export function WaysInSections({
           </View>
         </Card>
       )}
-      {Option.match(rows.card, {
-        onNone: () => null,
-        onSome: (row) => (
-          <Card padded title="Notfallkarte">
-            <WayRow row={row} trailing={removable(row)} />
-          </Card>
-        ),
-      })}
+      {WaysIn.cards(rows).length === 0 ? null : (
+        <Card padded title="Notfallkarte">
+          <View>
+            {WaysIn.cards(rows).map((row) => (
+              <WayRow key={row.key} row={row} trailing={removable(row)} />
+            ))}
+          </View>
+          {Option.isSome(rows.waiting) ? (
+            <Text variant="subhead" style={{ color: color.inkSoft }}>
+              Öffne Studienbuch auf dem Gerät, auf dem du die neue Karte erstellt hast. Dort
+              bestätigst du, dass du den Code gesichert hast. Hast du ihn nicht mehr? Dann entfern
+              die neue Karte und erstell noch eine.
+            </Text>
+          ) : null}
+        </Card>
+      )}
       {devicesOnly ? (
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist.

@@ -48,6 +48,8 @@ export interface Passkey extends Base {
 
 export interface Card extends Base {
   readonly kind: "card";
+  /** The student has it (`Keys.Listed.confirmed`). */
+  readonly confirmed: boolean;
 }
 
 /** A wrapper no row explains, such as a passkey link whose passkey is gone. */
@@ -61,7 +63,10 @@ export type Row = Device | Passkey | Card | Unknown;
 export interface Rows {
   readonly devices: ReadonlyArray<Device>;
   readonly passkeys: ReadonlyArray<Passkey>;
+  /** The Notfallkarte that counts, which every check for a way back reads. */
   readonly card: Option.Option<Card>;
+  /** New ones that open the notebook until the student confirms one, or another device does. */
+  readonly waiting: Option.Option<Card>;
   readonly unknown: ReadonlyArray<Unknown>;
 }
 
@@ -166,29 +171,45 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
     };
   });
 
-  const codes = ofKind(Wrapper.kindByte.code);
-  const [oldestCode] = codes;
+  const made = (cardsMade: typeof listed) => {
+    const [oldest] = cardsMade;
 
-  const card = Option.map(Option.fromNullishOr(list.card), (found): Card => ({
+    return oldest === undefined
+      ? undefined
+      : joined(" ", `Erstellt am ${Dates.day(oldest.createdAt)}`, on([oldest.statement.id]));
+  };
+
+  const all = ofKind(Wrapper.kindByte.code);
+  const codes = all.filter((code) => code.confirmed);
+  const unconfirmed = all.filter((code) => !code.confirmed);
+
+  // Its login alone signs in, as after a restore.
+  const counts = codes.length > 0 || unconfirmed.length === 0;
+
+  const card = Option.map(Option.fromNullishOr(counts ? list.card : null), (found): Card => ({
     kind: "card",
     key: "card",
+    confirmed: true,
     title: "Notfallkarte",
     detail: parts(
-      oldestCode === undefined
-        ? undefined
-        : joined(
-            " ",
-            `Erstellt am ${Dates.day(oldestCode.createdAt)}`,
-            on([oldestCode.statement.id]),
-          ),
+      made(codes),
       found.lastUsed === null ? undefined : `zuletzt benutzt am ${Dates.day(found.lastUsed)}`,
       found.signsIn ? "meldet dich an" : undefined,
     ),
     wrappers: codes.map(({ statement }) => statement.id),
   }));
 
+  const waiting = Option.map(Option.fromNullishOr(made(unconfirmed)), (since): Card => ({
+    kind: "card",
+    key: "card:waiting",
+    confirmed: false,
+    title: "Neue Notfallkarte",
+    detail: parts(since, "noch nicht bestätigt"),
+    wrappers: unconfirmed.map(({ statement }) => statement.id),
+  }));
+
   const explained = new Set(
-    [...devices, ...passkeys, ...Option.toArray(card)].flatMap((row) => row.wrappers),
+    [...devices, ...passkeys, ...cards({ card, waiting })].flatMap((row) => row.wrappers),
   );
 
   const unknown = listed
@@ -201,14 +222,23 @@ export const rows = (list: Api.List, names: Names, now: DateTime.Utc): Rows => {
       wrappers: [statement.id],
     }));
 
-  return { devices, passkeys, card, unknown };
+  return { devices, passkeys, card, waiting, unknown };
 };
+
+/** Both rows of Notfallkarten, the one that counts first. */
+export const cards = ({ card, waiting }: Pick<Rows, "card" | "waiting">) => [
+  ...Option.toArray(card),
+  ...Option.toArray(waiting),
+];
 
 /** What a removal names: other devices' sessions, passkeys and the card. */
 export interface Chosen {
   readonly sessions: ReadonlySet<string>;
   readonly passkeys: ReadonlySet<string>;
+  /** The Notfallkarte that counts, which takes the ones that wait with it. */
   readonly card: boolean;
+  /** Only the ones that wait. */
+  readonly unconfirmed: boolean;
 }
 
 /** The ways in that `rows` shows as ticks in `keys`, plus the devices `removing` names. */
@@ -223,6 +253,7 @@ export const chosen = (
   ]),
   passkeys: new Set(all.passkeys.filter((row) => keys.has(row.key)).map((row) => row.passkey)),
   card: Option.exists(all.card, (row) => keys.has(row.key)),
+  unconfirmed: Option.exists(all.waiting, (row) => keys.has(row.key)),
 });
 
 /**
@@ -258,7 +289,9 @@ export const dropped = (list: Api.List, all: Rows, choice: Chosen): ReadonlySet<
 
   return new Set([
     ...all.devices.filter((row) => choice.sessions.has(row.session)).flatMap((row) => row.wrappers),
-    ...(choice.card ? Option.toArray(all.card).flatMap((row) => row.wrappers) : []),
+    ...cards(all)
+      .filter((row) => choice.card || (choice.unconfirmed && !row.confirmed))
+      .flatMap((row) => row.wrappers),
     ...links,
   ]);
 };
@@ -357,12 +390,9 @@ export const review = (
 ): Review => {
   const removed = new Set([removing]);
 
-  const others = [
-    ...all.devices,
-    ...all.passkeys,
-    ...Option.toArray(all.card),
-    ...all.unknown,
-  ].filter((row) => !(row.kind === "device" && row.session === removing));
+  const others = [...all.devices, ...all.passkeys, ...cards(all), ...all.unknown].filter(
+    (row) => !(row.kind === "device" && row.session === removing),
+  );
 
   const tickable = (row: Row) =>
     row.kind === "device" ? !row.current : row.kind !== "unknown" && !locked;
@@ -377,7 +407,8 @@ export const review = (
     reconnecting: new Set(locked ? [] : reconnecting(all, choice, drops).map((row) => row.key)),
     marked: others.filter((row) => marked(list, row, removed)),
     kept: others.filter((row) => !marked(list, row, removed)),
-    others: choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card),
+    others:
+      choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card || choice.unconfirmed),
   };
 };
 

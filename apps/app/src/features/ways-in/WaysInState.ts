@@ -149,6 +149,7 @@ export const remove = Atom.family((accountId: string) =>
       sessions: [...choice.sessions],
       passkeys: [...choice.passkeys],
       card: choice.card,
+      unconfirmed: choice.unconfirmed,
     };
 
     return Effect.gen(function* () {

@@ -1420,6 +1420,8 @@ export const afterConfirmation = (
 export interface NewCard {
   readonly text: Redacted.Redacted;
   readonly readBack: boolean;
+  /** An older card counts, and opens the notebook until the student has this one. */
+  readonly replaces: boolean;
 }
 
 /**
@@ -1450,7 +1452,11 @@ const makeCard = Effect.fn("NotebookKeys.makeCard")(function* (first: boolean) {
 
   if (!readBack) yield* writeCard(card);
 
-  return { text: RecoveryCode.text(code), readBack } satisfies NewCard;
+  const replaces = state.wrappers.some(
+    ({ statement, confirmed }) => statement.kind === Wrapper.kindByte.code && confirmed,
+  );
+
+  return { text: RecoveryCode.text(code), readBack, replaces } satisfies NewCard;
 });
 
 /**
@@ -1640,6 +1646,9 @@ export interface PendingCard {
    */
   readonly replaced: boolean;
 }
+
+/** Whether the student has the card, and the server hasn't heard so yet. */
+export const isUnheard = (card: PendingCard) => !card.unsaved && !card.replacing && !card.replaced;
 
 /** Whether the card step shows the card: the student hasn't saved it yet, or another one counts. */
 export const inCardStep = (card: PendingCard) => card.replaced || (card.unsaved && !card.replacing);

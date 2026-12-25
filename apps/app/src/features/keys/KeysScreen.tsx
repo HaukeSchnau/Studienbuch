@@ -67,11 +67,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
           onDone={() => screen.setCard(Option.none())}
         />
       ) : (
-        <NewCard
-          accountId={accountId}
-          text={card.text}
-          onDone={() => screen.setCard(Option.none())}
-        />
+        <NewCard accountId={accountId} card={card} onDone={() => screen.setCard(Option.none())} />
       ),
     onNone: () => <Overview accountId={accountId} screen={screen} />,
   });
@@ -128,12 +124,27 @@ function Overview({
     if (Option.contains(waited, "passkey")) void newPasskey();
   };
 
+  // The list needs the server, so this says what only the device knows.
+  const unheard = useAtomValue(KeysState.pendingCard(accountId)).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.exists(NotebookKeys.isUnheard),
+  );
+
   return (
     <HeroScreen
       title="Geräte und Schlüssel"
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
+      {unheard ? (
+        <Card padded>
+          <Text variant="subhead">
+            Deine neue Notfallkarte ist noch nicht bestätigt. Das passiert von selbst, sobald dieses
+            Gerät wieder Internet hat.
+          </Text>
+        </Card>
+      ) : null}
       {/* A review comes before "Abgesichert", which would say that all is well. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
         {AsyncResult.match(summary, {
@@ -198,7 +209,7 @@ function Overview({
           />
           {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
-              Deine alte Notfallkarte gilt dann nicht mehr.
+              Deine alte Notfallkarte gilt, bis du die neue bestätigt hast.
             </Text>
           ) : null}
           <Button
@@ -241,19 +252,21 @@ function Overview({
 }
 
 /**
- * "Deine Notfallkarte": the new code, until "Fertig". The device keeps it until then, so after a
- * restart the card step shows it again (`NotebookKeys.replaceCard`).
+ * "Deine Notfallkarte": the new code, until the student has it. The device keeps it until then, so
+ * after a restart the card step shows it again (`NotebookKeys.replaceCard`), and says so there when
+ * another device's card was confirmed first.
  */
 function NewCard({
   accountId,
-  text,
+  card: { text, replaces },
   onDone,
 }: {
   readonly accountId: string;
-  readonly text: Redacted.Redacted;
+  readonly card: NotebookKeys.NewCard;
   readonly onDone: () => void;
 }) {
   const { color } = Theme.useTheme();
+  const pdf = useCardPdf();
   const [released, release] = useAtom(KeysState.cardSaved(accountId), { mode: "promiseExit" });
 
   return (
@@ -265,12 +278,18 @@ function NewCard({
         Du siehst den Code nur jetzt. Schreib ihn ab und heb ihn bei deinen Zeugnissen auf. Kein
         Screenshot: Fotos sieht jeder, der dein entsperrtes Gerät hat.
       </Text>
+      {replaces ? (
+        <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
+          Bis du unten bestätigst, öffnet auch deine alte Notfallkarte noch dein Notizbuch.
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         <KeyProblem reason={keyReasonOf(released)} />
         <SaveToPasswordManager text={text} />
         <CardPdfButton text={text} />
+        {/* The student says so either way: a download the browser asked about may not have happened. */}
         <Button
-          label="Fertig"
+          label={pdf ? "Ich habe ihn gesichert" : "Ich habe ihn aufgeschrieben"}
           block
           busy={released.waiting}
           onPress={() =>

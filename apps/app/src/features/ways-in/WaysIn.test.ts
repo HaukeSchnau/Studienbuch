@@ -12,7 +12,12 @@ import { WaysIn } from "./WaysIn.ts";
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
 /** A listed wrapper; the rows read only its id, kind and credential. */
-const wrapper = (id: string, kind: keyof typeof Wrapper.kindByte, credentialId = "") =>
+const wrapper = (
+  id: string,
+  kind: keyof typeof Wrapper.kindByte,
+  credentialId = "",
+  confirmed = true,
+) =>
   Keys.Listed.make({
     statement: Wrapper.Statement.make({
       format: 1,
@@ -29,7 +34,7 @@ const wrapper = (id: string, kind: keyof typeof Wrapper.kindByte, credentialId =
     }),
     createdAt: at("2026-12-09T10:00:00Z"),
     own: false,
-    confirmed: true,
+    confirmed,
   });
 
 const device = (id: string, current: boolean) =>
@@ -68,21 +73,24 @@ const added: ReadonlyArray<readonly [string, string | null, Keys.Listed]> = [
   ["card", "ipad", wrapper("card", "code")],
 ];
 
-const list = Api.List.make({
-  devices: [device("iphone", false), device("ipad", true), device("laptop", false)],
-  passkeys: [passkey("pk-own", "cred-own", null), passkey("pk-1pw", "cred-1pw", "1Password")],
-  card: Api.Card.make({ signsIn: false, lastUsed: null }),
-  added: added.map(([wrapperId, session]) => Api.Added.make({ wrapperId, session })),
-  keys: Keys.State.make({
-    records: [],
-    wrappers: added.map(([, , listed]) => listed),
-    renewal: false,
-    staged: [],
-    droppedCard: false,
-    restoredTo: null,
-  }),
-  fresh: true,
-});
+const listOf = (ways: typeof added) =>
+  Api.List.make({
+    devices: [device("iphone", false), device("ipad", true), device("laptop", false)],
+    passkeys: [passkey("pk-own", "cred-own", null), passkey("pk-1pw", "cred-1pw", "1Password")],
+    card: Api.Card.make({ signsIn: false, lastUsed: null }),
+    added: ways.map(([wrapperId, session]) => Api.Added.make({ wrapperId, session })),
+    keys: Keys.State.make({
+      records: [],
+      wrappers: ways.map(([, , listed]) => listed),
+      renewal: false,
+      staged: [],
+      droppedCard: false,
+      restoredTo: null,
+    }),
+    fresh: true,
+  });
+
+const list = listOf(added);
 
 const names: WaysIn.Names = {
   here: "iPad",
@@ -164,6 +172,48 @@ describe("WaysIn", () => {
       kept: ["ipad-device", "own-ipad"],
       reconnecting: [],
     });
+  });
+
+  // Lena made a new card on the iPhone and closed the app before she confirmed it.
+  it("gives a card nobody confirmed its own row, which goes alone, and goes with the one that counts", () => {
+    const next = ["next", "iphone", wrapper("next", "code", "", false)] as const;
+    const both = listOf([...added, next]);
+    const only = listOf([...added.filter(([id]) => id !== "card"), next]);
+    const now = at("2026-12-11T12:00:00Z");
+    const all = WaysIn.rows(both, names, now);
+
+    const goes = (key: string) => {
+      const choice = WaysIn.chosen(all, new Set([key]));
+      const drops = WaysIn.dropped(both, all, choice);
+
+      return {
+        names: { card: choice.card, unconfirmed: choice.unconfirmed },
+        cards: ["card", "next"].filter((id) => drops.has(id)),
+      };
+    };
+
+    assert.deepStrictEqual(
+      {
+        counts: Option.map(all.card, (row) => row.wrappers),
+        waits: Option.map(all.waiting, ({ title, detail }) => [title, detail]),
+        unknown: all.unknown.map((row) => row.wrappers),
+        waitingGoes: goes("card:waiting"),
+        cardGoes: goes("card"),
+        // Nothing here is a way back yet.
+        alone: Option.isNone(WaysIn.rows(only, names, now).card),
+      },
+      {
+        counts: Option.some(["card"]),
+        waits: Option.some([
+          "Neue Notfallkarte",
+          "Erstellt am 09.12.2026 auf iPhone · noch nicht bestätigt",
+        ]),
+        unknown: rows.unknown.map((row) => row.wrappers),
+        waitingGoes: { names: { card: false, unconfirmed: true }, cards: ["next"] },
+        cardGoes: { names: { card: true, unconfirmed: false }, cards: ["card", "next"] },
+        alone: true,
+      },
+    );
   });
 
   it("tells a passkey that lost its link from one that never opened the notebook", () => {

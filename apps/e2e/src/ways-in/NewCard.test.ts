@@ -77,7 +77,8 @@ const opensElsewhere = Effect.fnUntraced(function* (
   card: NotebookKeys.NewCard,
 ) {
   const device = yield* signedIn(account, minutes);
-  const said = yield* device.run(outcome(NotebookKeys.unlockWithCode(Redacted.value(card.text))));
+  const code = Redacted.value(card.text);
+  const said = yield* device.run(outcome(NotebookKeys.unlockWithCode(code)));
 
   if (said === "done") yield* device.settled;
 
