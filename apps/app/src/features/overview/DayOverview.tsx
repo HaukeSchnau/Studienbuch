@@ -12,6 +12,7 @@ import { useWindowDimensions, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
+import { BrowserWarning } from "../keys/BrowserWarning.tsx";
 import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -31,6 +32,7 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
       <View onTouchStart={touched} onPointerDown={touched}>
         <DayWave
           day={day}
+          note={<BrowserWarning accountId={accountId} />}
           stand={stand}
           lastCourses={lastCourses}
           wide={wide}
@@ -92,10 +94,15 @@ export function DayListOverview({ accountId }: { readonly accountId: string }) {
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
-  return card === undefined ? null : (
+  const note = <BrowserWarning accountId={accountId} />;
+
+  return card === undefined ? (
+    note
+  ) : (
     <DayList
       items={card.items}
       notice={card.notice}
+      note={note}
       stand={stand}
       lastCourses={lastCourses}
       onOpen={(id) => router.push(TimetableRoutes.lesson(id))}

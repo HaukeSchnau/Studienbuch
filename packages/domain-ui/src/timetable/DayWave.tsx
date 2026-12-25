@@ -21,7 +21,7 @@ import {
   wideCrowd,
   wideDownhill,
 } from "@stu/ui/wave";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { AgendaItem } from "./AgendaItem.ts";
@@ -35,6 +35,8 @@ import { QuietLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
+  /** What the app has to say under the wave, before the Stand. */
+  readonly note?: ReactNode;
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** `AgendaItem.lastCourses`, under the wave. */
@@ -54,6 +56,7 @@ export interface DayWaveProps {
  */
 export function DayWave({
   day,
+  note,
   stand,
   lastCourses,
   wide = false,
@@ -183,12 +186,11 @@ export function DayWave({
           />
         ))}
       </Trail>
-      {stand === undefined && lastCourses === undefined ? null : (
-        <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-          {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
-          {stand === undefined ? null : <StandLine stand={stand} />}
-        </View>
-      )}
+      <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
+        {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+        {note}
+        {stand === undefined ? null : <StandLine stand={stand} />}
+      </View>
     </View>
   );
 }

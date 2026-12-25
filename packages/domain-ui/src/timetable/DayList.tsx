@@ -5,6 +5,7 @@ import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -20,6 +21,8 @@ export interface DayListProps {
   readonly items: ReadonlyArray<AgendaItem.Item>;
   /** In place of the lessons, such as when school resumes after the holidays. */
   readonly notice?: AgendaItem.Notice | undefined;
+  /** What the app has to say under the list, before the Stand. */
+  readonly note?: ReactNode;
   /** The Stand under the list, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** `AgendaItem.lastCourses`, under the list. */
@@ -31,7 +34,7 @@ export interface DayListProps {
  * A day at large text sizes, on the Übersicht and in Meine Woche (D147): its lessons one under the
  * other on the canvas, each by its sticker, and the lesson running now in its subject's full colour.
  */
-export function DayList({ items, notice, stand, lastCourses, onOpen }: DayListProps) {
+export function DayList({ items, notice, note, stand, lastCourses, onOpen }: DayListProps) {
   const { color } = Theme.useTheme();
   const stacked = useStacked();
 
@@ -65,6 +68,7 @@ export function DayList({ items, notice, stand, lastCourses, onOpen }: DayListPr
         </View>
       )}
       {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+      {note}
       {stand === undefined ? null : <StandLine stand={stand} />}
     </View>
   );

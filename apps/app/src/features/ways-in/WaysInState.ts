@@ -164,9 +164,17 @@ export const unlinkedPasskey = Atom.family((accountId: string) =>
   Atom.make((get) => Option.flatMap(get(unsecured(accountId)), WaysIn.passkeyUnlinked)),
 );
 
-/** `WaysIn.opensOnlyHere`, as after the student skipped the Notfallkarte. */
-export const opensOnlyHere = Atom.family((accountId: string) =>
-  Atom.make((get) => Option.exists(get(unsecured(accountId)), WaysIn.opensOnlyHere)),
+/**
+ * Whether the Übersicht warns that this browser may delete the notebook: nothing else opens it, as
+ * after the student skipped the Notfallkarte. Not beside `unlinkedPasskey`, whose notice says it too.
+ */
+export const browserWarns = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      get(KeysState.risk) === "browser" &&
+      Option.exists(get(unsecured(accountId)), WaysIn.opensOnlyHere) &&
+      Option.isNone(get(unlinkedPasskey(accountId))),
+  ),
 );
 
 /**

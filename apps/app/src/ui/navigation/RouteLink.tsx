@@ -26,20 +26,20 @@ export function RouteLink({ href, dismissTo = false, onPress, ...link }: RouteLi
   );
 }
 
-/**
- * A link to a screen of the app that looks like its children, such as the student in the rail. It
- * goes back to `href` when that is already on the stack.
- */
+/** A link to a screen of the app that looks like its children, such as the student in the rail. */
 export function RoutePress({
   href,
+  dismissTo = true,
   style,
   ...press
 }: Omit<PressProps, "href" | "onPress" | "style"> & {
   readonly href: Href;
+  /** Goes back to `href` when it is already on the stack. */
+  readonly dismissTo?: boolean;
   readonly style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <ExpoLink href={href} dismissTo asChild>
+    <ExpoLink href={href} dismissTo={dismissTo} asChild>
       {/* The Link's Slot takes no array of styles. */}
       <Press {...press} style={StyleSheet.flatten(style)} />
     </ExpoLink>
