@@ -21,6 +21,26 @@ const server = process.env.EXPO_PUBLIC_API_URL;
 // Associated Domains capability, so only the store builds set it (.calder/ci.ts).
 const associatedDomain = process.env.STUDIENBUCH_ASSOCIATED_DOMAIN;
 
+// On iOS production ships as the next version of the old app, "IGS Lilienthal", until a later release
+// moves it to `identity` (D146). That app then finds the account in the keychain group both share, so
+// every production build needs the groups. Their names can't change once a phone has such a build. The
+// app's own group comes first: iOS writes entries that name no group to the first one listed.
+const productionIdentity = "de.haukeschnau.classMate";
+
+const ios =
+  process.env.STUDIENBUCH_CHANNEL === "production"
+    ? {
+        bundleIdentifier: productionIdentity,
+        entitlements: {
+          "keychain-access-groups": [
+            `$(AppIdentifierPrefix)${productionIdentity}`,
+            `$(AppIdentifierPrefix)${identity}.shared`,
+          ],
+          "com.apple.security.application-groups": [`group.${identity}`],
+        },
+      }
+    : { bundleIdentifier: identity };
+
 const nunito = (weight: number, name: string) => ({
   weight,
   path: `./node_modules/@expo-google-fonts/nunito/${weight}${name}/Nunito_${weight}${name}.ttf`,
@@ -66,7 +86,7 @@ const app = ({ config }: ConfigContext): ExpoConfig =>
               requestHeaders: { "EAS-Client-ID": "none", "Expo-Fatal-Error": "none" },
             },
       ios: {
-        bundleIdentifier: identity,
+        ...ios,
         // Urbs UG, which owns the App Store account.
         appleTeamId: "2243J9RD68",
         buildNumber: IOS_BUILD_NUMBER ?? "1",
