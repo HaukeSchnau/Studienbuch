@@ -28,7 +28,8 @@ import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { KeyProblemBox, keyReasonOf, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import { KeyProblemBox, keyReasonOfExit } from "../keys/KeysUi.tsx";
+import type { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReadBackCard } from "../keys/ReadBackCard.tsx";
 import { WithoutCard } from "../keys/WithoutCard.ts";
 import type { WaysIn } from "../ways-in/WaysIn.ts";
@@ -76,7 +77,10 @@ export function useTypedAddress() {
     email,
     setEmail,
     replacing,
-    replace: () => setReplacing(true),
+    replace: () => {
+      setReplacing(true);
+      setRemoved(Option.none());
+    },
     done: () => {
       setReplacing(false);
       setEmail("");
@@ -208,7 +212,10 @@ const reasonOfExit = (exit: Exit.Exit<unknown, unknown>) =>
 /** Whether a step needs "Kurz bestätigen" first, the new card's included. */
 const signInFirst = (exit: Exit.Exit<unknown, unknown>) =>
   Option.exists(reasonOfExit(exit), Address.needsSignIn) ||
-  Option.contains(keyReasonOfExit(exit), "not-fresh");
+  Option.exists(
+    keyReasonOfExit(exit),
+    (reason) => reason === "not-fresh" || reason === "signed-out",
+  );
 
 /** The server didn't say what the address is. An ended session signs in again first. */
 function Unanswered({ accountId }: { readonly accountId: string }) {
@@ -519,9 +526,15 @@ function SavedUnder({ email }: { readonly email: string }) {
   );
 }
 
-/** The new card that goes before the address, while it shows, for the address the student agreed to. */
+/** What the student said yes to: this address goes, by what the question said would be left. */
+interface Agreed {
+  readonly email: string;
+  readonly left: WaysIn.WithoutAddress;
+}
+
+/** The new card that goes before the address, while it shows. */
 interface CardFirst {
-  readonly agreed: string;
+  readonly email: string;
   readonly text: Redacted.Redacted;
   /** It takes the place of an older card. */
   readonly replaces: boolean;
@@ -530,20 +543,20 @@ interface CardFirst {
 /** Whether a card comes before the address goes. */
 const needsCard = (left: WaysIn.WithoutAddress) => left === "new-card" || left === "first-card";
 
-/** What goes on after "Kurz bestätigen": the removal the student agreed to, or else the question. */
-interface Again {
-  readonly agreed: Option.Option<string>;
-}
+/** Why a removal stopped: at the address, or at the new card. */
+type Stopped =
+  | { readonly at: "address"; readonly reason: Address.Reason }
+  | { readonly at: "card"; readonly reason: NotebookKeys.Reason };
 
 /**
- * A removal under way, in this screen's memory only: the card it makes first, what waits for a
- * sign-in, and why it stopped where no step's own answer says so. After a restart the account
- * stands where the last step left it, and "Entfernen" goes on from there.
+ * A removal under way, in this screen's memory only: the card it makes first, what goes on after
+ * "Kurz bestätigen", and why the last try stopped. After a restart the account stands where the last
+ * step left it, and "Entfernen" goes on from there.
  */
 export function useRemoval() {
   const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
-  const [after, setAfter] = useState(Option.none<Again>());
-  const [stopped, setStopped] = useState(Option.none<Address.Reason>());
+  const [after, setAfter] = useState(Option.none<{ readonly agreed: Option.Option<Agreed> }>());
+  const [stopped, setStopped] = useState(Option.none<Stopped>());
 
   return { cardFirst, setCardFirst, after, setAfter, stopped, setStopped };
 }
@@ -597,63 +610,81 @@ function Confirmed({
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
-  /** "Kurz bestätigen" where `exit` asks for it, then on with `agreed`, or with the question. */
-  const orSignIn = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<string>) => {
-    if (signInFirst(exit)) setAfter(Option.some({ agreed }));
+  const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
+
+  /** "Kurz bestätigen" where `exit` asks for it, and then on, or why it stops here. */
+  const failed = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<Agreed>) => {
+    if (signInFirst(exit)) return setAfter(Option.some({ agreed }));
+
+    return Option.match(keyReasonOfExit(exit), {
+      onNone: () =>
+        stop(
+          exit.pipe(
+            reasonOfExit,
+            Option.getOrElse(() => "failed" as const),
+          ),
+        ),
+      onSome: (reason) => setStopped(Option.some({ at: "card", reason })),
+    });
   };
 
-  /** Goes on with a removal the student agreed to. `typedBack` once they did so with the new card. */
-  const run = async (agreed: string, typedBack = false) => {
-    const left = await ask();
+  const agree = async (left: WaysIn.WithoutAddress) => {
+    const answer = await confirm.ask({
+      title: "E-Mail-Adresse entfernen?",
+      paragraphs: question(email, left),
+      ...(needsCard(left) ? { proceed: "Weiter", harmless: true } : { proceed: "Entfernen" }),
+    });
 
-    if (Exit.isFailure(left)) return orSignIn(left, Option.some(agreed));
+    return answer === "proceed" ? Option.some({ email, left }) : Option.none<Agreed>();
+  };
 
-    if (!needsCard(left.value)) {
-      const gone = await remove(agreed);
+  /**
+   * Takes the address off, from wherever the account stands. A yes counts for what its question said
+   * would be left: a sign-in or another device may have changed that since, and then it asks again.
+   */
+  const go = async (earlier: Option.Option<Agreed>) => {
+    setStopped(Option.none());
 
-      if (Exit.isSuccess(gone)) {
-        return onRemoved(left.value === "card" ? "mit deiner Notfallkarte" : "mit deinem Passkey");
-      }
+    const asked = await ask();
 
-      return orSignIn(gone, Option.some(agreed));
+    if (Exit.isFailure(asked)) return failed(asked, earlier);
+
+    const left = asked.value;
+
+    // The student typed a card back that should sign in, and the server took it without a login.
+    if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {
+      return stop("new-card-first");
     }
 
-    // A server that took the card without a login.
-    if (typedBack) return setStopped(Option.some("new-card-first"));
+    const agreed = Option.exists(earlier, (yes) => yes.left === left) ? earlier : await agree(left);
+
+    if (Option.isNone(agreed)) return;
+
+    if (!needsCard(left)) {
+      const gone = await remove(agreed.value.email);
+
+      if (Exit.isFailure(gone)) return failed(gone, agreed);
+
+      return onRemoved(left === "card" ? "mit deiner Notfallkarte" : "mit deinem Passkey");
+    }
 
     const card = await makeCard();
 
-    if (Exit.isFailure(card)) return orSignIn(card, Option.some(agreed));
+    if (Exit.isFailure(card)) return failed(card, agreed);
 
-    return card.value.readBack
-      ? setCardFirst(
-          Option.some({
-            agreed,
-            text: card.value.text,
-            replaces: left.value === "new-card",
-          }),
-        )
-      : setStopped(Option.some("new-card-first"));
-  };
+    if (!card.value.readBack) return stop("new-card-first");
 
-  const press = async () => {
-    setStopped(Option.none());
-
-    const left = await ask();
-
-    if (Exit.isFailure(left)) return orSignIn(left, Option.none());
-
-    const answer = await confirm.ask({
-      title: "E-Mail-Adresse entfernen?",
-      paragraphs: question(email, left.value),
-      ...(needsCard(left.value) ? { proceed: "Weiter", harmless: true } : { proceed: "Entfernen" }),
-    });
-
-    if (answer === "proceed") await run(email);
+    return setCardFirst(
+      Option.some({
+        email: agreed.value.email,
+        text: card.value.text,
+        replaces: left === "new-card",
+      }),
+    );
   };
 
   if (Option.isSome(cardFirst)) {
-    const { agreed, text, replaces } = cardFirst.value;
+    const { email: agreedTo, text, replaces } = cardFirst.value;
 
     return (
       <ReadBackCard
@@ -667,13 +698,11 @@ function Confirmed({
         }
         onDone={() => {
           setCardFirst(Option.none());
-          void run(agreed, true);
+          void go(Option.some({ email: agreedTo, left: "card" }));
         }}
       />
     );
   }
-
-  const keyReason = Option.filter(keyReasonOf(made), (reason) => reason !== "not-fresh");
 
   return (
     <Step title="E-Mail-Adresse">
@@ -696,21 +725,25 @@ function Confirmed({
               kind="danger"
               block
               busy={asked.waiting || made.waiting || removed.waiting}
-              onPress={() => void press()}
+              onPress={() => void go(Option.none())}
             />
-            <Problem
-              reason={stopped.pipe(
-                Option.orElse(() => reasonOf(asked)),
-                Option.orElse(() => reasonOf(removed)),
-              )}
-            />
-            <KeyProblemBox reason={keyReason} />
-            {Option.contains(keyReason, "locked") ? (
-              <Link
-                label="Notizbuch entsperren"
-                onPress={() => router.push("/notizbuch-entsperren")}
-              />
-            ) : null}
+            {Option.match(stopped, {
+              onNone: () => null,
+              onSome: (why) =>
+                why.at === "address" ? (
+                  <Problem reason={Option.some(why.reason)} />
+                ) : (
+                  <>
+                    <KeyProblemBox reason={Option.some(why.reason)} />
+                    {why.reason === "locked" ? (
+                      <Link
+                        label="Notizbuch entsperren"
+                        onPress={() => router.push("/notizbuch-entsperren")}
+                      />
+                    ) : null}
+                  </>
+                ),
+            })}
           </>
         )}
       </Card>
@@ -720,10 +753,7 @@ function Confirmed({
           why={why.remove}
           onConfirmed={() => {
             setAfter(Option.none());
-            void Option.match(after.value.agreed, {
-              onNone: press,
-              onSome: (agreed) => run(agreed),
-            });
+            void go(after.value.agreed);
           }}
         />
       ) : null}

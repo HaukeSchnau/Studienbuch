@@ -896,6 +896,9 @@ export const newCard = Effect.fn("KeyStore.newCard")(function* (
 
       if (signsIn !== true && !(yield* CardLogins.signsIn(account))) {
         yield* store(account, session, wrapper, Option.none(), false);
+        // One the session staged before waits for no read-back any more, or renewals would go on
+        // sealing to it.
+        yield* sql`delete from pending_card where session_id = ${session}`;
 
         return "added" as const;
       }

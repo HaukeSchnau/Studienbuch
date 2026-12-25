@@ -853,12 +853,42 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const ended = yield* KeyStore.confirmCard("romy", session, loginOf(252));
           const both = [laptop, session].toSorted();
 
-          expect({ before, answer, waiting, ended, confirmed: yield* now }).toEqual({
+          const confirmed = yield* now;
+
+          // Later, another account's student leaves such a card before typing it back, and
+          // "Notfallkarte erstellen" makes it count without a login. Then nothing waits any more.
+          yield* SchoolTesting.account("tina");
+          const tina = yield* firstDevice("tina", 260);
+          const tinas = yield* signedIn("tina", 0);
+
+          yield* sql.withTransaction(
+            KeyStore.publishFirst(
+              "tina",
+              tina.record,
+              Option.some({ wrapper: tina.device, session: tinas }),
+            ),
+          );
+
+          const left = yield* cardFrom("tina-card-1", 261, tina.keys);
+          yield* KeyStore.newCard("tina", tinas, left, loginOf(261), true);
+          const counts = yield* KeyStore.newCard("tina", tinas, left, loginOf(261));
+
+          expect({
+            before,
+            answer,
+            waiting,
+            ended,
+            confirmed,
+            counts,
+            stillStaged: (yield* KeyStore.state("tina", Option.some(tinas))).staged.length,
+          }).toEqual({
             before: { opens: ["romy-card-1"], signsIn: false, sessions: both, due: false },
             answer: "staged",
             waiting: before,
             ended: [],
             confirmed: { opens: ["romy-card-2"], signsIn: true, sessions: both, due: true },
+            counts: "added",
+            stillStaged: 0,
           });
         }),
     );

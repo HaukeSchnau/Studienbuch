@@ -385,18 +385,23 @@ export type WithoutAddress = "card" | "passkey" | "new-card" | "first-card" | "n
 
 /** `WithoutAddress` as the server's list says, which refuses by the same rule (`AccountAddress`). */
 export const withoutAddress = ({ card, passkeys, keys }: Api.List): WithoutAddress => {
-  if (card !== null) return card.signsIn ? "card" : "new-card";
+  const opens = {
+    card: keys.wrappers.some(({ statement }) => statement.kind === Wrapper.kindByte.code),
+    // A link whose passkey is gone opens nothing any more.
+    passkey: keys.wrappers.some(
+      ({ statement }) =>
+        statement.kind === Wrapper.kindByte.prf &&
+        passkeys.some((passkey) => passkey.credentialId === statement.credentialId),
+    ),
+  };
 
-  // A link whose passkey is gone opens nothing any more.
-  const opens = keys.wrappers.some(
-    ({ statement }) =>
-      statement.kind === Wrapper.kindByte.prf &&
-      passkeys.some((passkey) => passkey.credentialId === statement.credentialId),
-  );
+  const signsIn = card?.signsIn === true;
 
-  if (keys.records.length > 0 && !opens) return "first-card";
+  if (opens.card && !signsIn) return "new-card";
 
-  return passkeys.length > 0 ? "passkey" : "none";
+  if (keys.records.length > 0 && !opens.card && !opens.passkey) return "first-card";
+
+  return signsIn ? "card" : passkeys.length > 0 ? "passkey" : "none";
 };
 
 const decodeName = Schema.decodeUnknownOption(DeviceName.Name);

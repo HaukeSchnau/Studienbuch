@@ -274,13 +274,21 @@ describe("WaysIn", () => {
   it("lets an address go only where a card or a passkey leads to account and notebook", () => {
     const { devices, passkeys, card, added, fresh } = list;
 
+    const signInOnly = [passkey("pk-new", "cred-unlinked", null)];
+    const cardLoginOnly = Api.Card.make({ signsIn: true, lastUsed: null });
+
     const without = (
       left: Partial<Pick<Api.List, "card" | "passkeys">>,
       records: ReadonlyArray<AccountKey.Record> = [record],
     ) => {
+      // A restore can take a card's wrapper and leave its login.
+      const code = left.card === null || left.card === cardLoginOnly;
+
       const keys = Keys.State.make({
         records,
-        wrappers: list.keys.wrappers,
+        wrappers: list.keys.wrappers.filter(
+          ({ statement }) => !(code && statement.kind === Wrapper.kindByte.code),
+        ),
         renewal: false,
         staged: [],
         droppedCard: false,
@@ -291,11 +299,10 @@ describe("WaysIn", () => {
       );
     };
 
-    const signInOnly = [passkey("pk-new", "cred-unlinked", null)];
-
     expect({
       cardThatOpens: without({}),
       cardThatSignsIn: without({ card: Api.Card.make({ signsIn: true, lastUsed: null }) }),
+      cardThatOpensNoMore: without({ card: cardLoginOnly, passkeys: signInOnly }),
       passkeyThatOpens: without({ card: null }),
       passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
       devicesOnly: without({ card: null, passkeys: [] }),
@@ -304,6 +311,7 @@ describe("WaysIn", () => {
     }).toEqual({
       cardThatOpens: "new-card",
       cardThatSignsIn: "card",
+      cardThatOpensNoMore: "first-card",
       passkeyThatOpens: "passkey",
       passkeyThatSignsIn: "first-card",
       devicesOnly: "first-card",
