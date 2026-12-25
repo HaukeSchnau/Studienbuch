@@ -269,6 +269,24 @@ export const signedIn = (account: string, minutes: number) =>
     );
   });
 
+/** `KeyStore.fetchSeals` for a new device, which signs in for it and out again. */
+export const fetchSeals = Effect.fn("KeyStoreTesting.fetchSeals")(function* (
+  account: string,
+  method: Keys.Method,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const id = `${account}-fetching`;
+
+  return yield* Effect.acquireUseRelease(
+    sql`
+      insert into auth_session (id, "expiresAt", token, "userId")
+      values (${id}, now() + interval '90 days', ${id}, ${account})
+    `,
+    () => KeyStore.fetchSeals(account, id, method),
+    () => Effect.orDie(sql`delete from auth_session where id = ${id}`),
+  );
+});
+
 /** The ids of the account's sessions. */
 export const sessions = (account: string) =>
   Effect.flatMap(
@@ -284,7 +302,7 @@ export const sessions = (account: string) =>
  * confirmed that none of the codes opens.
  */
 export const cardsOf = Effect.fnUntraced(function* (account: string, fills: ReadonlyArray<number>) {
-  const seals = yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+  const seals = yield* fetchSeals(account, Keys.RecoveryCode.make({}));
   const { wrappers } = yield* KeyStore.state(account, Option.none());
   const confirmed = new Set<string>();
 

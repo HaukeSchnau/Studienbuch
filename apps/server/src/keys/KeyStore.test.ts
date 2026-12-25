@@ -434,7 +434,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
     );
 
     it.effect(
-      "refuses the 21st seal fetch in 24 hours, records exactly the fetches that found a seal, and the sweep deletes only those older than 12 months",
+      "refuses the 21st seal fetch in 24 hours since a sign-in, records exactly the fetches that found a seal, and the sweep deletes only those older than 12 months",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
@@ -464,9 +464,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const byCode = Keys.RecoveryCode.make({});
           const byPasskey = Keys.Passkey.make({ credentialId: "x" });
-          const passkey = yield* KeyStore.fetchSeals("ben", byPasskey);
+          const laptop = yield* signedIn("ben", 26 * 60);
+          const passkey = yield* KeyStore.fetchSeals("ben", laptop, byPasskey);
           const afterPasskey = yield* fetches("ben");
-          const found = yield* KeyStore.fetchSeals("ben", byCode);
+          const found = yield* KeyStore.fetchSeals("ben", laptop, byCode);
           const [sealed] = found.wrappers;
 
           if (sealed === undefined) return yield* Effect.die("The card's seal wasn't fetched");
@@ -480,9 +481,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             found.records,
           );
 
-          yield* Effect.repeat(KeyStore.fetchSeals("ben", byCode), { times: 18 });
+          yield* Effect.repeat(KeyStore.fetchSeals("ben", laptop, byCode), { times: 18 });
           yield* KeyStore.sweepFetches(DateTime.makeUnsafe("2026-11-27T12:00:00Z"));
-          const refused = yield* Effect.flip(KeyStore.fetchSeals("ben", byCode));
+          const refused = yield* Effect.flip(KeyStore.fetchSeals("ben", laptop, byCode));
+
+          // What the laptop fetched keeps no device out that signs in now.
+          const newDevice = yield* KeyStoreTesting.fetchSeals("ben", byCode);
+          yield* sql`delete from auth_session where id = ${laptop}`;
+          const signedOut = yield* Effect.flip(KeyStore.fetchSeals("ben", laptop, byCode));
 
           const old = yield* sql<{ readonly credential_id: string }>`
             select credential_id from recovery_event
@@ -494,6 +500,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             afterPasskey,
             recovered: AccountKey.matches(recovered, ben.record),
             refused: refused._tag,
+            newDevice: newDevice.wrappers.length,
+            signedOut: signedOut._tag,
             fetches: yield* fetches("ben"),
             old: old.map((row) => row.credential_id),
           }).toEqual({
@@ -501,7 +509,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             afterPasskey: 0,
             recovered: true,
             refused: "Keys.TooManyAttempts",
-            fetches: 20,
+            newDevice: 1,
+            signedOut: "Keys.SignedOut",
+            fetches: 21,
             old: ["inside"],
           });
         }),
@@ -713,7 +723,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           const card3 = yield* cardFrom("pia-card-3", 203, pia.keys);
 
           const now = Effect.gen(function* () {
-            const seals = yield* KeyStore.fetchSeals("pia", Keys.RecoveryCode.make({}));
+            const seals = yield* KeyStoreTesting.fetchSeals("pia", Keys.RecoveryCode.make({}));
 
             return {
               signsIn: [
@@ -969,7 +979,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
               : yield* signedIn(account, 1);
 
           if (used === "to open the notebook") {
-            yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+            yield* KeyStore.fetchSeals(account, other, Keys.RecoveryCode.make({}));
           }
 
           yield* KeyStore.addWrapper(
@@ -1507,7 +1517,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
                 ended: due?.ended.toSorted(),
                 drop: due?.drop,
                 listed: ids((yield* KeyStore.state(account, Option.none())).wrappers),
-                unlocks: ids((yield* KeyStore.fetchSeals(account, byPasskey)).wrappers),
+                unlocks: ids((yield* KeyStoreTesting.fetchSeals(account, byPasskey)).wrappers),
               };
 
               // The phone signs in again, sends its key again from its new session, and renews.
@@ -1522,7 +1532,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
                 whileDue,
                 renewed: {
                   listed: ids((yield* KeyStore.state(account, Option.some(again))).wrappers),
-                  unlocks: ids((yield* KeyStore.fetchSeals(account, byPasskey)).wrappers),
+                  unlocks: ids((yield* KeyStoreTesting.fetchSeals(account, byPasskey)).wrappers),
                   due: yield* KeyStore.renewalDue(account),
                 },
                 tokens: yield* Effect.forEach([phone, thief], tokenHash, { concurrency: 1 }).pipe(
@@ -1749,7 +1759,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
 
           const opens = (kind: "prf" | "code", method: Keys.Method, fill: number, length = 32) =>
             Effect.gen(function* () {
-              const found = yield* KeyStore.fetchSeals("rena", method);
+              const found = yield* KeyStoreTesting.fetchSeals("rena", method);
 
               return yield* Effect.forEach(
                 found.wrappers,
@@ -1900,7 +1910,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             select id from key_wrapper where account_id = 'eva' order by id
           `;
 
-          const found = yield* KeyStore.fetchSeals(
+          const found = yield* KeyStoreTesting.fetchSeals(
             "eva",
             Keys.Passkey.make({ credentialId: "cred" }),
           );
@@ -2239,7 +2249,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           yield* kian.later;
           yield* KeyStore.confirmCard("kian", kian.phone, loginOf(223));
           // A new phone opens the notebook with the new card.
-          const found = yield* KeyStore.fetchSeals("kian", Keys.RecoveryCode.make({}));
+          const found = yield* KeyStoreTesting.fetchSeals("kian", Keys.RecoveryCode.make({}));
 
           const opens = yield* Effect.forEach(
             found.wrappers,
@@ -2383,7 +2393,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
           );
 
           const fetching = yield* Effect.forkChild(
-            KeyStore.fetchSeals("pia", Keys.RecoveryCode.make({})),
+            KeyStore.fetchSeals("pia", session, Keys.RecoveryCode.make({})),
           );
 
           // Both wait for the replacement's locks before it goes on.
@@ -2430,7 +2440,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("KeyStore on PostgreSQL 18
             yield* DatabaseTesting.waiting(1);
 
             const fetching = yield* Effect.forkChild(
-              KeyStore.fetchSeals("rio", Keys.RecoveryCode.make({})),
+              KeyStore.fetchSeals("rio", "rio-0", Keys.RecoveryCode.make({})),
             );
 
             yield* DatabaseTesting.waiting(2);

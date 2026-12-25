@@ -114,7 +114,7 @@ const sessionIds = (account: string) =>
 /** Whether each wrapper of `credentialId` opened by the PRF output `fill` gives `record`'s key. */
 const opens = (account: string, credentialId: string, fill: number, record: AccountKey.Record) =>
   Effect.gen(function* () {
-    const found = yield* KeyStore.fetchSeals(account, Keys.Passkey.make({ credentialId }));
+    const found = yield* KeyStoreTesting.fetchSeals(account, Keys.Passkey.make({ credentialId }));
 
     return yield* Effect.forEach(
       found.wrappers,
@@ -261,8 +261,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
           `;
           const unused = yield* WaysIn.list("lena", Option.some(lena.browser));
           // A new device opened the notebook with her own passkey and with the card once.
-          yield* KeyStore.fetchSeals("lena", Keys.Passkey.make({ credentialId: "cred-own" }));
-          yield* KeyStore.fetchSeals("lena", Keys.RecoveryCode.make({}));
+          yield* KeyStoreTesting.fetchSeals(
+            "lena",
+            Keys.Passkey.make({ credentialId: "cred-own" }),
+          );
+          yield* KeyStoreTesting.fetchSeals("lena", Keys.RecoveryCode.make({}));
 
           const listed = yield* WaysIn.list("lena", Option.some(lena.browser));
 
@@ -1511,7 +1514,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
             /** Whether each card signs in, and whether it opens the notebook's key. */
             const working = Effect.gen(function* () {
-              const seals = yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+              const seals = yield* KeyStoreTesting.fetchSeals(account, Keys.RecoveryCode.make({}));
 
               const one = Effect.fnUntraced(function* (card: number) {
                 const opened = yield* Effect.forEach(

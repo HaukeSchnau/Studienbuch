@@ -1215,10 +1215,12 @@ export const scanEmptyPrf = Effect.fn("KeyStore.scanEmptyPrf")(function* () {
 /**
  * The seals of the newest generation for one unlock method, with the whole chain to check them
  * against. A fetch that finds a seal writes a `recovery_event` in the same transaction, and the
- * account gets `Keys.fetchesPerDay` of those in 24 hours.
+ * account gets `Keys.fetchesPerDay` of those in 24 hours, counted since `session` signed in: what
+ * another session fetched before that can't keep a student's new device out.
  */
 export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
   account: string,
+  session: string,
   method: Keys.Method,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -1230,9 +1232,7 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
       const isCard = kind === "code";
 
       // For update, so no card is made between its note and its seal.
-      if (!(yield* AccountLock.hold(account, isCard ? "update" : "share"))) {
-        return yield* Keys.SignedOut.make();
-      }
+      yield* holdCaller(account, session, isCard ? "update" : "share");
 
       const newest = yield* lockNewest(account);
 
@@ -1242,6 +1242,7 @@ export const fetchSeals = Effect.fn("KeyStore.fetchSeals")(function* (
         select count(*)::int as count from recovery_event
         where account_id = ${account} and kind = 'sealsFetched'
           and at > now() - interval '24 hours'
+          and at > (select "createdAt" from auth_session where id = ${session})
       `;
 
       if (count >= Keys.fetchesPerDay) return yield* Keys.TooManyAttempts.make();

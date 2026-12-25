@@ -15,7 +15,7 @@ export * as Keys from "./Keys.ts";
 /** How long after a sign-in the session may add a passkey or Notfallkarte wrapper. */
 export const freshSignInMinutes = 10;
 
-/** How many seal fetches an account gets in 24 hours. */
+/** How many seal fetches an account gets in 24 hours, counted since the asking session signed in. */
 export const fetchesPerDay = 20;
 
 /** How many `prf` wrappers one passkey may have, one per distinct PRF output (recovery.md, 4). */
@@ -238,7 +238,7 @@ export class NotFresh extends Schema.TaggedError<NotFresh, { readonly brand: uni
   {},
 ) {}
 
-/** The account fetched seals `fetchesPerDay` times in the last 24 hours. */
+/** The account fetched seals `fetchesPerDay` times in 24 hours since this session signed in. */
 export class TooManyAttempts extends Schema.TaggedError<
   TooManyAttempts,
   { readonly brand: unique symbol }
