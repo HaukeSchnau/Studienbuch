@@ -8,13 +8,14 @@ import { Pages } from "@stu/ui/Pages";
 import { PerchesContext } from "@stu/ui/usePerch";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
+import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useWindowDimensions, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { BrowserWarning } from "../keys/BrowserWarning.tsx";
-import { useOpenCourses } from "../term-change/useOpenCourses.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
 import type { useLessonBeside } from "../timetable/useLessonBeside.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -32,7 +33,8 @@ export function DayOverview({
   const haptic = useHaptics();
   const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
-  const openCourses = useOpenCourses(accountId);
+  const router = useRouter();
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const setShower = useAtomSet(OverviewState.shower);
   const touched = () => setShower((last) => Shower.more(last, performance.now()));
 
@@ -115,7 +117,8 @@ export function DayListOverview({
   readonly lessons: Lessons;
 }) {
   const agenda = useAtomValue(OverviewState.agenda(accountId));
-  const openCourses = useOpenCourses(accountId);
+  const router = useRouter();
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
   const note = <BrowserWarning accountId={accountId} />;

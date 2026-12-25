@@ -9,9 +9,12 @@ export const tab = "/noten";
 export const term = (termId: string) =>
   ({ pathname: "/noten", params: { halbjahr: termId } }) as const;
 
-/** The steps that enter or change an ended Halbjahr's courses ("Kurse eintragen"). */
-export const past = (termId: string) =>
-  ({ pathname: "/kurse-eintragen", params: { halbjahr: termId } }) as const;
+/**
+ * The steps that enter or change an ended Halbjahr's courses ("Kurse eintragen"). They start from the
+ * Jahrgang the student had then, as far as Noten knows it.
+ */
+export const past = (termId: string, gradeLevel: number) =>
+  ({ pathname: "/kurse-eintragen", params: { halbjahr: termId, jahrgang: gradeLevel } }) as const;
 
 /** A course's page in a term, or in the term Noten would show. */
 export const course = (courseId: string, termId: string | undefined) => ({

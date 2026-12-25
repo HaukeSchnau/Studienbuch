@@ -23,7 +23,7 @@ import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { useOpenCourses } from "../term-change/useOpenCourses.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
 import { LessonBeside } from "./LessonBeside.tsx";
 import { useLessonBeside } from "./useLessonBeside.ts";
 import { WeekState } from "./WeekState.ts";
@@ -64,7 +64,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   );
 
   const weeks = useAtomValue(WeekState.around({ accountId, page }));
-  const openCourses = useOpenCourses(accountId);
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const current = weeks.get(page);
   const hours = Option.getOrUndefined(useAtomValue(WeekState.hours(accountId)));
 

@@ -8,8 +8,10 @@ Confidence: established
 
 A configured student can change their name, "volljährig", Jahrgang, Klasse and this term's courses
 from Profil's "Profil und Kurse", then return to Profil with the changes visible. The edit
-runs the first start's two steps, starting from what the notebook holds, and "Abbrechen" leaves
-without a change. "Fertig" writes only what changed, on the device first, so an edit made offline
+runs the first start's two steps as two pages, starting from what the notebook holds. The way back,
+also Android's, leads from the courses to the name and Jahrgang, and from there to Profil. What was
+changed stays unsaved until the next visit, as in the app's sheets, and "Verwerfen" drops it.
+"Fertig" writes only what changed, on the device first, so an edit made offline
 shows at once and waits to be sent; a refused course choice brings the course step back with its
 reason. A dropped course leaves the timetable, and its grades and homework stay under its name; added
 back, its grades count again. When the term's choice lacks a required elective, as after a term

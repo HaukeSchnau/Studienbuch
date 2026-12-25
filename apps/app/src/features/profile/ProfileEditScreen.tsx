@@ -1,49 +1,59 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Tokens } from "@stu/ui/Tokens";
+import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Redirect, useRouter } from "expo-router";
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { type Href, Redirect, useRouter } from "expo-router";
 
-import { AuthShell } from "../../ui/AuthShell.tsx";
-import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
+import { StepPage } from "../../ui/StepPage.tsx";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
+import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
-import { Choices, Waiting } from "../onboarding/OnboardingScreen.tsx";
+import { Choices, fetchesSchool } from "../onboarding/OnboardingScreen.tsx";
+import type { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 
-const end = "/profil";
+const profile = "/profil";
+
+const firstStep = "/profil-bearbeiten";
 
 /**
- * "Profil und Kurse", as legacy's settings sheet had it: the first start's two steps over
- * the whole screen, starting from what the notebook holds, then back to Profil. "Fertig" writes on
- * this device first, so an edit made offline shows at once and waits in the outbox. A device that
+ * "Profil und Kurse": the first start's two steps, each a page above Profil, so every way back leads
+ * from the courses to the name and from there out. What was changed waits in the draft. "Fertig" writes
+ * on this device first, so an edit made offline shows at once and waits in the outbox. A device that
  * can't read the name, as a locked one, has nothing to edit and goes back to Profil.
  */
 export function ProfileEditScreen() {
+  return <Step start="who" />;
+}
+
+/** The second page: Klasse and courses. */
+export function ProfileCoursesScreen() {
+  return <Step start="courses" />;
+}
+
+type Start = "who" | "courses";
+
+function Step({ start }: { readonly start: Start }) {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <Redirect href={end} />,
-    onSome: (accountId) => <Edit accountId={accountId} />,
+    onNone: () => <Redirect href={profile} />,
+    onSome: (accountId) => <Edit accountId={accountId} start={start} />,
   });
 }
 
-function Edit({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
-  const isOpen = useIsOpen();
+function Edit({ accountId, start }: { readonly accountId: string; readonly start: Start }) {
   const reading = useAtomValue(OnboardingState.reading(accountId));
   const draft = useAtomValue(OnboardingState.editDraft(accountId));
-  const save = useAtomSet(OnboardingState.editDraft(accountId));
-  const cancel = () => save(OnboardingState.emptyDraft);
   const now = AsyncResult.value(reading);
+  const back = start === "who" ? profile : firstStep;
 
   const waiting = Option.filter(now, (each) => each._tag === "Waiting");
 
   if (!AsyncResult.isSuccess(draft) || AsyncResult.isInitial(reading) || Option.isSome(waiting)) {
     return (
-      <Shell cancel={cancel}>
-        <Waiting school={Option.exists(waiting, (each) => each.school)} />
-      </Shell>
+      <StepPage
+        title="Einen Moment …"
+        back={back}
+        lead={Option.exists(waiting, (each) => each.school) ? fetchesSchool : undefined}
+      />
     );
   }
 
@@ -53,39 +63,54 @@ function Edit({ accountId }: { readonly accountId: string }) {
       : Option.none(),
   );
 
-  if (Option.isNone(snapshot)) return <Redirect href={end} />;
+  if (Option.isNone(snapshot)) return <Redirect href={profile} />;
 
   return (
-    <Shell cancel={cancel}>
-      <Choices
-        flow={{ kind: "edit", saved: () => router.dismissTo(end), isOpen }}
-        accountId={accountId}
-        snapshot={snapshot.value}
-        start="who"
-        draft={OnboardingState.draftFor(draft.value, snapshot.value)}
-      />
-    </Shell>
+    <Steps
+      accountId={accountId}
+      start={start}
+      back={back}
+      snapshot={snapshot.value}
+      draft={draft.value}
+    />
   );
 }
 
-/** The first start's frame, with "Abbrechen" where the first start has "Abmelden". */
-function Shell({
-  cancel,
-  children,
+function Steps({
+  accountId,
+  start,
+  back,
+  snapshot,
+  draft,
 }: {
-  readonly cancel: () => void;
-  readonly children: ReactNode;
+  readonly accountId: string;
+  readonly start: Start;
+  readonly back: Href;
+  readonly snapshot: Onboarding.Snapshot;
+  readonly draft: OnboardingState.Draft;
 }) {
+  const router = useRouter();
+  const isOpen = useIsOpen();
+  const answers = OnboardingState.draftFor(draft, snapshot);
+
+  // The browser's forward button and the address lead past a name that can't be saved.
+  useWhen(start === "courses" && Option.isNone(OnboardingState.nameOf(answers, snapshot)), () =>
+    router.dismissTo(firstStep),
+  );
+
   return (
-    <AuthShell>
-      {children}
-      <View style={styles.cancel}>
-        <RouteLink label="Abbrechen" variant="subhead" href={end} dismissTo onPress={cancel} />
-      </View>
-    </AuthShell>
+    <Choices
+      flow={{
+        kind: "edit",
+        back,
+        next: () => router.push("/profil-bearbeiten/kurse"),
+        leave: () => router.dismissTo(profile),
+        isOpen,
+      }}
+      accountId={accountId}
+      snapshot={snapshot}
+      start={start}
+      draft={answers}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  cancel: { alignItems: "center", marginTop: Tokens.space.lg },
-});

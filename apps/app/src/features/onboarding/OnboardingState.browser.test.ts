@@ -409,6 +409,7 @@ const closing: ReadonlyArray<
     CourseHistory.record.name,
     (id, { pressAndClose }) =>
       pressAndClose(OnboardingState.record(id), {
+        termId: "ended",
         choice: Option.some({ notebook, termId: Term.Id.make("ended"), ...courses }),
         open: gone,
       }),
@@ -484,6 +485,7 @@ const corrections: ReadonlyArray<
     "corrected",
     (id, { pressAndClose }) =>
       pressAndClose(OnboardingState.record(id), {
+        termId: "winter",
         choice: Option.some({
           notebook,
           termId: Term.Id.make("winter"),
@@ -579,6 +581,7 @@ const refusing: ReadonlyArray<
     "CourseHistory.TermOpen",
     (id, { pressAndClose }) =>
       pressAndClose(OnboardingState.record(id), {
+        termId: "open",
         choice: Option.some({ notebook, termId: Term.Id.make("open"), ...courses }),
         open: gone,
       }),

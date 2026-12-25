@@ -7,6 +7,7 @@ import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
+import { SkyFade } from "@stu/ui/Way";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { type Href, useRouter } from "expo-router";
 import {
@@ -105,7 +106,7 @@ export interface HeroScreenProps {
    * The new look's top of a page: `back` as a plain chevron on every platform, and the page's one thing
    * to do at its right. Its route hides iOS's header.
    */
-  readonly bar?: Pick<PageBarProps, "action"> & {
+  readonly bar?: Pick<PageBarProps, "action" | "leave"> & {
     /** The title stands on the bar's own line, where the page has half a window's height. */
     readonly titled?: boolean;
   };
@@ -114,6 +115,8 @@ export interface HeroScreenProps {
    * it. Without this, iOS's keyboard may cover that field.
    */
   readonly field?: boolean;
+  /** Stays above the tabs while the page scrolls, such as the button that ends a step. */
+  readonly foot?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -140,6 +143,7 @@ export function HeroScreen({
   back,
   bar,
   field = false,
+  foot,
   scroller,
   children,
 }: HeroScreenProps) {
@@ -232,6 +236,7 @@ export function HeroScreen({
               back === undefined ? undefined : bar !== undefined ? (
                 <PageBar
                   action={bar.action}
+                  leave={bar.leave}
                   title={bar.titled === true ? title : undefined}
                   color={color.accent}
                   onBack={() => Navigate.back(router, back)}
@@ -254,6 +259,16 @@ export function HeroScreen({
           <View style={[styles.footer, { backgroundColor: color.canvas }]}>{footer.children}</View>
         )}
       </ScrollView>
+      {foot === undefined ? null : (
+        <>
+          <View style={styles.edge}>
+            <SkyFade edge="bottom" into={color.canvas} />
+          </View>
+          <View style={[styles.foot, { paddingBottom: floatingBottom(insets.bottom) }]}>
+            {foot}
+          </View>
+        </>
+      )}
       {overCanvas && Platform.OS !== "web" ? (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
       ) : null}
@@ -403,6 +418,15 @@ const styles = StyleSheet.create({
   },
   side: { flex: 1, paddingLeft: gap / 2, paddingRight: Tokens.layout.wideMargin },
   end: { height: Tokens.space.xxl },
+  // Over the end of what scrolls above the foot.
+  edge: { height: 0, pointerEvents: "none" },
+  foot: {
+    width: "100%",
+    maxWidth: Tokens.layout.contentMaxWidth,
+    alignSelf: "center",
+    paddingTop: Tokens.space.sm,
+    paddingHorizontal: Tokens.layout.margin,
+  },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
 });

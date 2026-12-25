@@ -20,21 +20,9 @@ import { skyColumn, SkyText } from "../../ui/Scene.tsx";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
-// What the account screens share inside the sign-in card, after the old web's auth-shell.tsx: the
-// sentence under a title, the one error box, the way to the other screen, the "oder" between two
-// ways in, the passkey sentence, the reason behind a failed run, whether it runs and the credentials
-// being typed.
-
-/** The sentence under a step's title, centred in the softer ink. */
-export function Lead({ children }: { readonly children: ReactNode }) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <Arrive delay={220}>
-      <Text style={[styles.lead, { color: color.inkSoft }]}>{children}</Text>
-    </Arrive>
-  );
-}
+// What the account screens share, after the old web's auth-shell.tsx: the one error box, the way to
+// the other screen, the "oder" between two ways in, the passkey sentence, the reason behind a failed
+// run, whether it runs and the credentials being typed.
 
 /** The address a code went to, in a lead. Everything on the green is white, so a line under it marks it. */
 export function SkyAddress({
@@ -60,11 +48,6 @@ export function SkyAddress({
 /** What a step asks for or explains in small text, on a sheet of paper on the green. */
 export function Sheet({ children }: { readonly children: ReactNode }) {
   return <Paper style={styles.sheet}>{children}</Paper>;
-}
-
-/** The fields and buttons of a step, under its title and lead. */
-export function Form({ children }: { readonly children: ReactNode }) {
-  return <View style={styles.form}>{children}</View>;
 }
 
 /**
@@ -199,9 +182,6 @@ export function useCredentials(initialEmail = "") {
 }
 
 const styles = StyleSheet.create({
-  // mt-4, text-base, centred
-  lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
-  form: { marginTop: Tokens.space.xl, gap: Tokens.space.lg },
   // rounded-2xl, px-4, py-3, text-sm
   problem: {
     borderRadius: Tokens.radius.field,

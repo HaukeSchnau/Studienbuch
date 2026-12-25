@@ -24,11 +24,10 @@ const take = (page: Page, subject: string) =>
 
 /** The courses step of a past Halbjahr, from Jahrgang 10 on: class 10a and one elective. */
 const enterCourses = async (page: Page, elective: "Kunst" | "Musik") => {
-  await expect(
-    page
-      .getByRole("radiogroup", { name: "Jahrgang" })
-      .getByRole("radio", { name: "10", exact: true }),
-  ).toBeChecked();
+  await expect(page.getByRole("slider", { name: "Jahrgang" })).toHaveAttribute(
+    "aria-valuenow",
+    "10",
+  );
   await pick(page, "Klasse", "10a");
   await take(page, elective);
   await page.getByRole("button", { name: "Speichern" }).click();

@@ -45,7 +45,19 @@ function Courses({ accountId, termId }: { readonly accountId: string; readonly t
 
   return (
     <Choices
-      flow={{ kind: "ahead", saved: () => Navigate.back(router, "/"), isOpen }}
+      flow={{
+        kind: "ahead",
+        back: "/",
+        // What the slip says goes on, without the missing courses, which the last choice still holds.
+        begins: {
+          chosen: Option.match(asked, {
+            onNone: () => null,
+            onSome: ({ change }) => change.row.courseIds,
+          }),
+        },
+        leave: () => Navigate.back(router, "/"),
+        isOpen,
+      }}
       accountId={accountId}
       snapshot={{ ...snapshot.value, asked }}
       start="courses"

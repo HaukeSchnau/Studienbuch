@@ -14,7 +14,6 @@
       "react-native": "./src/AuthCard.tsx",
       "default": "./src/AuthCard.web.tsx"
     },
-    "./AuthHeading": "./src/AuthHeading.tsx",
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
     "./Checkable": "./src/Checkable.tsx",

@@ -2,18 +2,16 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   Course,
   type CourseHistory,
-  NotebookProfile,
+  type NotebookProfile,
   SchoolClass,
   type CourseOffering,
   Enrollment,
   type Notebook,
-  type School,
   type Term,
 } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Dial } from "@stu/ui/Dial";
 import { Field } from "@stu/ui/Field";
@@ -28,7 +26,7 @@ import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Schema from "effect/Schema";
+import type { Href } from "expo-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 
@@ -37,7 +35,8 @@ import { NotebookCover, opens } from "../../ui/NotebookCover.tsx";
 import { Scene, SceneBody } from "../../ui/Scene.tsx";
 import { StepPage } from "../../ui/StepPage.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
-import { Form, Lead, ProblemBox, SkyLink } from "../account/AccountForm.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
+import { ProblemBox, SkyLink } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -101,6 +100,8 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
 interface StepFrameProps {
   readonly flow: Flow;
   readonly accountId: string;
+  /** Whether the student changed something the notebook doesn't hold yet. */
+  readonly answered: boolean;
   readonly step: "name" | "choices";
   /** Left out where the step's content says it itself. */
   readonly title: string | undefined;
@@ -110,13 +111,11 @@ interface StepFrameProps {
   readonly children: ReactNode;
 }
 
-/**
- * A step of the choices: a scene of the way in for the first start, and a page of the app for the next
- * Halbjahr. Profil's edit and Noten's past term have the same pieces on their own card.
- */
+/** A step of the choices: a scene of the way in for the first start, and else a page of the app. */
 function StepFrame({
   flow,
   accountId,
+  answered,
   step,
   title,
   lead,
@@ -124,21 +123,15 @@ function StepFrame({
   action,
   children,
 }: StepFrameProps) {
+  const drop = useAtomSet(draftOf(flow, accountId));
+  const saving = useRunning(savingOf(flow, accountId));
+
   const problems = (
     <>
       <Unkept flow={flow} accountId={accountId} />
       {problem}
     </>
   );
-
-  if (flow.kind === "ahead") {
-    return (
-      <StepPage title={title ?? newTerm} back="/" lead={lead} action={action}>
-        {children}
-        {problems}
-      </StepPage>
-    );
-  }
 
   return flow.kind === "start" ? (
     <Scene
@@ -152,28 +145,56 @@ function StepFrame({
       <SceneBody>{children}</SceneBody>
     </Scene>
   ) : (
-    <>
-      {title === undefined ? null : <AuthHeading>{title}</AuthHeading>}
-      {lead === undefined ? null : <Lead>{lead}</Lead>}
-      <Form>
-        {children}
-        {problems}
-        {action}
-      </Form>
-    </>
+    <StepPage
+      title={title ?? newTerm}
+      back={flow.back}
+      lead={lead}
+      leave={
+        !answered
+          ? undefined
+          : {
+              label: "Verwerfen",
+              onPress: () => {
+                // What the student pressed for is on its way.
+                if (saving()) return;
+
+                drop(OnboardingState.emptyDraft);
+                flow.leave();
+              },
+            }
+      }
+      problem={problems}
+      action={action}
+    >
+      {children}
+    </StepPage>
   );
 }
+
+/** Where the steps keep what the student answered. */
+const draftOf = (flow: Flow, accountId: string) => {
+  switch (flow.kind) {
+    case "start":
+      return OnboardingState.draft(accountId);
+    case "edit":
+      return OnboardingState.editDraft(accountId);
+    case "ahead":
+      return OnboardingState.aheadDraft(accountId);
+    case "past":
+      return OnboardingState.pastDraft({ accountId, termId: flow.termId });
+  }
+};
+
+/** Said while the school's first rows are on their way to this device. */
+export const fetchesSchool =
+  "Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet.";
 
 /** A long wait of the first start, on the way. */
 function WaitingScene({ school }: { readonly school: boolean }) {
   return (
     <Scene
       title="Einen Moment …"
-      lead={
-        school
-          ? "Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet."
-          : undefined
-      }
+      lead={school ? fetchesSchool : undefined}
       corner={<SignOutButton link />}
     />
   );
@@ -202,34 +223,19 @@ export function useWaitedLong(waiting: boolean) {
 }
 
 /**
- * Before the notebook's and the school's first rows arrived or its profile opened, or the server's
- * word on the card.
- */
-export function Waiting({ school = true }: { readonly school?: boolean }) {
-  return (
-    <>
-      <AuthHeading>Einen Moment …</AuthHeading>
-      {school ? (
-        <Lead>
-          Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet.
-        </Lead>
-      ) : null}
-    </>
-  );
-}
-
-/**
  * The first start, an edit from Profil, which leaves for Profil once it is saved, the next Halbjahr's
  * courses, or those of an ended term from Noten (`courseHistory.record`), which asks only for Jahrgang
  * and courses.
  */
 export type Flow =
   | { readonly kind: "start" }
-  | ({ readonly kind: "edit" } & Route)
+  /** Each of its two steps is a page of its own, and `next` opens the second. */
+  | ({ readonly kind: "edit"; readonly next: () => void } & Route)
   /** The Halbjahr the slip on the Übersicht asks about, with the course step alone. */
   | ({ readonly kind: "ahead" } & Route)
   | ({
       readonly kind: "past";
+      readonly termId: string;
       /** The term's name, such as "1. Halbjahr 2025/26". */
       readonly name: string;
       /** Its courses come from the history, so "Halbjahr entfernen" shows. */
@@ -238,9 +244,14 @@ export type Flow =
 
 /** Steps on a route of their own, which the student can leave while a save runs. */
 interface Route {
-  readonly saved: () => void;
+  /** Where the way back leads when nothing lies behind the page, as after a reload. */
+  readonly back: Href;
+  /** Leaves all the steps, once their answers are saved or dropped. */
+  readonly leave: () => void;
   /** `useIsOpen` of the route. */
   readonly isOpen: () => boolean;
+  /** What the steps start from where that isn't what the notebook holds. */
+  readonly begins?: Partial<OnboardingState.Draft>;
 }
 
 const firstStart: Flow = { kind: "start" };
@@ -252,6 +263,12 @@ export interface StepsProps {
   /** The step to show while the draft names none. */
   readonly start: Onboarding.Step;
   readonly draft: OnboardingState.Draft;
+}
+
+/** One step of them. */
+interface StepProps extends StepsProps {
+  /** Whether the student changed something the notebook doesn't hold yet. */
+  readonly answered: boolean;
 }
 
 /**
@@ -280,8 +297,14 @@ function CardFirst({
  * The Flutter app's two steps and the old web's card: who you are (name, Jahrgang, "volljährig"),
  * then Klasse and the elective courses.
  */
-export function Choices(props: StepsProps) {
-  const { snapshot, start, draft } = props;
+export function Choices(steps: StepsProps) {
+  const answered = OnboardingState.isAnswered(steps.draft);
+  const { flow, snapshot, start } = steps;
+
+  const draft =
+    flow.kind === "start" || answered ? steps.draft : { ...steps.draft, ...flow.begins };
+
+  const props = { ...steps, draft, answered };
   const answers = answersOf(snapshot, draft);
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
   const cover = useOpeningCover();
@@ -294,13 +317,19 @@ export function Choices(props: StepsProps) {
         )
       : Option.none();
 
+  // The first start goes on where its draft stands. Each step of the edit is a page of its own.
+  const wanted = (props.flow.kind === "start" ? draft.step : null) ?? start;
+
   // Without a grade level, as at a school year's first term, the course step has nothing to show.
   // A past term asks for its Jahrgang on the course step, and the next Halbjahr keeps this one's.
   const step =
     props.flow.kind === "past" || props.flow.kind === "ahead"
       ? "courses"
-      : canChoose && Option.isSome(answers.gradeLevel) && Option.isNone(unasked)
-        ? (draft.step ?? (start === "courses" ? "courses" : "who"))
+      : canChoose &&
+          Option.isSome(answers.gradeLevel) &&
+          Option.isNone(unasked) &&
+          wanted === "courses"
+        ? "courses"
         : "who";
 
   return step === "who" || cover.opened ? (
@@ -312,13 +341,11 @@ export function Choices(props: StepsProps) {
 
 /** Says when the device can't keep the answers. The steps still show them, but a reload loses them. */
 function Unkept({ flow, accountId }: Pick<StepsProps, "flow" | "accountId">) {
-  return Option.match(useAtomValue(OnboardingState.draftOf(flow.kind)(accountId).unkept), {
+  return Option.match(useAtomValue(draftOf(flow, accountId).unkept), {
     onNone: () => null,
     onSome: (reason) => <ProblemBox>{RefusalText.sentence({ _tag: reason })}</ProblemBox>,
   });
 }
-
-const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
 
 /** The answers: the draft's where the student gave one, otherwise what the notebook holds. */
 const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) => {
@@ -346,7 +373,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
     levels,
     change: Option.exists(term, Onboarding.isChange),
     name,
-    displayName: decodeName(name.trim()),
+    displayName: OnboardingState.nameOf(draft, snapshot),
     adult: draft.adult ?? snapshot.profile.adult ?? false,
     gradeLevel,
     classId,
@@ -358,7 +385,7 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
 };
 
 function WhoStep(
-  props: StepsProps & {
+  props: StepProps & {
     readonly canChoose: boolean;
     /** The courses of a school that leaves nothing to choose. This is the last step then. */
     readonly unasked: ReturnType<typeof Onboarding.unasked>;
@@ -367,7 +394,7 @@ function WhoStep(
 ) {
   const { flow, accountId, snapshot, draft, canChoose, unasked, cover } = props;
   const answers = answersOf(snapshot, draft);
-  const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
+  const save = useAtomSet(draftOf(flow, accountId));
   const last = !canChoose || Option.isSome(unasked);
 
   const finish = useFinish(
@@ -395,14 +422,14 @@ function WhoStep(
     <StepFrame
       flow={flow}
       accountId={accountId}
+      answered={props.answered}
       step="name"
       // The first start's notebook says it on its label.
       title={start && !answers.change ? undefined : whoHeading(flow, answers.change)}
       problem={last ? finish.problem : null}
       action={
         <Button
-          kind={start ? "filled" : "action"}
-          large={start}
+          large
           label={last ? "Fertig" : "Weiter"}
           block
           disabled={!ready}
@@ -416,14 +443,25 @@ function WhoStep(
               return;
             }
 
-            save({ ...draft, step: "courses" });
+            if (flow.kind === "edit") {
+              flow.next();
 
-            if (start) cover.open();
+              return;
+            }
+
+            save({ ...draft, step: "courses" });
+            cover.open();
           }}
         />
       }
     >
-      {start ? <NotebookCover opened={cover.opened}>{questions}</NotebookCover> : questions}
+      {start ? (
+        <NotebookCover opened={cover.opened}>{questions}</NotebookCover>
+      ) : (
+        <Sheet>
+          <View style={[styles.inset, styles.laid]}>{questions}</View>
+        </Sheet>
+      )}
     </StepFrame>
   );
 }
@@ -460,7 +498,7 @@ export function useTurning() {
   };
 }
 
-/** Name, Jahrgang and age, on the notebook's label or on a card. */
+/** Name, Jahrgang and age, on the notebook's label or on a sheet. */
 function WhoQuestions({
   flow,
   draft,
@@ -472,15 +510,11 @@ function WhoQuestions({
   readonly answers: ReturnType<typeof answersOf>;
   readonly save: (next: OnboardingState.Draft) => void;
 }) {
-  const haptic = useHaptics();
-  const turn = useTurning();
-
   return (
     <>
       {flow.kind !== "start" ? null : answers.change ? <Belongs /> : <BelongsHeading />}
       <Field
-        line={flow.kind === "start"}
-        pill={flow.kind !== "start"}
+        line
         label="Wie soll die App dich nennen?"
         hint="Ein Spitzname geht auch. Den Namen kennen nur deine Geräte."
         value={answers.name}
@@ -492,30 +526,7 @@ function WhoQuestions({
         returnKeyType="next"
         onSubmitEditing={() => Keyboard.dismiss()}
       />
-      {canChoose ? (
-        <View>
-          <Text variant="subhead" weight="medium" style={styles.label}>
-            Jahrgang
-          </Text>
-          <Dial
-            label="Jahrgang"
-            values={answers.levels}
-            value={Option.getOrNull(answers.gradeLevel)}
-            rest={answers.levels[Math.floor(answers.levels.length / 2)] ?? 0}
-            spoken={(level) => `Jahrgang ${String(level)}`}
-            onTick={() => haptic("tick")}
-            onChange={(each) => {
-              const level = answers.levels.find((known) => known === each);
-
-              // The dial also says each number it only passes.
-              if (level !== undefined && !Option.contains(answers.gradeLevel, level)) {
-                const { classId, chosen } = turn(answers.gradeLevel, draft, level);
-                save({ ...draft, gradeLevel: level, classId, chosen });
-              }
-            }}
-          />
-        </View>
-      ) : null}
+      {canChoose ? <LevelDial draft={draft} answers={answers} save={save} /> : null}
       <PillChoice
         label="Bist du volljährig?"
         options={adultAnswers}
@@ -523,6 +534,44 @@ function WhoQuestions({
         onChange={(adult) => save({ ...draft, adult })}
       />
     </>
+  );
+}
+
+/** The Jahrgang's dial. Turned back, it brings the answers given for a Jahrgang along. */
+function LevelDial({
+  draft,
+  answers,
+  save,
+}: Pick<StepsProps, "draft"> & {
+  readonly answers: ReturnType<typeof answersOf>;
+  readonly save: (next: OnboardingState.Draft) => void;
+}) {
+  const haptic = useHaptics();
+  const turn = useTurning();
+
+  return (
+    <View>
+      <Text variant="subhead" weight="medium" style={styles.label}>
+        Jahrgang
+      </Text>
+      <Dial
+        label="Jahrgang"
+        values={answers.levels}
+        value={Option.getOrNull(answers.gradeLevel)}
+        rest={answers.levels[Math.floor(answers.levels.length / 2)] ?? 0}
+        spoken={(level) => `Jahrgang ${String(level)}`}
+        onTick={() => haptic("tick")}
+        onChange={(each) => {
+          const level = answers.levels.find((known) => known === each);
+
+          // The dial also says each number it only passes.
+          if (level !== undefined && !Option.contains(answers.gradeLevel, level)) {
+            const { classId, chosen } = turn(answers.gradeLevel, draft, level);
+            save({ ...draft, gradeLevel: level, classId, chosen });
+          }
+        }}
+      />
+    </View>
   );
 }
 
@@ -584,16 +633,14 @@ const coursesLead = (
   if (flow.kind === "past") return "Welche Kurse hattest du damals?";
 
   if (!change) {
-    if (isLaid(flow) && !classes) {
+    if (!classes) {
       return [
         ...(offers ? ["Tipp an, was du hast."] : []),
         ...(rest ? ["Der Rest steht schon im Plan."] : []),
       ].join(" ");
     }
 
-    return classes
-      ? "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst."
-      : "Bitte wähle die Fächer aus, die du belegst.";
+    return "Bitte wähle deine Klasse und die Wahlpflichtkurse aus, die du belegst.";
   }
 
   return classes
@@ -610,10 +657,10 @@ const adultAnswers = [
 /** What is on offer before the Jahrgang is known. */
 const nothing = SubjectChoice.of([]);
 
-function CoursesStep(props: StepsProps) {
+function CoursesStep(props: StepProps) {
   const { flow, accountId, snapshot, draft } = props;
   const answers = answersOf(snapshot, draft);
-  const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
+  const save = useAtomSet(draftOf(flow, accountId));
 
   return Option.match(answers.term, {
     onNone: () => null,
@@ -661,62 +708,59 @@ function CoursesStep(props: StepsProps) {
         ({ chooser }) => Onboarding.planSubjects(term, chooser, new Set()).length > 0,
       );
 
-      const laid = isLaid(flow);
-
-      const levels = asksForLevel ? (
-        <PillChoice
-          label="Jahrgang"
-          options={answers.levels.map((each) => ({ value: each, label: String(each) }))}
-          value={answers.gradeLevel}
-          onChange={(each: School.GradeLevel) => {
-            // Pressed again, the Jahrgang keeps the answers given for it.
-            if (!Option.contains(answers.gradeLevel, each)) {
-              save({ ...draft, gradeLevel: each, classId: null, chosen: null });
-            }
-          }}
-        />
-      ) : null;
-
-      const choices = Option.match(level, {
-        onNone: () => null,
-        onSome: ({ classes, chooser, chosen, subjects, leftOut }) => (
-          <>
-            {asksForClass ? (
-              <Laid on={laid}>
-                <PillChoice
-                  label="Klasse"
-                  options={classes.map((each) => ({ value: each.id, label: each.name }))}
-                  value={Option.fromNullishOr(chooser.classId)}
-                  onChange={(id: string) => {
-                    if (id !== chooser.classId) save({ ...draft, classId: id, chosen: null });
-                  }}
-                />
-              </Laid>
-            ) : null}
-            <SubjectStickers
-              // Another Jahrgang or Klasse has other courses, so nothing stays open.
-              key={`${String(chooser.gradeLevel)} ${chooser.classId ?? ""}`}
-              onPaper={laid}
-              choices={subjects}
-              chosen={chosen}
-              missing={new Set(leftOut.map((each) => each.examSubject))}
-              onChange={(next) => save({ ...draft, chosen: [...next] })}
-            />
-            {leftOut.length === 0 ? null : (
-              <Laid on={laid}>
-                <LeftOutNotes
-                  leftOut={leftOut}
-                  finish={flow.kind === "past" ? "Speichern" : "Fertig"}
-                />
-              </Laid>
-            )}
-          </>
-        ),
-      });
-
       const offered = Option.filter(
         level,
         ({ subjects }) => subjects.own.length + subjects.groups.length > 0,
+      );
+
+      const leftOut = Option.match(level, { onNone: () => [], onSome: (each) => each.leftOut });
+
+      // All of it on one sheet, which a step without a question has no use for.
+      const asks = asksForLevel || asksForClass || Option.isSome(offered) || leftOut.length > 0;
+
+      const choices = !asks ? null : (
+        <Sheet>
+          {asksForLevel ? (
+            <View style={styles.inset}>
+              <LevelDial draft={draft} answers={answers} save={save} />
+            </View>
+          ) : null}
+          {Option.match(level, {
+            onNone: () => null,
+            onSome: ({ classes, chooser, chosen, subjects }) => (
+              <>
+                {asksForClass ? (
+                  <View style={styles.inset}>
+                    <PillChoice
+                      label="Klasse"
+                      options={classes.map((each) => ({ value: each.id, label: each.name }))}
+                      value={Option.fromNullishOr(chooser.classId)}
+                      onChange={(id: string) => {
+                        if (id !== chooser.classId) save({ ...draft, classId: id, chosen: null });
+                      }}
+                    />
+                  </View>
+                ) : null}
+                <SubjectStickers
+                  // Another Jahrgang or Klasse has other courses, so nothing stays open.
+                  key={`${String(chooser.gradeLevel)} ${chooser.classId ?? ""}`}
+                  choices={subjects}
+                  chosen={chosen}
+                  missing={new Set(leftOut.map((each) => each.examSubject))}
+                  onChange={(next) => save({ ...draft, chosen: [...next] })}
+                />
+              </>
+            ),
+          })}
+          {leftOut.length === 0 ? null : (
+            <View style={[styles.inset, styles.laid]}>
+              <LeftOutNotes
+                leftOut={leftOut}
+                finish={flow.kind === "past" ? "Speichern" : "Fertig"}
+              />
+            </View>
+          )}
+        </Sheet>
       );
 
       // What the button waits for, in the order it stands on the page.
@@ -744,35 +788,34 @@ function CoursesStep(props: StepsProps) {
         <StepFrame
           flow={flow}
           accountId={accountId}
+          answered={props.answered}
           step="choices"
           title={coursesHeading(flow, answers.change, asksForClass)}
           lead={lead}
           problem={null}
           action={
-            <>
-              <SavePast
-                accountId={accountId}
-                notebook={snapshot.id}
-                saved={flow.saved}
-                isOpen={flow.isOpen}
-                disabled={!ready}
-                progress={progress}
-                choice={choice}
-              />
-              {flow.removable ? (
-                <RemovePast
-                  accountId={accountId}
-                  notebook={snapshot.id}
-                  termId={term.id}
-                  removed={flow.saved}
-                  isOpen={flow.isOpen}
-                />
-              ) : null}
-            </>
+            <SavePast
+              accountId={accountId}
+              notebook={snapshot.id}
+              termId={flow.termId}
+              saved={flow.leave}
+              isOpen={flow.isOpen}
+              disabled={!ready}
+              progress={progress}
+              choice={choice}
+            />
           }
         >
-          {levels}
           {choices}
+          {flow.removable ? (
+            <RemovePast
+              accountId={accountId}
+              notebook={snapshot.id}
+              termId={term.id}
+              removed={flow.leave}
+              isOpen={flow.isOpen}
+            />
+          ) : null}
         </StepFrame>
       ) : (
         <FinishFrame
@@ -803,6 +846,7 @@ function CoursesStep(props: StepsProps) {
 function SavePast({
   accountId,
   notebook,
+  termId,
   saved,
   isOpen,
   disabled,
@@ -811,6 +855,7 @@ function SavePast({
 }: {
   readonly accountId: string;
   readonly notebook: Notebook.Id;
+  readonly termId: string;
   readonly saved: () => void;
   readonly isOpen: () => boolean;
   readonly disabled: boolean;
@@ -821,6 +866,7 @@ function SavePast({
 
   const press = async () => {
     const exit = await record({
+      termId,
       choice: Option.map(choice, (each) => ({ ...each, notebook })),
       open: isOpen,
     });
@@ -836,7 +882,7 @@ function SavePast({
       })}
       <Progress beside={progress.beside}>
         <Button
-          kind="action"
+          large
           label="Speichern"
           note={progress.waitsFor}
           block
@@ -906,18 +952,11 @@ const removeQuestion: Question = {
   proceed: "Entfernen",
 };
 
-/** The steps whose choices lie on sheets, on the green or on the canvas. A card is paper already. */
-const isLaid = (flow: Flow) => flow.kind === "start" || flow.kind === "ahead";
-
-/** On a sheet of paper where the step has no card ({@link isLaid}). */
-function Laid({ on, children }: { readonly on: boolean; readonly children: ReactNode }) {
+/** What a step asks, on one sheet of paper, on the green or on the canvas. */
+function Sheet({ children }: { readonly children: ReactNode }) {
   const { color } = Theme.useTheme();
 
-  return on ? (
-    <Paper style={[styles.laid, { backgroundColor: color.paper }]}>{children}</Paper>
-  ) : (
-    children
-  );
+  return <Paper style={[styles.sheet, { backgroundColor: color.paper }]}>{children}</Paper>;
 }
 
 /** The stickers of the plan's subjects for the end of the first start, as many as fit round the backpack. */
@@ -932,7 +971,7 @@ const stickersOf = (subjects: ReturnType<typeof Onboarding.planSubjects>) => {
   return [...new Set(arts)].slice(0, around);
 };
 
-/** The course step of the first start and of Profil's edit, whose button saves the answers. */
+/** The course step of all but a past term, whose button saves the answers. */
 function FinishFrame({
   title,
   lead,
@@ -943,7 +982,7 @@ function FinishFrame({
   onBack,
   children,
   ...props
-}: StepsProps & {
+}: StepProps & {
   readonly title: string;
   readonly lead: string;
   readonly disabled: boolean;
@@ -955,36 +994,28 @@ function FinishFrame({
 }) {
   const finish = useFinish(props, choice, stickers);
   const start = props.flow.kind === "start";
-  const laid = isLaid(props.flow);
 
   return (
     <StepFrame
       flow={props.flow}
       accountId={props.accountId}
+      answered={props.answered}
       step="choices"
       title={title}
       lead={lead}
       problem={finish.problem}
       action={
-        <>
-          <Progress beside={progress.beside}>
-            <Button
-              kind={laid ? "filled" : "action"}
-              large={laid}
-              label="Fertig"
-              note={progress.waitsFor}
-              block
-              disabled={disabled}
-              busy={finish.busy}
-              onPress={finish.press}
-            />
-          </Progress>
-          {laid ? null : (
-            <View style={styles.center}>
-              <Link variant="subhead" label="Zurück" onPress={onBack} />
-            </View>
-          )}
-        </>
+        <Progress beside={progress.beside}>
+          <Button
+            large
+            label="Fertig"
+            note={progress.waitsFor}
+            block
+            disabled={disabled}
+            busy={finish.busy}
+            onPress={finish.press}
+          />
+        </Progress>
       }
     >
       {children}
@@ -1007,6 +1038,10 @@ const finishOf = {
   // Noten's step saves with `SavePast` instead.
   past: OnboardingState.edit,
 };
+
+/** What the step's button runs. */
+const savingOf = (flow: Flow, accountId: string) =>
+  flow.kind === "past" ? OnboardingState.record(accountId) : finishOf[flow.kind](accountId);
 
 /** Saves the answers, and says why it couldn't. A first start that is through shows its end. */
 export function useFinish(
@@ -1038,7 +1073,7 @@ export function useFinish(
     if (ends && Exit.isFailure(exit)) setEnding(Option.none());
 
     // The first start's gate moves on by itself once it reads the answers.
-    if (flow.kind !== "start" && Exit.isSuccess(exit) && flow.isOpen()) flow.saved();
+    if (flow.kind !== "start" && Exit.isSuccess(exit) && flow.isOpen()) flow.leave();
   };
 
   return {
@@ -1065,6 +1100,9 @@ export function useFinish(
 
 const styles = StyleSheet.create({
   center: { alignItems: "center" },
+  // The stickers' outer columns reach nearly to its edges, and everything else is set in.
+  sheet: { gap: Tokens.space.lg, paddingHorizontal: Tokens.space.sm },
+  inset: { paddingHorizontal: Tokens.space.md },
   laid: { gap: Tokens.space.md },
   label: { fontSize: 14, lineHeight: 20 },
 });

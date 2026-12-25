@@ -3,6 +3,8 @@ import { StyleSheet, View } from "react-native";
 import { Heading } from "./Heading.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Press } from "./Press.tsx";
+import { Text } from "./Text.tsx";
+import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 
 export interface PageBarProps {
@@ -17,6 +19,8 @@ export interface PageBarProps {
   readonly action?:
     | { readonly label: string; readonly icon: IconName; readonly onPress: () => void }
     | undefined;
+  /** The word at the right that drops what was entered, once there is something to drop. */
+  readonly leave?: { readonly label: string; readonly onPress: () => void } | undefined;
 }
 
 /**
@@ -24,7 +28,9 @@ export interface PageBarProps {
  * thing to do. Its route hides the system's header; the phones' back gestures work as everywhere else.
  * It stands on the content's margin, which the glyphs' targets reach past.
  */
-export function PageBar({ color, onBack, title, titleColor, action }: PageBarProps) {
+export function PageBar({ color, onBack, title, titleColor, action, leave }: PageBarProps) {
+  const { color: ink } = Theme.useTheme();
+
   return (
     <View style={styles.bar}>
       <Glyph label="Zurück" icon="back" color={color} onPress={onBack} />
@@ -41,6 +47,13 @@ export function PageBar({ color, onBack, title, titleColor, action }: PageBarPro
         </View>
       )}
       {action === undefined ? null : <Glyph {...action} color={color} />}
+      {leave === undefined ? null : (
+        <Press accessibilityRole="button" onPress={leave.onPress} style={styles.leave}>
+          <Text variant="subhead" weight="heavy" style={{ color: ink.inkSoft }}>
+            {leave.label}
+          </Text>
+        </Press>
+      )}
     </View>
   );
 }
@@ -77,6 +90,13 @@ const styles = StyleSheet.create({
     marginHorizontal: -Tokens.space.md,
   },
   title: { flex: 1, justifyContent: "center" },
+  leave: {
+    minHeight: Tokens.layout.minTarget,
+    justifyContent: "center",
+    paddingHorizontal: Tokens.space.md,
+    borderRadius: Tokens.radius.pill,
+    cursor: "pointer",
+  },
   glyph: {
     width: Tokens.layout.minTarget,
     height: Tokens.layout.minTarget,

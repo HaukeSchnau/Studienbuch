@@ -11,14 +11,18 @@ import {
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { userEvent } from "vite-plus/test/browser";
 
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { Choices, type Flow, OnboardingScreen } from "./OnboardingScreen.tsx";
 import { Onboarding } from "./Onboarding.ts";
@@ -62,9 +66,11 @@ const snapshot = (offering: CourseOffering.Row): Onboarding.Snapshot => ({
 
 const start: Flow = { kind: "start" };
 
-const edit: Flow = { kind: "edit", saved: () => {}, isOpen: () => true };
+const route = { back: "/", leave: () => {}, isOpen: () => true } as const;
 
-const ahead: Flow = { ...edit, kind: "ahead" };
+const edit: Flow = { ...route, kind: "edit", next: () => {} };
+
+const ahead: Flow = { ...route, kind: "ahead" };
 
 const mia = Schema.decodeSync(NotebookProfile.DisplayName)("Mia");
 
@@ -161,6 +167,123 @@ it.each([
     screen.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).query() !== null,
   ).toBe(asksName);
 });
+
+/** Profil's edit, `leave` counting how often it was left. */
+function Edit({ leave }: { readonly leave: () => void }) {
+  const draft = useAtomValue(OnboardingState.editDraft("drops-edit"));
+
+  return AsyncResult.isSuccess(draft) ? (
+    <Choices
+      flow={{ ...route, kind: "edit", next: () => {}, leave }}
+      accountId="drops-edit"
+      snapshot={{ ...snapshot(required), profile: { displayName: mia } }}
+      start="who"
+      draft={OnboardingState.draftFor(draft.value, snapshot(required))}
+    />
+  ) : null;
+}
+
+it.effect("what was changed in Profil's edit stays there, and Verwerfen drops it", () =>
+  Effect.gen(function* () {
+    const { registry, result } = yield* AccountEngineTesting.offline("drops-edit", []);
+    const draft = OnboardingState.editDraft("drops-edit");
+    registry.mount(draft);
+    yield* result(draft);
+    let left = 0;
+
+    const open = () =>
+      render(
+        <RegistryContext.Provider value={registry}>
+          <Edit leave={() => (left += 1)} />
+        </RegistryContext.Provider>,
+      );
+
+    yield* Effect.promise(async () => {
+      const name = { name: "Wie soll die App dich nennen?" };
+
+      {
+        await using screen = await open();
+        await expect.element(screen.getByRole("textbox", name)).toHaveValue("Mia");
+        expect(screen.getByRole("button", { name: "Verwerfen" }).query()).toBeNull();
+        await screen.getByRole("textbox", name).fill("Ida");
+        await expect.element(screen.getByRole("button", { name: "Verwerfen" })).toBeVisible();
+      }
+
+      await using screen = await open();
+      await expect.element(screen.getByRole("textbox", name)).toHaveValue("Ida");
+      await screen.getByRole("button", { name: "Verwerfen" }).click();
+      await expect.element(screen.getByRole("textbox", name)).toHaveValue("Mia");
+      expect(left).toBe(1);
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("Verwerfen can't pretend to drop what Fertig is saving", () =>
+  Effect.gen(function* () {
+    const { registry, result, waiting } = yield* AccountEngineTesting.offline("drops-edit", []);
+    const draft = OnboardingState.editDraft("drops-edit");
+    registry.mount(draft);
+    yield* result(draft);
+    registry.set(draft, { ...OnboardingState.emptyDraft, name: "Ida" });
+    let left = 0;
+
+    yield* Effect.promise(async () => {
+      await using screen = await render(
+        <RegistryContext.Provider value={registry}>
+          <Choices
+            flow={{ ...route, kind: "edit", next: () => {}, leave: () => (left += 1) }}
+            accountId="drops-edit"
+            snapshot={{ ...snapshot(required), profile: { displayName: mia }, term: Option.none() }}
+            start="who"
+            draft={{ ...OnboardingState.emptyDraft, name: "Ida" }}
+          />
+        </RegistryContext.Provider>,
+      );
+
+      const save = screen.getByRole("button", { name: "Fertig" });
+      const drop = screen.getByRole("button", { name: "Verwerfen" });
+      await expect.element(drop).toBeVisible();
+
+      // In one moment, before the save can end.
+      const [first, second] = [save.element(), drop.element()];
+
+      if (first instanceof HTMLElement && second instanceof HTMLElement) {
+        first.click();
+        second.click();
+      }
+
+      expect(left).toBe(0);
+      await expect.poll(() => left).toBe(1);
+    });
+
+    expect(yield* waiting).toEqual([NotebookProfile.update.name]);
+  }).pipe(Effect.scoped),
+);
+
+// It names what signing out would lose (`Drafts.query`).
+it.effect("signing out knows of course answers that wait", () =>
+  Effect.gen(function* () {
+    const account = "waits-for-courses";
+    const { registry, result } = yield* AccountEngineTesting.offline(account, []);
+
+    for (const draft of [
+      OnboardingState.editDraft(account),
+      OnboardingState.aheadDraft(account),
+      OnboardingState.pastDraft({ accountId: account, termId: "winter" }),
+    ]) {
+      registry.mount(draft);
+      yield* result(draft);
+      yield* result(
+        Atom.runtime(AccountEngine.app(account)).atom(
+          draft.put(registry, older).pipe(Effect.provide(KeyValueStore.layerSql())),
+        ),
+      );
+    }
+
+    const held = Atom.runtime(AccountEngine.app(account)).atom(Drafts.query.run());
+    expect(yield* result(held)).toHaveLength(3);
+  }).pipe(Effect.scoped),
+);
 
 /** The first start on what the device holds, as the gate shows it. */
 function FirstStart({ accountId }: { readonly accountId: string }) {

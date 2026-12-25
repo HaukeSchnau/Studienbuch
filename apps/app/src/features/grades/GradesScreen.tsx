@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { CivilTime, Term } from "@stu/core";
 import {
   abiturFigure,
@@ -30,7 +30,6 @@ import { StickerLine } from "../../ui/StickerLine.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Gradebook } from "./Gradebook.ts";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
@@ -59,7 +58,6 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const { color } = Theme.useTheme();
   const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(GradesState.screen(accountId));
-  const startPast = useAtomSet(OnboardingState.pastDraft(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
 
   if (Option.isNone(status)) {
@@ -81,11 +79,8 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const picked = Arr.findFirst(missing, (each) => each.id === halbjahr);
   const term = Term.shown(books, today, halbjahr);
 
-  // The steps start from the Jahrgang the student had then, as far as Noten knows it.
-  const enter = (termId: string, gradeLevel: number) => {
-    startPast({ ...OnboardingState.emptyDraft, termId, gradeLevel });
-    router.push(GradesRoutes.past(termId));
-  };
+  const enter = (termId: string, gradeLevel: number) =>
+    router.push(GradesRoutes.past(termId, gradeLevel));
 
   // A removed Q-Halbjahr that keeps a grade is a book, but counts nothing until it has courses.
   const lacking = [

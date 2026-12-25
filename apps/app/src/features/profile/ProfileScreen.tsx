@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Theme } from "@stu/ui/Theme";
 import { useLargeFont } from "@stu/ui/useLargeText";
@@ -123,12 +123,10 @@ function OwnRows({
 
   return (
     <>
-      {named ? (
-        <EditRow accountId={accountId} missing={facts.missing} mark={quiet ? "dot" : "note"} />
-      ) : null}
+      {named ? <EditRow missing={facts.missing} mark={quiet ? "dot" : "note"} /> : null}
       {Option.match(facts.ahead, {
         onNone: () => null,
-        onSome: (termId) => <AheadRow accountId={accountId} termId={termId} />,
+        onSome: (termId) => <AheadRow termId={termId} />,
       })}
       {/* Present from the first render, so a screen reader reads what replaces "Wird geprüft". */}
       <View accessibilityLiveRegion="polite">
@@ -144,21 +142,18 @@ function OwnRows({
 }
 
 /**
- * The way to change name, class and courses, which starts each edit afresh. It names a
- * required elective the course choice lacks, as after a term change made offline.
+ * The way to change name, class and courses. It names a required elective the course choice lacks, as
+ * after a term change made offline.
  */
 function EditRow({
-  accountId,
   missing,
   mark,
 }: {
-  readonly accountId: string;
   readonly missing: ReadonlyArray<string>;
   /** What the row carries while something is missing. */
   readonly mark: NonNullable<SettingsRowProps["mark"]>;
 }) {
   const router = useRouter();
-  const reset = useAtomSet(OnboardingState.editDraft(accountId));
 
   return (
     <SettingsRow
@@ -171,27 +166,20 @@ function EditRow({
           : `Noch zu wählen: ${missing.join("; ")}`
       }
       mark={missing.length > 0 ? mark : undefined}
-      onPress={() => {
-        reset(OnboardingState.emptyDraft);
-        router.push("/profil-bearbeiten");
-      }}
+      onPress={() => router.push("/profil-bearbeiten")}
     />
   );
 }
 
 /** The way to change the next Halbjahr's courses between the answer and its first day. */
-function AheadRow({ accountId, termId }: { readonly accountId: string; readonly termId: string }) {
+function AheadRow({ termId }: { readonly termId: string }) {
   const router = useRouter();
-  const reset = useAtomSet(OnboardingState.aheadDraft(accountId));
 
   return (
     <SettingsRow
       art={DayArt.calendar}
       title="Kurse im neuen Halbjahr"
-      onPress={() => {
-        reset(OnboardingState.emptyDraft);
-        router.push(TermChangeRoutes.courses(termId));
-      }}
+      onPress={() => router.push(TermChangeRoutes.courses(termId))}
     />
   );
 }

@@ -14,14 +14,15 @@ import { PhotoDrafts } from "../photos/PhotoDrafts.ts";
 export * as Drafts from "./Drafts.ts";
 
 /**
- * How each form's key starts in that store. The steps from Profil, from Noten and for the next Halbjahr
- * aren't here: they empty their draft whenever they open, so nobody gets back to a left one anyway.
+ * How each form's key starts in that store. `courses` are the steps from Profil, from Noten and for the
+ * next Halbjahr.
  */
 export const forms = {
   start: "onboarding-draft",
   homework: "homework-touched-",
   grade: "grade-touched-",
   absence: "absence-new-",
+  courses: "courses-touched-",
 } as const;
 
 /** What the first start keeps beside the answers: its step, the way past the card, and the term. */
