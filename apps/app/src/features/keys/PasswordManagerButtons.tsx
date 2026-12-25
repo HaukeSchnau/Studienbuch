@@ -3,6 +3,7 @@ import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
+import { OnPaper } from "@stu/ui/OnPaper";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -17,6 +18,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
 import { passwordManager } from "../../infra/password-manager/platform.ts";
+import { ProblemBox } from "../account/AccountForm.tsx";
 import { KeysState } from "./KeysState.ts";
 import type { SavedCard } from "./SavedCard.ts";
 
@@ -243,8 +245,9 @@ function Fetch({
     ? fetchProblem(whyOf(fetched.cause), tellsOutcome)
     : Option.none<string>();
 
+  // Light on the green too, as the paper it belongs to.
   return (
-    <>
+    <OnPaper style={styles.fetch}>
       <Button
         kind="secondary"
         label="Aus dem Passwortmanager holen"
@@ -253,12 +256,16 @@ function Fetch({
         disabled={disabled}
         onPress={() => void onPress()}
       />
-      <Problem text={problem} />
-    </>
+      {Option.match(problem, {
+        onNone: () => null,
+        onSome: (said) => <ProblemBox>{said}</ProblemBox>,
+      })}
+    </OnPaper>
   );
 }
 
 const styles = StyleSheet.create({
+  fetch: { gap: Tokens.space.md },
   center: { textAlign: "center" },
   saved: { flexDirection: "row", gap: Tokens.space.sm, alignItems: "flex-start" },
   grow: { flex: 1 },

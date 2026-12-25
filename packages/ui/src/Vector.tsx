@@ -13,10 +13,10 @@ export interface VectorProps {
   readonly height: number | `${number}%`;
   readonly viewBox: string;
   /**
-   * SVG's own: "xMidYMax slice" covers the box from the bottom up and leaves out what sticks out.
-   * Without it, all of the drawing shows.
+   * SVG's own: "xMidYMax slice" covers the box from the bottom up and leaves out what sticks out,
+   * "none" stretches the drawing to the box. Without it, all of the drawing shows.
    */
-  readonly preserveAspectRatio?: "xMidYMax slice";
+  readonly preserveAspectRatio?: "xMidYMax slice" | "none";
   readonly paths: ReadonlyArray<VectorPath>;
   readonly style?: StyleProp<ViewStyle>;
 }

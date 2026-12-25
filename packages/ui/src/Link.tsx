@@ -22,9 +22,10 @@ export interface LinkProps extends Omit<PressableProps, "children" | "style"> {
   /**
    * "action" in the link blue leads somewhere; "danger" in red removes something, as "Konto löschen";
    * "accent" in green does something on a page's canvas, as Profil's "Abmelden"; "noteInk" stands on
-   * a `Note`, such as "Verwerfen".
+   * a `Note`, such as "Verwerfen"; "sky" is white and underlined on the green, where only text of 19
+   * points bold is readable.
    */
-  readonly tone?: "action" | "danger" | "accent" | "noteInk";
+  readonly tone?: "action" | "danger" | "accent" | "noteInk" | "sky";
   /** A glyph before the label. */
   readonly icon?: IconName;
   /** While its action runs, such as sending a code again. */
@@ -52,7 +53,7 @@ export function Link({
 }: LinkProps) {
   const { color } = Theme.useTheme();
   const ref = useFocusPastDisabled(busy || disabled === true, beside);
-  const foreground = color[tone];
+  const foreground = tone === "sky" ? "#FFFFFF" : color[tone];
 
   return (
     <Press
@@ -72,7 +73,11 @@ export function Link({
       {icon === undefined ? null : (
         <Icon name={icon} color={foreground} size={Tokens.type[variant].size + 3} />
       )}
-      <Text variant={variant} weight="bold" style={{ color: foreground }}>
+      <Text
+        variant={tone === "sky" ? "sky" : variant}
+        weight={tone === "sky" ? undefined : "bold"}
+        style={[tone === "sky" ? styles.underlined : null, { color: foreground }]}
+      >
         {label}
       </Text>
     </Press>
@@ -87,6 +92,8 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     cursor: "pointer",
   },
+  // Centred for a label that wraps, as with large text.
+  underlined: { flexShrink: 1, textAlign: "center", textDecorationLine: "underline" },
   pressed: { opacity: 0.6 },
   disabled: { cursor: "auto" },
 });

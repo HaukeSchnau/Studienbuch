@@ -1,13 +1,11 @@
 import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
 import { Icon } from "@stu/ui/Icon";
-import { SuccessTick } from "@stu/ui/SuccessTick";
-import { Heading } from "@stu/ui/Heading";
+import { Link, type LinkProps } from "@stu/ui/Link";
+import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
-import { useLayout } from "@stu/ui/useLayout";
 import { useFocusWhenLost } from "@stu/ui/useFocusWhenLost";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -18,6 +16,7 @@ import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
+import { SkyText } from "../../ui/Scene.tsx";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
@@ -37,52 +36,14 @@ export function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/**
- * The old web's good-news layout (AuthDone): a tick that draws itself over a centred title, then
- * the sentence. Its title has no swoosh, because the tick already marks it.
- */
-export function Done({
-  title,
-  children,
-}: {
-  readonly title: string;
-  readonly children: ReactNode;
-}) {
-  const { color } = Theme.useTheme();
-  const line = useLayout();
-  const focus = useFocusOnMount();
-
-  return (
-    <Arrive duration={480} style={styles.done}>
-      <SuccessTick />
-      <View onLayout={line.onLayout} style={styles.doneLine}>
-        {/* The good news takes the focus, so a screen reader announces the step. */}
-        <View
-          ref={focus}
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel={title}
-          tabIndex={-1}
-        >
-          <Heading
-            variant="title1"
-            room={line.layout?.width}
-            style={[styles.doneTitle, { color: color.accent }]}
-          >
-            {title}
-          </Heading>
-        </View>
-      </View>
-      <Text style={[styles.lead, { color: color.inkSoft }]}>{children}</Text>
-    </Arrive>
-  );
+/** A word in a lead that matters, such as the address a code went to. Everything on the green is white, so a line under it marks it. */
+export function SkyStrong({ children }: { readonly children: string }) {
+  return <SkyText style={styles.skyStrong}>{children}</SkyText>;
 }
 
-/** A word in a lead that matters, such as the address a code went to, in full ink. */
-export function Strong({ children }: { readonly children: string }) {
-  const { color } = Theme.useTheme();
-
-  return <Text style={[styles.strong, { color: color.ink }]}>{children}</Text>;
+/** What a step asks for or explains in small text, on a sheet of paper on the green. */
+export function Sheet({ children }: { readonly children: ReactNode }) {
+  return <Paper style={styles.sheet}>{children}</Paper>;
 }
 
 /** The fields and buttons of a step, under its title and lead. */
@@ -178,17 +139,17 @@ export function OtherWay({ question, label, href, back = false, onPress }: Other
   );
 }
 
-/** The line with "oder" between two ways in. */
-export function Or() {
-  const { color } = Theme.useTheme();
+/** A text button on the green of the way in, white and underlined. */
+export function SkyLink(props: Omit<LinkProps, "tone" | "variant">) {
+  return <Link {...props} tone="sky" />;
+}
 
+/** `OtherWay` on the green of the way in: "Noch kein Konto? Code eingeben". */
+export function SkyWay({ question, label, href, back = false, onPress }: OtherWayProps) {
   return (
-    <View style={styles.or} aria-hidden>
-      <View style={[styles.rule, { backgroundColor: color.hairline }]} />
-      <Text variant="footnote" weight="regular" style={{ color: color.inkSoft }}>
-        oder
-      </Text>
-      <View style={[styles.rule, { backgroundColor: color.hairline }]} />
+    <View style={styles.skyWay}>
+      {question === undefined ? null : <SkyText>{question}</SkyText>}
+      <RouteLink label={label} tone="sky" href={href} dismissTo={back} onPress={onPress} />
     </View>
   );
 }
@@ -256,17 +217,6 @@ export function useCredentials(initialEmail = "") {
 const styles = StyleSheet.create({
   // mt-4, text-base, centred
   lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
-  done: { alignItems: "center" },
-  doneLine: { alignSelf: "stretch", alignItems: "center" },
-  // text-3xl
-  doneTitle: {
-    marginTop: Tokens.space.lg,
-    fontSize: 30,
-    lineHeight: 36,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  strong: { fontSize: 16, lineHeight: 24 },
   form: { marginTop: Tokens.space.xl, gap: Tokens.space.lg },
   // rounded-2xl, px-4, py-3, text-sm
   problem: {
@@ -286,15 +236,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: Tokens.space.xs,
   },
-  note: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
-  // gap-3, text-xs
-  or: {
-    marginVertical: Tokens.space.lg,
+  skyStrong: { textDecorationLine: "underline" },
+  sheet: { gap: Tokens.space.lg },
+  skyWay: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     alignItems: "center",
-    gap: Tokens.space.md,
+    columnGap: Tokens.space.sm,
   },
-  rule: { flex: 1, height: StyleSheet.hairlineWidth * 2 },
+  note: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   passkey: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   passkeyTile: {
     width: 44,

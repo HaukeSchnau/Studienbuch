@@ -46,6 +46,7 @@
       "react-native": "./src/Fold.tsx",
       "default": "./src/Fold.web.tsx"
     },
+    "./fonts.css": "./src/fonts.css",
     "./Glide": {
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
@@ -68,6 +69,10 @@
     "./Pager": {
       "react-native": "./src/Pager.tsx",
       "default": "./src/Pager.web.tsx"
+    },
+    "./OnPaper": {
+      "react-native": "./src/OnPaper.tsx",
+      "default": "./src/OnPaper.web.tsx"
     },
     "./Paper": "./src/Paper.tsx",
     "./Perch": "./src/Perch.tsx",
@@ -107,6 +112,10 @@
     "./SwipeRow": {
       "react-native": "./src/SwipeRow.tsx",
       "default": "./src/SwipeRow.web.tsx"
+    },
+    "./Swing": {
+      "react-native": "./src/Swing.tsx",
+      "default": "./src/Swing.web.tsx"
     },
     "./Text": "./src/Text.tsx",
     "./TextWidth": "./src/TextWidth.ts",
@@ -178,7 +187,10 @@
       "default": "./src/Vector.web.tsx"
     },
     "./WaveHero": "./src/WaveHero.tsx",
-    "./fonts.css": "./src/fonts.css"
+    "./Way": {
+      "react-native": "./src/Way.tsx",
+      "default": "./src/Way.web.tsx"
+    }
   },
   "dependencies": {
     "@fontsource-variable/nunito": "catalog:",

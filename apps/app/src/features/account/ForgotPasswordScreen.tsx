@@ -1,30 +1,29 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import type * as Atom from "effect/reactivity/Atom";
-import { useRouter } from "expo-router";
-import type { ReactNode } from "react";
-import { Keyboard } from "react-native";
+import { Stack, useRouter } from "expo-router";
+import { type ReactNode, useEffect, useState } from "react";
+import { Keyboard, StyleSheet, View } from "react-native";
 
-import { AuthShell } from "../../ui/AuthShell.tsx";
+import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
-import { useRunning } from "../../ui/useRunning.ts";
 import type { Account } from "./Account.ts";
 import {
-  Done,
-  Form,
-  OtherWay,
   ProblemText,
   reasonOf,
   reasonOfExit,
-  Strong,
+  Sheet,
+  SkyLink,
+  SkyStrong,
+  SkyWay,
   useCredentials,
 } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
@@ -50,7 +49,7 @@ const signedOut: Where = {
   signIn: AccountState.signInAfterReset,
   notebook:
     "Ein neues Passwort öffnet dein Notizbuch nicht. Danach entsperrst du es auf diesem Gerät mit deinem Passkey oder deiner Notfallkarte.",
-  back: <OtherWay label="Zurück zur Anmeldung" href="/anmelden" back />,
+  back: <SkyWay label="Zurück zur Anmeldung" href="/anmelden" back />,
 };
 
 /**
@@ -59,7 +58,10 @@ const signedOut: Where = {
  * reload. A new password doesn't touch the notebook's key, so nothing on any device is lost.
  */
 export function ForgotPasswordScreen() {
-  return <Reset where={signedOut} />;
+  return Option.match(useAtomValue(Steps.resetSentTo), {
+    onNone: () => <Address back={signedOut.back} />,
+    onSome: (email) => <NewPassword email={email} where={signedOut} />,
+  });
 }
 
 /**
@@ -69,19 +71,18 @@ export function ForgotPasswordScreen() {
 export function ForgotPasswordHere() {
   const router = useRouter();
   const account = KeysState.useAccountId();
-  const sentTo = useAtomValue(Steps.resetSentTo);
+  const sentTo = useAddressAtOpening();
 
   // "Kurz bestätigen" waits below, unless the page was loaded anew.
-  const leave = () =>
-    router.canGoBack() ? router.back() : router.replace("/notizbuch-schluessel");
-
-  const back = <Button kind="quiet" label="Abbrechen" block onPress={leave} />;
+  const leave = () => Navigate.back(router, "/notizbuch-schluessel");
 
   return (
-    <AuthShell>
+    <>
+      {/* The scene brings its own way back. */}
+      <Stack.Screen options={{ headerShown: false }} />
       {/* "Kurz bestätigen" had the code mailed. Without its address there is nothing to enter. */}
       {Option.match(Option.all([account, sentTo]), {
-        onNone: () => back,
+        onNone: () => <Back />,
         onSome: ([accountId, email]) => (
           <NewPassword
             email={email}
@@ -90,21 +91,42 @@ export function ForgotPasswordHere() {
               signIn: KeysState.signInAfterReset(accountId),
               notebook:
                 "Dein Notizbuch bleibt auf diesem Gerät offen. Auf deinen anderen Geräten meldest du dich danach neu an.",
-              back,
+              back: (
+                <View style={styles.centred}>
+                  <SkyLink label="Abbrechen" onPress={leave} />
+                </View>
+              ),
               onSignedIn: leave,
             }}
           />
         ),
       })}
-    </AuthShell>
+    </>
   );
 }
 
-function Reset({ where }: { readonly where: Where }) {
-  return Option.match(useAtomValue(Steps.resetSentTo), {
-    onNone: () => <Address back={where.back} />,
-    onSome: (email) => <NewPassword email={email} where={where} />,
-  });
+/**
+ * The address the code went to as the screen opened. Saving forgets it while the screen still shows,
+ * which then leaves once and by itself.
+ */
+export function useAddressAtOpening() {
+  const sentTo = useAtomValue(Steps.resetSentTo);
+
+  return useState(sentTo)[0];
+}
+
+/** Goes back at once to where the student came from, or to Profil. */
+function Back() {
+  useBack();
+
+  return null;
+}
+
+/** `Back`, as it mounts. */
+export function useBack() {
+  const router = useRouter();
+
+  useEffect(() => Navigate.back(router, "/profil"), [router]);
 }
 
 function Address({ back }: { readonly back: ReactNode }) {
@@ -125,36 +147,42 @@ function Address({ back }: { readonly back: ReactNode }) {
   };
 
   return (
-    <>
-      <AuthHeading>Passwort vergessen?</AuthHeading>
-      <Form>
-        <Field
-          pill
-          label="E-Mail-Adresse"
-          value={email}
-          onChangeText={setEmail}
-          invalid={Option.contains(reasonOf(sent), "invalid-email")}
-          autoComplete="email"
-          textContentType="username"
-          keyboardType="email-address"
-          inputMode="email"
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-        />
-        <ProblemText reason={reasonOf(sent)} />
+    <Scene
+      step="signIn"
+      title="Passwort vergessen?"
+      problem={<ProblemText reason={reasonOf(sent)} />}
+      action={
         <Button
-          kind="action"
-          label={sent.waiting ? "Wird geschickt …" : "Code schicken"}
+          large
           block
+          label={sent.waiting ? "Wird geschickt …" : "Code schicken"}
           disabled={email.trim() === ""}
           busy={sent.waiting}
           onPress={() => void submit()}
         />
-      </Form>
-      {back}
-    </>
+      }
+    >
+      <SceneBody>
+        <Sheet>
+          <Field
+            line
+            label="E-Mail-Adresse"
+            value={email}
+            onChangeText={setEmail}
+            invalid={Option.contains(reasonOf(sent), "invalid-email")}
+            autoComplete="email"
+            textContentType="username"
+            keyboardType="email-address"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+        </Sheet>
+        {back}
+      </SceneBody>
+    </Scene>
   );
 }
 
@@ -165,7 +193,7 @@ function Address({ back }: { readonly back: ReactNode }) {
  * notebook key, so the home it lands on is locked, and this step says so first.
  */
 function NewPassword({ email, where }: { readonly email: string; readonly where: Where }) {
-  const { color } = Theme.useTheme();
+  const here = where !== signedOut;
   const [result, reset] = useAtom(where.reset, { mode: "promiseExit" });
   const [checked, check] = useAtom(where.signIn, { mode: "promiseExit" });
   const keepSentTo = useAtomSet(Steps.resetSentTo);
@@ -231,70 +259,82 @@ function NewPassword({ email, where }: { readonly email: string; readonly where:
   };
 
   return (
-    <>
-      <Done title="Unterwegs zu dir">
-        Falls ein Konto zu <Strong>{email}</Strong> gehört, haben wir einen Code geschickt. Er gilt{" "}
-        {Accounts.codeMinutes} Minuten.
-      </Done>
-      <Form>
-        {/* A signed-in device made this choice when it signed in. */}
-        {where === signedOut ? <PublicComputerChoice /> : null}
-        <CodeField value={code.value} onChangeText={code.set} />
-        <Field
-          pill
-          label="Neues Passwort"
-          hint={`Mindestens ${Accounts.minPasswordLength} Zeichen.`}
-          counter={
-            short && password.length > 0
-              ? { count: password.length, limit: Accounts.minPasswordLength }
-              : undefined
-          }
-          value={password}
-          onChangeText={setPassword}
-          autoComplete="new-password"
-          textContentType="newPassword"
-          passwordRules={`minlength: ${Accounts.minPasswordLength};`}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="go"
-          onSubmitEditing={() => void (offering ? signIn() : submit())}
-        />
-        <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {where.notebook}
-        </Text>
-        <ProblemText reason={reason} />
-        {offering ? (
+    <Scene
+      step={here ? undefined : "signIn"}
+      // Who is signed in isn't on the way in.
+      walks={!here}
+      inMain={here}
+      title="Unterwegs zu dir"
+      lead={
+        <>
+          Falls ein Konto zu <SkyStrong>{email}</SkyStrong> gehört, haben wir einen Code geschickt.
+          Er gilt {Accounts.codeMinutes} Minuten.
+        </>
+      }
+      problem={<ProblemText reason={reason} />}
+      action={
+        offering ? (
           <Button
-            kind="action"
-            label="Mit neuem Passwort anmelden"
+            large
             block
+            label="Mit neuem Passwort anmelden"
             disabled={attempting}
             busy={signingIn}
             onPress={() => void signIn()}
           />
         ) : (
           <Button
-            kind="action"
-            label="Passwort speichern"
+            large
             block
+            label="Passwort speichern"
             disabled={!complete || attempting}
             busy={saving}
             onPress={() => void submit()}
           />
-        )}
-        {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
-        <ResendCode
-          result={resent}
-          send={() => request(email).then(Exit.isSuccess)}
-          onSent={() => {
-            code.clear();
-            forgetAnswers();
-          }}
-          hidden={offering}
-        />
-      </Form>
-      {where.back}
-    </>
+        )
+      }
+    >
+      <SceneBody>
+        <Sheet>
+          <CodeField value={code.value} onChangeText={code.set} />
+          <Field
+            line
+            label="Neues Passwort"
+            hint={`Mindestens ${Accounts.minPasswordLength} Zeichen.`}
+            counter={
+              short && password.length > 0
+                ? { count: password.length, limit: Accounts.minPasswordLength }
+                : undefined
+            }
+            value={password}
+            onChangeText={setPassword}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            passwordRules={`minlength: ${Accounts.minPasswordLength};`}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void (offering ? signIn() : submit())}
+          />
+          <Text variant="subhead">{where.notebook}</Text>
+          {/* A spent code's address gets no new one, so only the sign-in tells, or leaving ends it. */}
+          <ResendCode
+            result={resent}
+            send={() => request(email).then(Exit.isSuccess)}
+            onSent={() => {
+              code.clear();
+              forgetAnswers();
+            }}
+            hidden={offering}
+          />
+        </Sheet>
+        {/* A signed-in device made this choice when it signed in. */}
+        {here ? null : <PublicComputerChoice />}
+        {where.back}
+      </SceneBody>
+    </Scene>
   );
 }
+
+const styles = StyleSheet.create({ centred: { alignItems: "center" } });

@@ -61,7 +61,7 @@ function SignUpForm({ reservation }: { readonly reservation: Access.Reservation 
         back
       />
       <Form>
-        <PublicComputerChoice />
+        <PublicComputerChoice onWhite />
         <Field
           pill
           label="E-Mail-Adresse"

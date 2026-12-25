@@ -315,6 +315,10 @@ export const type = {
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
   // "Moin, Lena!" over the day.
   greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
+  // On the green of the way in: a step's title, and the smallest text that stands there, which white
+  // reaches only 3.2:1 on.
+  step: { size: 33, line: 40, weight: "900", ios: "largeTitle", maxScale: 1.4 },
+  sky: { size: 19, line: 25, weight: "800", ios: "title3", maxScale: 2 },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },

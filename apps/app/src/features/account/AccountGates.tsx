@@ -5,6 +5,8 @@ import { Redirect } from "expo-router";
 import type { ReactNode } from "react";
 
 import { AccountState } from "./AccountState.ts";
+import { Leave } from "../../ui/navigation/Leave.tsx";
+import { SceneWait } from "../../ui/Scene.tsx";
 import { SchoolEndedScreen } from "./SchoolEndedScreen.tsx";
 import { StorageFailedScreen } from "./StorageFailedScreen.tsx";
 
@@ -19,7 +21,7 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
   const signingUp = useAtomValue(AccountState.signingUp);
   const signedOut = useAtomValue(AccountState.signedOut);
 
-  if (access === "loading" || AsyncResult.isInitial(signingUp)) return null;
+  if (access === "loading" || AsyncResult.isInitial(signingUp)) return <SceneWait />;
 
   if (access === "keychain-failed") return <StorageFailedScreen />;
 
@@ -29,7 +31,7 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
     return <Redirect href="/e-mail-bestaetigen" />;
   }
 
-  return <Redirect href={signedOut ? "/anmelden" : "/aktivieren"} />;
+  return <Leave href={signedOut ? "/anmelden" : "/aktivieren"} />;
 }
 
 /**
@@ -39,9 +41,17 @@ export function SignedIn({ children }: { readonly children: ReactNode }) {
 export function SignedOut({ children }: { readonly children: ReactNode }) {
   const access = AccountState.useAccess();
 
-  if (access === "loading") return null;
+  if (access === "loading") return <SceneWait />;
 
-  return access === "signed-out" || access === "ended" ? children : <Redirect href="/" />;
+  if (access === "signed-out" || access === "ended") return children;
+
+  // The way stays on screen until the app's first gate has it.
+  return (
+    <>
+      <SceneWait />
+      <Redirect href="/" />
+    </>
+  );
 }
 
 /**

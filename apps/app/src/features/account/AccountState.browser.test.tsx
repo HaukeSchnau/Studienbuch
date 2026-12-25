@@ -42,7 +42,7 @@ import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
-import { CardSignInScreen } from "./CardSignInScreen.tsx";
+import { SignInScreen } from "./SignInScreen.tsx";
 import { Deletion } from "./Deletion.ts";
 import { DeletionServer } from "./DeletionServer.ts";
 
@@ -597,7 +597,7 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
       Effect.promise(() =>
         render(
           <RegistryContext.Provider value={registry}>
-            <CardSignInScreen />
+            <SignInScreen start="card" />
           </RegistryContext.Provider>,
         ),
       ),
@@ -612,7 +612,7 @@ it.effect("a card sign-in that sign-out took over from leaves its screen ready f
       });
 
     yield* Effect.promise(() =>
-      view.getByPlaceholder("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX").fill(card),
+      view.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card),
     );
     yield* press();
     yield* Queue.take(asked);
@@ -665,13 +665,13 @@ it.effect("a card field forgets its refusal once the code is edited", () =>
       Effect.promise(() =>
         render(
           <RegistryContext.Provider value={registry}>
-            <CardSignInScreen />
+            <SignInScreen start="card" />
           </RegistryContext.Provider>,
         ),
       ),
     );
 
-    const field = view.getByPlaceholder("XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX");
+    const field = view.getByRole("textbox", { name: "Code von deiner Notfallkarte" });
     const press = () => view.getByRole("button", { name: "Anmelden", exact: true }).click();
     const typoRefused = view.getByText(NotebookKeys.sentence.typo);
     const unknown = view.getByText(Account.sentence["unknown-card"]);
