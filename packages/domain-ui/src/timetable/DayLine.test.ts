@@ -284,8 +284,8 @@ describe("DayLine", () => {
       read(dayAt([], wednesday, "10:00", { coveredUntil: date("2026-12-15") }).rest),
       read(dayAt([], wednesday, "10:00", { coveredUntil: undefined }).rest),
     ]).toEqual([
-      "Geschafft um 9:30 | Feierabend! | Für morgen ist noch nichts veröffentlicht.",
-      "Mittwoch, 16. Dezember | Noch kein Plan | Für heute ist noch nichts veröffentlicht.",
+      "Geschafft um 9:30 | Feierabend! | Für morgen steht hier noch nichts.",
+      "Mittwoch, 16. Dezember | Noch kein Plan | Für heute steht hier noch nichts.",
       " | Mittwoch | 16. Dezember",
     ]);
   });

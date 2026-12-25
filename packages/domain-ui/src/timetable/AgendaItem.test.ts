@@ -277,11 +277,11 @@ describe("AgendaItem", () => {
 
     expect(unpublished("2026-11-23")).toEqual({
       heading: "Das steht am Montag an:",
-      card: { items: [], notice: { lines: ["Für Montag ist noch nichts veröffentlicht."] } },
+      card: { items: [], notice: { lines: ["Für Montag steht hier noch nichts."] } },
     });
 
     expect(unpublished("2026-11-19").card?.notice?.lines).toEqual([
-      "Für morgen ist noch nichts veröffentlicht.",
+      "Für morgen steht hier noch nichts.",
     ]);
   });
 

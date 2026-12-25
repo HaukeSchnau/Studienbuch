@@ -127,7 +127,7 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
       ) : !status.value.readable ? null : Option.isNone(term) ? (
         <Notice
           title="Noch keine Kurse"
-          text="Sobald du deine Kurse gewählt hast, stehen hier deine Noten."
+          text="Deine Kurse wählst du, sobald das neue Schuljahr hier steht. Danach trägst du hier deine Noten ein."
         />
       ) : (
         <View style={styles.content}>
@@ -151,7 +151,12 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
                 onChange={() => enter(term.value.id, term.value.gradeLevel)}
               />
             ),
-            onSome: (each) => <MissingTerm onEnter={() => enter(each.id, each.gradeLevel)} />,
+            onSome: (each) => (
+              <MissingTerm
+                forAbitur={each.examSubjects}
+                onEnter={() => enter(each.id, each.gradeLevel)}
+              />
+            ),
           })}
         </View>
       )}
@@ -160,7 +165,14 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
 }
 
 /** Legacy's empty Halbjahr, for one that ended: its courses go in before its grades. */
-function MissingTerm({ onEnter }: { readonly onEnter: () => void }) {
+function MissingTerm({
+  forAbitur,
+  onEnter,
+}: {
+  /** A Halbjahr of the Qualifikationsphase, the only ones the Abitur counts. */
+  readonly forAbitur: boolean;
+  readonly onEnter: () => void;
+}) {
   const { color } = Theme.useTheme();
 
   return (
@@ -169,8 +181,9 @@ function MissingTerm({ onEnter }: { readonly onEnter: () => void }) {
         Noch keine Kurse in diesem Halbjahr
       </Text>
       <Text variant="callout" style={{ color: color.inkSoft }}>
-        Trag ein, welche Kurse du hattest. Dann kannst du ihre Noten eintragen, und sie zählen fürs
-        Abitur.
+        {forAbitur
+          ? "Trag ein, welche Kurse du hattest. Dann kannst du ihre Noten eintragen, und sie zählen fürs Abitur."
+          : "Trag ein, welche Kurse du hattest. Dann kannst du ihre Noten eintragen."}
       </Text>
       <Button kind="action" label="Kurse eintragen" block onPress={onEnter} />
     </Card>
