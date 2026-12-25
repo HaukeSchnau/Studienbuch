@@ -19,6 +19,7 @@ import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import { EntriesState } from "../export/EntriesState.ts";
 import { ConfirmSignInHere } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { AccountState } from "./AccountState.ts";
@@ -62,6 +63,8 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const ended = AccountState.useAccess() === "ended";
   const problem = useAtomValue(AccountState.deletionProblem);
   const reader = useAtomValue(screenReaderOn);
+  // The print sheet of "Einträge vorher sichern" comes over the button while the finger may rest on it.
+  const saving = useAtomValue(EntriesState.save(accountId)).waiting;
 
   const away: Option.Option<Deletion.Reason> = ended
     ? Option.some("signed-out")
@@ -124,7 +127,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
                 holdingLabel="Weiter halten …"
                 hint="Du kannst nicht halten? Tipp kurz, dann fragen wir noch einmal nach."
                 busy={deleted.waiting}
-                onlyAsks={reader}
+                onlyAsks={reader || saving}
                 onTake={() => haptic("light")}
                 onHeld={() => {
                   haptic("firm");

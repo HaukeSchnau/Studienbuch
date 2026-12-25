@@ -6,8 +6,9 @@ export interface HoldOptions {
   /** What holding or the question started is running, so neither starts again. */
   readonly busy: boolean;
   /**
-   * Holding does nothing and every press asks, as while a screen reader is on: it can pass a finger
-   * through that rests after a double tap, and nobody hears the bar.
+   * Holding does nothing and every press asks. For a screen reader, which can pass a finger through
+   * that rests after a double tap while nobody hears the bar, and for what the app itself opens over
+   * the page (`useHold`).
    */
   readonly onlyAsks: boolean;
   /** A finger took hold of the button. */
@@ -100,12 +101,12 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
     });
   };
 
-  // Something else began to run it.
+  // Something else began to run it, or it may only ask from now on.
   const giveWay = useEffectEvent(stop);
 
   useEffect(() => {
-    if (busy) giveWay();
-  }, [busy]);
+    if (busy || onlyAsks) giveWay();
+  }, [busy, onlyAsks]);
 
   return { part: busy ? 1 : shown.held / takes, holding: shown.down, take, stop, lift, press };
 }

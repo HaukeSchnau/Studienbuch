@@ -18,6 +18,9 @@ const label = "Zum Löschen halten";
 
 const offline = Atom.make(false);
 
+/** Something of the app's own opened over the page, such as the print sheet. */
+const covered = Atom.make(false);
+
 /** The button as "Konto löschen" has it, which goes when the connection does. */
 function Page({
   said,
@@ -28,6 +31,8 @@ function Page({
   readonly answer: () => Promise<void>;
   readonly onlyAsks: boolean;
 }) {
+  const isCovered = useAtomValue(covered);
+
   return (
     <View>
       {useAtomValue(offline) ? null : (
@@ -36,7 +41,7 @@ function Page({
           holdingLabel="Weiter halten …"
           hint="Tipp kurz."
           busy={false}
-          onlyAsks={onlyAsks}
+          onlyAsks={onlyAsks || isCovered}
           onTake={() => said.push("taken")}
           onHeld={() => said.push("held")}
           onAsk={() => {
@@ -83,6 +88,7 @@ const show = async (answer = answered, onlyAsks = false) => {
     /** How wide the bar is. */
     bar,
     lose: () => registry.set(offline, true),
+    cover: () => registry.set(covered, true),
     /**
      * Puts the finger down and waits until the bar grows, so that what ends it has something to end.
      * Answers `until`, which moves the clock to so many ms after that, because every wait moves it too.
@@ -200,6 +206,19 @@ it("does nothing once the button is gone, as when the connection is lost", async
     keys: "[/MouseLeft]",
     target: page.view.getByRole("button", { name: "Daneben" }),
   });
+});
+
+it("ends the hold when something of the app's own comes over the button", async () => {
+  await using page = await show();
+
+  await page.hold();
+  page.cover();
+  await expect.poll(page.bar, { interval: 0 }).toBeGreaterThan(0);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(page.said).toEqual(["taken"]);
+
+  await page.up();
+  expect(page.said).toEqual(["taken", "asked"]);
 });
 
 it.each([
