@@ -29,6 +29,7 @@ const wrapper = (id: string, kind: keyof typeof Wrapper.kindByte, credentialId =
     }),
     createdAt: at("2026-12-09T10:00:00Z"),
     own: false,
+    confirmed: true,
   });
 
 const device = (id: string, current: boolean) =>

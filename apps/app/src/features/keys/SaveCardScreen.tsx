@@ -105,7 +105,7 @@ function ShowCard({
   const [left, leave] = useAtom(KeysState.leaveCard(accountId), { mode: "promiseExit" });
   const pdf = useCardPdf();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
-  const replaced = Option.contains(keyReasonOf(sent), "no-match");
+  const replaced = card.replaced || Option.contains(keyReasonOf(sent), "no-match");
 
   const saved = async () => {
     const exit = await send();

@@ -43,7 +43,10 @@ export class Service extends Context.Service<
       void,
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
-    /** "Notfallkarte erstellen": `staged` when the card waits for its read-back (`Keys.newCard`). */
+    /**
+     * "Notfallkarte erstellen": the card counts from `confirmCard` on, and `staged` says that the
+     * student types it back first (`Keys.newCard`).
+     */
     readonly newCard: (
       wrapper: Keys.Sealed,
       login: Redacted.Redacted,
@@ -51,10 +54,13 @@ export class Service extends Context.Service<
       "added" | "staged",
       Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
     >;
-    /** The read-back of the card this session staged with `login` (`Keys.confirmCard`). */
+    /** The student has the new card with this `login` (`Keys.confirmCard`). */
     readonly confirmCard: (
       login: Redacted.Redacted,
-    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
+    ) => Effect.Effect<
+      void,
+      Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
+    >;
     readonly fetchSeals: (
       method: Keys.Method,
     ) => Effect.Effect<Keys.Seals, Unreachable | Keys.SignedOut | Keys.TooManyAttempts>;
@@ -98,7 +104,9 @@ export const layer = Layer.effect(Service)(
           login: Option.getOrUndefined(Option.map(login, Redacted.value)),
         }).pipe(answered),
       newCard: (wrapper, login) =>
-        client["Keys.newCard"]({ wrapper, login: Redacted.value(login) }).pipe(answered),
+        client["Keys.newCard"]({ wrapper, login: Redacted.value(login), confirms: true }).pipe(
+          answered,
+        ),
       confirmCard: (login) =>
         client["Keys.confirmCard"]({ login: Redacted.value(login) }).pipe(answered),
       fetchSeals: (method) => client["Keys.fetchSeals"]({ method }).pipe(answered),

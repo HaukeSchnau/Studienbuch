@@ -567,8 +567,11 @@ export const saveCard = Atom.family((accountId: string) =>
               )
             : settled;
 
-        if (Option.isSome(again.card)) {
-          return yield* NotebookKeys.Problem.make({ reason: again.card.value });
+        // Without an answer the student goes on, and the device sends their word later (`cardSaved`).
+        const refused = Option.filter(again.card, (reason) => !NotebookKeys.isUnanswered(reason));
+
+        if (Option.isSome(refused)) {
+          return yield* NotebookKeys.Problem.make({ reason: refused.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,

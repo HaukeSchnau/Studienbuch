@@ -17,9 +17,9 @@ export * as Ports from "./Ports.ts";
 
 /**
  * The secrets a device keeps outside its database. `pending-key` is a first device's new root key
- * while the server hasn't confirmed it, `unseen-cards` the ids of Notfallkarten whose code never
- * showed, and `pending-card` a Notfallkarte the app still has work for: its wrapper isn't
- * confirmed, or the student hasn't saved it. The engine reads none of them.
+ * while the server hasn't confirmed it, and `pending-card` a Notfallkarte the app still has work
+ * for: the student hasn't saved it, or the server hasn't heard so. The engine reads none of them.
+ * Nothing writes `unseen-cards` any more, but a device may hold one, which sign-out clears.
  */
 export const SecretName = Schema.Literals([
   "root-key",
