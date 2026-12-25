@@ -284,6 +284,27 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
+    // The laptop's card retired the phone's, which also made a renewal due. The phone meets both.
+    it.effect("comes at once where another device's card replaced the last one", () =>
+      Effect.gen(function* () {
+        yield* AppServerTesting.student("fee");
+        const phone = yield* started("fee", yield* signedIn("fee", 5));
+        const laptop = yield* signedIn("fee", 0);
+        yield* laptop.run(withPasskey("fee"));
+        yield* laptop.settled;
+        yield* phone.settled;
+        yield* laptop.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.cardSaved);
+        yield* laptop.settled;
+        yield* phone.settled;
+        yield* phone.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.replaceCard);
+        yield* laptop.run(NotebookKeys.cardSaved);
+
+        expect(yield* phone.run(outcome(NotebookKeys.replaceCard))).toBe("done");
+      }),
+    );
+
     // The device stays online, so nothing would start its key status again.
     it.effect("whose press met a busy server counts with the next round of the key upkeep", () =>
       Effect.gen(function* () {

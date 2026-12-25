@@ -1550,17 +1550,21 @@ const dropHeld = guarded(
  * reset the student comes here before the device renewed by itself.
  */
 const newCardAfterRenewal = (first: boolean) => {
-  const make = guarded(makeCard(first));
+  const once = guarded(makeCard(first));
+
+  // The card the device held was removed or replaced since, so the next one is really new. That may
+  // have made the renewal due, so this comes inside.
+  const make = once.pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        refused.reason === "no-match" ? Effect.andThen(dropHeld, once) : Effect.fail(refused),
+    }),
+  );
 
   return make.pipe(
     Effect.catchTags({
       "NotebookKeys.Problem": (refused) =>
         refused.reason === "stale" ? Effect.andThen(reconcile, make) : Effect.fail(refused),
-    }),
-    // The card the device held was removed or replaced since, so the next one is really new.
-    Effect.catchTags({
-      "NotebookKeys.Problem": (refused) =>
-        refused.reason === "no-match" ? Effect.andThen(dropHeld, make) : Effect.fail(refused),
     }),
   );
 };
