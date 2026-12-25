@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Card } from "@stu/ui/Card";
 import { Checkable } from "@stu/ui/Checkable";
 import { Icon, type IconName } from "@stu/ui/Icon";
@@ -7,7 +8,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Switch, View } from "react-native";
 
 import type { Links } from "./Links.ts";
 
@@ -72,7 +73,7 @@ export function SettingsRow({
   const ink = attention ? color.warning : color.ink;
 
   return (
-    <Pressable
+    <Press
       {...target}
       accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
@@ -94,7 +95,7 @@ export function SettingsRow({
       >
         <Lines title={title} detail={detail} attention={attention} />
       </StackingRow>
-    </Pressable>
+    </Press>
   );
 }
 

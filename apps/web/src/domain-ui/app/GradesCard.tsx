@@ -1,10 +1,11 @@
+import { Press } from "@stu/ui/Press";
 import { GradeMarker } from "@stu/domain-ui/grade/GradeMarker";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Card } from "@stu/ui/Card";
 import { Text } from "@stu/ui/Text";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 /** The size of the grade kinds' markers. */
 const marker = 64;
@@ -148,19 +149,15 @@ function ExamTile({ exam, onSign }: { exam: Exam; onSign: ((id: string) => void)
               <Signer done={exam.parents} label="Eltern fehlen" />
             </View>
             {onSign === undefined ? null : (
-              <Pressable
+              <Press
                 accessibilityRole="button"
                 onPress={() => onSign(exam.id)}
-                style={({ pressed }) => [
-                  styles.button,
-                  { backgroundColor: color.action },
-                  pressed && styles.pressed,
-                ]}
+                style={[styles.button, { backgroundColor: color.action }]}
               >
                 <Text variant="callout" weight="bold" style={{ color: color.onAction }}>
                   Unterschreiben lassen
                 </Text>
-              </Pressable>
+              </Press>
             )}
           </>
         )}
@@ -222,5 +219,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     cursor: "pointer",
   },
-  pressed: { transform: [{ scale: Tokens.motion.press.scale }] },
 });
