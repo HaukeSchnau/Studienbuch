@@ -492,6 +492,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
               [
                 Effect.flip(client["AccountDeletion.deleted"](undefined, bearer(tom))),
                 Effect.flip(client["AccountDeletion.endedBy"](undefined, bearer(tom))),
+                Effect.flip(client["AccountDeletion.whyEnded"](undefined, bearer(tom))),
               ],
               { concurrency: 1 },
             ),
@@ -499,6 +500,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
         );
 
         expect(failed.map((error) => error._tag)).toEqual([
+          "AccountDeletion.Unavailable",
           "AccountDeletion.Unavailable",
           "AccountDeletion.Unavailable",
         ]);
@@ -690,6 +692,49 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             after: [],
           });
         }),
+    );
+
+    // A phone that was off during the school's whole notice asks whether the school was the reason.
+    // `endedBy` still says `accountDeleted`, which the app a release back can read. Any other
+    // deletion says no, a release that didn't note it leaves it open, and only the session's own
+    // signed token learns anything.
+    it.effect("only a session a school's exit ended learns that the school was the reason", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const client = yield* rpc;
+        const leaver = yield* cardAccount(21);
+        const deleter = yield* cardAccount(22);
+        const earlier = yield* cardAccount(23);
+        yield* Deletion.run(leaver.id, Effect.void, true);
+        yield* Deletion.run(deleter.id);
+        yield* Deletion.run(earlier.id);
+
+        // As the release before writes it.
+        yield* sql`
+          update deleted_session set school_ended = default
+          where token_hash = encode(sha256(convert_to(${rawOf(earlier.token)}, 'UTF8')), 'hex')
+        `;
+
+        const why = (token: string) => client["AccountDeletion.whyEnded"](undefined, bearer(token));
+
+        expect({
+          leaver: yield* why(leaver.token),
+          before: yield* client["AccountDeletion.endedBy"](undefined, bearer(leaver.token)),
+          deleter: yield* why(deleter.token),
+          earlier: yield* why(earlier.token),
+          raw: yield* why(rawOf(leaver.token)),
+          id: yield* why(yield* signed(leaver.id)),
+          nobody: yield* client["AccountDeletion.whyEnded"](undefined),
+        }).toEqual({
+          leaver: { ending: "accountDeleted", schoolEnded: true },
+          before: "accountDeleted",
+          deleter: { ending: "accountDeleted", schoolEnded: false },
+          earlier: { ending: "accountDeleted", schoolEnded: null },
+          raw: null,
+          id: null,
+          nobody: null,
+        });
+      }),
     );
 
     // A card sign-in holds its login while Better Auth's own pool adds the session, and the
@@ -1150,16 +1195,17 @@ describe.skipIf(Postgres18.socket === null)("Session hashes on PostgreSQL 18", (
           yield* Containment.endSessions("hash-moved");
           yield* sql`update ended_session set ended_at = ended_at - interval '80 days'`;
           const ended = yield* stamped("ended_session", phone);
-          yield* Deletion.run("hash-moved");
+          yield* Deletion.run("hash-moved", Effect.void, true);
           const until = DateTime.add(yield* stamped("deleted_session", phone), { months: 13 });
 
           // 13 months from the session's end would be over 10 days before this.
           yield* Deletion.forgetSessions(DateTime.add(ended, { months: 13, days: 70 }));
-          const before = yield* Deletion.endedBy(phone);
+
+          const before = yield* Deletion.whyEnded(phone);
           yield* Deletion.forgetSessions(until);
 
-          expect({ before, after: yield* Deletion.endedBy(phone) }).toEqual({
-            before: Option.some("accountDeleted"),
+          expect({ before, after: yield* Deletion.whyEnded(phone) }).toEqual({
+            before: Option.some({ ending: "accountDeleted", schoolEnded: true }),
             after: Option.none(),
           });
         }),

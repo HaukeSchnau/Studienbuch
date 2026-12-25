@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -193,6 +194,57 @@ it.effect("asks before a public computer's tab closes while a Notfallkarte waits
 
     yield* signOut(registry, "carded-lena");
     yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(false));
+  }).pipe(Effect.scoped),
+);
+
+// A refused change left the outbox, and its card in this tab is the only copy of what Lena wrote.
+it.effect("keeps a public computer's tab with a refused change until she lets it go", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    const device = VirtualDevice.current;
+    const rejected = { clientId: "client-lena", mutationId: 1 };
+
+    assert.strictEqual(yield* Effect.promise(() => TabOwner.claim(device)), "owner");
+    yield* signIn(registry, "refused-lena");
+    yield* guard(registry);
+
+    const engine = Atom.runtime(AccountEngine.app("refused-lena"));
+
+    // As a pull leaves the homework the server refused.
+    yield* AtomRegistry.getResult(
+      registry,
+      engine.atom(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const reactivity = yield* Reactivity.Reactivity;
+
+          yield* sql`
+            insert into sync_rejected_command
+              (client_id, mutation_id, name, version, args, at, reason)
+            values (${rejected.clientId}, ${rejected.mutationId}, 'homework.create', 1,
+              '{"title":"Aufsatz"}', 0, '{"_tag":"Sync.BadEnvelope"}')
+          `;
+          yield* reactivity.invalidate(SyncClient.refusals.keys);
+        }),
+      ),
+      { suspendOnWaiting: true },
+    );
+
+    yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(true));
+
+    const refused = yield* Effect.promise(() => TabOwner.takeOver(device));
+
+    yield* AtomRegistry.getResult(
+      registry,
+      engine.atom(Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected))),
+      { suspendOnWaiting: true },
+    );
+    yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(false));
+
+    assert.isTrue(Option.exists(refused, (reason) => reason.includes("1 Änderung")));
+    yield* signOut(registry, "refused-lena");
   }).pipe(Effect.scoped),
 );
 

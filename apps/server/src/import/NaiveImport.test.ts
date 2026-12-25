@@ -280,6 +280,66 @@ describe("NaiveImport", () => {
     }),
   );
 
+  // `ZZ` is a teacher the directory lacks, whose name the import drops.
+  it.effect.each([
+    {
+      name: "LC, LB instead",
+      now: "LB",
+      text: "Vertretung",
+      is: ["Substitution", "Vertretung", 1],
+    },
+    { name: "LC, a stranger instead", now: "ZZ", text: "", is: ["Substitution", "", 0] },
+    { name: "LC, nobody instead", now: "", text: "", is: ["Other", "", 0] },
+    { name: "LC, and the class works alone", now: "", text: "EVA", is: ["Other", "EVA", 0] },
+    {
+      name: "LC, a Vertretung by nobody",
+      now: "",
+      text: "vertretung ",
+      is: ["Other", undefined, 0],
+    },
+    {
+      name: "LC, and the class is free",
+      now: "",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 0],
+    },
+    {
+      name: "nobody, and the class is free",
+      now: "LC",
+      text: "Freisetzung",
+      is: ["Released", "Freisetzung", 1],
+    },
+  ])("names what changed when a lesson loses $name", ({ now, text, is }) =>
+    Effect.gen(function* () {
+      const { result } = yield* ImportTesting.naive(
+        planted(TinySchool.corpus, entriesOf(112), (body) => {
+          const entry = object(list(dayOf(body, "2026-11-02").gridEntries)[0]);
+          const position = object(list(entry.position1)[0]);
+          const planned = object(position.current);
+
+          entry.status = "CHANGED";
+          entry.substitutionText = text;
+
+          if (now === "LC") return;
+
+          position.removed = planned;
+          position.current = now === "" ? null : { ...planned, shortName: now, status: "ADDED" };
+        }),
+      );
+
+      const lesson = result.lessons.find(
+        ({ courseId, date, start }) =>
+          courseId === course("MA-E/12") && date === "2026-11-02" && start === maEStart,
+      );
+
+      assert.deepStrictEqual(
+        [lesson?.change?.kind, lesson?.change?.text, lesson?.teacherIds.length],
+        is,
+      );
+      assert.strictEqual(lesson?.change?.previousTeacherIds.length, now === "LC" ? 0 : 1);
+    }),
+  );
+
   // A course its students choose is offered as a choice of its own, one their classes join as
   // required: IGS's events, entries without a subject under no teacher or several. An outing, under
   // one teacher, is a lesson of that teacher's course.
@@ -387,13 +447,26 @@ describe("NaiveImport", () => {
             : TinySchool.profile.entryKind(entry),
       };
 
-      const { result } = yield* ImportTesting.naive(kopplung, { profile });
-      const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+      const night = yield* ImportTesting.naive(kopplung, { profile });
+      const planned = yield* ImportTesting.naive(TinySchool.corpus, { profile });
+      const known = SchoolImport.apply(SchoolImport.empty, planned.result);
+
+      // The same entered by day, and as the night after it reads the week.
+      const byDay = yield* ImportTesting.naive(kopplung, {
+        profile,
+        previous: known,
+        nightly: false,
+        now: ImportTesting.noon,
+      });
+
+      const nightAfter = yield* ImportTesting.naive(kopplung, { profile, previous: known });
 
       // Per course: its lessons of that Wednesday by the entries they claim, the class views it
       // is read from, and who it is offered to. A grade-12 student has no class to name.
-      assert.deepStrictEqual(
-        Object.keys(courses).map((key) => {
+      const filedIn = (result: SchoolImport.ImportResult) => {
+        const linksOf = (id: string) => result.links.find((link) => link.id === id)?.refs ?? [];
+
+        return Object.keys(courses).map((key) => {
           const id = course(key);
 
           return {
@@ -407,8 +480,11 @@ describe("NaiveImport", () => {
               .filter(({ courseId }) => courseId === id)
               .map(({ gradeLevels, classIds, groupKey }) => ({ gradeLevels, classIds, groupKey })),
           };
-        }),
-        Object.entries(courses).map(([key, { classes, gradeLevels, lasting, joined }]) => ({
+        });
+      };
+
+      const expected = Object.entries(courses).map(
+        ([key, { classes, gradeLevels, lasting, joined }]) => ({
           lessons: [[[1212, 1213]]],
           classes,
           offerings: [
@@ -418,7 +494,15 @@ describe("NaiveImport", () => {
               groupKey: joined === true ? undefined : SchoolImport.ownGroup(course(key)),
             },
           ],
-        })),
+        }),
+      );
+
+      assert.deepStrictEqual(filedIn(night.result), expected);
+      assert.deepStrictEqual(byDay.result.unattributed, []);
+
+      assert.deepStrictEqual(
+        filedIn(SchoolImport.apply(known, byDay.result)),
+        filedIn(SchoolImport.apply(known, nightAfter.result)),
       );
     }),
   );

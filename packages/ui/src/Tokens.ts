@@ -12,6 +12,10 @@ const light = {
   inkSoft: "#5B6B80",
   // Decoration only, never the only cue.
   hairline: "#E4E8EE",
+  // Between the rows of a list that stands on the canvas.
+  rule: "#DCE7DA",
+  // The one chosen on a switch, over its `track`.
+  thumb: "#FFFFFF",
   // Light cards separate from the canvas by their shadow, dark cards by this border.
   cardEdge: "transparent",
   // Text green for text, icons and filled buttons. The brand green fails 4.5:1 with white (D50).
@@ -35,6 +39,19 @@ const light = {
   note: "#FFE27A",
   noteInk: "#203755",
   noteFold: "#E9C649",
+  // A sheet of paper, such as an absence's slip: its lines, what is written on it, and the green of
+  // its stamp and button. It stays light in the dark scheme, as paper on a dark desk.
+  paper: "#FFFFFF",
+  paperRule: "#DCE6F4",
+  paperInk: "#203755",
+  paperSoft: "#56667C",
+  paperAccent: "#097D00",
+  // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
+  // A missed exam has the mark, with white on it.
+  examMark: "#C4303A",
+  schoolDay: "#D5E3D2",
+  dayMissed: "#3B7FD9",
+  dayOpen: "#FFC531",
   // The brand green: hero fill and illustrations. Only large text sits on it.
   hero: "#33A42B",
   heroEdge: "#3B7FD9",
@@ -87,6 +104,8 @@ const dark = {
   ink: "#E7ECF2",
   inkSoft: "#A6AFBB",
   hairline: "#2C333D",
+  rule: "#22332A",
+  thumb: "#33473B",
   cardEdge: "#2C333D",
   accent: "#65C55B",
   onAccent: "#06210A",
@@ -103,6 +122,15 @@ const dark = {
   note: "#D8BC55",
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
+  paper: "#E3E9F0",
+  paperRule: "#C6D2E2",
+  paperInk: "#203755",
+  paperSoft: "#4F5E73",
+  paperAccent: "#076B00",
+  examMark: "#C4303A",
+  schoolDay: "#26392E",
+  dayMissed: "#5B9AED",
+  dayOpen: "#FFC531",
   hero: "#1F6D18",
   heroEdge: "#5B9AED",
   waveAhead: "#3F6187",

@@ -24,8 +24,18 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
+import { LinkPasskey, useUsedHere } from "../ways-in/LinkPasskey.tsx";
 import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
+import { WaysIn } from "../ways-in/WaysIn.ts";
+import { WaysInState } from "../ways-in/WaysInState.ts";
+
+const securedText: Record<NotebookKeys.SecuredBy, string> = {
+  "card-or-passkey": "Du kommst auch ohne dieses Gerät an dein Notizbuch.",
+  devices: NotebookKeys.onlyDevicesOpen,
+  "this-device":
+    "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
+};
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -87,8 +97,17 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
-  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const takesNew = useAtomValue(WaysInState.takesNew(accountId));
+  const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
   const opened = useOpenedBefore();
+
+  const used = useUsedHere();
+
+  // From the list this page shows, which is newer than the last key check behind the notice.
+  const step = Option.match(AsyncResult.value(useAtomValue(WaysInState.shown(accountId))), {
+    onNone: () => "nothing" as const,
+    onSome: (listed) => WaysIn.linkStep(listed, used.credentialId),
+  });
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -128,14 +147,60 @@ function Overview({
     if (Option.contains(waited, "passkey")) void newPasskey();
   };
 
+  // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
+  const cardAbove =
+    step === "ask" || (AsyncResult.isSuccess(summary) && summary.value.securedBy === "devices");
+
+  const confirmAbove = cardAbove && Option.contains(screen.waiting, "code");
+
+  const cardProblem = Option.filter(keyReasonOf(created), (reason) => reason !== "not-fresh");
+
+  const cardButton = (
+    <Button
+      label="Notfallkarte erstellen"
+      block
+      busy={created.waiting}
+      onPress={() => void newCard()}
+    />
+  );
+
+  const confirmation = (
+    <ConfirmSignIn
+      accountId={accountId}
+      why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
+      onConfirmed={retry}
+    />
+  );
+
   return (
     <HeroScreen
       title="Geräte und Schlüssel"
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
-      {/* A review comes before "Abgesichert", which would say that all is well. */}
+      {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
+          in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId} opened={opened}>
+        {Option.isSome(whyNotNew) &&
+        AsyncResult.isSuccess(summary) &&
+        summary.value.securedBy !== "card-or-passkey" ? (
+          <Card padded title="Notizbuch absichern">
+            <Text variant="subhead">{NotebookKeys.sentence[whyNotNew.value]}</Text>
+          </Card>
+        ) : null}
+        {!takesNew ? null : confirmAbove ? (
+          // The confirmation shows where the student pressed.
+          confirmation
+        ) : (
+          <LinkPasskey
+            accountId={accountId}
+            step={step}
+            used={used}
+            creating={created.waiting}
+            cardProblem={cardProblem}
+            onCard={() => void newCard()}
+          />
+        )}
         {AsyncResult.match(summary, {
           onInitial: () => null,
           onFailure: () => (
@@ -154,49 +219,53 @@ function Overview({
               ) : null}
             </Card>
           ),
-          onSuccess: ({ value }) => (
-            <>
-              <Card padded>
-                <View style={styles.status}>
-                  <StatusSticker status={value.secured ? "confirmed" : "attention"} size={32} />
-                  <View style={styles.grow}>
-                    <Text
-                      variant="title2"
-                      style={{ color: value.secured ? color.accent : color.warning }}
-                    >
-                      {value.secured ? "Abgesichert" : "Nicht abgesichert"}
-                    </Text>
-                    <Text variant="subhead" style={{ color: color.inkSoft }}>
-                      {value.secured
-                        ? "Du kommst auch ohne dieses Gerät an dein Notizbuch."
-                        : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
-                    </Text>
-                  </View>
+          onSuccess: ({ value: { securedBy } }) => (
+            <Card padded>
+              <View style={styles.status}>
+                <StatusSticker
+                  status={securedBy === "card-or-passkey" ? "confirmed" : "attention"}
+                  size={32}
+                />
+                <View style={styles.grow}>
+                  <Text
+                    variant="title2"
+                    style={{
+                      color: securedBy === "card-or-passkey" ? color.accent : color.warning,
+                    }}
+                  >
+                    {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
+                  </Text>
+                  <Text variant="subhead" style={{ color: color.inkSoft }}>
+                    {securedText[securedBy]}
+                  </Text>
                 </View>
-              </Card>
-            </>
+              </View>
+              {securedBy === "devices" && step !== "ask" && !confirmAbove && takesNew ? (
+                <>
+                  <KeyProblem reason={cardProblem} />
+                  {cardButton}
+                </>
+              ) : null}
+            </Card>
           ),
         })}
         {/* Also where the notebook is locked here, which removes devices only. */}
-        <WaysInSections accountId={accountId} opened={opened} />
-      </ConfirmWaysIn>
-      {/* The actions need the device's key, which the summary waits for, and the server takes no new
-          way in before the student's review (`ConfirmWaysIn`). */}
-      {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
-        <ConfirmSignIn
+        <WaysInSections
           accountId={accountId}
-          why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
-          onConfirmed={retry}
+          opened={opened}
+          asksAbove={step !== "nothing" && takesNew}
+          onCard={takesNew ? () => void newCard() : undefined}
         />
+      </ConfirmWaysIn>
+      {/* The actions need the device's key, which the summary waits for. */}
+      {!AsyncResult.isSuccess(summary) || !takesNew ? null : Option.isSome(screen.waiting) ? (
+        confirmAbove ? null : (
+          confirmation
+        )
       ) : (
         <View style={styles.actions}>
-          <Button
-            label="Notfallkarte erstellen"
-            block
-            busy={created.waiting}
-            onPress={() => void newCard()}
-          />
-          {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
+          {cardAbove ? null : cardButton}
+          {!cardAbove && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
               Deine alte Notfallkarte gilt dann nicht mehr.
             </Text>
@@ -216,9 +285,8 @@ function Overview({
             </Text>
           ) : null}
           <KeyProblem
-            reason={keyReasonOf(created).pipe(
-              Option.orElse(() => keyReasonOf(added)),
-              Option.filter((reason) => reason !== "not-fresh"),
+            reason={Option.orElse(cardAbove ? Option.none() : cardProblem, () =>
+              Option.filter(keyReasonOf(added), (reason) => reason !== "not-fresh"),
             )}
           />
           <ProblemText

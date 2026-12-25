@@ -1,0 +1,281 @@
+import { assert, it } from "@effect/vitest";
+import { Keys } from "@stu/api/Keys";
+import { AccountKey } from "@stu/e2ee";
+import { TestCrypto } from "@stu/e2ee/testing";
+import { Ports, SyncClient } from "@stu/sync/client";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import { SessionStore } from "../../infra/auth/SessionStore.ts";
+import { Device } from "../../infra/device/Device.ts";
+import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
+import { Keychain } from "../../infra/keychain/Keychain.ts";
+import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
+import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { AccountState } from "../account/AccountState.ts";
+import { KeyServer } from "./KeyServer.ts";
+import { KeysState } from "./KeysState.ts";
+import { NotebookKeys } from "./NotebookKeys.ts";
+import { Offered } from "./Offered.ts";
+
+const accountId = "lena";
+
+const offline: SyncClient.Status = {
+  connection: "offline",
+  pushing: false,
+  pulling: false,
+  waiting: 0,
+  updateRequired: Option.none(),
+  held: Option.none(),
+  revoked: false,
+  behind: false,
+};
+
+const signedIn = AsyncResult.success(
+  Option.some({ accountId, token: Option.none(), demo: false, publicComputer: false }),
+);
+
+/** A device of an account whose notebook no passkey and no card opens. */
+const device = (
+  keyring: Partial<NotebookKeys.Keyring["Service"]>,
+  status: SyncClient.Status = offline,
+) =>
+  Layer.mergeAll(
+    Layer.mock(NotebookKeys.Keyring)(keyring),
+    Layer.mock(SyncClient.Service)({
+      status: {
+        get: Effect.succeed(status),
+        changes: Stream.concat(Stream.make(status), Stream.never),
+      },
+    }),
+    NotebookKeys.guard,
+    SessionStore.layer.pipe(
+      Layer.provide(DeviceSessions.layer),
+      Layer.provide(Layer.succeed(Ports.Server)({ origin: new URL("https://one.example") })),
+    ),
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const keys = yield* AccountKey.generate(accountId, 0);
+        const records = [yield* AccountKey.record(keys, "first")];
+
+        const state = Keys.State.make({
+          records,
+          wrappers: [],
+          renewal: false,
+          staged: [],
+          droppedCard: false,
+          restoredTo: null,
+        });
+
+        return Layer.mock(KeyServer.Service)({
+          state: Effect.succeed(state),
+          fetchSeals: () => Effect.succeed(Keys.Seals.make({ records, wrappers: [] })),
+        });
+      }),
+    ),
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(Ports.Session)({
+          accountId,
+          token: Effect.succeedNone,
+          changes: Stream.empty,
+          ended: () => Effect.void,
+        }),
+        Device.layer({ name: "test" }),
+        Layer.succeed(Device.PublicComputer)(false),
+        Keychain.secrets("test"),
+        Keychain.keyPin("test"),
+        TestCrypto.layer("KeysState.test"),
+      ),
+    ),
+    Layer.provideMerge(MemoryKeychain.layer()),
+  );
+
+const locked = device({});
+
+/** It holds the newest key, and no renewal is due. */
+const settledDevice = (status: SyncClient.Status = offline) =>
+  Layer.unwrap(
+    Effect.map(AccountKey.generate(accountId, 0), (keys) =>
+      device({ held: () => Effect.succeedSome(keys) }, status),
+    ),
+  ).pipe(Layer.provide(TestCrypto.layer("KeysState.test")));
+
+const output = Option.some(Redacted.make(new Uint8Array(32).fill(7)));
+
+/** What a sign-in with a passkey leaves for the step, with the PRF output where the passkey has one. */
+const passkey =
+  (prf: Option.Option<Redacted.Redacted<Uint8Array>>) => (registry: AtomRegistry.AtomRegistry) =>
+    registry.set(Offered.prf, Option.some({ accountId, credentialId: "cred", prf }));
+
+const card = (registry: AtomRegistry.AtomRegistry) =>
+  registry.set(
+    Offered.card,
+    Option.some({
+      accountId,
+      code: Redacted.make(new Uint8Array(16).fill(7)),
+      endsAtSaved: false,
+      unsaved: false,
+    }),
+  );
+
+// "Notizbuch entsperren" opens after the sign-in and says why it didn't open the notebook already.
+it.effect.each([
+  { by: "a passkey that only signs in", offer: passkey(Option.none()), says: "passkey-no-match" },
+  { by: "a passkey whose link is gone", offer: passkey(output), says: "passkey-no-match" },
+  { by: "a Notfallkarte that opens nothing", offer: card, says: "no-match" },
+  // Its output waits here since a sign-in the server gave no answer to.
+  { by: "a card after a passkey that waits", offer: card, says: "no-match", waits: output },
+] as const)("the reason stays after a sign-in with $by", ({ offer, says, waits = Option.none() }) =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [KeysState.runtime(accountId).layer, locked],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+    if (Option.isSome(waits)) {
+      yield* AtomRegistry.getResult(
+        registry,
+        KeysState.runtime(accountId).atom(NotebookKeys.keepPasskey("cred-old", waits)),
+      );
+    }
+
+    offer(registry);
+    registry.mount(KeysState.status(accountId));
+
+    // The step clears what the sign-in left, and must not run again for that and lose the reason.
+    yield* Effect.forEach(
+      [Offered.prf, Offered.card],
+      (offered) =>
+        AtomRegistry.toStream<Option.Option<unknown>>(registry, offered).pipe(
+          Stream.filter(Option.isNone),
+          Stream.runHead,
+        ),
+      { concurrency: 1 },
+    );
+
+    const settled = Effect.map(
+      AtomRegistry.getResult(registry, KeysState.status(accountId), { suspendOnWaiting: true }),
+      (status) => ({ status: status._tag, says: registry.get(KeysState.signInProblem) }),
+    );
+
+    const first = yield* settled;
+    // As after a passkey prompt the student cancelled.
+    registry.refresh(KeysState.status(accountId));
+
+    assert.deepStrictEqual(
+      [first, yield* settled],
+      [
+        { status: "Locked", says: Option.some(says) },
+        { status: "Locked", says: Option.some(says) },
+      ],
+    );
+  }).pipe(Effect.scoped),
+);
+
+// Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
+// above the tabs would stand for as long as it stays online.
+it.effect.each([
+  { onlyDevices: true, runs: true },
+  { onlyDevices: false, runs: false },
+])("counts the ways in again on a look at the page: $onlyDevices", ({ onlyDevices, runs }) =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [KeysState.runtime(accountId).layer, settledDevice()],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+        [KeysState.onlyDevices, onlyDevices],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    // Offline here, so a round ends at once.
+    const round = KeysState.reconciled(accountId);
+    registry.mount(round);
+    yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+    let again = false;
+
+    registry.subscribe(round, () => {
+      again = true;
+    });
+
+    yield* AtomRegistry.getResult(registry, KeysState.checkedHere(accountId), {
+      suspendOnWaiting: true,
+    });
+
+    assert.strictEqual(again, runs);
+  }).pipe(Effect.scoped),
+);
+
+// The app may stay open for days, and what it knows changes meanwhile.
+it.effect(
+  "the check every five minutes goes by what the last round counted, not by the first",
+  () =>
+    Effect.gen(function* () {
+      const registry = AtomRegistry.make({
+        initialValues: [
+          [
+            KeysState.runtime(accountId).layer,
+            Layer.merge(settledDevice({ ...offline, connection: "online" }), TestClock.layer()),
+          ],
+          [AccountState.current, signedIn, { skipInitialRun: true }],
+          [
+            AppLifecycle.state,
+            AsyncResult.success({ foreground: true, online: true }),
+            { skipInitialRun: true },
+          ],
+        ],
+      });
+
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const round = KeysState.reconciled(accountId);
+      registry.mount(round);
+      // The round runs again once these two are known.
+      yield* AtomRegistry.getResult(registry, KeysState.connected(accountId));
+      yield* AtomRegistry.getResult(registry, KeysState.status(accountId), {
+        suspendOnWaiting: true,
+      });
+      yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+      let rounds = 0;
+
+      registry.subscribe(round, (now) => {
+        if (!now.waiting) rounds += 1;
+      });
+
+      /** Five minutes on this device, and how many rounds they brought. */
+      const fiveMinutes = Effect.gen(function* () {
+        const before = rounds;
+
+        yield* AtomRegistry.getResult(
+          registry,
+          KeysState.runtime(accountId).atom(TestClock.adjust("5 minutes")),
+          { suspendOnWaiting: true },
+        );
+        yield* AtomRegistry.getResult(registry, round, { suspendOnWaiting: true });
+
+        return rounds > before;
+      });
+
+      registry.mount(KeysState.watched(accountId));
+      const atFirst = yield* fiveMinutes;
+      registry.set(KeysState.onlyDevices, true);
+      const onlyDevices = yield* fiveMinutes;
+      registry.set(KeysState.onlyDevices, false);
+
+      assert.deepStrictEqual(
+        { atFirst, onlyDevices, secured: yield* fiveMinutes },
+        { atFirst: false, onlyDevices: true, secured: false },
+      );
+    }).pipe(Effect.scoped),
+);

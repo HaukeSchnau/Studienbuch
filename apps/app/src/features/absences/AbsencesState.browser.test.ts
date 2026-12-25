@@ -67,6 +67,16 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
       { suspendOnWaiting: true },
     );
 
+    // The first screen that shows after a start already holds the notebook. One drawn while it is
+    // still being read would tell her that nothing is open.
+    const first = yield* AtomRegistry.toStream(registry, AbsencesState.screen(accountId)).pipe(
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.flatten),
+    );
+
+    expect(Option.map(first, (shown) => Option.isSome(shown.reading))).toEqual(Option.some(true));
+
     const reading = AbsencesState.reading(accountId);
     registry.mount(reading);
 
@@ -110,6 +120,7 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
 
 const notebook = Notebook.Id.make("nb-lena");
 const day = Schema.decodeSync(CivilTime.PlainDate)("2026-11-05");
+const missedOn = Schema.decodeSync(CivilTime.PlainDate)("2026-09-10");
 const stored = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
 const signature: Signature.Drawn = {
@@ -135,6 +146,7 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
       days: { start: "2026-09-10", end: "2026-09-10" },
       reason: "Krank",
       courses: [{ courseId: "ma", lessons: ["2026-09-10"] }],
+      exams: [{ courseId: "ma", date: "2026-09-10", settled: false }],
       parentSignature: { ...signature, signedOn: "2026-11-05" },
       classTeacherSignature: { ...signature, signedOn: "2026-11-05" },
     },
@@ -151,7 +163,7 @@ const closing: ReadonlyArray<
   ]
 > = [
   [
-    Absence.record.name,
+    Absence.enter.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.save(accountId), {
         notebook,
@@ -161,6 +173,8 @@ const closing: ReadonlyArray<
           days: { start: day, end: day },
           reason,
           courses: [{ courseId: Course.Id.make("ma"), lessons: [day] }],
+          exams: [{ courseId: Course.Id.make("ma"), date: day, kind: "Klausur" }],
+          partDays: [],
         },
         touched: { reason: "Arzttermin" },
       }),
@@ -203,6 +217,19 @@ const closing: ReadonlyArray<
         id: stored,
         signer: Absence.ClassTeacher.make({}),
         signature: signature.id,
+      }),
+  ],
+  [
+    Absence.settleExam.name,
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.settleExam(accountId), {
+        notebook,
+        exam: {
+          absence: stored,
+          courseId: Course.Id.make("ma"),
+          date: missedOn,
+        },
+        settled: true,
       }),
   ],
   [

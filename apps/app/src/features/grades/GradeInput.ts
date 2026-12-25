@@ -4,6 +4,9 @@ import type { Values } from "@stu/domain-ui/grade/GradeForm";
 import type { Graded } from "@stu/domain-ui/grade/GradeOverview";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+
+import { DraftBase } from "../../ui/DraftBase.ts";
 
 // The grade sheet's rules: when "Speichern" may run, and what an edit sends. The sheet decodes its
 // values with these before it calls a mutator, so an invalid value never reaches the outbox.
@@ -20,6 +23,7 @@ export const Draft = Schema.Struct({
   date: Schema.optionalKey(CivilTime.PlainDate),
   note: Schema.optionalKey(Schema.String),
   endOfTerm: Schema.optionalKey(Schema.Boolean),
+  base: DraftBase.Base,
 });
 
 export type Draft = typeof Draft.Type;
@@ -28,9 +32,11 @@ const sameDraft = Schema.toEquivalence(Draft);
 
 /**
  * Whether the draft `now` still holds just what a save submitted. Only then may the save drop it:
- * a value picked after the press would otherwise go without being saved.
+ * a value picked after the press would otherwise go without being saved. Its base isn't the
+ * student's input.
  */
-export const unchangedSince = (submitted: Draft, now: Draft): boolean => sameDraft(submitted, now);
+export const unchangedSince = (submitted: Draft, now: Draft): boolean =>
+  sameDraft(Struct.omit(submitted, ["base"]), Struct.omit(now, ["base"]));
 
 /** The draft of a grade's edit, or of a new grade of the course in the term. */
 export const draftKey = (id: string | undefined, courseId: string, termId: string) =>
@@ -57,8 +63,12 @@ export const values = (
   ...(current === undefined
     ? { kind: null, value: null, date: firstDay, note: "", endOfTerm: false }
     : { ...current, note: current.note ?? "" }),
-  ...touched,
+  ...Struct.omit(touched, ["base"]),
 });
+
+/** The grade's text, which another device may have changed since the draft began. */
+export const texts = (current: Current | undefined): DraftBase.Texts | undefined =>
+  current === undefined ? undefined : { note: current.note ?? "" };
 
 /** Values that decode, ready for `grade.record` or `grade.update`. */
 export interface Valid {

@@ -885,6 +885,67 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
+    it.effect(
+      "an event entered by day reaches its students, and a lesson it moves leaves its slot",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-event-by-day");
+          const sql = yield* SqlClient.SqlClient;
+          const inSchool = (key: string) => ImportIds.course(school, thisYear, key);
+
+          // `11.1` goes on a trip at 08:00 on 9 November, and its `DE` of that time moves to 15:15.
+          const trip = planted(TinySchool.corpus, entriesOf(111), (body) => {
+            const day = dayOf(body, "2026-11-09");
+            const lesson = firstEntryOn(body, "2026-11-09");
+            const event = object(structuredClone(lesson));
+
+            Object.assign(event, { ids: [9002], position1: null, position2: null, position4: [] });
+            lesson.duration = { start: "2026-11-09T15:15", end: "2026-11-09T16:35" };
+            day.gridEntries = [event, ...list(day.gridEntries)];
+          });
+
+          yield* runAt(morning, options(school));
+          yield* SchoolTesting.account("lena-event");
+          const { notebook } = yield* Access.admit("lena-event", school, Option.none());
+          yield* Access.enroll(notebook, Option.getOrThrow(yield* Schools.offered(school, 11)));
+
+          // The lessons of the courses her Kurswahl names, on the day of the trip.
+          const herDay = Effect.map(
+            sql<{ readonly courseId: string; readonly start: number }>`
+            select l.data->>'courseId' as "courseId", (l.data->>'start')::int / 60000 as start
+            from sync_row e
+              cross join jsonb_array_elements_text(e.data->'courseIds') as chosen (id)
+              join sync_row l on l.tbl = 'Lesson' and l.data->>'courseId' = chosen.id
+            where e.space_id = ${notebook} and e.tbl = 'Enrollment'
+              and l.data->>'date' = '2026-11-09'
+            order by start
+          `,
+            (rows) => rows.map(({ courseId, start }) => [courseId, start]),
+          );
+
+          const before = yield* herDay;
+
+          // Twice, so the second one builds on what the first one kept.
+          for (const minutes of [60, 70]) {
+            const { outcome } = yield* runAt(
+              minutesAfter(minutes),
+              options(school, { nightly: false, source: recorded(trip) }),
+            );
+
+            expect(outcome).toBe("Published");
+          }
+
+          const moved = before.map((each) =>
+            each[0] === inSchool("DE/11.1") ? [each[0], 915] : each,
+          );
+
+          expect(before).toContainEqual([inSchool("DE/11.1"), 480]);
+          expect(yield* herDay).toEqual(
+            [[inSchool("?/11.1"), 480], ...moved].toSorted((a, b) => Number(a[1]) - Number(b[1])),
+          );
+        }),
+    );
+
     it.effect("a daytime run on a re-planned week creates no course and keeps every choice", () =>
       Effect.gen(function* () {
         const school = School.Id.make("tiny-replanned");
@@ -1670,10 +1731,10 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
       }),
     );
 
-    // The live run is a daytime one, which creates no course, two days after the dark nightly run,
+    // The live run is a daytime one, which creates no course to choose, two days after the dark nightly run,
     // as beta's first publish is.
     // An outing ahead in the dark checkpoint, at a first publish whose snapshot lacks it because
-    // WebUntis withdrew it, and at a daytime one, which offers no course, whose snapshot has it.
+    // WebUntis withdrew it, and at a daytime one, whose snapshot has it.
     it.effect.each([
       { name: "a first publish writes no outing's course its snapshot lacks", has: false },
       { name: "a daytime first publish writes the outing's course its snapshot has", has: true },

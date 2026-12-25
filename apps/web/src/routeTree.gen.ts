@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
+import { Route as BarrierefreiheitRouteImport } from "./routes/barrierefreiheit";
 import { Route as ConsoleRouteImport } from "./routes/console";
 import { Route as DatenformateRouteImport } from "./routes/datenformate";
 import { Route as DatenschutzRouteImport } from "./routes/datenschutz";
@@ -19,6 +20,11 @@ import { Route as DatenschutzIgsLilienthalAppRouteImport } from "./routes/datens
 const IndexRoute = IndexRouteImport.update({
   id: "/",
   path: "/",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const BarrierefreiheitRoute = BarrierefreiheitRouteImport.update({
+  id: "/barrierefreiheit",
+  path: "/barrierefreiheit",
   getParentRoute: () => rootRouteImport,
 } as any);
 const ConsoleRoute = ConsoleRouteImport.update({
@@ -50,6 +56,7 @@ const DatenschutzIgsLilienthalAppRoute =
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
+  "/barrierefreiheit": typeof BarrierefreiheitRoute;
   "/console": typeof ConsoleRoute;
   "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
+  "/barrierefreiheit": typeof BarrierefreiheitRoute;
   "/console": typeof ConsoleRoute;
   "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
@@ -67,6 +75,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
+  "/barrierefreiheit": typeof BarrierefreiheitRoute;
   "/console": typeof ConsoleRoute;
   "/datenformate": typeof DatenformateRoute;
   "/datenschutz": typeof DatenschutzRoute;
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | "/"
+    | "/barrierefreiheit"
     | "/console"
     | "/datenformate"
     | "/datenschutz"
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | "/"
+    | "/barrierefreiheit"
     | "/console"
     | "/datenformate"
     | "/datenschutz"
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
   id:
     | "__root__"
     | "/"
+    | "/barrierefreiheit"
     | "/console"
     | "/datenformate"
     | "/datenschutz"
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
+  BarrierefreiheitRoute: typeof BarrierefreiheitRoute;
   ConsoleRoute: typeof ConsoleRoute;
   DatenformateRoute: typeof DatenformateRoute;
   DatenschutzRoute: typeof DatenschutzRoute;
@@ -116,6 +129,13 @@ declare module "@tanstack/react-router" {
       path: "/";
       fullPath: "/";
       preLoaderRoute: typeof IndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/barrierefreiheit": {
+      id: "/barrierefreiheit";
+      path: "/barrierefreiheit";
+      fullPath: "/barrierefreiheit";
+      preLoaderRoute: typeof BarrierefreiheitRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/console": {
@@ -158,6 +178,7 @@ declare module "@tanstack/react-router" {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BarrierefreiheitRoute: BarrierefreiheitRoute,
   ConsoleRoute: ConsoleRoute,
   DatenformateRoute: DatenformateRoute,
   DatenschutzRoute: DatenschutzRoute,

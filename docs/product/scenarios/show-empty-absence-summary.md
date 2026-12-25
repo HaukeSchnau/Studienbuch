@@ -14,15 +14,15 @@ directly from the dashboard.
 Given a configured student has no absence entries
 When the student opens the dashboard
 Then the absence card explains that no absences have been recorded
-And the action to register an absence is available while the all-absences action is absent
+And the action to register an absence is available
 
 ## Evidence contract
 
-| Outcome                            | Executable evidence                                                  |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| The empty state is explicit        | `absence-summary` shows `Du hast noch keine Fehlzeiten eingetragen.` |
-| Registration remains available     | `add-absence-button` is visible and enabled                          |
-| Empty history has no detail action | `view-all-absences-button` is hidden                                 |
+| Outcome                        | Executable evidence                                             |
+| ------------------------------ | --------------------------------------------------------------- |
+| The empty state is explicit    | The dashboard shows `Noch keine Fehlzeiten in diesem Halbjahr.` |
+| Registration remains available | `Fehlzeit eintragen` is visible and enabled                     |
+| Nothing counts as open         | The title reads `Fehlzeiten` without a number                   |
 
 ## State
 

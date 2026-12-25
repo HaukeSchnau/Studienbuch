@@ -29,8 +29,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
+import { atKeyboard } from "../../infra/accessibility/keyboard.ts";
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { EngineScope } from "../../infra/runtime/EngineScope.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
@@ -269,17 +272,17 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 
 /**
  * The homework last marked done, for as long as "Rückgängig" offers to open it again: until the next
- * change, and for a few seconds only, or half a minute with a screen reader, which takes longer to
+ * change, and for a few seconds only, or half a minute with a screen reader or by keyboard, which take longer to
  * get there. The undo is `setDone` without a day.
  */
 export const undoable = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const last = get(lastDone(accountId));
 
-    if (Option.isSome(last)) {
+    if (Option.isSome(last) && !get(undoHeld(accountId))) {
       const timer = setTimeout(
         () => get.set(lastDone(accountId), Option.none()),
-        get(screenReaderOn) ? undoStays.reader : undoStays.eyes,
+        get(screenReaderOn) || atKeyboard() ? undoStays.slow : undoStays.eyes,
       );
 
       get.addFinalizer(() => clearTimeout(timer));
@@ -289,11 +292,14 @@ export const undoable = Atom.family((accountId: string) =>
   }),
 );
 
+/** Whether "Rückgängig" has the focus, which would be lost with it. */
+export const undoHeld = Atom.family((_accountId: string) => Atom.make(false));
+
 /** The last change to a homework's box, if it marked it done. */
 const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggle>()));
 
 /** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
-const undoStays = { eyes: 3600, reader: 30_000 };
+const undoStays = { eyes: 3600, slow: 30_000 };
 
 /**
  * What the student last asked of a homework's box. While the device writes it, it counts whatever is
@@ -342,6 +348,8 @@ export const setDone = Atom.family((accountId: string) =>
 
     registry.update(changes, (all) => new Map([...all, [toggle.id, writing]]));
     registry.set(last, toggle.doneOn === undefined ? Option.none() : Option.some(toggle));
+    // A pressed "Rückgängig" goes without telling that it lost the focus.
+    registry.set(undoHeld(accountId), false);
 
     // Only while nothing newer was asked of the same box.
     const settle = (then: Option.Option<Asked>) =>
@@ -476,14 +484,25 @@ const draftKey = (key: string) => `homework-touched-${key}`;
  */
 export const draft = Atom.family(
   ({ accountId, key }: { readonly accountId: string; readonly key: string }) =>
-    Atom.kvs({
+    Kept.atom({
       runtime: runtime(accountId),
       key: draftKey(key),
       schema: HomeworkInput.Draft,
-      defaultValue: () => ({}),
-      mode: "async",
+      empty: {},
     }),
 );
+
+/** What the student typed in the sheet since the press that submitted `submitted`. */
+const typedMeanwhile = (
+  accountId: string,
+  key: string,
+  submitted: HomeworkInput.Draft,
+  registry: AtomRegistry.AtomRegistry,
+): HomeworkInput.Draft =>
+  Option.match(AsyncResult.value(registry.get(draft({ accountId, key }))), {
+    onNone: () => ({}),
+    onSome: (now) => HomeworkInput.typedSince(submitted, now),
+  });
 
 /** A save from the sheet: a new homework, or the fields an edit changed. */
 export type Save = Data.TaggedEnum<{
@@ -553,26 +572,23 @@ export const save = Atom.family((accountId: string) =>
           (refused) => Unsaved.make({ reason: refused._tag }),
         );
 
-        const typed = AsyncResult.value(registry.get(draft({ accountId, key }))).pipe(
-          Option.map((now) => HomeworkInput.typedSince(save.touched, now)),
-          Option.filter((fields) => Object.keys(fields).length > 0),
-        );
+        const typed = typedMeanwhile(accountId, key, save.touched, registry);
 
-        if (Option.isSome(typed)) {
+        if (Object.keys(typed).length > 0) {
           if (save._tag === "Update") {
             // Through the atom, as the sheet stays open: a store write would land after keys typed
             // meanwhile.
-            registry.set(draft({ accountId, key }), typed.value);
+            registry.set(draft({ accountId, key }), typed);
 
             return Saved.Kept();
           }
 
-          yield* moveDraft(accountId, key, save.id, typed.value, registry);
+          yield* moveDraft(accountId, key, save.id, save.touched, registry);
 
           return Saved.Moved({ id: save.id });
         }
 
-        yield* dropDraft(accountId, key, registry);
+        yield* draft({ accountId, key }).drop(registry);
 
         return Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
@@ -582,42 +598,39 @@ export const save = Atom.family((accountId: string) =>
 /** "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(dropDraft(accountId, key, registry)),
+    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
   ),
 );
 
-// From the store itself, not through the draft atom, which writes through an atom of its own that
-// the sheet closing right after would interrupt. The homework is saved by then, so a store that
-// fails here leaves a stale draft rather than a save that looks refused.
-const dropDraft = (accountId: string, key: string, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) => store.remove(draftKey(key))).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key }), {}))),
-  );
+// The add sheet's draft goes only once the new homework's edit holds all of it, so neither a failed
+// write nor what is typed while it moves loses a word.
+const moveDraft = Effect.fnUntraced(
+  function* (
+    accountId: string,
+    from: string,
+    to: string,
+    submitted: HomeworkInput.Draft,
+    registry: AtomRegistry.AtomRegistry,
+  ) {
+    const typed = () => typedMeanwhile(accountId, from, submitted, registry);
+    let moved: HomeworkInput.Draft;
 
-// Through the store as well, for the same reason.
-const moveDraft = (
-  accountId: string,
-  from: string,
-  to: string,
-  value: HomeworkInput.Draft,
-  registry: AtomRegistry.AtomRegistry,
-) =>
-  moveStored(from, to, value).pipe(
-    Effect.andThen(Effect.sync(() => registry.set(draft({ accountId, key: from }), {}))),
-    Effect.ignore,
-  );
+    do {
+      moved = typed();
+      yield* draft({ accountId, key: to }).put(registry, moved);
+    } while (!Equal.equals(typed(), moved));
 
-/**
- * Moves a draft to another key, as from the add sheet to the new homework's edit. `from` goes only
- * once `to` holds the draft, so a failed write keeps it where it was.
- */
-export const moveStored = (from: string, to: string, value: HomeworkInput.Draft) =>
-  Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
-    KeyValueStore.toSchemaStore(store, HomeworkInput.Draft)
-      .set(draftKey(to), value)
-      .pipe(Effect.andThen(store.remove(draftKey(from)))),
-  );
+    // Not waited for: what is typed into the emptied sheet before it gives way goes nowhere.
+    yield* Effect.forkIn(
+      draft({ accountId, key: from }).drop(registry),
+      yield* EngineScope.Service,
+      {
+        startImmediately: true,
+      },
+    );
+  },
+  (moving) => Effect.ignore(moving),
+);
 
 /** The device itself refused a delete. `reason` is the refusal's tag. */
 export class NotDeleted extends Schema.TaggedError<NotDeleted, { readonly brand: unique symbol }>()(

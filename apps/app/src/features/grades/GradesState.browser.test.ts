@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { GradesState } from "./GradesState.ts";
 
 const accountId = "grades-confirmed-lena";
@@ -62,6 +63,16 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
       ),
       { suspendOnWaiting: true },
     );
+
+    // The first screen that shows after a start already holds the notebook. One drawn while it is
+    // still being read would tell her that she has no courses.
+    const first = yield* AtomRegistry.toStream(registry, GradesState.screen(accountId)).pipe(
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+      Effect.map(Option.flatten),
+    );
+
+    expect(Option.map(first, (shown) => Option.isSome(shown.reading))).toEqual(Option.some(true));
 
     const reading = GradesState.reading(accountId);
     registry.mount(reading);
@@ -241,5 +252,41 @@ it.effect("an edit saved as its sheet closes leaves no draft behind", () =>
     );
 
     expect(emptied).toEqual(Option.some({}));
+  }).pipe(Effect.scoped),
+);
+
+// The sheet stays open with what the student typed after the press. The saved note is their own.
+it.effect("a note typed on after its save isn't measured against the text before it", () =>
+  Effect.gen(function* () {
+    const accountId = "grades-typed-on";
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+    const draft = GradesState.draft({ accountId, key: stored });
+    const save = GradesState.save(accountId);
+
+    engine.registry.mount(GradesState.reading(accountId));
+    engine.registry.mount(draft);
+    engine.registry.mount(save);
+    yield* engine.result(draft);
+
+    const touched = { note: "neu", base: { note: "alt" } };
+
+    engine.registry.set(draft, { ...touched, note: "neu und mehr" });
+    engine.registry.set(save, {
+      draft: stored,
+      save: GradesState.Save.Update({
+        notebook,
+        id: stored,
+        valid: { ...valid, note: Grade.Note.make("neu") },
+        current: { kind: "Written", value: 9, date, note: "alt", endOfTerm: false },
+        touched,
+      }),
+    });
+
+    expect((yield* engine.result(save))._tag).toBe("Kept");
+
+    const kept = yield* engine.result(draft);
+
+    expect(kept).toEqual({ note: "neu und mehr", base: { note: "neu" } });
+    expect(DraftBase.newer(kept, { note: "neu" })).toEqual({});
   }).pipe(Effect.scoped),
 );

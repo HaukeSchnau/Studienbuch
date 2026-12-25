@@ -54,6 +54,8 @@ export function Link({
     <Press
       ref={ref}
       role={pressable.href === undefined ? "button" : "link"}
+      // Said outright, as in Button.tsx.
+      accessibilityLabel={label}
       aria-busy={busy}
       {...pressable}
       disabled={busy || disabled === true}

@@ -14,6 +14,7 @@ import { ProblemText, reasonOf } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { KeyProblem, keyReasonOf, MethodRow } from "./KeysUi.tsx";
 import { KeysState } from "./KeysState.ts";
+import { NotebookKeys } from "./NotebookKeys.ts";
 import { ownDevice } from "./OwnDeviceScreen.tsx";
 
 /** "Notizbuch entsperren": the ways a signed-in device without the notebook's key gets it. */
@@ -32,7 +33,8 @@ function Unlock({ accountId }: { readonly accountId: string }) {
   const status = useAtomValue(KeysState.status(accountId));
   const signInProblem = useAtomValue(KeysState.signInProblem);
   const [passkey, withPasskey] = useAtom(KeysState.withPasskey(accountId));
-  const current = status.pipe(AsyncResult.value, Option.getOrUndefined)?._tag;
+  const now = status.pipe(AsyncResult.value, Option.getOrUndefined);
+  const current = now?._tag;
 
   // A device whose key the account renewed elsewhere holds one, and unlocks again here.
   const behind = Option.contains(KeysState.useHeld(accountId), "keys-behind");
@@ -67,10 +69,15 @@ function Unlock({ accountId }: { readonly accountId: string }) {
           />
         </View>
         <ProblemText reason={reasonOf(passkey)} />
-        <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
-        {current === "Offline" ? (
+        {/* What the last try ran into takes the place of the sign-in's reason. */}
+        {Option.isSome(reasonOf(passkey)) ? null : (
+          <KeyProblem reason={Option.orElse(keyReasonOf(passkey), () => signInProblem)} />
+        )}
+        {now?._tag === "Unanswered" ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
-            Zum Entsperren brauchst du einmal Internet.
+            {now.why === "offline"
+              ? "Zum Entsperren brauchst du einmal Internet."
+              : NotebookKeys.sentence[now.why]}
           </Text>
         ) : null}
         {current === "NotHere" ? (

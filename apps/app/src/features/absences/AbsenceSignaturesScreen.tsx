@@ -4,12 +4,15 @@ import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceSignatures } from "@stu/domain-ui/absence/AbsenceSignatures";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import { Theme } from "@stu/ui/Theme";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -51,6 +54,7 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
       title="Unterschriften"
       status={<OfflineChip offline={offline} />}
       back={AbsencesRoutes.list}
+      bar={{}}
     >
       {status.value.locked ? (
         <Notice {...locked("Deine Fehlzeiten")} />
@@ -93,6 +97,7 @@ function Signatures({
 }) {
   const router = useRouter();
   const unsign = useAtomSet(AbsencesState.unsign(accountId), { mode: "promiseExit" });
+  const remove = useAtomSet(AbsencesState.remove(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
 
   const line = AbsenceBook.line(absence, reading);
@@ -110,6 +115,14 @@ function Signatures({
     }
   };
 
+  const askToDelete = async () => {
+    if ((await confirm.ask(deleteQuestion(AbsenceBook.signed(absence)))) !== "proceed") return;
+
+    const exit = await remove({ notebook: reading.notebook, id: absence.id });
+
+    if (Exit.isSuccess(exit)) Navigate.back(router, AbsencesRoutes.list);
+  };
+
   return (
     <>
       <AbsenceSignatures
@@ -118,10 +131,29 @@ function Signatures({
         onSign={(signer) => router.push(AbsencesRoutes.sign(absence.id, signer))}
         onRemove={(signer) => void askToRemove(signer)}
       />
+      <View style={styles.delete}>
+        <Link
+          variant="callout"
+          icon="delete"
+          tone="danger"
+          label="Fehlzeit löschen"
+          onPress={() => void askToDelete()}
+        />
+      </View>
       {confirm.dialog}
     </>
   );
 }
+
+// It names no day: the phones' system alert, which the app can't close, would otherwise keep it
+// on screen after the notebook locks.
+const deleteQuestion = (signed: boolean): Question => ({
+  title: "Fehlzeit löschen?",
+  paragraphs: [
+    `Sie verschwindet auf allen deinen Geräten${signed ? ", mit den Unterschriften" : ""}.`,
+  ],
+  proceed: "Löschen",
+});
 
 /** `teachers` are those whose signatures stop counting once the parent's is gone. */
 const removeQuestion = (
@@ -144,4 +176,5 @@ const removeQuestion = (
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
+  delete: { flexDirection: "row" },
 });

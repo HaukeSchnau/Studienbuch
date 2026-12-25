@@ -17,6 +17,8 @@ import { Schema as Tables } from "../../infra/sqlite/Schema.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { Onboarding } from "../onboarding/Onboarding.ts";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -100,11 +102,8 @@ export const listed = Atom.family((accountId: string) =>
 );
 
 /** One read of the list and its rows, named by what each device wrote. */
-export interface Shown {
+export interface Shown extends WaysIn.Listed {
   readonly list: Api.List;
-  readonly rows: WaysIn.Rows;
-  /** The notebook is locked or behind here, so this device removes devices only. */
-  readonly devicesOnly: boolean;
   /** When the server answered. */
   readonly at: DateTime.Utc;
 }
@@ -126,9 +125,79 @@ export const shown = Atom.family((accountId: string) =>
       list,
       rows: WaysIn.rows(list, byName, at),
       devicesOnly,
+      takesNew: !list.keys.renewal,
       at,
     }));
   }),
+);
+
+/**
+ * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
+ * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
+ * and not while `OnboardingGate` shows the first start, which offers the Notfallkarte itself.
+ */
+export const unlinkedPasskey = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(KeysState.onlyDevices) &&
+    AsyncResult.match(get(OnboardingState.reading(accountId)), {
+      onInitial: () => false,
+      onFailure: () => true,
+      onSuccess: ({ value }) => Onboarding.next(value) === "done",
+    })
+      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
+      : Option.none(),
+  ),
+);
+
+/**
+ * Whether the screens offer a new card or passkey: not before the review after a restore, nor while
+ * another renewal is due (`WaysIn.Listed.takesNew`). A list that didn't load hides nothing.
+ */
+export const takesNew = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      get(KeysState.stands) !== "unreviewed" &&
+      Option.match(AsyncResult.value(get(shown(accountId))), {
+        onNone: () => true,
+        onSome: (listed) => listed.takesNew,
+      }),
+  ),
+);
+
+/**
+ * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
+ * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
+ */
+export const whyNotNew = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const stands = get(KeysState.stands);
+
+    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
+    const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
+
+    return Option.some(
+      stands === "keys-missing" || publicComputer
+        ? ("elsewhere" as const)
+        : ("renewal-due" as const),
+    );
+  }),
+);
+
+/**
+ * The list as "Entfernen" is pressed, for the question (`WaysIn.removalWarning`), so a way in that
+ * came or went since the screen read it counts. It gives up after a few seconds, as
+ * `KeysState.checkSignOut` does. Nobody reads the rows' names here.
+ */
+export const check = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() =>
+    Effect.gen(function* () {
+      const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
+      const names = { here: thisDeviceName(), bySession: () => Option.none() };
+
+      return { list, rows: WaysIn.rows(list, names, yield* DateTime.now) };
+    }).pipe(Effect.timeout("3 seconds"), Effect.provide(waysInServer)),
+  ),
 );
 
 /** A removal as a screen asks for it: with `renew`, this device renews its key in the same call. */

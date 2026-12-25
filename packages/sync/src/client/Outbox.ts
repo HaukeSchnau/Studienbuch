@@ -291,6 +291,20 @@ export const waiting = Effect.gen(function* () {
   return row?.count ?? 0;
 });
 
+/**
+ * Whether a sealed command waits for a run: queued by a build without drafts, restored, or one whose
+ * last run gave no verdict.
+ */
+export const undrafted = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql`
+    select 1 from sync_outbox where mode = 'Seal' and writes is null and failure is null limit 1
+  `;
+
+  return rows.length > 0;
+});
+
 /** How many waiting commands have a mutation id up to `mutationId`. */
 export const waitingThrough = Effect.fnUntraced(function* (mutationId: number) {
   const sql = yield* SqlClient.SqlClient;

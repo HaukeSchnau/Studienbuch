@@ -93,7 +93,8 @@ const several = (names: string, short: (name: string) => string): TextWidth.Word
 const firstPart = (name: string) => name.replace(/^(\p{L}{3,})-.*$/u, "$1");
 
 /** Its teacher is away and nobody takes the lesson over, which only the change's own word can say. */
-const isUntaught = ({ teacher }: WeekItem.Cell) => teacher?.was !== undefined && teacher.now === "";
+export const isUntaught = ({ teacher }: Pick<WeekItem.Cell, "teacher">) =>
+  teacher?.was !== undefined && teacher.now === "";
 
 /** An exam's word without the school's own numbers: "Klausur" for "Klausur Sek2". */
 const examWord = (kind: string) => kind.replace(/\s+\S*\d.*$/u, "");

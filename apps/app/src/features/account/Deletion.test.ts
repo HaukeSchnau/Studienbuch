@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
+import { Busy } from "@stu/api/Busy";
 import { Ports } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -107,9 +108,9 @@ const server = (
         calls.endedBy?.(token) ??
           Effect.succeed(
             gone.has(Redacted.value(token))
-              ? Option.some<AccountDeletion.Ending>("accountDeleted")
+              ? Option.some<DeletionServer.Ending>("accountDeleted")
               : removed.has(Redacted.value(token))
-                ? Option.some<AccountDeletion.Ending>("deviceRemoved")
+                ? Option.some<DeletionServer.Ending>("deviceRemoved")
                 : Option.none(),
           ),
       ),
@@ -127,10 +128,10 @@ const signIn = (accountId: string, token: string) =>
  */
 const leaving = Effect.gen(function* () {
   const left = yield* Ref.make<ReadonlyArray<string>>([]);
-  const why = yield* Ref.make<ReadonlyArray<AccountDeletion.Ending>>([]);
+  const why = yield* Ref.make<ReadonlyArray<DeletionServer.Ending>>([]);
   const reported = yield* Ref.make<ReadonlyArray<Deletion.Reason>>([]);
 
-  const leave = (accountId: string, ending: AccountDeletion.Ending) =>
+  const leave = (accountId: string, ending: DeletionServer.Ending) =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
       yield* Ref.update(left, (accounts) => [...accounts, accountId]);
@@ -256,7 +257,7 @@ describe("Deletion", () => {
 
         const slow = server(new Set(), asked, {
           endedBy: () =>
-            Effect.as(Deferred.await(answer), Option.some<AccountDeletion.Ending>("deviceRemoved")),
+            Effect.as(Deferred.await(answer), Option.some<DeletionServer.Ending>("deviceRemoved")),
         });
 
         yield* Effect.gen(function* () {
@@ -306,6 +307,40 @@ describe("Deletion", () => {
       }).pipe(Effect.provide(device)),
   );
 
+  // Lena's entries wait for her "Weiter". The server would say `accountDeleted` again at the next
+  // start or return, and a clock set back would then wipe them as any other deletion does.
+  it.effect("an account held at its school's end is never asked about, nor left", () =>
+    Effect.gen(function* () {
+      const store = yield* SessionStore.Service;
+      const asked = yield* Queue.unbounded<string>();
+      const { left, leave } = yield* leaving;
+
+      yield* Effect.gen(function* () {
+        yield* signIn("lena", "token-lena");
+        yield* store.holdAtSchoolEnd("lena");
+        yield* Effect.forkChild(Deletion.forgetWhenDeleted(leave), { startImmediately: true });
+        // Each time the watcher gets its turn, at the start and at the return.
+        yield* TestClock.adjust("1 second");
+        yield* comeBack({ foreground: false, online: true });
+        yield* TestClock.adjust("1 second");
+        const kept = yield* holder;
+
+        // The next holder's end is the first question.
+        yield* store.forget;
+        yield* signIn("tom", "token-tom");
+        yield* store.ended(Redacted.make("token-tom"));
+        const question = yield* Queue.take(asked);
+        yield* Stream.runHead(Stream.filter(store.changes, Option.isNone));
+
+        expect({ kept, question, left: yield* Ref.get(left) }).toEqual({
+          kept: Option.some("lena"),
+          question: "token-tom",
+          left: ["tom"],
+        });
+      }).pipe(Effect.provide(server(new Set(["token-lena", "token-tom"]), asked)));
+    }).pipe(Effect.provide(device)),
+  );
+
   it.effect("a question the server didn't answer is asked again until it answers", () =>
     Effect.gen(function* () {
       const store = yield* SessionStore.Service;
@@ -321,7 +356,7 @@ describe("Deletion", () => {
             (n) =>
               n < 3
                 ? Effect.fail(DeletionServer.Unreachable.make())
-                : Effect.succeedSome<AccountDeletion.Ending>("accountDeleted"),
+                : Effect.succeedSome<DeletionServer.Ending>("accountDeleted"),
           ),
       });
 
@@ -386,7 +421,7 @@ describe("Deletion", () => {
       const deletes = yield* Ref.make(0);
       const refused = yield* Ref.make(false);
 
-      const refusesOnce = (accountId: string, why: AccountDeletion.Ending) =>
+      const refusesOnce = (accountId: string, why: DeletionServer.Ending) =>
         Effect.flatMap(Ref.getAndSet(refused, true), (before) =>
           before ? leave(accountId, why) : Effect.fail(Deletion.Unchanged.make()),
         );
@@ -431,10 +466,7 @@ describe("Deletion", () => {
           delete: () =>
             Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(answer)),
           endedBy: () =>
-            Effect.as(
-              Deferred.await(answer),
-              Option.some<AccountDeletion.Ending>("accountDeleted"),
-            ),
+            Effect.as(Deferred.await(answer), Option.some<DeletionServer.Ending>("accountDeleted")),
         });
 
         yield* Effect.gen(function* () {
@@ -672,6 +704,15 @@ describe("Deletion", () => {
                 ),
               ),
             ),
+            Effect.flip(
+              Deletion.deleteAccount(leave, report).pipe(
+                Effect.provide(
+                  server(new Set(), asked, {
+                    delete: () => Effect.fail(Busy.TryAgain.make()),
+                  }),
+                ),
+              ),
+            ),
           ],
           { concurrency: 1 },
         );
@@ -683,7 +724,7 @@ describe("Deletion", () => {
           left: yield* Ref.get(left),
           holder: yield* holder,
         }).toEqual({
-          reasons: ["not-fresh", "offline", "demo"],
+          reasons: ["not-fresh", "offline", "demo", "busy"],
           left: [],
           holder: Option.some("lena"),
         });

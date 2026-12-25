@@ -412,6 +412,7 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
               .filter((row) => row.startsWith("Absence") && row.includes("de-10a"))
               .map((row) => /"termId":"([^"]+)"/.exec(row)?.[1]),
             lenasSigned: lena.filter((row) => row.includes('"follows"')).length,
+            lenasExams: lena.flatMap((row) => /"exams":\[[^\]]*\]/.exec(row)?.[0] ?? []),
             histories: [lena, tom].map((rows) =>
               rows.filter((row) => row.startsWith("CourseHistory")),
             ),
@@ -452,13 +453,17 @@ describe.skipIf(Postgres18.socket === null)("Seed on PostgreSQL 18", () => {
             ],
             // The Wednesday of the school week before the seed's Thursday.
             tomsAbsence: [
-              'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"reason":"Arzttermin","termId":"1969-1"}',
+              'Absence {"courses":[{"courseId":"de-1","lessons":["1969-12-24"]},{"courseId":"ma-1","lessons":["1969-12-24"]}],"days":{"end":"1969-12-24","start":"1969-12-24"},"partDays":["1969-12-24"],"reason":"Arzttermin","termId":"1969-1"}',
             ],
-            absences: [3, 1, 0],
+            absences: [4, 1, 0],
             // In Jahrgang 10, so the class teacher is the one who still has to sign.
             lenasLastYear: ["1968-2"],
-            // A parent signed Lena's earlier absence, and its courses' teachers after them.
-            lenasSigned: 1,
+            // A parent signed two of Lena's absences: all their courses' teachers followed for one, and
+            // one teacher for the other. The first missed Friday's Klausur.
+            lenasSigned: 2,
+            lenasExams: [
+              '"exams":[{"courseId":"ma-1","date":"1969-12-19","kind":"Klausur","settled":false}]',
+            ],
             // Last school year, Lena was in 10a and Tom in Jahrgang 11.
             histories: [
               [

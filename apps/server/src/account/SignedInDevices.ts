@@ -54,7 +54,7 @@ export const handlers = Devices.Rpcs.toLayer(
       return session.value;
     });
 
-    // A failing database fails the call as a defect, without a reason the device could act on.
+    // A failing database fails the call as a defect. `routes/Busy.ts` answers one that may go again.
     return Devices.Rpcs.of({
       "Devices.list": Effect.fn("SignedInDevices.listCall")(
         function* (_, { headers }) {

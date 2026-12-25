@@ -66,6 +66,30 @@ export const loseKeySends = async (page: Page) => {
   return () => lost;
 };
 
+/**
+ * Answers every `call` as a server does that gave up on a lock, while the rest reach it, until the
+ * test runs what this answers.
+ */
+export const busy = async (page: Page, call: string) => {
+  let waits = true;
+
+  await page.route("**/api/rpc**", (route) => {
+    const request = route.request().postData() ?? "";
+
+    if (!waits || !request.includes(`"tag":"${call}"`)) return route.fallback();
+    const id = /"id":(?<id>"?\d+"?)/u.exec(request)?.groups?.id ?? "0";
+
+    return route.fulfill({
+      contentType: "application/x-ndjson",
+      body: `{"_tag":"Exit","requestId":${id},"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"Busy.TryAgain"}}]}}\n`,
+    });
+  });
+
+  return () => {
+    waits = false;
+  };
+};
+
 /** Ends the app and starts it again at `path`, as a reload or a link would. Answers the new start. */
 export const restart = async (page: Page, path: string): Promise<Page> => {
   const context = page.context();

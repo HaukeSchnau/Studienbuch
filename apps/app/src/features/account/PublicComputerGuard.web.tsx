@@ -11,10 +11,9 @@ import { KeysState } from "../keys/KeysState.ts";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
-// A public computer's account and its outbox live only in this tab's memory (D44), and the server
-// ends its session once the tab goes. Closing asks only while changes or a Notfallkarte wait, as a
-// card the server doesn't hold yet is the only way back to a key this tab started. Another tab's
-// "Hier verwenden" would reload this one and sign out unasked, so this tab stays the owner.
+// A public computer's account lives only in this tab's memory (D44). Closing asks while changes wait
+// or were refused, or a Notfallkarte waits, the only way back to a key this tab started. Another
+// tab's "Hier verwenden" would reload this one and sign out unasked, so this tab stays the owner.
 
 /** Guards an account the device holds in memory only. The root layout renders it for the run. */
 export function PublicComputerGuard() {
@@ -30,6 +29,8 @@ export function PublicComputerGuard() {
   });
 }
 
+const nothing: Account.OnlyHere = { count: 0, refusals: [] };
+
 function Guard({
   accountId,
   token,
@@ -37,10 +38,10 @@ function Guard({
   readonly accountId: string;
   readonly token: Option.Option<Redacted.Redacted>;
 }) {
-  const unsent = AsyncResult.match(useAtomValue(AccountState.unsent(accountId)), {
-    onInitial: () => 0,
-    onFailure: () => 0,
-    onSuccess: ({ value }) => value.count,
+  const onlyHere = AsyncResult.match(useAtomValue(AccountState.unsent(accountId)), {
+    onInitial: () => nothing,
+    onFailure: () => nothing,
+    onSuccess: ({ value }): Account.OnlyHere => value,
   });
 
   const cardWaits = AsyncResult.value(useAtomValue(KeysState.pendingCard(accountId))).pipe(
@@ -48,8 +49,8 @@ function Guard({
     Option.isSome,
   );
 
-  TabOwner.useHold(VirtualDevice.current, Account.heldInAnotherTab(unsent));
+  TabOwner.useHold(VirtualDevice.current, Account.heldInAnotherTab(onlyHere));
   useSignOutOnLeave(token);
 
-  return <LeaveWarning active={unsent > 0 || cardWaits} />;
+  return <LeaveWarning active={onlyHere.count > 0 || onlyHere.refusals.length > 0 || cardWaits} />;
 }

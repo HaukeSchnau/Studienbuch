@@ -53,6 +53,7 @@
       "react-native": "./src/Pager.tsx",
       "default": "./src/Pager.web.tsx"
     },
+    "./Paper": "./src/Paper.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
     "./Press": {
@@ -60,6 +61,7 @@
       "default": "./src/Press.web.tsx"
     },
     "./RevisionCard": "./src/RevisionCard.tsx",
+    "./Segments": "./src/Segments.tsx",
     "./Springs": "./src/Springs.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",
@@ -87,6 +89,10 @@
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",
+    "./useFocusGoesOn": {
+      "react-native": "./src/useFocusGoesOn.ts",
+      "default": "./src/useFocusGoesOn.web.ts"
+    },
     "./useFocusOnMount": {
       "react-native": "./src/useFocusOnMount.ts",
       "default": "./src/useFocusOnMount.web.ts"
