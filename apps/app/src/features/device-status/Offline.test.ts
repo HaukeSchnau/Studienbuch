@@ -41,19 +41,6 @@ describe("Offline", () => {
   );
 });
 
-// Where the page's memory alone holds them, the reload that brings the new app deletes them.
-it.each([
-  { waiting: 1, kept: "device", says: /1 Änderung wartet auf diesem Gerät und kommt an/u },
-  { waiting: 3, kept: "public computer", says: /gehen beim Neuladen verloren\. Schreib sie dir/u },
-  { waiting: 1, kept: "private window", says: /geht beim Neuladen verloren\. Sichere sie .* PDF/u },
-  { waiting: 0, kept: "public computer", says: /abgleichen\. Lade die Seite neu\.$/u },
-] as const)(
-  "an outdated app with $waiting waiting on a $kept says so",
-  ({ waiting, kept, says }) => {
-    assert.match(Offline.outdated(waiting, kept), says);
-  },
-);
-
 describe("Offline.read", () => {
   it("an app the server needs updated says how many changes wait, in place of the offline chip", () => {
     const read = Offline.read(

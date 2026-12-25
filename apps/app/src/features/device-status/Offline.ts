@@ -67,38 +67,6 @@ export const read = (engine: Option.Option<Engine>, ended: boolean): Shown => {
   };
 };
 
-/**
- * Where the changes that wait are: in the device's database, or only in the page's memory, on a
- * public computer or in a private window, where the reload that brings a newer app deletes them.
- */
-export type Kept = "device" | "public computer" | "private window";
-
-/** What the update banner says while the server needs a newer app and `waiting` changes wait. */
-export const outdated = (waiting: number, kept: Kept) => {
-  const stopped = "Diese Version kann nicht mehr abgleichen.";
-  const one = waiting === 1;
-
-  if (kept === "device") {
-    const waits = waiting === 0 ? "Deine Einträge bleiben" : waitingText(waiting);
-
-    return `${stopped} ${waits} auf diesem Gerät und ${one ? "kommt" : "kommen"} an, sobald du die App aktualisierst.`;
-  }
-
-  if (waiting === 0) return `${stopped} Lade die Seite neu.`;
-
-  const lost = one
-    ? "1 Änderung steht nur in diesem Fenster und geht beim Neuladen verloren."
-    : `${String(waiting)} Änderungen stehen nur in diesem Fenster und gehen beim Neuladen verloren.`;
-
-  // A public computer gets no file (`EntriesRow`).
-  const rescue =
-    kept === "public computer"
-      ? "Schreib sie dir vorher ab."
-      : "Sichere sie vorher als PDF oder schreib sie dir ab.";
-
-  return `${stopped} ${lost} ${rescue}`;
-};
-
 /** "1 Änderung wartet", or how many wait. */
 export const waitingText = (waiting: number) =>
   waiting === 1 ? "1 Änderung wartet" : `${String(waiting)} Änderungen warten`;

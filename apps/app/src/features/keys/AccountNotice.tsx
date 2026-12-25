@@ -11,6 +11,7 @@ import { Banner } from "../../ui/Banner.tsx";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import { Kept } from "../device-status/Kept.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
@@ -69,9 +70,8 @@ function Notice({
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
-  // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));
-  const privateWindow = !publicComputer && Option.contains(storage, "memory only");
+  const kept = Kept.place(publicComputer, storage);
 
   if (notHere) return <OwnDeviceScreen />;
 
@@ -86,8 +86,7 @@ function Notice({
         }
       : access === "ended"
         ? {
-            // A session also ends by a new password, a new card or an operator, and the device can't tell.
-            text: "Du bist auf diesem Gerät abgemeldet. Deine Einträge bleiben hier und gleichen sich wieder ab, sobald du dich anmeldest. Kommt dir das seltsam vor, schau danach unter „Geräte und Schlüssel“ nach.",
+            text: Kept.signedOut(kept),
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : Option.contains(unlocked, false) && !cardStep
@@ -99,12 +98,12 @@ function Notice({
             }
           : mismatch || held === "old-epoch"
             ? {
-                text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
+                text: Kept.notTheAccounts(kept),
                 action: <Link label="Hilfe holen" {...Links.press(support)} />,
               }
             : held === "keys-behind"
               ? {
-                  text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
+                  text: Kept.keyBehind(kept),
                   action: (
                     <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                   ),
@@ -114,7 +113,7 @@ function Notice({
                     text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
                     action: <Link label="Erneut senden" onPress={republish} />,
                   }
-                : privateWindow
+                : kept === "private window"
                   ? {
                       text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
                     }

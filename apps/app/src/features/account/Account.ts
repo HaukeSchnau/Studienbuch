@@ -86,7 +86,7 @@ export const sentence: Record<Reason, string> = {
   "weak-password": `Dein Passwort braucht mindestens ${Accounts.minPasswordLength} Zeichen.`,
   "sign-up-closed": "Neue Konten gibt es bald mit dem Zugangscode deiner Schule.",
   "reservation-refused":
-    "Das hat zu lange gedauert, du hast es zu oft versucht, oder der Zugangscode gilt nicht mehr. Gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
+    "Das hat zu lange gedauert, du hast es zu oft versucht, oder der Zugangscode gilt nicht mehr. Warte kurz und gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
   // The server answers a wrong, spent and expired code alike, so an address without an account
   // can't be told apart. The sentence covers all three.
   "wrong-code": `Der Code stimmt nicht oder gilt nicht mehr. Nach fünf falschen Versuchen und nach ${Accounts.codeMinutes} Minuten brauchst du einen neuen.`,

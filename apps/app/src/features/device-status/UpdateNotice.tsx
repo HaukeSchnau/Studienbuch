@@ -8,13 +8,13 @@ import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "./DeviceStatus.ts";
-import { Offline } from "./Offline.ts";
+import { Kept } from "./Kept.ts";
 import { UpdateAction } from "./UpdateAction.ts";
 
 /**
  * Says above the signed-in tabs that the server needs a newer app (`DeviceStatus.updateRequired`),
  * with the way to one. Entries keep landing on the device and wait until then, unless it keeps them
- * in memory only (`Offline.Kept`).
+ * in memory only (`Kept.Place`).
  */
 export function UpdateNotice({ children }: { readonly children: ReactNode }) {
   const required = useAtomValue(DeviceStatus.updateRequired);
@@ -28,14 +28,8 @@ export function UpdateNotice({ children }: { readonly children: ReactNode }) {
 
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));
 
-  const kept = publicComputer
-    ? "public computer"
-    : Option.contains(storage, "memory only")
-      ? "private window"
-      : "device";
-
   const notice = Option.map(required, ({ waiting }) => ({
-    text: Offline.outdated(waiting, kept),
+    text: Kept.outdated(waiting, Kept.place(publicComputer, storage)),
     action: <Link label={UpdateAction.label} busy={pressed.waiting} onPress={() => press()} />,
   }));
 
