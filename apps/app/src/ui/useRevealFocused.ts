@@ -1,5 +1,13 @@
-import { useRef, type ComponentRef } from "react";
-import { TextInput, type LayoutChangeEvent, type ScrollView, type View } from "react-native";
+import { useEffect, useEffectEvent, useRef, type ComponentRef } from "react";
+import {
+  Keyboard,
+  TextInput,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollView,
+  type View,
+} from "react-native";
 
 import { revealed } from "./revealing.ts";
 
@@ -14,8 +22,10 @@ export function useRevealFocused() {
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
   const whole = useRef(0);
-  // Where this scrolled to last, until the finger scrolls elsewhere.
-  const at = useRef<number>(undefined);
+  // Where it stands, or is on its way to.
+  const at = useRef(0);
+  // Something opened at the end under the keyboard, to be shown once that has gone.
+  const opened = useRef(false);
 
   const go = (y: number) => {
     at.current = y;
@@ -40,8 +50,24 @@ export function useRevealFocused() {
 
   // iOS leaves the content scrolled past its end when a closing keyboard gives it more room.
   const settle = () => {
-    if (at.current !== undefined && at.current > end()) go(end());
+    if (at.current > end()) go(end());
   };
+
+  const rest = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    at.current = nativeEvent.contentOffset.y;
+  };
+
+  const showOpened = useEffectEvent(() => {
+    if (opened.current && !isTyping()) go(end());
+
+    opened.current = false;
+  });
+
+  useEffect(() => {
+    const hidden = Keyboard.addListener("keyboardDidHide", showOpened);
+
+    return () => hidden.remove();
+  }, []);
 
   return {
     scroll: {
@@ -58,12 +84,14 @@ export function useRevealFocused() {
         whole.current = height;
 
         if (isTyping()) reveal();
-        else if (grew) go(end());
-        else settle();
+        else if (!grew) settle();
+        // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
+        // one before it moved.
+        else if (Keyboard.isVisible()) opened.current = true;
+        else go(end());
       },
-      onScrollBeginDrag: () => {
-        at.current = undefined;
-      },
+      onScrollEndDrag: rest,
+      onMomentumScrollEnd: rest,
     },
     content: { ref: content, onFocus: reveal },
   };

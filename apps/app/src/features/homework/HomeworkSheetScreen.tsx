@@ -194,7 +194,7 @@ function Entry({
   const running = useRunning(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId));
-  const { touched, closing, send, close } = useEntered(draft);
+  const { touched, closing, done, send, close } = useEntered(draft);
   const pinned = useRoomToPin();
   // The form still shows what was typed, but closing it would lose it.
   const unkept = useAtomValue(HomeworkState.draft({ accountId, key: draftKey }).unkept);
@@ -218,7 +218,7 @@ function Entry({
   // What the last save was refused for may no longer hold after a change. A save that runs isn't
   // reset, or a second press would save again.
   const change = (next: HomeworkInput.Draft) => {
-    if (closing) return;
+    if (done) return;
 
     if (AsyncResult.isFailure(saved) && !running()) reset(Atom.Reset);
     setTouched(next);
@@ -235,15 +235,21 @@ function Entry({
           : HomeworkState.Save.Update({ notebook, id, valid, current, touched }),
     });
 
+    if (!Exit.isSuccess(exit)) {
+      send(undefined);
+
+      return;
+    }
+
     // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!Exit.isSuccess(exit) || !navigation.isFocused()) return;
+    if (!navigation.isFocused()) return;
 
     haptic("success");
 
     HomeworkState.Saved.$match(exit.value, {
       Done: close,
       // What was typed after the press stays here, over the saved homework.
-      Kept: () => undefined,
+      Kept: () => send(undefined),
       Moved: ({ id: created }) => router.replace(HomeworkRoutes.edit(created)),
     });
   };
@@ -254,7 +260,7 @@ function Entry({
     // A second press while the first save runs would save the homework again under a new id. The button
     // stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!running() && !closing) {
+      if (!running() && !done) {
         Option.map(HomeworkInput.decode(values, context), (valid) => void submit(valid));
       }
     },

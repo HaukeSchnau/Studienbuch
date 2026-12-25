@@ -144,7 +144,7 @@ export function HomeworkForm({
           />
         </Shake>
       </View>
-      {form.description !== "folded" ? (
+      {form.description !== "folded" || newer.description !== undefined ? (
         <View style={styles.description}>
           {newerText("description")}
           <WritingField
