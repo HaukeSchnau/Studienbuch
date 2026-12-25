@@ -88,7 +88,7 @@ export const layer = Layer.unwrap(
     const uploads = yield* Semaphore.make(uploadsAtOnce);
 
     const services = yield* Effect.context<
-      SqlClient.SqlClient | Ports.Accounts | Ports.BlobStore | CryptoSuite.Service
+      SqlClient.SqlClient | Ports.Accounts | Ports.BlobStore | Ports.BlobQuota | CryptoSuite.Service
     >();
 
     // A database that is down answers like a bucket that is: the device tries again later.

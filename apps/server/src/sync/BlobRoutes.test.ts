@@ -6,6 +6,7 @@ import { CryptoSuite, SealedBlob } from "@stu/e2ee";
 import { Connection } from "@stu/sync";
 import { Listener, Ports, Spaces, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Headers from "effect/http/Headers";
@@ -23,6 +24,7 @@ import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { HttpServerTesting } from "../infra/http/HttpServerTesting.ts";
 import { TelemetryTesting } from "../infra/telemetry/TelemetryTesting.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
+import { PhotoAccounts } from "./PhotoAccounts.ts";
 import { Sync } from "./Sync.ts";
 
 /** Whoever sends the account's id as its bearer token. */
@@ -51,6 +53,11 @@ const server = HttpRouter.serve(SyncServer.routes, { disableListenLog: true }).p
       Sync.accountKeys,
       Deletion.accounts,
       S3Bucket.layer.pipe(Layer.provide(GarageTesting.layer)),
+      PhotoAccounts.layer.pipe(
+        Layer.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PHOTO_ACCOUNTS: "ada" } })),
+        ),
+      ),
     ),
   ),
   Layer.provideMerge(CryptoSuite.layer),

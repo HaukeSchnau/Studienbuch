@@ -178,6 +178,45 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         }),
     );
 
+    it.effect("an account that may store nothing hears so for good, and still downloads", () =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school("unlisted");
+        const bucket = yield* MemoryBucket.Service;
+        const phone = yield* device(lena, "unlisted-lena");
+        const board = yield* photo("board");
+        const worksheet = yield* photo("worksheet");
+
+        const unlisted = (sealed: typeof board) =>
+          uploadFor(lena, sealed).pipe(
+            Effect.flip,
+            Effect.map(({ _tag }) => _tag),
+            Effect.provideService(Ports.BlobQuota, { bytesOf: () => 0 }),
+          );
+
+        yield* uploadFor(lena, board);
+        yield* phone.write("a", [board.hash]);
+
+        const refused = yield* unlisted(worksheet);
+
+        // A device tries an unavailable bucket again, and its other changes would wait behind that.
+        const withoutBucket = yield* unlisted(worksheet).pipe(
+          Effect.provideService(Ports.BlobStore, Option.none()),
+        );
+
+        bucket.down = true;
+        const whileDown = yield* unlisted(worksheet);
+        bucket.down = false;
+
+        expect([refused, withoutBucket, whileDown]).toEqual([
+          "Blobs.QuotaFull",
+          "Blobs.QuotaFull",
+          "Blobs.QuotaFull",
+        ]);
+        expect([yield* stored(worksheet.hash), yield* rowsOf(worksheet.hash)]).toEqual([false, []]);
+        expect(yield* downloads(lena.account, board.hash)).toBe(true);
+      }),
+    );
+
     it.effect("a row names a blob only once its account uploaded it, and the id stays unused", () =>
       Effect.gen(function* () {
         const { lena, tom } = yield* Fixture.school("name");

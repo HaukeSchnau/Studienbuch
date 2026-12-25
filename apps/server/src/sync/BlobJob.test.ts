@@ -26,10 +26,16 @@ const noKeys = Layer.succeed(
   }),
 );
 
+/** Every account may store photos. */
+const quota = Layer.succeed(
+  Ports.BlobQuota,
+  Ports.BlobQuota.of({ bytesOf: () => Blobs.quotaBytes }),
+);
+
 const server = Push.layer(Studienbuch.schema.contract).pipe(
   Layer.provideMerge(SyncServer.writers(Studienbuch.schema)),
   Layer.provideMerge(
-    Layer.mergeAll(noKeys, Deletion.accounts, MemoryBucket.layer, CryptoSuite.layer),
+    Layer.mergeAll(noKeys, Deletion.accounts, MemoryBucket.layer, quota, CryptoSuite.layer),
   ),
   Layer.provideMerge(DatabaseTesting.serving),
   Layer.provideMerge(SchoolTesting.database),

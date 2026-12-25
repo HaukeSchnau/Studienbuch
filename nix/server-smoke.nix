@@ -30,7 +30,8 @@ pkgs.runCommand "studienbuch-server-smoke"
       S3_BUCKET=smoke \
       S3_PREFIX=pr-1/ \
       S3_ACCESS_KEY_ID=GK31c2f218a2e44f485b94239e \
-      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835
+      S3_SECRET_ACCESS_KEY=b892c0665f0ada8a4755dae98baa3b133590e11dae3bcc1f9d769d67f16c3835 \
+      PHOTO_ACCOUNTS=ada
     cat > garage.toml <<GARAGE
     metadata_dir = "$TMPDIR/garage/meta"
     data_dir = "$TMPDIR/garage/data"

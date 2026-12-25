@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestCrypto from "effect/testing/TestCrypto";
 import { Sync } from "../definition/Sync.ts";
+import { Blobs } from "../server/Blobs.ts";
 import { Listener } from "../server/Listener.ts";
 import { Ports } from "../server/Ports.ts";
 import { Spaces } from "../server/Spaces.ts";
@@ -342,6 +343,12 @@ export const accounts = Layer.succeed(
   Ports.Accounts.of({ hold: () => Effect.succeed(true) }),
 );
 
+/** Every account may store photos. */
+export const blobQuota = Layer.succeed(
+  Ports.BlobQuota,
+  Ports.BlobQuota.of({ bytesOf: () => Blobs.quotaBytes }),
+);
+
 /** The suite for the signatures a `Seal` carries. */
 export const suite = CryptoSuite.layer;
 
@@ -386,6 +393,7 @@ export const engineWith = (options?: SyncServer.Options) =>
         accountKeys,
         accounts,
         MemoryBucket.layer,
+        blobQuota,
         suite,
         Listener.layer(PgClient.PgClient, (notification) => notification.payload),
       ),

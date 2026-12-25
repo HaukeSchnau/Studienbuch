@@ -81,6 +81,7 @@ in
     S3_PREFIX = "";
     S3_ACCESS_KEY_ID = key.id;
     S3_SECRET_ACCESS_KEY = key.secret;
+    PHOTO_ACCOUNTS = "*";
     MAIL_URL = "capture:";
     MAIL_FROM = "Studienbuch <studienbuch@localhost>";
     STUDIENBUCH_DEMO_SCHOOL = "seed";
