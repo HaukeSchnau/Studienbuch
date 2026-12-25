@@ -92,7 +92,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
       <View style={styles.actions}>
-        <SignOutButton />
+        <SignOutButton offerRefusals />
         <DeleteAccountButton />
       </View>
     </HeroScreen>

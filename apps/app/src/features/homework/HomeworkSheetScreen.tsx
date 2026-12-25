@@ -15,6 +15,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRunning } from "../../ui/useRunning.ts";
 import { useDropWhenGone } from "../../ui/useDropWhenGone.ts";
@@ -57,6 +58,8 @@ function AccountSheet({
   const status = useAtomValue(HomeworkState.screen(accountId));
   const [draft, setDraft] = useAtom(HomeworkState.draft({ accountId, key }));
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
+  // The form still shows what was typed, but closing it would lose it.
+  const unkept = useAtomValue(HomeworkState.draft({ accountId, key }).unkept);
   const running = useRunning(HomeworkState.save(accountId));
   const save = useAtomSet(HomeworkState.save(accountId), { mode: "promiseExit" });
   const discard = useAtomSet(HomeworkState.discard(accountId), { mode: "promise" });
@@ -119,6 +122,7 @@ function AccountSheet({
 
   const current: HomeworkInput.Current | undefined = stored;
   const touched = draft.value;
+  const texts = HomeworkInput.texts(current);
   const choices = HomeworkState.choices(reading.value, today, current?.courseId);
   const offered = choices.map((choice) => choice.id);
 
@@ -135,7 +139,9 @@ function AccountSheet({
   const problem = AsyncResult.error(saved).pipe(
     Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(HomeworkState.Unsaved)),
-    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.map((unsaved) => unsaved.reason),
+    Option.orElse(() => unkept),
+    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
     Option.orElse(() => Option.fromNullishOr(HomeworkInput.problem(values, context))),
   );
 
@@ -164,7 +170,10 @@ function AccountSheet({
       <HomeworkForm
         heading={heading}
         values={values}
-        onChange={(changes) => setDraft({ ...touched, ...changes })}
+        onChange={(changes) => setDraft(DraftBase.touch(touched, changes, texts))}
+        newer={DraftBase.newer(touched, texts)}
+        onTake={(field) => setDraft(DraftBase.take(touched, field))}
+        onKeep={(field) => setDraft(DraftBase.keep(touched, field, texts))}
         choices={choices}
         days={HomeworkInput.dueDays(today, current)}
         today={today}

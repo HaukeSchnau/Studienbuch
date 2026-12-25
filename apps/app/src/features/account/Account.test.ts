@@ -1859,24 +1859,31 @@ describe("Account", () => {
     );
   });
 
-  // Signing out deletes the outbox and the device's key. Only a count the engine read and a notebook
-  // that opens without this device let it go without asking, and one dialog names both losses.
-  it("asks before signing out unless nothing waits and the notebook survives this device", () => {
+  // Signing out deletes the outbox, the refused changes and the device's key. Only counts the engine
+  // read and a notebook that opens without this device let it go without asking, and one dialog names
+  // every loss.
+  it("asks before signing out unless no change is only here and the notebook survives this device", () => {
     const kept = AsyncResult.success("kept" as const);
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
+    const changes = (count: number, refused = 0) =>
+      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+
     const asks = (
       [
-        [AsyncResult.success(0), kept],
-        [AsyncResult.success(1), kept],
+        [changes(0), kept],
+        [changes(1), kept],
+        [changes(0, 1), kept],
+        [changes(2, 1), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
-        [AsyncResult.success(0), lost],
-        [AsyncResult.success(2), lost],
-        [AsyncResult.success(0), AsyncResult.success("unknown" as const)],
-        [AsyncResult.success(0), AsyncResult.initial()],
-        [AsyncResult.success(0), failed],
+        [changes(0), lost],
+        [changes(2), lost],
+        [changes(2, 1), lost],
+        [changes(0), AsyncResult.success("unknown" as const)],
+        [changes(0), AsyncResult.initial()],
+        [changes(0), failed],
       ] as const
     ).map(([unsent, notebook]) =>
       Option.match(Account.signOutWarning(unsent, notebook), {
@@ -1890,9 +1897,12 @@ describe("Account", () => {
       "no",
       "1",
       "1",
+      "2",
+      "1",
       "1",
       "1 with card",
       "2 with card",
+      "3 with card",
       "1",
       "1",
       "1",

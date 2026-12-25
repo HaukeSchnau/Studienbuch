@@ -146,6 +146,8 @@ function TermForm({
   const navigation = useNavigation();
   const [draft, setDraft] = useAtom(AbsencesState.draft({ accountId, termId: term.id }));
   const saved = useAtomValue(AbsencesState.save(accountId));
+  // The form still shows what was typed, but closing it would lose it.
+  const unkept = useAtomValue(AbsencesState.draft({ accountId, termId: term.id }).unkept);
   const save = useAtomSet(AbsencesState.save(accountId), { mode: "promiseExit" });
   const running = useRunning(AbsencesState.save(accountId));
   const discard = useAtomSet(AbsencesState.discard(accountId), { mode: "promise" });
@@ -171,7 +173,9 @@ function TermForm({
   const problem = AsyncResult.error(saved).pipe(
     Option.filter(() => !saved.waiting),
     Option.filter(Schema.is(AbsencesState.Unsaved)),
-    Option.map((unsaved) => RefusalText.sentence({ _tag: unsaved.reason })),
+    Option.map((unsaved) => unsaved.reason),
+    Option.orElse(() => unkept),
+    Option.map((reason) => RefusalText.sentence({ _tag: reason })),
   );
 
   const submit = async (ready: AbsenceInput.Valid) => {

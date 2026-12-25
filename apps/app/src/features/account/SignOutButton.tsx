@@ -1,4 +1,5 @@
 import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
+import { Studienbuch } from "@stu/core";
 import { Button } from "@stu/ui/Button";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -6,18 +7,40 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import { use } from "react";
 
+import type { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
+import { AbsencesRoutes } from "../absences/AbsencesRoutes.ts";
+import { GradesRoutes } from "../grades/GradesRoutes.ts";
+import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
+/** The pages that show their area's refused changes at the top. */
+const pages = [
+  ["homework", HomeworkRoutes.list],
+  ["absences", AbsencesRoutes.list],
+  ["grades", GradesRoutes.tab],
+] as const;
+
+/** The first page that shows one of `refusals`, for "Ansehen". */
+const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
+  pages.find(([area]) => refusals.some(Studienbuch.shownIn(area)))?.[1];
+
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
- * device's account. Where only this device opens the notebook, it offers "Notfallkarte erstellen"
- * first, unless `offerCard` is false, as behind the app lock, where that screen can't open.
+ * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
+ * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
  */
-export function SignOutButton({ offerCard = true }: { readonly offerCard?: boolean }) {
+export function SignOutButton({
+  offerCard = true,
+  offerRefusals = false,
+}: {
+  readonly offerCard?: boolean;
+  readonly offerRefusals?: boolean;
+}) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
 
@@ -25,16 +48,20 @@ export function SignOutButton({ offerCard = true }: { readonly offerCard?: boole
 
   return Option.match(account, {
     onNone: () => null,
-    onSome: (accountId) => <SignOut accountId={accountId} offerCard={offerCard} />,
+    onSome: (accountId) => (
+      <SignOut accountId={accountId} offerCard={offerCard} offerRefusals={offerRefusals} />
+    ),
   });
 }
 
 function SignOut({
   accountId,
   offerCard,
+  offerRefusals,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
+  readonly offerRefusals: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -42,7 +69,7 @@ function SignOut({
   const [result, signOut] = useAtom(AccountState.signOut, { mode: "promiseExit" });
   const confirm = useConfirm();
 
-  // Reading the unsent changes starts the account's engine, so they are current at the press.
+  // Reading what only this device holds starts the account's engine, so it is current at the press.
   useAtomMount(AccountState.unsent(accountId));
 
   const press = async (): Promise<void> => {
@@ -50,10 +77,19 @@ function SignOut({
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
-    const warning = Account.signOutWarning(
-      AsyncResult.map(unsent, (each) => each.count),
-      notebook,
-    );
+    const warning = Account.signOutWarning(unsent, notebook);
+
+    // A locked notebook's pages show no refused changes. Read only at a press inside the tabs, as
+    // reading the status starts work on the key, which waits behind the app lock.
+    const readable = () =>
+      Option.contains(NotebookKeys.unlocked(registry.get(KeysState.status(accountId))), true);
+
+    const page =
+      offerRefusals && readable()
+        ? AsyncResult.value(unsent).pipe(
+            Option.flatMapNullishOr(({ refusals }) => pageOf(refusals)),
+          )
+        : Option.none();
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
@@ -62,11 +98,17 @@ function SignOut({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: offerCard && cardHelps ? "Notfallkarte erstellen" : undefined,
+          instead: Option.isSome(page)
+            ? "Ansehen"
+            : offerCard && cardHelps
+              ? "Notfallkarte erstellen"
+              : undefined,
         }),
     });
 
-    if (answer === "instead") router.push("/notizbuch-schluessel");
+    if (answer === "instead") {
+      router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
+    }
 
     if (answer !== "proceed") return;
 
