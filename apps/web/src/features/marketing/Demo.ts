@@ -1,4 +1,5 @@
-import { CivilTime, DateText, School } from "@stu/core";
+import { CivilTime, DateText, Standing } from "@stu/core";
+import type { GradeLine } from "@stu/domain-ui/grade/CourseGrades";
 import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import type { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
@@ -6,9 +7,9 @@ import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import type { WeekItem } from "@stu/domain-ui/timetable/WeekItem";
 import type { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useReducer } from "react";
 
-import type { Exam } from "#/domain-ui/app/GradesCard.tsx";
 import type { AbsenceEntry } from "#/domain-ui/app/AbsenceCard.tsx";
 
 // The landing page's demo data: Wednesday 28 October 2026 at 10:31, KW 44, as in the design mocks.
@@ -17,71 +18,76 @@ export * as Demo from "./Demo.ts";
 
 export const student = "Lena";
 export const clock = "10:31";
-export const term = "1. Halbjahr 2026/27";
 
-export const date = School.now(undefined, Date.UTC(2026, 9, 28, 9, 31)).date;
+/** A day, as rows write it. `School.now` would make the page load the cryptography, 22 kB of it. */
+const day = Schema.decodeSync(CivilTime.PlainDate);
 
-export type CourseId = "ma" | "de" | "en" | "bi";
+export const date = day("2026-10-28");
 
-export interface Course {
-  readonly name: string;
-  readonly slot: Tokens.SubjectSlot;
-  readonly oral: { readonly points: number; readonly date: string };
-  readonly exams: ReadonlyArray<Exam>;
-}
-
-const essay: Exam = { id: "de-1", points: 13, title: "Erörterung", date: "08.10." };
-
-export const courses: Readonly<Record<CourseId, Course>> = {
-  de: {
-    name: "Deutsch",
-    slot: "rust",
-    oral: { points: 12, date: "09.10." },
-    exams: [essay, { id: "de-2", points: 10, title: "Lyrik", date: "24.09." }],
-  },
-  ma: {
-    name: "Mathematik",
-    slot: "blue",
-    oral: { points: 10, date: "07.10." },
-    exams: [
-      { id: "ma-1", points: 9, title: "Funktionen", date: "02.10." },
-      { id: "ma-2", points: 12, title: "Stochastik", date: "18.09." },
-    ],
-  },
-  en: {
-    name: "Englisch",
-    slot: "violet",
-    oral: { points: 13, date: "09.10." },
-    exams: [
-      { id: "en-1", points: 12, title: "Short Story", date: "06.10." },
-      { id: "en-2", points: 14, title: "Mediation", date: "29.09." },
-    ],
-  },
-  bi: {
-    name: "Biologie",
-    slot: "green",
-    oral: { points: 11, date: "01.10." },
-    exams: [
-      { id: "bi-1", points: 10, title: "Genetik", date: "05.10." },
-      { id: "bi-2", points: 8, title: "Zellbiologie", date: "17.09." },
-    ],
-  },
+/** The Halbjahr whose grades the page shows. */
+export const term = {
+  name: "1. Halbjahr 2026/27",
+  dates: { start: day("2026-08-13"), end: day("2027-01-31") },
 };
 
-/** The app's subject sticker, by course. */
-export const art: Readonly<Record<CourseId, SubjectArt.Name>> = {
-  de: "german",
-  ma: "math",
-  en: "english",
-  bi: "biology",
+const written = (id: string, value: number, note: string, date: CivilTime.PlainDate) =>
+  ({ id, kind: "Written", value, note, date }) as const;
+
+const oral = (id: string, value: number, date: CivilTime.PlainDate) =>
+  ({ id, kind: "Oral", value, note: undefined, date }) as const;
+
+type Grade = Readonly<ReturnType<typeof written> | ReturnType<typeof oral>>;
+
+/** A course as its page shows it, its numbers worked out from `grades`, newest first. */
+const course = (name: string, shortName: string, grades: ReadonlyArray<Grade>) => {
+  // Grades have no signatures, so each counts, as the app's `Grade.counted` has it.
+  const counted = grades.map((grade) => ({ ...grade, confirmed: true }));
+
+  return {
+    name,
+    mark: SubjectMark.ofSubject({ name, shortName }),
+    parts: Standing.parts(counted),
+    // Half and half, Niedersachsen's share in the Oberstufe.
+    standing: Standing.ofCourse(counted, { ratio: { written: 1, other: 1 }, from: "State" }),
+    grades: grades.map((grade): GradeLine => ({
+      ...grade,
+      endOfTerm: false,
+      waiting: false,
+      otherScale: undefined,
+    })),
+  };
 };
 
-/** The mean of the exams' points as the app writes it: "10,5". */
-export const average = (exams: ReadonlyArray<Exam>) => {
-  const mean = exams.reduce((sum, exam) => sum + exam.points, 0) / exams.length;
+const essay = written("de-1", 13, "Erörterung", day("2026-10-08"));
 
-  return String(Math.round(mean * 10) / 10).replace(".", ",");
+export const courses = {
+  de: course("Deutsch", "DE", [
+    oral("de-4", 12, day("2026-10-26")),
+    essay,
+    written("de-2", 10, "Lyrik", day("2026-09-24")),
+    oral("de-3", 11, day("2026-09-03")),
+  ]),
+  ma: course("Mathematik", "MA", [
+    oral("ma-4", 10, day("2026-10-09")),
+    written("ma-1", 9, "Funktionen", day("2026-10-02")),
+    written("ma-2", 12, "Stochastik", day("2026-09-18")),
+    oral("ma-3", 11, day("2026-09-04")),
+  ]),
+  en: course("Englisch", "EN", [
+    oral("en-4", 13, day("2026-10-09")),
+    written("en-1", 12, "Short Story", day("2026-10-07")),
+    written("en-2", 14, "Mediation", day("2026-09-14")),
+    oral("en-3", 12, day("2026-09-02")),
+  ]),
+  bi: course("Biologie", "BI", [
+    oral("bi-4", 11, day("2026-10-08")),
+    written("bi-1", 10, "Genetik", day("2026-10-06")),
+    written("bi-2", 8, "Zellbiologie", day("2026-09-17")),
+    oral("bi-3", 10, day("2026-09-03")),
+  ]),
 };
+
+export type CourseId = keyof typeof courses;
 
 /** Today's agenda at 10:31, as the app words it. Lesson ids are course ids, so a lesson opens its course. */
 export const today: ReadonlyArray<AgendaItem.Item> = [
@@ -157,19 +163,19 @@ export const homework: ReadonlyArray<HomeworkItem.Source> = [
 ];
 
 const sick = {
-  id: "ab-14",
+  id: "ab-2",
   weekday: "Mi",
-  date: "14.10.",
+  date: "30.9.",
   hours: 2,
   reason: "krank",
   excused: true,
 } as const satisfies AbsenceEntry;
 
-/** The October absences: one day still waits for its excuse, two hours on Thursday the 15th. */
+/** The absences: one day still waits for its excuse, two hours on Thursday the 1st of October. */
 export const absences: ReadonlyArray<AbsenceEntry> = [
-  { id: "ab-12", weekday: "Mo", date: "12.10.", hours: 1, reason: "Arzttermin", excused: true },
+  { id: "ab-1", weekday: "Mo", date: "28.9.", hours: 1, reason: "Arzttermin", excused: true },
   sick,
-  { id: "ab-15", weekday: "Do", date: "15.10.", hours: 2, reason: "krank", excused: false },
+  { id: "ab-3", weekday: "Do", date: "1.10.", hours: 2, reason: "krank", excused: false },
 ];
 
 /** What the encryption card seals: records the other cards show. */
@@ -179,7 +185,7 @@ export const sealed = {
   absence: sick,
   homework: exercises,
   // On the absence, as grades have none. The app stores no name with a signature.
-  signature: { by: "Eltern", date: "16.10." },
+  signature: { by: "Eltern", date: "2.10." },
 };
 
 const at = (hour: number, minute: number) => (hour * 60 + minute) * 60_000;

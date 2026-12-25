@@ -48,6 +48,7 @@
     "./Icon": "./src/Icon.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
+    "./PageBar": "./src/PageBar.tsx",
     "./PageHeader": "./src/PageHeader.tsx",
     "./Pager": {
       "react-native": "./src/Pager.tsx",
@@ -63,6 +64,7 @@
     "./RevisionCard": "./src/RevisionCard.tsx",
     "./Segments": "./src/Segments.tsx",
     "./Springs": "./src/Springs.ts",
+    "./ScreenWidth": "./src/ScreenWidth.ts",
     "./StackingRow": "./src/StackingRow.tsx",
     "./Sticker": "./src/Sticker.ts",
     "./Stretch": {

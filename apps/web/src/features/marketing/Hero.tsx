@@ -68,6 +68,7 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
             <PhoneFrame
               className="phone-course"
               label="Die Kursseite Deutsch mit den Noten."
+              still
               tab="grades"
             >
               <CourseScreen course="de" />

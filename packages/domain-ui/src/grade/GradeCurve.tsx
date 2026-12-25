@@ -21,6 +21,8 @@ export interface GradeCurveProps {
   readonly dates: CivilTime.DateRange;
   /** The course's colour, which the line takes. */
   readonly slot: Tokens.SubjectSlot;
+  /** Its width where that is known before anything is drawn, as on the landing page. */
+  readonly width?: number;
 }
 
 /**
@@ -29,10 +31,15 @@ export interface GradeCurveProps {
  */
 export function GradeCurve(props: GradeCurveProps) {
   const { layout, onLayout } = useLayout();
+  const width = props.width ?? layout?.width;
 
   return (
-    <View onLayout={onLayout} aria-hidden style={styles.curve}>
-      {layout === undefined ? null : <Line {...props} width={layout.width} />}
+    <View
+      onLayout={props.width === undefined ? onLayout : undefined}
+      aria-hidden
+      style={styles.curve}
+    >
+      {width === undefined ? null : <Line {...props} width={width} />}
     </View>
   );
 }

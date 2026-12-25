@@ -21,7 +21,6 @@
     "./grade/Figures": "./src/grade/Figures.tsx",
     "./grade/GradeCurve": "./src/grade/GradeCurve.tsx",
     "./grade/GradeForm": "./src/grade/GradeForm.tsx",
-    "./grade/GradeMarker": "./src/grade/GradeMarker.tsx",
     "./grade/GradeOverview": "./src/grade/GradeOverview.tsx",
     "./grade/GradeText": "./src/grade/GradeText.ts",
     "./grade/SubjectScale": "./src/grade/SubjectScale.tsx",

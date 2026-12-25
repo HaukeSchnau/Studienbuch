@@ -4,8 +4,8 @@ import { Demo } from "./Demo.ts";
 
 /** What the booklet did to some of the days, by absence id. */
 const wear = new Map([
-  ["ab-14", { className: "paper-struck", trail: "" }],
-  ["ab-15", { className: "paper-smudge", trail: " ent…" }],
+  ["ab-2", { className: "paper-struck", trail: "" }],
+  ["ab-3", { className: "paper-smudge", trail: " ent…" }],
 ]);
 
 /**

@@ -198,7 +198,7 @@
   .phone-course {
     --phone-zoom: 0.54;
     top: 110px;
-    left: 214px;
+    left: 232px;
     right: auto;
     z-index: 0;
     rotate: 7deg;
@@ -458,6 +458,45 @@
 
 .phone-tab[data-active="true"] .phone-tab-icon {
   background: var(--color-accent-tint);
+}
+
+/* The top of a phone in a card. `--window-zoom` fits its 390 points into the card. */
+.phone-window {
+  margin: 0;
+  justify-self: center;
+}
+
+.phone-window-screen {
+  zoom: var(--window-zoom, 1);
+  position: relative;
+  width: 390px;
+  overflow: hidden;
+  border-radius: 56px;
+  background: var(--color-canvas);
+  box-shadow: 0 18px 44px -14px rgb(32 55 85 / 0.38);
+}
+
+/* Below a phone's 390 points in steps, down to the reflow width of 320. */
+@media (max-width: 479px) {
+  .feature-preview:has(.phone-window) {
+    zoom: 1;
+  }
+
+  .phone-window {
+    --window-zoom: 0.74;
+  }
+}
+
+@media (max-width: 379px) {
+  .phone-window {
+    --window-zoom: 0.58;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .phone-window-screen {
+    outline: 1.5px solid rgb(255 255 255 / 0.16);
+  }
 }
 
 /* The lean towards the pointer, from `PointerTracker`. Past about four degrees it reads as a toy. */
@@ -770,6 +809,13 @@
 
 .feature-absences {
   background: var(--color-warning-tint);
+}
+
+/* A whole course page is tall, so it stands a little smaller beside its text. */
+@media (min-width: 480px) {
+  .feature-grades {
+    --window-zoom: 0.86;
+  }
 }
 
 /* White on the brand green is 3.24:1, so everything on it is large or bold large text. */

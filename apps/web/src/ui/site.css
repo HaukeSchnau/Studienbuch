@@ -482,6 +482,15 @@ summary,
   translate: 0 -2px;
 }
 
+/* Ink, not inkSoft: the hero's green blob runs behind this line. */
+.store-note {
+  max-width: 25rem;
+  text-wrap: balance;
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
 .browser-link {
   display: inline-flex;
   align-items: center;
@@ -528,6 +537,13 @@ summary,
 .store-badges-hero .browser-link {
   color: #ffffff;
   font-size: 19px;
+}
+
+.store-badges-hero .store-note {
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 19px;
+  line-height: 1.5;
 }
 
 .store-badges-hero .browser-link-underline {

@@ -36,6 +36,7 @@ const tabs = [
 export function PhoneFrame({
   tab,
   wave = false,
+  still = false,
   label,
   className,
   children,
@@ -43,6 +44,8 @@ export function PhoneFrame({
   tab: Tab;
   /** The Übersicht's wave lies under the status bar, so its text is white. */
   wave?: boolean;
+  /** Nothing on it answers a tap. */
+  still?: boolean;
   /**
    * What the screen shows, for people who can't see it. Legal ruled the demo phone an illustration
    * (12.12.): screen readers get only this name, and the keyboard passes it by.
@@ -53,19 +56,9 @@ export function PhoneFrame({
 }) {
   return (
     <figure aria-label={label} className={`phone ${className}`}>
-      <div aria-hidden className="phone-device" ref={outOfTabOrder}>
+      <div aria-hidden className="phone-device" inert={still} ref={outOfTabOrder}>
         <div className="phone-screen">
-          <div className="phone-status" data-wave={wave}>
-            <span>{Demo.clock}</span>
-            <svg className="phone-status-icons" viewBox="0 0 66 14">
-              <path d="M1 13h3V9H1zM6 13h3V6.5H6zM11 13h3V4h-3zM16 13h3V1.5h-3z" />
-              <path
-                className="phone-status-wifi"
-                d="M26 5.2a10 10 0 0 1 13 0M28.4 8a6.2 6.2 0 0 1 8.2 0M30.8 10.8a2.4 2.4 0 0 1 3.4 0"
-              />
-              <rect height="11" rx="3" width="21" x="43" y="1.5" />
-            </svg>
-          </div>
+          <StatusBar clock={Demo.clock} wave={wave} />
           <div className="phone-content">{children}</div>
           <div className="phone-tabs">
             {tabs.map((each) => (
@@ -80,5 +73,45 @@ export function PhoneFrame({
         </div>
       </div>
     </figure>
+  );
+}
+
+/**
+ * The top of a phone's screen as a picture inside a card, as wide as the phone and `height` points
+ * tall. Nothing in it answers a tap.
+ */
+export function PhoneWindow({
+  height,
+  label,
+  children,
+}: {
+  height: number;
+  /** What it shows, as {@link PhoneFrame}'s. */
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <figure aria-label={label} className="phone-window">
+      <div aria-hidden className="phone-window-screen" inert style={{ height }}>
+        <StatusBar clock={Demo.clock} />
+        {children}
+      </div>
+    </figure>
+  );
+}
+
+function StatusBar({ clock, wave = false }: { clock: string; wave?: boolean }) {
+  return (
+    <div className="phone-status" data-wave={wave}>
+      <span>{clock}</span>
+      <svg className="phone-status-icons" viewBox="0 0 66 14">
+        <path d="M1 13h3V9H1zM6 13h3V6.5H6zM11 13h3V4h-3zM16 13h3V1.5h-3z" />
+        <path
+          className="phone-status-wifi"
+          d="M26 5.2a10 10 0 0 1 13 0M28.4 8a6.2 6.2 0 0 1 8.2 0M30.8 10.8a2.4 2.4 0 0 1 3.4 0"
+        />
+        <rect height="11" rx="3" width="21" x="43" y="1.5" />
+      </svg>
+    </div>
   );
 }

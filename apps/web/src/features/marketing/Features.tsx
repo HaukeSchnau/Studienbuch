@@ -2,12 +2,13 @@ import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import type { ReactNode } from "react";
 
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-import { GradesCard } from "#/domain-ui/app/GradesCard.tsx";
 import { HomeworkCard } from "#/domain-ui/app/HomeworkCard.tsx";
 import { Site } from "#/domain-ui/Site.ts";
 import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
+import { PhoneWindow } from "./PhoneFrame.tsx";
+import { CourseScreen } from "./Screens.tsx";
 
 const changes = Demo.today.filter((row) => row.id !== "ma" && row.id !== "de");
 
@@ -39,8 +40,6 @@ function Feature({
  * full width, so no card stretches beside a taller one.
  */
 export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
-  const { exams, oral, slot } = Demo.courses.de;
-
   return (
     <section className="section section-canvas features" id={Site.sections.features}>
       <Blob
@@ -73,7 +72,12 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
           <Feature
             area="grades"
             preview={
-              <GradesCard average={Demo.average(exams)} exams={exams} oral={oral} slot={slot} />
+              <PhoneWindow
+                height={646}
+                label="Die Kursseite Mathematik: Stand, Klausuren und Mündlich als Zahlen, darunter die Noten auf einer Linie durch das Halbjahr."
+              >
+                <CourseScreen course="ma" />
+              </PhoneWindow>
             }
             title="Noten"
           >
@@ -86,8 +90,8 @@ export function Features({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.
             preview={<AbsenceCard entries={Demo.absences} listed />}
             title="Fehlzeiten"
           >
-            Fehlzeiten eintragen, Grund dazuschreiben und sehen, welche Entschuldigung noch fehlt.
-            Ohne lose Zettel und Stempel im Papierheft.
+            Fehlzeiten eintragen, auf dem Handy unterschreiben lassen und sehen, wessen Unterschrift
+            noch fehlt.
           </Feature>
 
           <Offline demo={demo} dispatch={dispatch} />
@@ -121,8 +125,8 @@ function Offline({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch
         <h3>Funktioniert auch ohne Empfang</h3>
         <p>
           Studienbuch speichert alles zuerst auf deinem Gerät. Hak im Funkloch eine Aufgabe ab: Sie
-          wartet auf dem Handy und geht raus, sobald wieder Netz da ist. Und die App öffnet sich mit
-          deinen Daten statt mit einem Ladebalken.
+          wartet auf dem Handy und geht raus, sobald du die App wieder mit Netz öffnest. Und die App
+          öffnet sich mit deinen Daten statt mit einem Ladebalken.
         </p>
       </div>
       <div className="feature-offline-preview">

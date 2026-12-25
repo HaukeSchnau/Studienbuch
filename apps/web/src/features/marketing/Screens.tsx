@@ -1,26 +1,36 @@
-import { SubjectSticker } from "@stu/domain-ui/subject/SubjectSticker";
+import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
+import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
+import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { Hero } from "@stu/ui/Hero";
+import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
+import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
-import { GradesCard } from "#/domain-ui/app/GradesCard.tsx";
 
 import { Demo } from "./Demo.ts";
 
 // The app's screens as the landing page shows them: the components with demo data, laid out the
 // way variant B lays them out on a 390-point phone, under the status bar the phone frame draws.
 
+/** How wide the phones are, in points. */
+const phone = 390;
+
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
-  return <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>;
+  return (
+    <ScreenWidth.Pictured value={phone}>
+      <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
+    </ScreenWidth.Pictured>
+  );
 }
 
 const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
@@ -41,34 +51,35 @@ export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
   );
 }
 
-/** A course page with its grades. With `onBack`, it was opened from the Übersicht and leads back. */
+/** A course's page in Noten. With `onBack`, it was opened from the Übersicht and leads back. */
 export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
-  const { color, elevation } = Theme.useTheme();
-  const { name, slot, oral, exams } = Demo.courses[course];
+  const { color } = Theme.useTheme();
+  const { name, mark, standing, parts, grades } = Demo.courses[course];
 
   return (
     <PhonePage
-      aside={
-        <View
-          style={[
-            styles.artTile,
-            {
-              backgroundColor: color.surface,
-              borderColor: color.cardEdge,
-              boxShadow: elevation.float,
-            },
-          ]}
-        >
-          <SubjectSticker art={Demo.art[course]} size={70} />
-        </View>
-      }
       back={
-        onBack === undefined ? undefined : <Pill icon="back" label="Übersicht" onPress={onBack} />
+        <PageBar
+          color={color.accent}
+          onBack={() => onBack?.()}
+          action={{ label: "Note eintragen", icon: "plus", onPress: () => undefined }}
+        />
       }
-      subtitle={Demo.term}
+      leading={<Subject mark={mark} size={76} />}
+      subtitle={Demo.term.name}
       title={name}
     >
-      <GradesCard average={Demo.average(exams)} exams={exams} oral={oral} slot={slot} />
+      <View style={styles.grades}>
+        <CourseFigures standing={standing} parts={parts} today={Demo.date} />
+        <GradeCurve
+          scale="Points"
+          grades={grades}
+          dates={Demo.term.dates}
+          slot={mark.slot}
+          width={phone - 2 * Tokens.layout.margin}
+        />
+        <GradeList grades={grades} today={Demo.date} />
+      </View>
     </PhonePage>
   );
 }
@@ -110,17 +121,10 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
 }
 
 // The 844-point phone without its status bar, the week's dates and its tab bar.
-const weekSize = { width: 390, height: 640 };
+const weekSize = { width: phone, height: 640 };
 
 const styles = StyleSheet.create({
-  screen: { width: 390, minHeight: "100%" },
+  screen: { width: phone, minHeight: "100%" },
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
-  artTile: {
-    width: 96,
-    height: 96,
-    borderRadius: Tokens.radius.tile + 4,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  grades: { gap: Tokens.space.xl },
 });
