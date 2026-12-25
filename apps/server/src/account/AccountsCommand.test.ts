@@ -312,6 +312,13 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
           const card = yield* cardFrom("tom-card", 21, tom.keys);
           yield* KeyStore.newCard("tom", session, card, loginOf(21), { confirms: true });
           yield* Containment.endSessions("tom");
+          // A device whose sign-in was too old to confirm the card opened the notebook with it.
+          yield* sql`update key_wrapper set created_at = '2026-10-05T09:01:00Z' where id = 'tom-card'`;
+
+          yield* sql`
+            insert into recovery_event (account_id, kind, method, at)
+            values ('tom', 'sealsFetched', 'code', '2026-10-06T07:00:00Z')
+          `;
 
           yield* sql`
             insert into auth_user (id, name, email, "emailVerified", "createdAt") values
@@ -333,7 +340,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "schools   0",
               "sessions  0",
               "passkeys  0",
-              "card      signs in  opens the notebook  never used  staged 0  unconfirmed 1",
+              "card      signs in  opens the notebook  last used 2026-10-06T07:00:00.000Z  staged 0  unconfirmed 1",
               // The console ended the session of the device that published the key, so the
               // renewal leaves it out.
               "keys      generation 0  renewal due (drops ended links)  listed: device 0, passkey links 0, card 1",

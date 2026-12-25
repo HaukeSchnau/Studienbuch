@@ -14,9 +14,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
 import { Links } from "./Links.ts";
+import { HeaderBack } from "./navigation/HeaderBack.tsx";
 
 export interface AuthShellProps {
   readonly children: ReactNode;
+  /** It stands in place of the tabs, where back would only turn the page behind it. */
+  readonly overTabs?: boolean;
 }
 
 /**
@@ -25,12 +28,12 @@ export interface AuthShellProps {
  * On iOS a round button leads back, as in the legacy app; Android has its system back and the
  * browser its history.
  */
-export function AuthShell({ children }: AuthShellProps) {
+export function AuthShell({ children, overTabs = false }: AuthShellProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   // The layout stays mounted while its steps change, so it must follow the stack.
   const canGoBack = useCanGoBack();
-  // The stack of the key screens has a header, whose back button would sit on top of this one.
+  // The key screens' stack has a header, which holds the way back there.
   const headed = use(HeaderShownContext);
 
   return (
@@ -69,7 +72,9 @@ export function AuthShell({ children }: AuthShellProps) {
           </AuthCard>
         </View>
       </ScrollView>
-      {Platform.OS === "ios" && canGoBack && !headed ? (
+      {headed ? (
+        <HeaderBack to="/" />
+      ) : Platform.OS === "ios" && canGoBack && !overTabs ? (
         <BackButton top={insets.top + Tokens.space.lg} onPress={() => router.back()} />
       ) : null}
     </AuthBackdrop>

@@ -78,7 +78,7 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   }
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       {Option.match(steps, {
         onNone: () => <Waiting />,
         onSome: (ready) =>

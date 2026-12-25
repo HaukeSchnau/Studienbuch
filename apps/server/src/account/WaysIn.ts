@@ -125,7 +125,6 @@ const cardOf = Effect.fn("WaysIn.cardOf")(function* (account: string) {
         where account_id = ${account} and method = 'code' and at > (
           select min(created_at) from key_wrapper
           where account_id = ${account} and kind = ${Wrapper.kindByte.code}
-            and unconfirmed_login is null
         )) as "lastUsed"
   `;
 

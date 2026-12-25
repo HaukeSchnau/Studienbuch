@@ -49,7 +49,7 @@ export function SaveCardScreen({
   const keepsNothing = AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => false);
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       {/* Only the tab's memory holds the card on a public computer. */}
       <LeaveWarning active={keepsNothing} />
       {step === "card" ? (
@@ -71,7 +71,7 @@ export function CardTrouble({ accountId }: { readonly accountId: string }) {
   const retry = useAtomSet(KeysState.retryCard(accountId));
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       <AuthHeading>Deine Notfallkarte</AuthHeading>
       <Lead>
         Dieses Gerät konnte deine Notfallkarte gerade nicht speichern oder lesen. Ohne sie geht es
