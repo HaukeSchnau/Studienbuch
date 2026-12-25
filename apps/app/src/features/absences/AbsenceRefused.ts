@@ -28,6 +28,8 @@ const decodeArgs = Schema.decodeUnknownOption(
 const verbs: ReadonlyMap<string, string> = new Map([
   [Absence.record.name, "Neue Fehlzeit"],
   [Absence.delete.name, "Gelöscht"],
+  [Absence.classTeacherSign.name, SignatureText.of("classTeacher")],
+  [Absence.classTeacherUnsign.name, SignatureText.of("classTeacher")],
 ]);
 
 /**
