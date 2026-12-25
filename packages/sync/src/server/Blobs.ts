@@ -8,7 +8,6 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -363,11 +362,11 @@ const adopt = Effect.fnUntraced(function* (bucket: Ports.Bucket, now: DateTime.U
 });
 
 /**
- * Deletes one blob whose time is over at `cutoff`, unless a row names it after all: a mark only says
- * when to look. The object goes first, because a row left without one is harmless, as a new name asks
- * the bucket. Answers whether it went. The bucket's failure is a value, so that its note commits.
+ * Whether one blob's time is over at `cutoff` and no row names it after all: a mark only says when to
+ * look. Notes the deletion before the bucket hears of it, so phones wait (`settled`) also when the
+ * server stops in between. Fails while an earlier one may still take the object.
  */
-const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
+const claim = Effect.fnUntraced(function* (hash: string, cutoff: Date) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* lock([hash]);
@@ -381,22 +380,29 @@ const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: strin
   if (state?.live === true) {
     yield* named([hash]);
 
-    return Result.succeed(false);
+    return false;
   }
 
-  if (state?.due !== true) return Result.succeed(false);
-  const removed = yield* Effect.result(bucket.remove(hash));
+  if (state?.due !== true) return false;
+  yield* settled([hash]);
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+  yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
 
-  if (Result.isFailure(removed)) {
-    const now = DateTime.toDateUtc(yield* DateTime.now);
-    yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+  return true;
+});
 
-    return Result.fail(removed.failure);
-  }
+/**
+ * Deletes one blob whose time is over, and answers whether it went. The object goes first, because a
+ * row left without one is harmless, as a new name asks the bucket.
+ */
+const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
+  const sql = yield* SqlClient.SqlClient;
 
+  if (!(yield* sql.withTransaction(claim(hash, cutoff)))) return false;
+  yield* bucket.remove(hash);
   yield* sql`delete from blob where hash = ${hash}`;
 
-  return Result.succeed(true);
+  return true;
 });
 
 /** Marks the blobs no live row names that no deletion marked. */
@@ -451,8 +457,7 @@ export const collect = Effect.fn("Blobs.collect")(function* (now: DateTime.Utc) 
   const [went, failed] = yield* Effect.partition(
     due,
     ({ hash }) =>
-      sql.withTransaction(removeDue(store.value, hash, cutoff)).pipe(
-        Effect.flatMap(Effect.fromResult),
+      removeDue(store.value, hash, cutoff).pipe(
         Effect.tapError((error) => Effect.logWarning("A blob wasn't deleted", error)),
       ),
     { concurrency: 4 },
