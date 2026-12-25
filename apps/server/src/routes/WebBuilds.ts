@@ -9,7 +9,6 @@ import * as Etag from "effect/http/Etag";
 import * as Headers from "effect/http/Headers";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
-import type * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -85,9 +84,6 @@ const webPolicy = Effect.fnUntraced(function* (root: string) {
   });
 });
 
-const isNotFound = (error: HttpServerError.HttpServerError) =>
-  error.reason._tag === "RouteNotFound";
-
 // A release's files may all carry the same size and mtime as the last release's (the Nix store dates
 // every file 1970), so ETags from those alone let a browser keep an old `index.html` whose chunks are
 // gone. The release's revision and the directory it serves from tell releases apart.
@@ -120,8 +116,8 @@ const withoutDates = Effect.fn("WebBuilds.withoutDates")(function* <E, R>(
 /**
  * Serves both web builds from one origin, with no COOP or COEP headers (ADR 0014, D29): the Expo
  * web export under `/app/*` (unknown routes get `index.html`), the console SPA's `_shell.html`
- * under `/console/*`, and the prerendered pages elsewhere, where `/impressum` is `impressum.html`
- * or `impressum/index.html`, whichever the build wrote.
+ * under `/console/*`, and the prerendered pages elsewhere, where `/impressum` is
+ * `impressum/index.html`, as `apps/web/vite.config.ts` has the build write it.
  */
 export const layer = (roots: Roots) =>
   HttpRouter.use(
@@ -197,7 +193,7 @@ export const layer = (roots: Roots) =>
         withWebPolicy(yield* files({ root: roots.web, cacheControl: immutable })),
       );
 
-      const page = yield* handler({ root: roots.web, cacheControl: revalidate });
+      const page = yield* files({ root: roots.web, cacheControl: revalidate });
       yield* router.add(
         "GET",
         "/*",
@@ -206,25 +202,14 @@ export const layer = (roots: Roots) =>
           const [pathname = "/", ...query] = request.url.split("?");
           const search = query.length > 0 ? `?${query.join("?")}` : "";
 
-          const [first = pathname, ...rest] =
-            path.extname(pathname) !== ""
-              ? [pathname]
-              : pathname.endsWith("/")
-                ? [`${pathname}index.html`]
-                : [`${pathname}.html`, `${pathname}/index.html`];
+          const file = path.extname(pathname) === "" ? path.join(pathname, "index.html") : pathname;
 
-          const serve = (candidate: string) =>
-            Effect.provideService(
-              page,
-              HttpServerRequest.HttpServerRequest,
-              request.modify({ url: candidate + search }),
-            );
-
-          return yield* rest.reduce(
-            (previous, candidate) => Effect.catchIf(previous, isNotFound, () => serve(candidate)),
-            serve(first),
+          return yield* Effect.provideService(
+            page,
+            HttpServerRequest.HttpServerRequest,
+            request.modify({ url: file + search }),
           );
-        }).pipe(Effect.catch(HttpServerRespondable.toResponse), withWebPolicy),
+        }).pipe(withWebPolicy),
       );
     }),
   );
