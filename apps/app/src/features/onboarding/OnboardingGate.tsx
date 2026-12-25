@@ -28,7 +28,7 @@ export function OnboardingGate({ children }: { readonly children: ReactNode }) {
 
 /**
  * Whether the tabs showed already while the server gave no answer about the key. They stay then
- * while the notebook opens, as tabs that go and come back start on another tab.
+ * while the notebook opens, as tabs that go and come back start on the Übersicht again.
  */
 export function useTabsStay(showing: boolean) {
   const [stay, setStay] = useState(false);

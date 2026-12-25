@@ -8,6 +8,10 @@ import { ApplyUpdates } from "../../infra/updates/ApplyUpdates.tsx";
 import { AppTabs } from "../../ui/navigation/AppTabs.tsx";
 import { useTabTick } from "../../ui/navigation/useTabTick.ts";
 
+// Without a named start, a tab bar that comes back, as after the first start's steps, opens its first
+// tab by name: Noten.
+export const unstable_settings = { anchor: "(uebersicht)" };
+
 export default function TabsLayout() {
   useTabTick();
 
