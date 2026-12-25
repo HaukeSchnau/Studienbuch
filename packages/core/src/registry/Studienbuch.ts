@@ -33,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 18;
+export const version = 19;
 
 export const tables = [
   School.Row,
@@ -82,6 +82,8 @@ export const mutators = [
   Absence.record,
   Absence.sign,
   Absence.unsign,
+  Absence.classTeacherSign,
+  Absence.classTeacherUnsign,
   Absence.delete,
   ExamSubjects.enterResult,
 ] as const;
@@ -115,6 +117,8 @@ const refusalAreas = {
   [Absence.record.name]: "absences",
   [Absence.sign.name]: "absences",
   [Absence.unsign.name]: "absences",
+  [Absence.classTeacherSign.name]: "absences",
+  [Absence.classTeacherUnsign.name]: "absences",
   [Absence.delete.name]: "absences",
 } satisfies Record<(typeof mutators)[number]["name"], RefusalArea>;
 

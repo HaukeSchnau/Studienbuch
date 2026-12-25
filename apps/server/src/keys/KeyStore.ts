@@ -43,7 +43,10 @@ const jsonText = <S extends Schema.Top>(schema: S) => {
   return (value: S["Type"]) => Effect.orDie(encode(value));
 };
 
-/** How long the server keeps a renewal to send again, and quarantines renewals after a restore. */
+/**
+ * How long the server keeps a renewal to send again, and quarantines renewals after a restore. One
+ * sent again starts its days anew: the backup took it back, so the server really receives it anew.
+ */
 export const keptDays = 35;
 
 const keptJson = Schema.toCodecJson(Keys.Kept);
@@ -55,6 +58,7 @@ const recordText = jsonText(recordJson);
 const statementText = jsonText(statementJson);
 const sealText = jsonText(sealJson);
 const keptText = jsonText(keptJson);
+const epochsText = jsonText(Schema.Record(Schema.String, Schema.Int));
 
 /** Device-chosen ids follow the sync engine's rule: 1 to 64 characters. */
 const isId = (id: string) => id.length >= 1 && id.length <= 64;
@@ -522,19 +526,19 @@ const listed = Effect.fn("KeyStore.listed")(function* (account: string) {
 });
 
 /**
- * Whether a sealed space of the account is below an epoch a renewal the server keeps opened there,
- * as when a restore took back the space's epochs and a device opened it again before the renewals
- * were sent again. A device that holds the newer epoch seals nothing there until it is reached.
+ * Whether a sealed space of the account is below an epoch a renewal sent again had opened there, as
+ * when a restore took back the space's epochs and a device opened it again before the renewals were
+ * sent again. A device that holds the newer epoch seals nothing there until it is reached.
  */
-const belowKept = Effect.fn("KeyStore.belowKept")(function* (account: string) {
+const belowResent = Effect.fn("KeyStore.belowResent")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
 
   const [row] = yield* sql`
-    select 1 from key_operation o
-    cross join lateral jsonb_array_elements(o.kept -> 'rotation' -> 'boxes') as box
-    join space s on s.id = box ->> 'space'
-    join space_member m on m.space_id = s.id and m.account_id = o.account_id
-    where o.account_id = ${account} and s.key_epoch < (box ->> 'keyEpoch')::int
+    select 1 from key_resent r
+    cross join lateral jsonb_each(r.awaited_epochs) as awaited
+    join space s on s.id = awaited.key
+    join space_member m on m.space_id = s.id and m.account_id = r.account_id
+    where r.account_id = ${account} and s.key_epoch < awaited.value::int
     limit 1
   `;
 
@@ -543,14 +547,14 @@ const belowKept = Effect.fn("KeyStore.belowKept")(function* (account: string) {
 
 /**
  * Whether a removal, or another change that ended sessions or retired a card, made the account's
- * root key due for renewal, or a space is still `belowKept`, which each renewal brings one epoch
+ * root key due for renewal, or a space is still `belowResent`, which each renewal brings one epoch
  * closer. Until then the account's sealed writes wait (`Ports.AccountKeys.renewing`).
  */
 export const renewalDue = Effect.fn("KeyStore.renewalDue")(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
   const [due] = yield* sql`select 1 from key_renewal where account_id = ${account}`;
 
-  return due !== undefined || (yield* belowKept(account));
+  return due !== undefined || (yield* belowResent(account));
 });
 
 /**
@@ -1649,11 +1653,25 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
 
   const droppedCode = dropped.some((wrapper) => wrapper.kind === Wrapper.kindByte.code);
 
+  const awaited = yield* epochsText(
+    Object.fromEntries(rotation.boxes.map((box) => [box.space, box.keyEpoch])),
+  );
+
+  // A later renewal may name a lower epoch, as one made on the restored chain before a second restore.
   yield* sql`
-    insert into key_resent (account_id, epoch, dropped_card)
-    values (${account}, ${yield* SyncEpoch.current}, ${droppedCode})
+    insert into key_resent (account_id, epoch, dropped_card, awaited_epochs)
+    values (${account}, ${yield* SyncEpoch.current}, ${droppedCode}, ${awaited}::jsonb)
     on conflict (account_id, epoch) do update
-      set dropped_card = key_resent.dropped_card or excluded.dropped_card
+      set dropped_card = key_resent.dropped_card or excluded.dropped_card,
+        awaited_epochs = (
+          select coalesce(jsonb_object_agg(space, epoch), '{}') from (
+            select key as space, max(value::int) as epoch from (
+              select * from jsonb_each(key_resent.awaited_epochs)
+              union all select * from jsonb_each(excluded.awaited_epochs)
+            ) noted
+            group by key
+          ) newest
+        )
   `;
 
   yield* sql`
@@ -1663,4 +1681,44 @@ export const replay = Effect.fn("KeyStore.replay")(function* (
   `;
 
   return dropped.map((wrapper) => wrapper.id);
+});
+
+/**
+ * Deletes the renewals no device gets any more at `now`, `keptDays` after the server took them, and
+ * the awaited epochs whose space reached them or is gone: a deleted notebook's id never comes back.
+ * Answers how many renewals went, and how many accounts' epochs.
+ */
+export const forgetKept = Effect.fn("KeyStore.forgetKept")(function* (now: DateTime.Utc) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const operations = yield* sql`
+    delete from key_operation
+    where created_at <= ${DateTime.toDate(now)}::timestamptz - make_interval(days => ${keptDays})
+    returning 1
+  `;
+
+  // Both subqueries read the row as the update locks it, so an epoch a re-send adds meanwhile stays.
+  const reached = yield* sql`
+    update key_resent r set awaited_epochs = (
+      select coalesce(jsonb_object_agg(awaited.key, awaited.value), '{}')
+      from jsonb_each(r.awaited_epochs) as awaited join space s on s.id = awaited.key
+      where s.key_epoch is null or s.key_epoch < awaited.value::int
+    )
+    where exists (
+      select 1 from jsonb_each(r.awaited_epochs) as awaited
+      left join space s on s.id = awaited.key
+      where s.id is null or s.key_epoch >= awaited.value::int
+    )
+    returning 1
+  `;
+
+  const counts = { operations: operations.length, reached: reached.length };
+
+  if (counts.operations + counts.reached > 0) {
+    yield* Effect.logInfo("Deleted the kept key renewals past their retention").pipe(
+      Effect.annotateLogs(counts),
+    );
+  }
+
+  return counts;
 });

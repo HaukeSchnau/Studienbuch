@@ -7,6 +7,7 @@ import {
   Enrollment,
   Notebook,
   NotebookProfile,
+  School,
   type Signature,
   Studienbuch,
   Subject,
@@ -58,6 +59,7 @@ export interface Reading extends AbsenceBook.Source {
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
   profile: DeviceSchema.decodeView(NotebookProfile.Row),
+  school: DeviceSchema.decodeView(School.Row),
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
@@ -119,6 +121,8 @@ const read = Effect.gen(function* () {
 
   const profiles = yield* Effect.flatMap(db.select().from(Device.NotebookProfile), decode.profile);
 
+  const [school] = inSchool(yield* Effect.flatMap(db.select().from(Device.School), decode.school));
+
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
 
   return Option.some<Reading>({
@@ -129,6 +133,7 @@ const read = Effect.gen(function* () {
     absences,
     // A minor until the student says otherwise, as the onboarding's answer starts.
     ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
+    school: school ?? {},
     refusals,
     courses: new Map(
       courses.map((course) => [
@@ -148,6 +153,7 @@ const read = Effect.gen(function* () {
 const query = SyncQuery.read({
   tables: [
     Notebook.Row,
+    School.Row,
     Course.Row,
     Subject.Row,
     Term.Row,
@@ -340,10 +346,14 @@ export const sign = Atom.family((accountId: string) =>
     readonly id: string;
     readonly signer: Absence.Signer;
     readonly signature: Signature.Drawn;
-  }>()(({ id, ...args }) =>
-    Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.mutate(Absence.sign, { ...args, id: Absence.Id.make(id) }),
-    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherSign, args)
+        : sync.mutate(Absence.sign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
@@ -354,10 +364,14 @@ export const unsign = Atom.family((accountId: string) =>
     readonly id: string;
     readonly signer: Absence.Signer;
     readonly signature: Signature.Id;
-  }>()(({ id, ...args }) =>
-    Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.mutate(Absence.unsign, { ...args, id: Absence.Id.make(id) }),
-    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  }>()(({ notebook, id, signer, signature }) =>
+    Effect.flatMap(SyncClient.Service, (sync) => {
+      const args = { notebook, id: Absence.Id.make(id), signature };
+
+      return signer._tag === "ClassTeacher"
+        ? sync.mutate(Absence.classTeacherUnsign, args)
+        : sync.mutate(Absence.unsign, { ...args, signer });
+    }).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
 
