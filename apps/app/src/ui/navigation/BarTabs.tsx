@@ -91,6 +91,7 @@ export function BarTabs({ student }: AppTabsProps) {
   const { places, place } = usePlaces(arrangement);
   const at = current === undefined ? undefined : places[current];
   const { layout, onLayout } = useLayout();
+  const pillWidth = Math.min(pill.width, at?.width ?? pill.width);
 
   const contents = (
     <>
@@ -99,13 +100,13 @@ export function BarTabs({ student }: AppTabsProps) {
           // Each arrangement places it anew, and it doesn't fly between them.
           key={arrangement}
           spring="tab"
-          x={beside ? at.x : at.x + (at.width - pill.width) / 2}
+          x={beside ? at.x : at.x + (at.width - pillWidth) / 2}
           y={at.y}
           style={[
             styles.pill,
             beside
               ? { width: at.width, height: at.height, backgroundColor: color.railPill }
-              : { ...pill, backgroundColor: color.tabPill },
+              : { ...pill, width: pillWidth, backgroundColor: color.tabPill },
           ]}
         />
       )}
@@ -249,7 +250,7 @@ const glyphHeight = 24;
 /** Keeps the browser's focus ring around an item inside the bar's or the rail's edges. */
 const ringRoom = Tokens.space.xs;
 
-/** The highlight behind a glyph with its name below. */
+/** The highlight behind a glyph with its name below, narrower where a tab is: in a browser at 200 %. */
 const pill = { width: 66, height: 34 };
 
 const styles = StyleSheet.create({
@@ -292,7 +293,7 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   pill: { position: "absolute", left: 0, top: 0, borderRadius: Tokens.radius.pill },
-  glyph: { ...pill, alignItems: "center", justifyContent: "center" },
+  glyph: { ...pill, maxWidth: "100%", alignItems: "center", justifyContent: "center" },
   glyphBeside: { width: 27, alignItems: "center" },
 });
 
