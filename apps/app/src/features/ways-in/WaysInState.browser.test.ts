@@ -40,7 +40,7 @@ const signsInOnly = {
 
 // A new account answers the first start, the Notfallkarte included, before anything asks it to
 // secure the notebook.
-it("the notice about a passkey that only signs in waits for the end of the first start", () => {
+it("the notices about what opens the notebook wait for the end of the first start", () => {
   const notice = (reading: AsyncResult.AsyncResult<Onboarding.Reading>) => {
     const registry = AtomRegistry.make({
       initialValues: [
@@ -50,10 +50,14 @@ it("the notice about a passkey that only signs in waits for the end of the first
       ],
     });
 
-    const found = registry.get(WaysInState.unlinkedPasskey(accountId));
+    const found = [
+      Option.isSome(registry.get(WaysInState.unlinkedPasskey(accountId))),
+      registry.get(WaysInState.opensOnlyHere(accountId)),
+    ];
+
     registry.dispose();
 
-    return Option.isSome(found);
+    return found;
   };
 
   assert.deepStrictEqual(
@@ -64,7 +68,12 @@ it("the notice about a passkey that only signs in waits for the end of the first
       // As `OnboardingGate`, which then shows the tabs.
       unreadable: notice(AsyncResult.failure(Cause.die("unreadable"))),
     },
-    { loading: false, firstStart: false, after: true, unreadable: true },
+    {
+      loading: [false, false],
+      firstStart: [false, false],
+      after: [true, true],
+      unreadable: [true, true],
+    },
   );
 });
 

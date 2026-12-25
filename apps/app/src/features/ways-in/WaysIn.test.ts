@@ -366,6 +366,44 @@ describe("WaysIn", () => {
     );
   });
 
+  it("knows when this device alone opens the notebook", () => {
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      waiting: Option.none(),
+      unknown: [],
+    };
+
+    const only = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<Omit<WaysIn.Listed, "rows">> = {},
+    ) => WaysIn.opensOnlyHere({ rows: { ...here, ...all }, devicesOnly, takesNew });
+
+    assert.deepStrictEqual(
+      {
+        nothingElse: only({}),
+        // The student may not have it.
+        unconfirmedCard: only({
+          waiting: Option.map(rows.card, (card) => ({ ...card, confirmed: false })),
+        }),
+        notOpenHere: only({}, { devicesOnly: true }),
+        // The list lacks links that still open it.
+        renewalDue: only({}, { takesNew: false }),
+        card: only({ card: rows.card }),
+        otherDevice: only({ devices: rows.devices }),
+      },
+      {
+        nothingElse: true,
+        unconfirmedCard: true,
+        notOpenHere: false,
+        renewalDue: false,
+        card: false,
+        otherDevice: false,
+      },
+    );
+  });
+
   it("says that a passkey opens the notebook only as long as the one used here does", () => {
     const step = (links: Readonly<Record<string, ReadonlyArray<string>>>, used?: string) =>
       WaysIn.linkStep(

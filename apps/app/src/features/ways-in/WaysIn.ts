@@ -375,6 +375,13 @@ export const passkeyUnlinked = ({
     : Option.some(opensElsewhere(all) ? "other-device" : "this-device");
 
 /**
+ * Whether this device opens the notebook and nothing else does. Not while a renewal is due, when the
+ * list lacks links that still open it.
+ */
+export const opensOnlyHere = ({ rows: all, devicesOnly, takesNew }: Listed) =>
+  !devicesOnly && takesNew && !opensElsewhere(all);
+
+/**
  * What "Geräte und Schlüssel" says about a passkey that only signed in: asks the student to use it
  * there, or that the one `linkedHere`, by its credential, opens the notebook, for as long as it does.
  */

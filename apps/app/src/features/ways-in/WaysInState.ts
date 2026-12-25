@@ -142,11 +142,11 @@ export const shown = Atom.family((accountId: string) =>
 );
 
 /**
- * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
- * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
- * and not while `OnboardingGate` shows the first start, which offers the Notfallkarte itself.
+ * The list for the notices above the tabs. It asks the server for it only when no passkey and no
+ * card opens the notebook, and not while `OnboardingGate` shows the first start, which offers the
+ * Notfallkarte itself.
  */
-export const unlinkedPasskey = Atom.family((accountId: string) =>
+const unsecured = Atom.family((accountId: string) =>
   Atom.make((get) =>
     get(KeysState.onlyDevices) &&
     AsyncResult.match(get(OnboardingState.reading(accountId)), {
@@ -154,9 +154,19 @@ export const unlinkedPasskey = Atom.family((accountId: string) =>
       onFailure: () => true,
       onSuccess: ({ value }) => Onboarding.next(value) === "done",
     })
-      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
+      ? AsyncResult.value(get(shown(accountId)))
       : Option.none(),
   ),
+);
+
+/** `WaysIn.passkeyUnlinked`, as after a removal cut the passkey off (ADR 0043). */
+export const unlinkedPasskey = Atom.family((accountId: string) =>
+  Atom.make((get) => Option.flatMap(get(unsecured(accountId)), WaysIn.passkeyUnlinked)),
+);
+
+/** `WaysIn.opensOnlyHere`, as after the student skipped the Notfallkarte. */
+export const opensOnlyHere = Atom.family((accountId: string) =>
+  Atom.make((get) => Option.exists(get(unsecured(accountId)), WaysIn.opensOnlyHere)),
 );
 
 /**
