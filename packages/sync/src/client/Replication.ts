@@ -114,6 +114,7 @@ type Step =
   | "forgotten"
   | "keys-behind"
   | "key-missing"
+  | "no-verdict"
   | "retry"
   | "revoked?"
   | "renumber-after-pull"
@@ -440,8 +441,15 @@ export const make = (device: Device) => {
 
         if (snapshot) return "snapshot";
 
-        // Only another build gives the command a verdict, and everything after it waits too.
-        if (Option.contains(blocked, "held")) yield* hold(Option.some("no-verdict"));
+        // Newer rows or another build give the command a verdict. Everything after it waits too.
+        if (Option.contains(blocked, "held")) {
+          yield* hold(Option.some("no-verdict"));
+
+          return "no-verdict";
+        }
+
+        // What waits for a key no longer waits for a verdict.
+        if (Option.contains(held, "no-verdict")) yield* hold(Option.none());
 
         return Option.contains(blocked, "key-missing") ? "key-missing" : "retry";
       }
@@ -888,6 +896,13 @@ export const make = (device: Device) => {
       // brings its boxes back. Then the push goes on at once rather than after a backoff.
       if (pushed === "key-missing") {
         if (pulled === "done" && !(yield* Keyring.keyMissing)) continue;
+
+        return "retry";
+      }
+
+      // The pull's replay may have given the command its verdict, so it goes out at once.
+      if (pushed === "no-verdict") {
+        if (pulled === "done" && !(yield* Outbox.undrafted)) continue;
 
         return "retry";
       }
