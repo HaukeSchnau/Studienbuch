@@ -374,11 +374,11 @@ describe("AgendaItem", () => {
       { title: "Stand: heute, 07:40", hint: "Neuere Vertretungen fehlen vielleicht." },
       {
         title: "Stand: gestern, 15:05",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
       {
         title: "Stand: Fr, 13.11., 06:30",
-        hint: "Neuere Vertretungen siehst du, sobald du wieder online bist.",
+        hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
     ]);
   });

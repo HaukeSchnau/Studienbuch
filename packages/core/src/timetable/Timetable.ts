@@ -615,12 +615,41 @@ export const staleAfter = 60 * minute;
 // (`IgsLilienthal.test.ts`), so the window leaves the nightly run half an hour and closes before.
 const awake = { from: 6 * 60 * minute, until: 22 * 60 * minute };
 
+// Clocks differ by a little, and a Stand reaches the device soon after the import read it.
+const clockSlack = 10 * minute;
+
+/** What a screen has to say about how old its plan is. */
+export type Age = Data.TaggedEnum<{
+  /** When the import last read the school's timetable, as the school's clock showed it. */
+  Old: { readonly read: CivilTime.Moment };
+  /** The import read after the device's now, so the device's clock is behind, and maybe its day. */
+  ClockBehind: {};
+}>;
+
+export const Age = Data.taggedEnum<Age>();
+
+/** The night's last moment at which the import still ran: this evening's or yesterday's. */
+const evening = (now: CivilTime.Moment): CivilTime.Moment => ({
+  date: now.time >= awake.until ? now.date : CivilTime.addDays(now.date, -1),
+  time: awake.until,
+});
+
 /**
- * When the import last read the school's timetable, as the school's clock showed it, once that is
- * more than an hour before `now` at a time the import runs. `None` while the Stand is fresh, and at
- * night.
+ * The age of a plan the import last read at `observedAt`, once a screen has to say it. By day that
+ * is more than an hour before `now`. At night the import sleeps, so what counts is whether the plan
+ * was old already as the evening ended. `None` while the plan is fresh.
  */
-export const staleSince = (observedAt: number, now: School.Now): Option.Option<CivilTime.Moment> =>
-  now.at - observedAt > staleAfter && now.time >= awake.from && now.time < awake.until
-    ? Option.some(CivilTime.momentIn(observedAt, now.timeZone))
-    : Option.none();
+export const age = (observedAt: number, now: School.Now): Option.Option<Age> => {
+  if (observedAt - now.at > clockSlack) return Option.some(Age.ClockBehind());
+
+  const read = CivilTime.momentIn(observedAt, now.timeZone);
+  const isDay = now.time >= awake.from && now.time < awake.until;
+  const { date, time } = evening(now);
+  const days = CivilTime.order(read.date, date);
+
+  const isOld = isDay
+    ? now.at - observedAt > staleAfter
+    : days < 0 || (days === 0 && read.time < time - staleAfter);
+
+  return isOld ? Option.some(Age.Old({ read })) : Option.none();
+};

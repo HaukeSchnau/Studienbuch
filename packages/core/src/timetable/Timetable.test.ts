@@ -873,48 +873,89 @@ describe("Timetable.schoolWeek", () => {
   });
 });
 
-describe("Timetable.staleSince", () => {
+describe("Timetable.age", () => {
   const zone = School.defaultTimeZone;
+
   // 18 November 2026 in Berlin is UTC+1.
-  const berlin = (day: string, time: string) => Date.parse(`${day}T${time}:00+01:00`);
+  const berlin = (day: string, time: string, offset = "+01:00") =>
+    Date.parse(`${day}T${time}:00${offset}`);
 
   it.each([
     {
       name: "is quiet up to an hour",
       read: berlin("2026-11-18", "09:30"),
       now: berlin("2026-11-18", "10:30"),
-      stale: "fresh",
+      age: "fresh",
     },
     {
       name: "says when it read after an hour",
       read: berlin("2026-11-18", "09:29"),
       now: berlin("2026-11-18", "10:30"),
-      stale: "2026-11-18 09:29",
+      age: "2026-11-18 09:29",
     },
     {
       name: "is quiet at night, when the import sleeps",
+      read: berlin("2026-11-18", "21:20"),
+      now: berlin("2026-11-18", "23:30"),
+      age: "fresh",
+    },
+    {
+      name: "says at night what was old in the evening already",
       read: berlin("2026-11-18", "20:50"),
       now: berlin("2026-11-18", "22:00"),
-      stale: "fresh",
+      age: "2026-11-18 20:50",
+    },
+    {
+      name: "says before the first bus that the last read is two days old",
+      read: berlin("2026-11-16", "21:50"),
+      now: berlin("2026-11-18", "05:50"),
+      age: "2026-11-16 21:50",
     },
     {
       name: "is quiet until 06:00",
       read: berlin("2026-11-18", "21:50"),
       now: berlin("2026-11-19", "05:59"),
-      stale: "fresh",
+      age: "fresh",
+    },
+    {
+      name: "is quiet after the nightly run",
+      read: berlin("2026-11-19", "05:30"),
+      now: berlin("2026-11-19", "05:40"),
+      age: "fresh",
+    },
+    {
+      name: "is quiet in the night that has an hour more",
+      read: berlin("2026-10-24", "21:20", "+02:00"),
+      now: berlin("2026-10-25", "05:20"),
+      age: "fresh",
     },
     {
       name: "says yesterday's read from 06:00, when the nightly run failed",
       read: berlin("2026-11-18", "21:50"),
       now: berlin("2026-11-19", "06:00"),
-      stale: "2026-11-18 21:50",
+      age: "2026-11-18 21:50",
     },
-  ])("$name", ({ read, now, stale }) => {
+    {
+      name: "allows a clock a few minutes behind",
+      read: berlin("2026-11-18", "09:30"),
+      now: berlin("2026-11-18", "09:20"),
+      age: "fresh",
+    },
+    {
+      name: "says that a clock is behind the last read",
+      read: berlin("2026-11-18", "07:30"),
+      now: berlin("2026-11-17", "07:35"),
+      age: "clock behind",
+    },
+  ])("$name", ({ read, now, age }) => {
     expect(
-      Option.match(Timetable.staleSince(read, School.now({ timeZone: zone }, now)), {
+      Option.match(Timetable.age(read, School.now({ timeZone: zone }, now)), {
         onNone: () => "fresh",
-        onSome: ({ date, time }) => `${CivilTime.format(date)} ${DateText.time(time)}`,
+        onSome: Timetable.Age.$match({
+          Old: ({ read: { date, time } }) => `${CivilTime.format(date)} ${DateText.time(time)}`,
+          ClockBehind: () => "clock behind",
+        }),
       }),
-    ).toBe(stale);
+    ).toBe(age);
   });
 });
