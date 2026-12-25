@@ -227,7 +227,8 @@ export function Datenschutz() {
       <p>
         Ohne E-Mail-Adresse meldet die Notfallkarte Sie auch an. Wer die Karte hat, kommt in Ihr
         Konto und kann Ihre Einträge lesen. Bewahren Sie sie deshalb sicher auf, und ersetzen Sie
-        sie in der App, wenn Sie sie verloren haben; die alte Karte gilt dann nicht mehr.
+        sie in der App, wenn Sie sie verloren haben. Die alte Karte gilt nicht mehr, sobald Sie die
+        neue bestätigt haben.
       </p>
 
       <h3>Übernahme aus dem Stundenplansystem</h3>

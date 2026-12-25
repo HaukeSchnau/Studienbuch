@@ -142,7 +142,7 @@ function Overview({
         <Card padded>
           <Text variant="subhead">
             Deine neue Notfallkarte ist noch nicht bestätigt. Das passiert von selbst, sobald dieses
-            Gerät wieder Internet hat.
+            Gerät wieder Internet hat. Bis dahin gilt auch deine alte noch.
           </Text>
         </Card>
       ) : null}
@@ -197,6 +197,7 @@ function Overview({
       {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
         <ConfirmSignIn
           accountId={accountId}
+          purpose="adds"
           why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
           onConfirmed={retry}
         />
@@ -327,7 +328,8 @@ function NewCard({
       </Text>
       {replaces ? (
         <Text variant="subhead" style={[styles.note, { color: color.inkSoft }]}>
-          Bis du unten bestätigst, öffnet auch deine alte Notfallkarte noch dein Notizbuch.
+          Bis du unten bestätigst, gilt auch deine alte Notfallkarte noch. Hast du sie verloren,
+          dann bestätige am besten gleich.
         </Text>
       ) : null}
       <View style={styles.actions}>

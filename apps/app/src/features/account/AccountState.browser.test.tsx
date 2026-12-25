@@ -808,6 +808,7 @@ it.effect.each([
   { why: "accountDeleted", endsOn: "2099-07-31", wiped: "accountDeleted" },
   { why: "accountDeleted", endsOn: undefined, wiped: "accountDeleted" },
   { why: "deviceRemoved", endsOn: "2020-07-31", wiped: "deviceRemoved" },
+  { why: "deviceRemoved", endsOn: "unsent", wiped: "removedWithUnsent" },
 ] as const)("the start says why the account went: $why, the school ending $endsOn", (row) =>
   Effect.gen(function* () {
     const store = yield* SessionStore.Service;
@@ -832,7 +833,14 @@ it.effect.each([
         ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}')
     `;
 
-    if (row.endsOn !== undefined) {
+    if (row.endsOn === "unsent") {
+      // An entry written while the device was offline, which goes with the account.
+      yield* Context.get(engine, SyncClient.Service).mutate(NotebookProfile.set, {
+        notebook: Notebook.Id.make("nb-wiped-lena"),
+        displayName: NotebookProfile.DisplayName.make("Lena"),
+        adult: false,
+      });
+    } else if (row.endsOn !== undefined) {
       yield* sql`
         insert into base_row (space, tbl, id, version, data) values
           ('demo', 'SchoolEnd', 'demo', 1, ${`{"endsOn":"${row.endsOn}"}`})

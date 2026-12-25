@@ -417,10 +417,10 @@ export const signOut = runtime
 
 /**
  * Why this device last wiped the account it held, so the start says why everything is gone:
- * another device removed it ("Gerät entfernen"), the account was deleted, or it was deleted because
- * Studienbuch ended at the school.
+ * another device removed it ("Gerät entfernen"), perhaps with changes it hadn't sent, the account
+ * was deleted, or it was deleted because Studienbuch ended at the school.
  */
-export type Wipe = AccountDeletion.Ending | "schoolEnded";
+export type Wipe = AccountDeletion.Ending | "schoolEnded" | "removedWithUnsent";
 
 /** The device's last `Wipe`. Memory only, like `signedOut`: the next sign-out or a reload clears it. */
 export const wiped = Atom.make(Option.none<Wipe>()).pipe(Atom.keepAlive);
@@ -444,16 +444,23 @@ const leftDeleted = (why: Wipe) =>
  * Why the server ended `accountId`, read before the device wipes it: a deleted account whose
  * school's end has come went with the school (`NotebookSchool.ended`). The server says only
  * `accountDeleted`, as an app one release back must understand it. An engine that can't open
- * names no school.
+ * names no school and no unsent changes.
  */
 const wipeOf = (accountId: string, why: AccountDeletion.Ending) =>
-  why === "deviceRemoved"
-    ? Effect.succeed<Wipe>(why)
-    : Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId)).pipe(
-        Effect.flatMap((engine) => Effect.provide(NotebookSchool.ended, engine)),
-        Effect.map((ended): Wipe => (ended ? "schoolEnded" : why)),
-        Effect.orElseSucceed((): Wipe => why),
-      );
+  Effect.flatMap(AccountEngine.Engines, (engines) => engines.context(accountId)).pipe(
+    Effect.flatMap((engine) => Effect.provide(wipeIn(why), engine)),
+    Effect.orElseSucceed((): Wipe => why),
+  );
+
+const wipeIn = Effect.fn("AccountState.wipeIn")(function* (why: AccountDeletion.Ending) {
+  if (why === "deviceRemoved") {
+    const { waiting } = yield* (yield* SyncClient.Service).status.get;
+
+    return (waiting > 0 ? "removedWithUnsent" : why) satisfies Wipe;
+  }
+
+  return ((yield* NotebookSchool.ended) ? "schoolEnded" : why) satisfies Wipe;
+});
 
 /**
  * The session a removed device signed in with while it asked why its old one ended, read in the
