@@ -691,8 +691,32 @@ const passkeysDeleted = Effect.fn("KeyStore.passkeysDeleted")(function* (account
   yield* sql`delete from key_wrapper where account_id = ${account} and kind = ${Wrapper.kindByte.prf}`;
 });
 
-/** What `Auth`'s changes to ways in do to the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
-export const authSteps = { removed, passkeysDeleted };
+/**
+ * What opens the account's notebook besides its devices: a Notfallkarte, or a passkey it still has.
+ * An account that hasn't `started` a key has nothing to open yet.
+ */
+const openedBy = Effect.fn("KeyStore.openedBy")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const wrappers = yield* listed(account);
+  const [key] = yield* sql`select 1 from account_key where account_id = ${account} limit 1`;
+
+  const passkeys = yield* sql<{ readonly credentialId: string }>`
+    select "credentialID" as "credentialId" from auth_passkey where "userId" = ${account}
+  `;
+
+  const has = new Set(passkeys.map(({ credentialId }) => credentialId));
+
+  return {
+    started: key !== undefined,
+    card: wrappers.some(({ statement }) => statement.kind === Wrapper.kindByte.code),
+    passkey: wrappers.some(
+      ({ statement }) => statement.kind === Wrapper.kindByte.prf && has.has(statement.credentialId),
+    ),
+  };
+}, Effect.provide(CryptoSuite.layer));
+
+/** What `Auth`'s changes to ways in need of the keys, handed to it by `main.ts` (`Auth.KeySteps`). */
+export const authSteps = { removed, passkeysDeleted, openedBy };
 
 /**
  * Takes the account (`AccountLock.hold`) and the caller's session (`holdSession`) in the caller's

@@ -96,6 +96,13 @@ export const sameAddress = "EMAIL_IS_THE_SAME";
 /** The answer to a removal that would leave the account neither a passkey nor a card that signs in. */
 export const lastWayIn = "LAST_WAY_IN";
 
+/**
+ * The answer to a removal that would leave a student outside: a Notfallkarte that opens the notebook
+ * and signs in nowhere, or nothing that opens the notebook but the devices. A card that does both
+ * comes first (`Keys.newCard`).
+ */
+export const newCardFirst = "NEW_CARD_FIRST";
+
 /** The answer when the old address's notice didn't go out, so the address stayed. */
 export const noticeNotSent = "NOTICE_NOT_SENT";
 

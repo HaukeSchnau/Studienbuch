@@ -4,7 +4,7 @@ import { assert, describe, layer } from "@effect/vitest";
 import { Access } from "@stu/api/Access";
 import { Accounts } from "@stu/api/Accounts";
 import { School, Studienbuch } from "@stu/core";
-import { Wrapper } from "@stu/e2ee";
+import { CryptoSuite, Wrapper } from "@stu/e2ee";
 import { Ports, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
 import { desc, eq } from "drizzle-orm";
@@ -49,6 +49,7 @@ import { AuthTables } from "./AuthTables.ts";
 import { Expiry } from "./Expiry.ts";
 import { Lockouts } from "./Lockouts.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
+import { KeyStoreTesting } from "../keys/KeyStoreTesting.ts";
 
 const publicUrl = "http://localhost:3000";
 
@@ -3693,6 +3694,80 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
             );
           }),
+      );
+
+      // The card of an email account opens the notebook and signs in nowhere (D60), and a passkey
+      // without PRF output signs in and opens nothing. Without the address, such a student ends up
+      // outside the account or the notebook.
+      it.effect.each([
+        { left: "a card that only opens", passkey: "none", card: true, goes: false, fill: 100 },
+        { left: "that card and a passkey", passkey: "opens", card: true, goes: false, fill: 104 },
+        {
+          left: "a passkey that only signs in",
+          passkey: "signs in",
+          card: false,
+          goes: false,
+          fill: 108,
+        },
+        { left: "nothing but the devices", passkey: "none", card: false, goes: false, fill: 112 },
+        { left: "a passkey that opens too", passkey: "opens", card: false, goes: true, fill: 116 },
+      ])(
+        "an address goes only if account and notebook stay in reach: $left",
+        ({ passkey, card, goes, fill }) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const email = `rest.${fill}@example.org`;
+            const token = yield* signUp(email);
+            const account = (yield* userOf(email))?.id ?? "";
+
+            const [session] = yield* sql<{ readonly id: string }>`
+            select id from auth_session where "userId" = ${account}
+          `;
+
+            const id = session?.id ?? "";
+            const first = yield* KeyStoreTesting.firstDevice(account, fill);
+
+            yield* sql.withTransaction(
+              KeyStore.publishFirst(
+                account,
+                first.record,
+                Option.some({ wrapper: first.device, session: id }),
+              ),
+            );
+
+            if (passkey !== "none") yield* addPasskey(token);
+
+            if (passkey === "opens") {
+              const [row] = yield* sql<{ readonly credential: string }>`
+              select "credentialID" as credential from auth_passkey where "userId" = ${account}
+            `;
+
+              const link = yield* KeyStoreTesting.passkey(
+                "link",
+                row?.credential ?? "",
+                fill + 2,
+                first.keys,
+              );
+
+              yield* KeyStore.addWrapper(account, id, link, Option.none());
+            }
+
+            if (card) {
+              const wrapper = yield* KeyStoreTesting.cardFrom("card", fill + 3, first.keys);
+              yield* KeyStore.newCard(account, id, wrapper, loginOf(fill + 3));
+            }
+
+            const before = yield* standing(account);
+            const answer = yield* removeAddress(token, email);
+            const after = yield* standing(account);
+
+            assert.deepStrictEqual(
+              [refusal(answer), after.email, after.logins, (yield* subjectsTo(email)).length],
+              goes
+                ? ["200", "none", [], 2]
+                : ["400 NEW_CARD_FIRST", before.email, before.logins, 1],
+            );
+          }).pipe(Effect.provide(CryptoSuite.layer)),
       );
 
       it.effect(

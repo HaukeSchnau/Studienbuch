@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { getAuthTables } from "better-auth/db";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { AccountAddress } from "./AccountAddress.ts";
 import { Auth } from "./Auth.ts";
@@ -51,6 +52,7 @@ const options = Auth.options(
       session: () => Promise.resolve(null),
       codeMails: { take: () => false, giveBack: () => {} },
       impressum: "http://localhost:3000/impressum",
+      openedBy: () => Effect.succeed({ started: false, card: false, passkey: false }),
     }),
   },
 );
