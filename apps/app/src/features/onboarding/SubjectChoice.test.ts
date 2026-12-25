@@ -228,6 +228,47 @@ describe("choosing a course", () => {
   });
 });
 
+it("bars a subject none of whose courses can be taken, however many it has", () => {
+  const choices = choicesOf(
+    {
+      bi1: { subject: ["bi1", "Biologie"], group: "bio-chemie" },
+      ch1: { subject: ["ch1", "Chemie"], group: "bio-chemie" },
+      ch2: { subject: ["ch2", "Chemie"], group: "bio-chemie" },
+      MA1: maths("MA1"),
+    },
+    new Map([["bi1", 3]]),
+  );
+
+  const barred = (chosen: ReadonlyArray<string>) =>
+    [...choices.groups.flatMap((group) => group.subjects), ...choices.own].flatMap((subject) =>
+      SubjectChoice.isBarred(choices, new Set(chosen.map(id)), subject) ? [subject.name] : [],
+    );
+
+  assert.deepStrictEqual([barred(["bi1"]), barred(["ch1"]), barred([])], [["Chemie"], [], []]);
+});
+
+it("says a course's own subject only where the courses of one sticker have different ones", () => {
+  const { own } = choicesOf({
+    re1: { subject: ["re1", "Evangelische Religion 1"] },
+    re2: { subject: ["re2", "Katholische Religion 2"] },
+    MA1: { subject: ["MA1", "Mathematik 1"] },
+    MA2: { subject: ["MA2", "Mathematik 2"] },
+  });
+
+  assert.deepStrictEqual(
+    own.map((subject) => [
+      subject.name,
+      ...subject.courses.map((course) =>
+        Option.getOrNull(SubjectChoice.ownSubject(subject, course)),
+      ),
+    ]),
+    [
+      ["Mathematik", null, null],
+      ["RE", "Evangelische Religion", "Katholische Religion"],
+    ],
+  );
+});
+
 it("lets go of Sporttheorie while Sport still stands for the Prüfungsfach", () => {
   const sport = pressing(
     { sp1: { subject: ["sp1", "Sport"] }, st1: { subject: ["st1", "Sport"] } },

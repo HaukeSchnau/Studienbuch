@@ -76,7 +76,8 @@ export const kinds = (
     ),
   );
 
-const withoutNumber = (name: string) => name.trim().replace(/[\s\d]+$/u, "");
+/** Also without what stands before the number, as in "MA-1". */
+const withoutNumber = (name: string) => name.trim().replace(/[\s\d_-]+$/u, "");
 
 /**
  * What the subjects of one Fach share at a school that numbers them by course, as WebUntis does:
