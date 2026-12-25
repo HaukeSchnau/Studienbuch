@@ -34,7 +34,7 @@ import { OverviewState } from "./OverviewState.ts";
  */
 export function OverviewScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Moin!" subtitle="Schön, dass du da bist." />,
+    onNone: () => <HeroScreen wave title="Moin!" subtitle="Schön, dass du da bist." />,
     onSome: (accountId) => <AccountOverview accountId={accountId} />,
   });
 }
@@ -73,8 +73,8 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     <Banner notice={Option.getOrUndefined(notice)}>
       <FirstScreen.Shown />
       <HeroScreen
+        wave
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
-        underline
         subtitle={Option.match(agenda, {
           onNone: () => DateText.long(today),
           onSome: ({ heading }) => heading,

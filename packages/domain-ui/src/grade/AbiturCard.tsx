@@ -1,3 +1,4 @@
+import { Press } from "@stu/ui/Press";
 import { Abitur } from "@stu/core";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
@@ -6,7 +7,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { GradeText } from "./GradeText.ts";
 
@@ -345,7 +346,7 @@ function ExamRow({
   const mark = GradeText.examSubject(exam.examSubject);
 
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={`${name}, Prüfungsfach ${mark}, ${Option.match(exam.points, {
         onNone: () => "noch nicht eingetragen",
@@ -377,7 +378,7 @@ function ExamRow({
         {examPoints(exam)}
       </Text>
       <Icon name="chevron" color={color.inkSoft} size={18} />
-    </Pressable>
+    </Press>
   );
 }
 

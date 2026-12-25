@@ -28,7 +28,8 @@ const reducedMotion =
 
 /**
  * The CSS variables behind `Theme.useTheme()`, the font, no motion for who asks for less, and the
- * browser's bar in the hero's green. React hoists all of it into the document's head.
+ * browser's bar in the canvas's colour, which every screen but the Übersicht has at its top. React
+ * hoists all of it into the document's head.
  */
 export function WebStyles() {
   return (
@@ -39,12 +40,12 @@ export function WebStyles() {
       <meta
         name="theme-color"
         media="(prefers-color-scheme: light)"
-        content={Tokens.color.light.hero}
+        content={Tokens.color.light.canvas}
       />
       <meta
         name="theme-color"
         media="(prefers-color-scheme: dark)"
-        content={Tokens.color.dark.hero}
+        content={Tokens.color.dark.canvas}
       />
     </>
   );

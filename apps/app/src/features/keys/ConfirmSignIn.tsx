@@ -8,8 +8,9 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Keyboard } from "react-native";
 
+import { useRunning } from "../../ui/useRunning.ts";
 import type { AuthApi } from "../../infra/auth/AuthApi.ts";
-import { ProblemText, reasonOf, useCredentials, useRunning } from "../account/AccountForm.tsx";
+import { ProblemText, reasonOf, useCredentials } from "../account/AccountForm.tsx";
 import { ConfirmByCard } from "./ConfirmByCard.tsx";
 import { KeysState } from "./KeysState.ts";
 

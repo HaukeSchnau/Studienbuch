@@ -1,10 +1,12 @@
 import { SubjectSticker } from "@stu/domain-ui/subject/SubjectSticker";
 import { AgendaCard } from "@stu/domain-ui/timetable/AgendaCard";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
-import { Hero, type HeroProps } from "@stu/ui/Hero";
+import { Hero } from "@stu/ui/Hero";
+import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AbsenceCard } from "#/domain-ui/app/AbsenceCard.tsx";
@@ -15,22 +17,26 @@ import { Demo } from "./Demo.ts";
 // The app's screens as the landing page shows them: the components with demo data, laid out the
 // way variant B lays them out on a 390-point phone, under the status bar the phone frame draws.
 
-function PhoneScreen(props: Omit<HeroProps, "top">) {
+function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
-  return (
-    <View style={[styles.screen, { backgroundColor: color.canvas }]}>
-      <Hero top={props.toolbar === undefined ? 70 : 58} {...props} />
-    </View>
-  );
+  return <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>;
 }
+
+const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
+  <PhoneScreen>
+    <PageHeader top={58} {...props} />
+  </PhoneScreen>
+);
 
 /** Übersicht: the day, the absences, and a way into each course. */
 export function TodayScreen({ onOpen }: { onOpen?: (id: string) => void }) {
   return (
-    <PhoneScreen subtitle="Das steht heute an:" title={`Moin, ${Demo.student}!`}>
-      <AgendaCard items={Demo.today} onOpen={onOpen} />
-      <AbsenceCard entries={Demo.absences} />
+    <PhoneScreen>
+      <Hero subtitle="Das steht heute an:" title={`Moin, ${Demo.student}!`} top={70}>
+        <AgendaCard items={Demo.today} onOpen={onOpen} />
+        <AbsenceCard entries={Demo.absences} />
+      </Hero>
     </PhoneScreen>
   );
 }
@@ -51,7 +57,7 @@ export function CourseScreen({
   const { name, slot, teacher, term, oral } = Demo.courses[course];
 
   return (
-    <PhoneScreen
+    <PhonePage
       aside={
         <View
           style={[
@@ -66,16 +72,11 @@ export function CourseScreen({
           <SubjectSticker art={Demo.art[course]} size={70} />
         </View>
       }
-      chips={[term]}
-      subtitle={teacher}
-      title={name}
-      toolbar={
-        onBack === undefined
-          ? undefined
-          : {
-              start: <Pill icon="back" label="Übersicht" onPress={onBack} />,
-            }
+      back={
+        onBack === undefined ? undefined : <Pill icon="back" label="Übersicht" onPress={onBack} />
       }
+      subtitle={`${teacher}, ${term}`}
+      title={name}
     >
       <GradesCard
         average={Demo.confirmedAverage(exams)}
@@ -84,11 +85,11 @@ export function CourseScreen({
         slot={slot}
         onSign={onSign}
       />
-    </PhoneScreen>
+    </PhonePage>
   );
 }
 
-/** Meine Woche, with the arrows between weeks and "Heute" back to this one from another. */
+/** Meine Woche, with the arrows between its three weeks. */
 export function WeekScreen({ week, onShow }: { week: number; onShow: (week: number) => void }) {
   const shown = Demo.weeks[week] ?? Demo.weeks[Demo.currentWeek];
 
@@ -99,35 +100,37 @@ export function WeekScreen({ week, onShow }: { week: number; onShow: (week: numb
       disabled={Demo.weeks[week + step] === undefined}
       icon={step === -1 ? "back" : "chevron"}
       iconOnly
+      bare
       label={label}
       onPress={() => onShow(week + step)}
     />
   );
 
   return (
-    <PhoneScreen
-      chips={[`KW ${String(shown.number)}`, shown.kind]}
-      subtitle={shown.dates}
-      title="Meine Woche"
-      toolbar={{
-        end: (
-          <>
-            {arrow(-1, "Vorige Woche")}
-            {week === Demo.currentWeek ? null : (
-              <Pill label="Heute" onPress={() => onShow(Demo.currentWeek)} />
-            )}
-            {arrow(1, "Nächste Woche")}
-          </>
-        ),
-      }}
+    <PhonePage
+      aside={
+        <View style={styles.arrows}>
+          {arrow(-1, "Vorige Woche")}
+          {arrow(1, "Nächste Woche")}
+        </View>
+      }
+      // Beside the arrows, with the margin and the gap between them.
+      dates={{ room: 270 }}
+      fill
+      subtitle={`KW ${String(shown.number)}, ${shown.kind}`}
+      title={shown.dates}
     >
-      <WeekGrid week={shown.grid} wide={false} />
-    </PhoneScreen>
+      <WeekGrid page={week} size={weekSize} week={() => shown.grid} />
+    </PhonePage>
   );
 }
 
+// The 844-point phone without its status bar, the week's dates and its tab bar.
+const weekSize = { width: 390, height: 640 };
+
 const styles = StyleSheet.create({
   screen: { width: 390, minHeight: "100%" },
+  arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   artTile: {
     width: 96,
     height: 96,

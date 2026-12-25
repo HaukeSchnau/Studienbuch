@@ -23,7 +23,7 @@ export interface Grid {
   readonly stand: AgendaItem.Stand | undefined;
 }
 
-/** What the card under the hero shows. */
+/** What the card under the header shows. */
 export type Card = Data.TaggedEnum<{
   /** The device is still reading a week before the one it opens. */
   Reading: {};
@@ -34,32 +34,84 @@ export type Card = Data.TaggedEnum<{
 
 export const Card = Data.taggedEnum<Card>();
 
-export interface Screen {
-  /** The shown week and its neighbours as ISO weeks, such as `2026-W48`, for the route. */
-  readonly week: { readonly previous: string; readonly next: string };
-  /** The week opened by default: this one, or the next on Saturday and Sunday. */
-  readonly current: boolean;
-  /** "16.–20. November" */
+export interface Shown {
+  /** Its ISO week, such as `2026-W48`, for the route. */
+  readonly id: string;
+  /** "16. bis 20. November" */
   readonly heading: string;
-  /** "KW 47", "A-Woche" */
-  readonly chips: ReadonlyArray<string>;
+  /** "KW 47, A-Woche" */
+  readonly name: string;
   readonly offline: DeviceStatus.Status["offline"];
   readonly card: Card;
 }
 
+/** The Monday of the week opened by default: this one, or the next on Saturday and Sunday. */
+const opening = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.map(get(HomeworkState.screen(accountId)), ({ today }) => Timetable.schoolWeek(today)),
+  ),
+);
+
+/** The timetable from the opening week on, which holds every later week too. */
+const opened = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.map(get(opening(accountId)), (monday) =>
+      get(TimetableState.reading({ accountId, from: CivilTime.format(monday) })),
+    ),
+  ),
+);
+
 /**
- * Meine Woche of the account for `requested`, an ISO week such as `2026-W48`, or the week it opens
- * by default for anything else. `None` until the device has read the notebook and the timetable
- * from the week it opens on, so the screen doesn't change as it appears. A week before that one
- * reads from its own Monday, and while it does, the hero stays and the card waits.
+ * The page of `requested`, an ISO week such as `2026-W48`: 0 for the week opened by default, and for
+ * anything that is no week, 1 for the one after it, -1 for the one before.
  */
-export const screen = Atom.family(
+export const page = Atom.family(
   ({ accountId, requested }: { readonly accountId: string; readonly requested: string }) =>
-    Atom.make((get): Option.Option<Screen> => {
+    Atom.make((get) =>
+      Option.map(get(opening(accountId)), (first) =>
+        Option.match(CivilTime.mondayOf(requested), {
+          onNone: () => 0,
+          onSome: (monday) => CivilTime.daysUntil(first, monday) / 7,
+        }),
+      ),
+    ),
+);
+
+const aYear = 366;
+
+/** The times every week's grid spans, from the lessons of the opening week on. */
+export const hours = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(opened(accountId)).pipe(
+      Option.flatMap(AsyncResult.value),
+      Option.flatten,
+      Option.flatMap(({ plan }) => Timetable.hours(plan)),
+    ),
+  ),
+);
+
+/**
+ * A week of the account's Meine Woche by its {@link page}. `None` until the device has read the
+ * notebook and the timetable from the week it opens on, so the screen doesn't change as it appears.
+ * The weeks before that one are read together, and while they are, their cards wait.
+ */
+export const week = Atom.family(
+  ({ accountId, page }: { readonly accountId: string; readonly page: number }) =>
+    Atom.make((get): Option.Option<Shown> => {
       const current = get(HomeworkState.screen(accountId));
       const now = get(DeviceStatus.now(accountId));
+      const first = get(opening(accountId));
+      const later = get(opened(accountId));
 
-      if (Option.isNone(current) || Option.isNone(now)) return Option.none();
+      if (
+        Option.isNone(current) ||
+        Option.isNone(now) ||
+        Option.isNone(first) ||
+        Option.isNone(later) ||
+        AsyncResult.isInitial(later.value)
+      ) {
+        return Option.none();
+      }
 
       const { today, offline, disconnected } = current.value;
 
@@ -69,16 +121,16 @@ export const screen = Atom.family(
         onSome: (value) => value.homework,
       });
 
-      const opening = Timetable.schoolWeek(today);
-      const monday = Option.getOrElse(CivilTime.mondayOf(requested), () => opening);
-      const opened = get(TimetableState.reading({ accountId, from: CivilTime.format(opening) }));
+      const monday = CivilTime.addDays(first.value, 7 * page);
 
-      if (AsyncResult.isInitial(opened)) return Option.none();
+      // One read holds all the weeks before. A school keeps four of them, and a device that was
+      // offline for long may still hold more.
+      const from = CivilTime.addDays(first.value, -aYear);
 
       const timetable =
-        CivilTime.order(monday, opening) < 0
-          ? get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }))
-          : opened;
+        page < 0
+          ? get(TimetableState.reading({ accountId, from: CivilTime.format(from) }))
+          : later.value;
 
       const card = AsyncResult.isInitial(timetable)
         ? Card.Reading()
@@ -111,7 +163,7 @@ export const screen = Atom.family(
       const days = card._tag === "Week" ? card.week.days.length : 5;
 
       // The school's rows are read whole, so the opening week's read has every label.
-      const label = opened.pipe(
+      const label = later.value.pipe(
         AsyncResult.value,
         Option.flatten,
         Option.flatMap((reading) =>
@@ -120,15 +172,34 @@ export const screen = Atom.family(
       );
 
       return Option.some({
-        week: {
-          previous: CivilTime.isoWeek(CivilTime.addDays(monday, -7)),
-          next: CivilTime.isoWeek(CivilTime.addDays(monday, 7)),
-        },
-        current: CivilTime.order(monday, opening) === 0,
+        id: CivilTime.isoWeek(monday),
         heading: WeekItem.heading(monday, days),
-        chips: WeekItem.chips(monday, Option.getOrUndefined(label)),
+        name: WeekItem.name(monday, Option.getOrUndefined(label)),
         offline,
         card,
       });
     }),
+);
+
+// The pager draws the neighbours of the week that rested last while another one comes in, which can
+// be two weeks from the shown one.
+const reach = [-2, -1, 0, 1, 2];
+
+/**
+ * The shown week and those the pager draws around it, by page, and the opening week. They are read
+ * before a swipe, and the opening week stays read while the student browses, so stepping to another
+ * week never drops the header, and the focus on its arrows.
+ */
+export const around = Atom.family(
+  ({ accountId, page }: { readonly accountId: string; readonly page: number }) =>
+    Atom.make(
+      (get): ReadonlyMap<number, Shown> =>
+        new Map(
+          [0, ...reach.map((step) => page + step)].flatMap((each) =>
+            Option.toArray(
+              Option.map(get(week({ accountId, page: each })), (shown) => [each, shown] as const),
+            ),
+          ),
+        ),
+    ),
 );

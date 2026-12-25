@@ -30,11 +30,14 @@ const tabs = [
  */
 export function PhoneFrame({
   tab,
+  wave = false,
   label,
   className,
   children,
 }: {
   tab: Tab;
+  /** The Übersicht's wave lies under the status bar, so its text is white. */
+  wave?: boolean;
   /**
    * What the screen shows, for people who can't see it. Legal ruled the demo phone an illustration
    * (12.12.): screen readers get only this name, and the keyboard passes it by.
@@ -47,7 +50,7 @@ export function PhoneFrame({
     <figure aria-label={label} className={`phone ${className}`}>
       <div aria-hidden className="phone-device" ref={outOfTabOrder}>
         <div className="phone-screen">
-          <div className="phone-status">
+          <div className="phone-status" data-wave={wave}>
             <span>{Demo.clock}</span>
             <svg className="phone-status-icons" viewBox="0 0 66 14">
               <path d="M1 13h3V9H1zM6 13h3V6.5H6zM11 13h3V4h-3zM16 13h3V1.5h-3z" />

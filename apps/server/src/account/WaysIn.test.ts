@@ -1265,6 +1265,102 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
         }),
       );
 
+      // Two renewals followed the notebook's first entry, and the restore goes back to before it.
+      // The device that renewed holds epoch 2 and seals nothing below it.
+      it.effect.each([
+        // Nobody wrote since, so the boxes sent again open the epochs they are for.
+        { account: "kim", fill: 60, meanwhile: "nothing", between: 0, epoch: 2, renewals: [] },
+        // Another device opened epoch 0 with a new key, so no box fits, and each renewal opens one
+        // more epoch until the notebook reaches the one the device holds.
+        { account: "lou", fill: 65, meanwhile: "opened", between: 0, epoch: 0, renewals: [1, 2] },
+        // As above, but the server is restored again after one or both of those renewals, which are sent
+        // again too. The first opens epoch 1 and ended every session the due renewal names.
+        {
+          account: "nia",
+          fill: 75,
+          meanwhile: "opened, restored after a renewal",
+          between: 1,
+          epoch: 1,
+          renewals: [2],
+        },
+        {
+          account: "ole",
+          fill: 80,
+          meanwhile: "opened, restored after both",
+          between: 2,
+          epoch: 2,
+          renewals: [],
+        },
+        // The notebook went with its school.
+        { account: "max", fill: 70, meanwhile: "gone", between: 0, epoch: undefined, renewals: [] },
+      ])(
+        "renewals sent again after a restore to before the first entry, meanwhile $meanwhile",
+        ({ account, fill, meanwhile, between, epoch, renewals }) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            yield* KeyStore.restoreStarted;
+            const first = yield* keyed(account, fill);
+            yield* KeyStoreTesting.backup;
+
+            let current = { keys: first.keys, record: first.record };
+
+            /** Renews from the epoch `notebook` is at. */
+            const renewing = Effect.fnUntraced(function* (
+              notebook: Effect.Success<ReturnType<typeof sealedNotebook>>,
+            ) {
+              const { wrappers } = (yield* WaysIn.list(account, Option.some(first.browser))).keys;
+              const at = { ...notebook, epoch: (yield* keyEpoch(notebook.space)) ?? 0 };
+              const next = yield* keeping(current, wrappers, [], [at]);
+              const rotation = yield* withBasis(next.rotation, notebook.space, account);
+              const kept = yield* KeyStore.rotateKept(account, first.browser, rotation);
+              current = { keys: next.next, record: next.record };
+
+              return kept;
+            });
+
+            const before = yield* sealedNotebook(account, first.keys, first.record);
+            yield* KeyStore.removed(account, [`${account}-phone`]);
+            const one = yield* renewing(before);
+            yield* KeyStore.removed(account, [`${account}-tablet`]);
+            const two = yield* renewing(before);
+            const sent = [one, two];
+            yield* KeyStoreTesting.restore;
+
+            if (meanwhile === "nothing") {
+              yield* sql`insert into space (id, kind, version) values (${before.space}, 'notebook', 1)`;
+              yield* sql`
+                insert into space_member (space_id, account_id, role)
+                values (${before.space}, ${account}, 'owner')
+              `;
+            } else if (meanwhile !== "gone") {
+              yield* sealedNotebook(account, first.keys, first.record);
+            }
+
+            if (between > 0) {
+              yield* KeyStoreTesting.backup;
+              yield* WaysIn.resend(account, first.browser, sent);
+
+              for (let made = 0; made < between; made++) sent.push(yield* renewing(before));
+              yield* KeyStoreTesting.restore;
+            }
+
+            const { resent } = yield* WaysIn.resend(account, first.browser, sent);
+            const reached = yield* keyEpoch(before.space);
+            const opened: Array<number | undefined> = [];
+
+            while ((yield* KeyStore.renewalDue(account)) && opened.length < 5) {
+              yield* renewing(before);
+              opened.push(yield* keyEpoch(before.space));
+            }
+
+            expect({ outcomes: resent.outcomes, epoch: reached, renewals: opened }).toEqual({
+              outcomes: sent.map(() => "applied"),
+              epoch,
+              renewals,
+            });
+          }),
+      );
+
       // In the 35 days after a restore, a renewal not sent again waits for a fresh sign-in, which
       // shows the student the ways in first (ADR 0046). A removal always does, a restore or not.
       it.effect("after a restore, a removal of nothing renews only for a fresh sign-in", () =>

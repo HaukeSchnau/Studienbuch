@@ -32,7 +32,7 @@ import { AbsencesState } from "./AbsencesState.ts";
  */
 export function AbsencesScreen() {
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Fehlzeiten" underline back="/" />,
+    onNone: () => <HeroScreen title="Fehlzeiten" back="/" />,
     onSome: (accountId) => <AccountAbsences accountId={accountId} />,
   });
 }
@@ -71,7 +71,6 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   return (
     <HeroScreen
       title="Fehlzeiten"
-      underline
       subtitle={Option.getOrUndefined(Option.map(term, (each) => each.name))}
       status={<OfflineChip offline={offline} />}
       refresh={refresh}
