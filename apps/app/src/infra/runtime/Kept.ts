@@ -46,6 +46,9 @@ export const atom = <A, I, E>(options: {
       Effect.tapError(() => Effect.sync(() => registry.set(unkept, Option.some("SqlError")))),
       Effect.when(Effect.sync(() => turn === MutableRef.get(latest))),
       Semaphore.withPermit(lock),
+      // `Atom.family` holds the atom weakly. A waiting write keeps it, or a form opened again would
+      // get another atom, whose lock knows nothing of this write.
+      Effect.ensuring(Effect.sync((): object => kept)),
       Effect.asVoid,
     );
   };

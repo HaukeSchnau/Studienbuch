@@ -1,3 +1,6 @@
+import * as NodeV8 from "node:v8";
+import * as NodeVM from "node:vm";
+
 import { assert, it, vi } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -133,6 +136,12 @@ const drafts = Effect.fnUntraced(function* (
   return { registry, atoms, held };
 });
 
+/** Collects all garbage now, as a phone does under a long pull. */
+const collectGarbage = Effect.sync(() => {
+  NodeV8.setFlagsFromString("--expose-gc");
+  NodeVM.runInNewContext("gc")();
+});
+
 const waitFor = (check: () => void) => Effect.promise(() => vi.waitFor(check));
 
 it.effect("says of the draft the device can't keep, and of no other, until it can again", () =>
@@ -236,6 +245,7 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+// `Atom.family` holds its atoms weakly, and a long pull leaves the collector plenty of time.
 it.effect("a form opened again while two writes wait has the later one", () =>
   Effect.gen(function* () {
     const reached = yield* Deferred.make<void>();
@@ -249,22 +259,36 @@ it.effect("a form opened again while two writes wait has the later one", () =>
         : Effect.void,
     ).pipe(Layer.merge(engine), Atom.runtime);
 
-    const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
+    const draft = Atom.family((key: string) =>
+      Kept.atom({ runtime, key, schema: Draft, empty: {} }),
+    );
 
+    yield* AtomRegistry.getResult(registry, runtime);
     registry.mount(runtime);
-    const close = registry.mount(draft);
-    yield* AtomRegistry.getResult(registry, draft);
-    registry.set(draft, { title: "Erster" });
-    yield* Deferred.await(reached);
-    registry.set(draft, { title: "Zweiter" });
-    close();
-    yield* waitFor(() => assert.isFalse(registry.getNodes().has(draft)));
+    const without = registry.getNodes().size;
 
-    registry.mount(draft);
+    // In a function of its own, so nothing here holds the first sheet's atom afterwards.
+    const typeAndClose = Effect.fnUntraced(function* (key: string) {
+      const close = registry.mount(draft(key));
+
+      yield* AtomRegistry.getResult(registry, draft(key));
+      registry.set(draft(key), { title: "Erster" });
+      yield* Deferred.await(reached);
+      registry.set(draft(key), { title: "Zweiter" });
+      close();
+    });
+
+    yield* typeAndClose("draft");
+    yield* waitFor(() => assert.strictEqual(registry.getNodes().size, without));
+    yield* collectGarbage;
+
+    registry.mount(draft("draft"));
     yield* Effect.yieldNow;
     yield* Deferred.succeed(open, undefined);
 
-    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, draft), { title: "Zweiter" });
+    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, draft("draft")), {
+      title: "Zweiter",
+    });
   }).pipe(Effect.scoped),
 );
 
