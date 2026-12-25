@@ -7,6 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
+import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
 import { Dates } from "../../ui/Dates.ts";
@@ -34,6 +35,16 @@ const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>) => {
   });
 
   return `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
+};
+
+/** Why the notebook hasn't opened here yet, while nobody knows whether it is locked. */
+const unopenedSentence: Record<ServerCall.Why | "not-stored", string> = {
+  offline: "Dein Notizbuch öffnet sich, sobald du Internet hast.",
+  busy: "Unser Server hat gerade sehr viel zu tun, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
+  "server-error":
+    "Beim Server ist gerade etwas schiefgelaufen, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
+  "not-stored":
+    "Dieses Gerät konnte den Schlüssel zu deinem Notizbuch gerade nicht speichern oder lesen.",
 };
 
 /**
@@ -77,7 +88,14 @@ function Notice({
   const signIn = access === "ended" ? () => router.push("/anmelden") : undefined;
 
   const status = useAtomValue(KeysState.status(accountId));
-  const unlocked = NotebookKeys.unlocked(status);
+  const unopened = NotebookKeys.unopened(status);
+  const retry = KeysState.useRetryStatus(accountId);
+  const slow = Option.contains(AsyncResult.value(useAtomValue(KeysState.slow(accountId))), true);
+
+  // The first try says so once it takes a while, and one the student asked for at once.
+  const opening =
+    status.waiting && (Option.isNone(AsyncResult.value(status)) ? slow : Option.isSome(unopened));
+
   const notHere = Option.exists(AsyncResult.value(status), (now) => now._tag === "NotHere");
 
   // The card step says itself what keeps it waiting.
@@ -108,6 +126,17 @@ function Notice({
 
   if (notHere) return <OwnDeviceScreen />;
 
+  const opensLater = opening
+    ? { text: "Dein Notizbuch wird geöffnet. Das dauert gerade etwas länger.", quiet: true }
+    : Option.getOrUndefined(
+        Option.map(unopened, (why) => ({
+          text: unopenedSentence[why],
+          // Back online it tries again by itself (`KeysState.status`), but one lost request on a
+          // connection that lasts needs the student.
+          action: <Link label="Noch einmal versuchen" onPress={retry} />,
+        })),
+      );
+
   const notice =
     inactive !== undefined
       ? {
@@ -122,78 +151,80 @@ function Notice({
             text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
-        : Option.contains(unlocked, false) && !cardStep
-          ? {
-              text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
-              action: (
-                <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
-              ),
-            }
-          : stands === "unreviewed"
+        : opensLater !== undefined && !cardStep
+          ? opensLater
+          : NotebookKeys.locked(status) && !cardStep
             ? {
-                text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
                 action: (
-                  <Link
-                    label="Kurz bestätigen"
-                    onPress={() => router.push("/notizbuch-schluessel")}
-                  />
+                  <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                 ),
               }
-            : entryWaits
+            : stands === "unreviewed"
               ? {
-                  text: onTheOtherDevice(restoredTo),
-                  action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                  text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                  action: (
+                    <Link
+                      label="Kurz bestätigen"
+                      onPress={() => router.push("/notizbuch-schluessel")}
+                    />
+                  ),
                 }
-              : stands === "mismatch" || held === "old-epoch"
+              : entryWaits
                 ? {
-                    text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
+                    text: onTheOtherDevice(restoredTo),
                     action: <Link label="Hilfe holen" {...Links.press(support)} />,
                   }
-                : held === "keys-behind"
+                : stands === "mismatch" || held === "old-epoch"
                   ? {
-                      text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
-                      action: (
-                        <Link
-                          label="Entsperren"
-                          onPress={() => router.push("/notizbuch-entsperren")}
-                        />
-                      ),
+                      text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
+                      action: <Link label="Hilfe holen" {...Links.press(support)} />,
                     }
-                  : held === "no-key-record"
+                  : held === "keys-behind"
                     ? {
-                        text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
-                        action: <Link label="Erneut senden" onPress={republish} />,
+                        text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
+                        action: (
+                          <Link
+                            label="Entsperren"
+                            onPress={() => router.push("/notizbuch-entsperren")}
+                          />
+                        ),
                       }
-                    : stands === "card-dropped"
+                    : held === "no-key-record"
                       ? {
-                          // Words approved by the legal thread on 25.12.2026.
-                          text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine letzte Notfallkarte gilt deshalb nicht mehr, und eine ältere, die du ersetzt hattest, kann wieder gelten. Erstell dir jetzt eine neue. Danach gilt nur noch die.",
-                          action: (
-                            <Link
-                              label="Neue Notfallkarte"
-                              onPress={() => router.push("/notizbuch-schluessel")}
-                            />
-                          ),
+                          text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
+                          action: <Link label="Erneut senden" onPress={republish} />,
                         }
-                      : Option.isSome(unlinkedPasskey)
+                      : stands === "card-dropped"
                         ? {
                             // Words approved by the legal thread on 25.12.2026.
-                            text:
-                              unlinkedPasskey.value === "this-device"
-                                ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
-                                : passkeySignsInOnly,
+                            text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine letzte Notfallkarte gilt deshalb nicht mehr, und eine ältere, die du ersetzt hattest, kann wieder gelten. Erstell dir jetzt eine neue. Danach gilt nur noch die.",
                             action: (
                               <Link
-                                label="Notizbuch absichern"
+                                label="Neue Notfallkarte"
                                 onPress={() => router.push("/notizbuch-schluessel")}
                               />
                             ),
                           }
-                        : privateWindow
+                        : Option.isSome(unlinkedPasskey)
                           ? {
-                              text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                              // Words approved by the legal thread on 25.12.2026.
+                              text:
+                                unlinkedPasskey.value === "this-device"
+                                  ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                                  : passkeySignsInOnly,
+                              action: (
+                                <Link
+                                  label="Notizbuch absichern"
+                                  onPress={() => router.push("/notizbuch-schluessel")}
+                                />
+                              ),
                             }
-                          : undefined;
+                          : privateWindow
+                            ? {
+                                text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                              }
+                            : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

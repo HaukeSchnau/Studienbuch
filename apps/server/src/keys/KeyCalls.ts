@@ -36,7 +36,7 @@ export const handlers = Keys.Rpcs.toLayer(
     const ending = <E, R>(step: Effect.Effect<ReadonlyArray<string>, E, R>) =>
       sql.withTransaction(Effect.flatMap(step, (ended) => sql.afterCommit(auth.ended(ended))));
 
-    // A failing database fails the call as a defect, without a reason the device could act on.
+    // A failing database fails the call as a defect. `routes/Busy.ts` answers one that may go again.
     return Keys.Rpcs.of({
       "Keys.state": Effect.fn("KeyCalls.state")(
         function* (_, { headers }) {
@@ -119,12 +119,8 @@ export const handlers = Keys.Rpcs.toLayer(
       "Keys.resend": Effect.fn("KeyCalls.resend")(
         function* ({ operations }, { headers }) {
           const { accountId, sessionId } = yield* caller(headers);
-          const { resent, ended } = yield* WaysIn.resend(accountId, sessionId, operations);
 
-          // Each renewal committed on its own, so the sockets of what it ended close now.
-          yield* auth.ended(ended);
-
-          return resent;
+          return yield* WaysIn.resend(accountId, sessionId, operations, auth.ended);
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

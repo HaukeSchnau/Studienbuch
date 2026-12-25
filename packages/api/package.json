@@ -11,6 +11,7 @@
     "./Access": "./src/Access.ts",
     "./AccountDeletion": "./src/AccountDeletion.ts",
     "./Accounts": "./src/Accounts.ts",
+    "./Busy": "./src/Busy.ts",
     "./Crash": "./src/Crash.ts",
     "./Demo": "./src/Demo.ts",
     "./Devices": "./src/Devices.ts",

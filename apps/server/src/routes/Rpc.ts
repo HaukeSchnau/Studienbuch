@@ -16,6 +16,7 @@ import { Deployment } from "../infra/config/Deployment.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { KeyCalls } from "../keys/KeyCalls.ts";
 import { Redemption } from "../school/Redemption.ts";
+import { Busy } from "./Busy.ts";
 
 const handlers = System.Rpcs.merge(ApiMail.Rpcs).toLayer(
   Effect.gen(function* () {
@@ -48,6 +49,7 @@ export const layer = RpcServer.layerHttp({
     WaysIn.handlers,
     Redemption.handlers,
     CrashReports.handlers,
+    Busy.layer,
     Api.serialization,
   ]),
 );

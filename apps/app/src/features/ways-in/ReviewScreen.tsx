@@ -19,11 +19,12 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
-import { RemoveTick, WayRow, changed, refusalOf, type Refusal } from "./WaysInUi.tsx";
+import { RemoveTick, WayRow, changed, refusalOf, type Refusal, unlistedText } from "./WaysInUi.tsx";
 
 /**
  * "Gerät entfernen": the step between "Entfernen" on a device and its removal. It shows the device
@@ -153,9 +154,14 @@ function Step({
       <HeroScreen title="Gerät entfernen" back="/notizbuch-schluessel">
         {AsyncResult.isFailure(shown) ? (
           <Card padded>
-            <KeyProblem reason={keyReasonOf(shown)} />
+            <KeyProblem
+              reason={Option.filter(
+                keyReasonOf(shown),
+                (reason) => !NotebookKeys.isUnanswered(reason),
+              )}
+            />
             <Text variant="subhead" style={{ color: color.danger }}>
-              Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.
+              {unlistedText(shown.cause)}
             </Text>
             <Link label="Noch einmal" onPress={readAgain} />
           </Card>

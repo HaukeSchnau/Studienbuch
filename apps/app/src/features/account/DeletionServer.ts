@@ -1,4 +1,5 @@
 import type { AccountDeletion } from "@stu/api/AccountDeletion";
+import type { Busy } from "@stu/api/Busy";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -25,6 +26,7 @@ export class Service extends Context.Service<
     ) => Effect.Effect<
       void,
       | Unreachable
+      | Busy.TryAgain
       | AccountDeletion.SignedOut
       | AccountDeletion.NotFresh
       | AccountDeletion.DemoAccount

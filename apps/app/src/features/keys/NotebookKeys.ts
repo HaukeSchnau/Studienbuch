@@ -12,18 +12,22 @@ import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
+import * as FiberHandle from "effect/FiberHandle";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { ServerCall } from "../../infra/api/ServerCall.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { KeptRenewals } from "../../infra/runtime/KeptRenewals.ts";
@@ -152,8 +156,8 @@ export type Status = Data.TaggedEnum<{
   Unlocked: {};
   /** The account has a key, and this device doesn't hold it: "Notizbuch entsperren". */
   Locked: {};
-  /** The device holds no key, and the server didn't answer, so it can't tell which of the two. */
-  Offline: {};
+  /** The device holds no key, and the server gave no answer, so it can't tell which of the two. */
+  Unanswered: { readonly why: ServerCall.Why };
   /**
    * A public computer forgets the key at sign-out, so it starts an account's notebook only with a
    * Notfallkarte that waits here to keep the key's way back.
@@ -163,10 +167,7 @@ export type Status = Data.TaggedEnum<{
 
 export const Status = Data.taggedEnum<Status>();
 
-/**
- * Whether the device can read the notebook: `None` only while the status loads. A status that
- * failed counts as locked, so the screens offer "Notizbuch entsperren", which reads it again.
- */
+/** Whether the device can read the notebook: `None` only while the status loads. */
 export const unlocked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
   AsyncResult.isInitial(status)
     ? Option.none()
@@ -176,6 +177,24 @@ export const unlocked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
         Option.some,
       );
 
+/**
+ * Whether the notebook is locked here, which only the server's answer can say. A status without an
+ * answer, or one the device's store refused, is `unopened`.
+ */
+export const locked = (status: AsyncResult.AsyncResult<Status, unknown>) =>
+  status.pipe(
+    AsyncResult.value,
+    Option.exists((now) => now._tag === "Locked" || now._tag === "NotHere"),
+  );
+
+/** Why the device doesn't know yet whether its notebook opens, once a try to find out ended. */
+export const unopened = (status: AsyncResult.AsyncResult<Status, unknown>) =>
+  Option.match(AsyncResult.value(status), {
+    onNone: () =>
+      AsyncResult.isFailure(status) ? Option.some("not-stored" as const) : Option.none(),
+    onSome: (now) => (now._tag === "Unanswered" ? Option.some(now.why) : Option.none()),
+  });
+
 export const Reason = Schema.Literals([
   "typo",
   "length",
@@ -184,7 +203,7 @@ export const Reason = Schema.Literals([
   "untrusted",
   "update",
   "too-many",
-  "offline",
+  ...ServerCall.Why.literals,
   "not-fresh",
   "stale",
   "renewal-due",
@@ -218,6 +237,9 @@ export const sentence: Record<Reason, string> = {
   update: "Diese Version der App kennt deinen Schlüssel noch nicht. Aktualisiere die App.",
   "too-many": "Zu viele Versuche. Probier es morgen wieder.",
   offline: "Dafür brauchst du einmal Internet.",
+  busy: "Unser Server hat gerade sehr viel zu tun. Es ist nichts verloren. Versuch es gleich noch einmal.",
+  "server-error":
+    "Beim Server ist gerade etwas schiefgelaufen. Es ist nichts verloren. Versuch es gleich noch einmal.",
   "not-fresh": "Melde dich kurz neu an, dann geht es weiter.",
   stale: "Der Schlüssel auf diesem Gerät ist nicht mehr aktuell.",
   "renewal-due":
@@ -246,7 +268,7 @@ const noWayIn = (state: Keys.State) => problem(state.renewal ? "elsewhere" : "no
 
 /** How every server call's common failures read on a screen, spread into `catchTags`. */
 const fromServer = {
-  "KeyServer.Unreachable": () => Effect.fail(problem("offline")),
+  "KeyServer.Unreachable": ({ why }: KeyServer.Unreachable) => Effect.fail(problem(why)),
   "Keys.SignedOut": () => Effect.fail(problem("signed-out")),
 };
 
@@ -356,7 +378,46 @@ export class Guard extends Context.Service<Guard, Semaphore.Semaphore>()(
   "@stu/app/features/keys/NotebookKeys/Guard",
 ) {}
 
-export const guard = Layer.effect(Guard)(Semaphore.make(1));
+/** A passkey's PRF output, and the passkey it came from. */
+interface PasskeyOutput {
+  readonly credentialId: string;
+  readonly prf: Redacted.Redacted<Uint8Array>;
+}
+
+/**
+ * The passkey that unlocked this device, until no renewal is due any more that could drop its link
+ * (`relink`). In memory only: an app that stops before that loses it, and nothing links the passkey
+ * again until its next use here.
+ */
+export class UnlockedWith extends Context.Service<
+  UnlockedWith,
+  {
+    readonly get: Effect.Effect<Option.Option<PasskeyOutput>>;
+    /** Holds the output while its sign-in may still add a link (`Keys.freshSignInMinutes`). */
+    readonly hold: (output: PasskeyOutput) => Effect.Effect<void>;
+    readonly forget: Effect.Effect<void>;
+  }
+>()("@stu/app/features/keys/NotebookKeys/UnlockedWith") {}
+
+/** What the key steps of one account share while its notebook is open here, never two accounts. */
+export const guard = Layer.effect(UnlockedWith)(
+  Effect.gen(function* () {
+    const held = yield* Ref.make(Option.none<PasskeyOutput>());
+    const timer = yield* FiberHandle.make();
+    const forget = Ref.set(held, Option.none());
+    yield* Effect.addFinalizer(() => forget);
+
+    return UnlockedWith.of({
+      get: Ref.get(held),
+      hold: Effect.fn("NotebookKeys.UnlockedWith.hold")(function* (output) {
+        yield* Ref.set(held, Option.some(output));
+        const limit = Duration.minutes(Keys.freshSignInMinutes);
+        yield* FiberHandle.run(timer, Effect.delay(forget, limit));
+      }),
+      forget: Effect.andThen(FiberHandle.clear(timer), forget),
+    });
+  }),
+).pipe(Layer.merge(Layer.effect(Guard)(Semaphore.make(1))), Layer.fresh);
 
 const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Guard, (permit) => Semaphore.withPermit(permit)(effect));
@@ -755,7 +816,7 @@ export const reconcile = guarded(
             Effect.catchTags({
               // Without an answer the device stands as it did before, and tries again (`untilAnswered`).
               "NotebookKeys.Problem": (refused) =>
-                refused.reason === "offline"
+                isUnanswered(refused.reason)
                   ? Effect.fail(refused)
                   : Effect.as(
                       Effect.logWarning("The account's key wasn't renewed", {
@@ -816,6 +877,13 @@ export const again = Schedule.min([
 
 const isProblem = Schema.is(Problem);
 
+/** Whether a key step stopped only because the server gave no answer, so it may go again. */
+export const isUnanswered = Schema.is(ServerCall.Why);
+
+/** The first of `reasons` for which only the server's silence is to blame. */
+export const unansweredIn = (reasons: ReadonlyArray<Option.Option<Reason>>) =>
+  Option.firstSomeOf(reasons.map((reason) => Option.filter(reason, isUnanswered)));
+
 /**
  * Runs a key step such as `reconcile` again (`again`) while the server gave it no answer: a request
  * lost on the way, or an answer that never came. Each try takes `Guard` on its own, so other steps
@@ -824,7 +892,7 @@ const isProblem = Schema.is(Problem);
 export const untilAnswered = <A, E, R>(step: Effect.Effect<A, E, R>) =>
   Effect.retry(step, {
     schedule: again,
-    while: (error) => isProblem(error) && error.reason === "offline",
+    while: (error) => isProblem(error) && isUnanswered(error.reason),
   });
 
 /** A first device's new root key, its device seed and its wrapper's id, until the server took them. */
@@ -948,26 +1016,11 @@ const demoUnlock = Effect.fn("NotebookKeys.demoUnlock")(function* (
 const keyStatus = Effect.gen(function* () {
   if (Option.isSome(yield* heldRootKey)) return Status.Unlocked();
 
-  const offline = () => Effect.succeed(Status.Offline());
-
-  const state = yield* (yield* KeyServer.Service).state.pipe(
-    Effect.asSome,
-    Effect.catchTags({
-      "KeyServer.Unreachable": () => Effect.succeedNone,
-      "Keys.SignedOut": () => Effect.succeedNone,
-    }),
-  );
-
-  if (Option.isNone(state)) return Status.Offline();
-  const { records } = state.value;
+  const { records } = yield* (yield* KeyServer.Service).state;
 
   // A first device whose init answer was lost finds its own record there, and sends it again.
   if (records.length > 0 && Option.isNone(yield* heldPending)) {
-    if (!(yield* demoSignIn)) return Status.Locked();
-
-    return yield* demoUnlock(records).pipe(
-      Effect.catchTags({ "KeyServer.Unreachable": offline, "Keys.SignedOut": offline }),
-    );
+    return (yield* demoSignIn) ? yield* demoUnlock(records) : Status.Locked();
   }
 
   // `settle` sends the waiting card's wrapper right after the key.
@@ -975,10 +1028,13 @@ const keyStatus = Effect.gen(function* () {
     return Status.NotHere();
   }
 
-  return yield* start.pipe(
-    Effect.catchTags({ "KeyServer.Unreachable": offline, "Keys.SignedOut": offline }),
-  );
-});
+  return yield* start;
+}).pipe(
+  Effect.catchTags({
+    "KeyServer.Unreachable": ({ why }) => Effect.succeed(Status.Unanswered({ why })),
+    "Keys.SignedOut": () => Effect.succeed(Status.Unanswered({ why: "offline" })),
+  }),
+);
 
 /**
  * Where this device stands. A device that holds the key answers at once, without the network;
@@ -1100,8 +1156,8 @@ export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function*
     Effect.flatMap(keyStatus, (now) =>
       now._tag === "Locked"
         ? recover
-        : now._tag === "Offline"
-          ? Effect.fail(problem("offline"))
+        : now._tag === "Unanswered"
+          ? Effect.fail(problem(now.why))
           : now._tag === "Unlocked"
             ? renewedElsewhere
             : Effect.void,
@@ -1202,6 +1258,16 @@ const holdPasskey = Effect.fn("NotebookKeys.holdPasskey")(function* (
   yield* (yield* Ports.DeviceSecrets).set("pending-passkey", textEncoder.encode(text));
 });
 
+/** Keeps a sign-in's passkey output for the next key step, also one after a restart. */
+export const keepPasskey = (
+  credentialId: string,
+  prf: Option.Option<Redacted.Redacted<Uint8Array>>,
+) =>
+  Option.match(prf, {
+    onNone: () => Effect.void,
+    onSome: (output) => guarded(holdPasskey(credentialId, output)),
+  });
+
 const dropPasskey = Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
   secrets.remove("pending-passkey"),
 );
@@ -1227,10 +1293,12 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   const { credentialId } = waiting.value;
   const prf = Redacted.make(waiting.value.prf);
 
-  const unlock = Effect.as(
-    recoverWith("prf", prf, Keys.Passkey.make({ credentialId })),
-    Status.Unlocked(),
-  );
+  const unlock = Effect.gen(function* () {
+    yield* recoverWith("prf", prf, Keys.Passkey.make({ credentialId }));
+    yield* (yield* UnlockedWith).hold({ credentialId, prf });
+
+    return Status.Unlocked();
+  });
 
   const work = Effect.gen(function* () {
     switch (now._tag) {
@@ -1240,8 +1308,8 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
         return yield* Effect.as(passkeyWrapper(credentialId, prf), now).pipe(
           Effect.catchTags({ "NotebookKeys.Problem": orRecover(unlock) }),
         );
-      case "Offline":
-        return yield* problem("offline");
+      case "Unanswered":
+        return yield* problem(now.why);
       case "NotHere":
         // No key starts on a public computer; a sign-in on an own device brings the output again.
         return yield* problem("passkey-no-match");
@@ -1259,6 +1327,71 @@ const settlePasskey = Effect.fn("NotebookKeys.settlePasskey")(function* (now: St
   if (Option.isNone(result.passkey) || useless.has(result.passkey.value)) yield* dropPasskey;
 
   return result;
+});
+
+/** What a renewal that is still to come answers a new link. */
+const beforeRenewal = new Set<Reason>(["renewal-due", "stale"]);
+
+/**
+ * Links the passkey that unlocked this device again after a renewal dropped its link (ADR 0047). It
+ * `waits` while that renewal is still to come; a public computer, which may never renew, doesn't.
+ */
+const relink = (stands: Reconciled) =>
+  guarded(
+    Effect.gen(function* () {
+      const unlockedWith = yield* UnlockedWith;
+      const held = yield* unlockedWith.get;
+
+      if (Option.isNone(held)) return "done" as const;
+
+      if (stands !== "current" && stands !== "card-dropped") return "waits" as const;
+
+      const refused = yield* passkeyWrapper(held.value.credentialId, held.value.prf).pipe(
+        Effect.as(Option.none<Reason>()),
+        Effect.catchTags({
+          "NotebookKeys.Problem": (problem) =>
+            isUnanswered(problem.reason)
+              ? Effect.fail(problem)
+              : Effect.succeedSome(problem.reason),
+        }),
+      );
+
+      const waits = Option.exists(refused, (reason) => beforeRenewal.has(reason));
+
+      if (waits && !(yield* Device.PublicComputer)) return "waits" as const;
+
+      if (Option.isSome(refused)) {
+        yield* Effect.logWarning("The passkey that unlocked wasn't linked again", {
+          reason: refused.value,
+        });
+      }
+
+      yield* unlockedWith.forget;
+
+      return Option.isNone(refused) ? ("linked" as const) : ("done" as const);
+    }),
+  );
+
+/** Where a device waits for what only another step, or the student, brings. */
+const waiting = new Set<Reconciled>(["unreviewed", "keys-missing"]);
+
+/**
+ * One round of a device's key upkeep: `reconcile`, whose answer `report` hears, then what follows
+ * from it. Answers whether another round has work left that nothing else tells the device about.
+ */
+export const upkeep = Effect.fn("NotebookKeys.upkeep")(function* (
+  report: (stands: Reconciled) => Effect.Effect<void>,
+) {
+  const stands = yield* reconcile;
+  yield* report(stands);
+  yield* keepServed(stands);
+
+  // Last, so a server that gives no answer here holds up nothing before it.
+  const link = yield* relink(stands);
+
+  if (link === "linked") yield* report(stands);
+
+  return link === "waits" || waiting.has(stands);
 });
 
 /** Adds a `prf` wrapper for a passkey whose output opens none of its wrappers yet. */
@@ -1701,8 +1834,8 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
       return settled(now, refused);
     }
 
-    case "Offline":
-      return settled(now, Option.some("offline"));
+    case "Unanswered":
+      return settled(now, Option.some(now.why));
     case "NotHere":
       // A waiting card starts a key even here (`keyStatus`), so none reaches this.
       return settled(now);
