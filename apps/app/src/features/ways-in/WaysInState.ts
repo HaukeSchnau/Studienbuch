@@ -175,23 +175,28 @@ export const takesNew = Atom.family((accountId: string) =>
 );
 
 /**
- * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
- * device lacks a notebook key or is a public computer, which renews nothing, so only another one
- * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
+ * What a new card or passkey waits for while a renewal is due: this device lacks a notebook key or is
+ * a public computer, which renews nothing, so only another one can (`elsewhere`), or its own renewal
+ * isn't through yet (`renewal-due`).
+ */
+export const whileRenewing = Atom.make((get) => {
+  const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
+
+  return get(KeysState.stands) === "keys-missing" || publicComputer
+    ? ("elsewhere" as const)
+    : ("renewal-due" as const);
+});
+
+/**
+ * Why no screen offers a new card or passkey (`whileRenewing`), outside a review, whose page says it
+ * itself.
  */
 export const whyNotNew = Atom.family((accountId: string) =>
-  Atom.make((get) => {
-    const stands = get(KeysState.stands);
-
-    if (get(takesNew(accountId)) || stands === "unreviewed") return Option.none();
-    const publicComputer = AsyncResult.getOrElse(get(AccountState.keepsNothing), () => false);
-
-    return Option.some(
-      stands === "keys-missing" || publicComputer
-        ? ("elsewhere" as const)
-        : ("renewal-due" as const),
-    );
-  }),
+  Atom.make((get) =>
+    get(takesNew(accountId)) || get(KeysState.stands) === "unreviewed"
+      ? Option.none()
+      : Option.some(get(whileRenewing)),
+  ),
 );
 
 /**

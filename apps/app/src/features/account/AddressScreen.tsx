@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh, useAtomSet } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
@@ -197,7 +197,7 @@ const reasonIn = <E,>(cause: Cause.Cause<E>): Option.Option<Address.Reason> =>
     isProblem(error)
       ? Option.some(error.reason)
       : isUnreachable(error)
-        ? Option.some("offline")
+        ? Option.some(error.why)
         : isSignedOut(error)
           ? Option.some("signed-out")
           : Option.none(),
@@ -533,10 +533,13 @@ function SavedUnder({ email }: { readonly email: string }) {
   );
 }
 
+/** What the question before a removal can say would be left. */
+type Left = Exclude<WaysIn.WithoutAddress, "later">;
+
 /** What the student said yes to: this address goes, by what the question said would be left. */
 interface Agreed {
   readonly email: string;
-  readonly left: WaysIn.WithoutAddress;
+  readonly left: Left;
 }
 
 /** The new card that goes before the address, while it shows. */
@@ -548,7 +551,7 @@ interface CardFirst {
 }
 
 /** Whether a card comes before the address goes. */
-const needsCard = (left: WaysIn.WithoutAddress) => left === "new-card" || left === "first-card";
+const needsCard = (left: Left) => left === "new-card" || left === "first-card";
 
 /** Why a removal stopped: at the address, or at the new card. */
 type Stopped =
@@ -574,7 +577,7 @@ const by = (email: string) =>
 const notice = "An die Adresse geht noch ein letzter Hinweis.";
 
 /** What the question before a removal says, by what stays (`WaysIn.withoutAddress`). */
-const question = (email: string, left: WaysIn.WithoutAddress): ReadonlyArray<string> => {
+const question = (email: string, left: Left): ReadonlyArray<string> => {
   switch (left) {
     case "new-card":
       return [
@@ -615,6 +618,7 @@ function Confirmed({
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
   const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
+  const whileRenewing = useAtomValue(WaysInState.whileRenewing);
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
@@ -635,7 +639,7 @@ function Confirmed({
     });
   };
 
-  const agree = async (left: WaysIn.WithoutAddress) => {
+  const agree = async (left: Left) => {
     const answer = await confirm.ask({
       title: "E-Mail-Adresse entfernen?",
       paragraphs: question(email, left),
@@ -657,6 +661,8 @@ function Confirmed({
     if (Exit.isFailure(asked)) return failed(asked, earlier);
 
     const left = asked.value;
+
+    if (left === "later") return setStopped(Option.some({ at: "card", reason: whileRenewing }));
 
     // The student typed a card back that should sign in, and the server took it without a login.
     if (needsCard(left) && Option.exists(earlier, (yes) => yes.left === "card")) {

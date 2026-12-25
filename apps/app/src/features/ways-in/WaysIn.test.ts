@@ -551,9 +551,16 @@ describe("WaysIn", () => {
 
     const without = (
       left: Partial<Pick<Api.List, "card" | "passkeys">>,
-      records: ReadonlyArray<AccountKey.Record> = [record],
-      /** The card's wrapper, or both of a card that counts and a newer one that waits. */
-      cards: "counts" | "waits" | "both" = "counts",
+      {
+        records = [record],
+        renewal = false,
+        cards = "counts",
+      }: {
+        readonly records?: ReadonlyArray<AccountKey.Record>;
+        readonly renewal?: boolean;
+        /** The card's wrapper, or both of a card that counts and a newer one that waits. */
+        readonly cards?: "counts" | "waits" | "both";
+      } = {},
     ) => {
       // A restore can take a card's wrapper and leave its login.
       const code = left.card === null || left.card === cardLoginOnly;
@@ -567,7 +574,7 @@ describe("WaysIn", () => {
           ),
           ...(cards === "counts" ? [] : [wrapper("next", "code", "", false)]),
         ],
-        renewal: false,
+        renewal,
         staged: [],
         newPasswordUntil: null,
         droppedCard: false,
@@ -586,12 +593,17 @@ describe("WaysIn", () => {
       passkeyThatOpens: without({ card: null }),
       passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
       devicesOnly: without({ card: null, passkeys: [] }),
-      noNotebookYet: without({ card: null, passkeys: signInOnly }, []),
-      nothing: without({ card: null, passkeys: [] }, []),
+      noNotebookYet: without({ card: null, passkeys: signInOnly }, { records: [] }),
+      nothing: without({ card: null, passkeys: [] }, { records: [] }),
+      // The server takes no new card before the renewal.
+      cardThatOpensInRenewal: without({}, { renewal: true }),
+      cardThatSignsInInRenewal: without({ card: signsInToo }, { renewal: true }),
+      devicesOnlyInRenewal: without({ card: null, passkeys: [] }, { renewal: true }),
       // Nobody may have the code of a card that waits, also of one whose login signs in already.
-      onlyAWaitingCard: without({ passkeys: [] }, [record], "waits"),
-      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, [record], "waits"),
-      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, [record], "both"),
+      onlyAWaitingCard: without({ passkeys: [] }, { cards: "waits" }),
+      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, { cards: "waits" }),
+      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, { cards: "both" }),
+      waitingCardInRenewal: without({ passkeys: [] }, { cards: "waits", renewal: true }),
     }).toEqual({
       cardThatOpens: "new-card",
       cardThatSignsIn: "card",
@@ -601,9 +613,13 @@ describe("WaysIn", () => {
       devicesOnly: "first-card",
       noNotebookYet: "passkey",
       nothing: "none",
+      cardThatOpensInRenewal: "later",
+      cardThatSignsInInRenewal: "card",
+      devicesOnlyInRenewal: "later",
       onlyAWaitingCard: "first-card",
       waitingCardWithALogin: "first-card",
       besideTheOneThatCounts: "card",
+      waitingCardInRenewal: "later",
     });
   });
 
