@@ -163,6 +163,7 @@ const removing = (account: string, session: string, removal: Partial<WaysIn.Remo
     sessions: removal.sessions ?? [],
     passkeys: removal.passkeys ?? [],
     card: removal.card ?? false,
+    unconfirmed: removal.unconfirmed,
     rotation: removal.rotation ?? Option.none(),
   });
 
@@ -651,6 +652,91 @@ describe.skipIf((Postgres18.socket ?? null) === null)("WaysIn on PostgreSQL 18",
             removal: Exit.isSuccess(removed) ? removed.value : "failed",
             link: links.map(({ session }) => session),
           }).toEqual({ removal, link: link.map(() => next) });
+        }),
+    );
+
+    // Nobody may have the code of a card the student hasn't confirmed.
+    it.effect("the last passkey stays while the account's card waits to be confirmed", () =>
+      Effect.gen(function* () {
+        const ilka = yield* keyed("ilka", 200, false);
+        yield* passkeyRow("ilka", "ilka-pk", "ilka-cred");
+        const card = yield* cardFrom("ilka-card", 202, ilka.keys);
+        yield* KeyStore.newCard("ilka", ilka.browser, card, loginOf(202), { confirms: true });
+
+        const removal = Effect.gen(function* () {
+          const { wrappers } = yield* KeyStore.state("ilka", Option.none());
+          const { rotation } = yield* keeping(ilka, wrappers, []);
+
+          return yield* outcome(
+            removing("ilka", ilka.browser, {
+              passkeys: ["ilka-pk"],
+              rotation: Option.some(rotation),
+            }),
+          );
+        });
+
+        const waiting = yield* removal;
+        yield* KeyStore.confirmCard("ilka", ilka.browser, loginOf(202));
+
+        expect({ waiting, confirmed: yield* removal }).toEqual({
+          waiting: "WaysIn.LastWayIn",
+          confirmed: "removed",
+        });
+      }),
+    );
+
+    // The student made a new card on the phone and closed the app. "Entfernen" on the laptop names
+    // that card alone; the app one release back shows one row and removes both.
+    it.effect.each([
+      {
+        app: "this release",
+        account: "ines",
+        fill: 210,
+        removal: { unconfirmed: true },
+        cards: ["counts", "gone"],
+        again: "WaysIn.Gone",
+      },
+      {
+        app: "the release before",
+        account: "ingo",
+        fill: 215,
+        removal: { card: true },
+        cards: ["gone", "gone"],
+        again: "WaysIn.Gone",
+      },
+    ])(
+      "removes a card that waits and keeps the one that counts, or both from $app",
+      ({ account, fill, removal, cards, again }) =>
+        Effect.gen(function* () {
+          const student = yield* keyed(account, fill);
+          const phone = yield* signedIn(account, 1);
+          const [old, next] = [fill + 2, fill + 3];
+          yield* student.add(student.browser, yield* cardFrom("old", old, student.keys));
+          const card = yield* cardFrom("next", next, student.keys);
+          yield* KeyStore.newCard(account, phone, card, loginOf(next), { confirms: true });
+
+          const { wrappers } = yield* KeyStore.state(account, Option.none());
+          const left = removal.card === true ? ["old", "next"] : ["next"];
+          const { rotation } = yield* keeping(student, wrappers, left);
+
+          const first = yield* outcome(
+            removing(account, student.browser, { ...removal, rotation: Option.some(rotation) }),
+          );
+
+          expect({
+            first,
+            now: yield* KeyStoreTesting.cardsOf(account, [old, next]),
+            again: yield* outcome(
+              removing(account, student.browser, { ...removal, rotation: Option.some(rotation) }),
+            ),
+            // "Ich habe ihn gesichert" on the phone, a moment too late.
+            phone: yield* outcome(KeyStore.confirmCard(account, phone, loginOf(next))),
+          }).toEqual({
+            first: "removed",
+            now: { cards, dead: 0 },
+            again,
+            phone: "Keys.Invalid unstaged",
+          });
         }),
     );
 
@@ -1410,8 +1496,14 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
             const replace = Effect.fnUntraced(function* (card: number, keys: AccountKey.Keys) {
               const wrapper = yield* cardFrom(`${account}-${card}`, card, keys);
-              yield* KeyStore.newCard(account, first.browser, wrapper, loginOf(card));
+
+              const made = yield* KeyStore.newCard(account, first.browser, wrapper, loginOf(card), {
+                confirms: true,
+              });
+
               yield* KeyStore.confirmCard(account, first.browser, loginOf(card));
+
+              return made;
             });
 
             yield* first.add(
@@ -1429,17 +1521,20 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
             if (sentAgain) yield* resending(account, first.browser, [kept]);
             const restored = yield* working;
-            yield* replace(cards.next, sentAgain ? renewed.next : first.keys);
+            // Without its wrapper too, the old card's login may be a finder's, so the next card waits
+            // for its read-back.
+            const made = yield* replace(cards.next, sentAgain ? renewed.next : first.keys);
 
             const works = { signsIn: true, opens: true };
             const gone = { signsIn: false, opens: false };
 
             const after = yield* working;
             // Weeks later the student removes that card, which no restore did.
-            yield* KeyStore.dropRemoved(account, true);
+            yield* KeyStore.dropRemoved(account, "all");
             const { droppedCard } = yield* KeyStore.state(account, Option.none());
 
-            expect({ before, restored, after, droppedCard }).toEqual({
+            expect({ before, restored, made, after, droppedCard }).toEqual({
+              made: "staged",
               before: { old: gone, lost: works, next: gone, dropped: false },
               // The renewal sent again kept no seal for the old card, whose login stays.
               restored: {
@@ -1450,6 +1545,76 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
               },
               after: { old: gone, lost: gone, next: works, dropped: false },
               droppedCard: false,
+            });
+          }),
+      );
+
+      // The student made a new card, removed a lost phone, and only then confirmed the card. The
+      // backup is from before the removal, whose renewal the browser sends again. A phone of the
+      // release before may have made that renewal: it names no staged cards.
+      it.effect.each([
+        { account: "finn", fill: 110, app: "this release" },
+        { account: "fritz", fill: 115, app: "the release before" },
+      ])(
+        "a renewal made while a card waits keeps both cards, also sent again after a restore, from $app",
+        ({ account, fill, app }) =>
+          Effect.gen(function* () {
+            yield* KeyStoreTesting.neverRestored;
+            const student = yield* keyed(account, fill);
+            const phone = yield* signedIn(account, 1);
+            const [old, next] = [fill + 2, fill + 3];
+            yield* student.add(student.browser, yield* cardFrom("old", old, student.keys));
+            const card = yield* cardFrom("next", next, student.keys);
+
+            yield* KeyStore.newCard(account, student.browser, card, loginOf(next), {
+              confirms: true,
+            });
+            yield* KeyStoreTesting.backup;
+
+            const { wrappers } = yield* KeyStore.state(account, Option.none());
+            const { rotation } = yield* keeping(student, wrappers, []);
+            const { record, boxes } = rotation;
+
+            const { kept } = yield* removing(account, student.browser, {
+              sessions: [phone],
+              rotation: Option.some(
+                app === "this release"
+                  ? rotation
+                  : Keys.Rotation.make({ record, wrappers: rotation.wrappers, boxes }),
+              ),
+            });
+
+            if (Option.isNone(kept)) return yield* Effect.die("The removal kept no renewal");
+            const renewed = yield* KeyStoreTesting.cardsOf(account, [old, next]);
+            const confirm = outcome(KeyStore.confirmCard(account, student.browser, loginOf(next)));
+            const said = yield* confirm;
+            const confirmed = yield* KeyStoreTesting.cardsOf(account, [old, next]);
+            yield* KeyStoreTesting.restore;
+            const { resent } = yield* resending(account, student.browser, [kept.value]);
+            const restored = yield* KeyStoreTesting.cardsOf(account, [old, next]);
+            const saidAgain = yield* confirm;
+
+            const both = { cards: ["counts", "opens"], dead: 0 };
+            const next1 = { cards: ["gone", "counts"], dead: 0 };
+
+            expect({
+              renewed,
+              said,
+              confirmed,
+              resent: resent.outcomes,
+              restored,
+              saidAgain,
+              after: yield* KeyStoreTesting.cardsOf(account, [old, next]),
+            }).toEqual({
+              renewed: both,
+              said: "removed",
+              confirmed: next1,
+              resent: ["applied"],
+              // The restore took the student's word back too, and the old card opens until it's said
+              // again.
+              restored: both,
+              saidAgain: "removed",
+              after: next1,
             });
           }),
       );

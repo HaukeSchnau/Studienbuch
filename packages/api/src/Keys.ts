@@ -36,6 +36,11 @@ export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol
    * whose key is listed only under another session sends it again from this one.
    */
   own: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * False for a Notfallkarte the student hasn't confirmed yet (`Keys.confirmCard`): it opens the
+   * notebook, and nobody may call it a way back.
+   */
+  confirmed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 }) {}
 
 /**
@@ -198,7 +203,8 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
       "id",
       // The passkey has `wrappersPerPasskey` wrappers already, or the session added its device's.
       "limit",
-      // No new card of this session waits for its read-back (`Keys.confirmCard`).
+      // No new card with this login waits to be confirmed (`Keys.confirmCard`): it never arrived, or
+      // another one was confirmed since.
       "unstaged",
       // A renewal's key box isn't signed by its record, or seals another space's next epoch.
       "box",
@@ -251,25 +257,29 @@ export const Rpcs = RpcGroup.make(
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
-   * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
-   * Where the card signs in, as for an account that signed up without an address, the new one is
-   * `staged`: it signs in nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
-   * Needs a fresh sign-in and no renewal due either way.
+   * "Notfallkarte erstellen", within a fresh sign-in and with no renewal due. An `added` card opens
+   * the notebook, and with `confirms` it counts and retires the others only from `Keys.confirmCard`
+   * on. The app one release back sends none, so its card counts at once. A card that takes over
+   * another's sign-in is `staged`, and opens nothing until then.
    */
   Rpc.make("Keys.newCard", {
-    payload: { wrapper: Sealed, login: Accounts.Login },
+    payload: {
+      wrapper: Sealed,
+      login: Accounts.Login,
+      confirms: Schema.optional(Schema.Boolean),
+    },
     success: Schema.Literals(["added", "staged"]),
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
-   * The read-back of the card this session staged with `login`: it becomes the account's card, the
-   * old one retires, and every other session ends. The same card once more succeeds and changes
-   * nothing, so a device can send it again after a lost answer. The release before also sends the
-   * card as `wrapper`, which the server ignores: a renewal since the staging sealed to the card.
+   * The student has the new card with this `login`: it becomes the account's only one. The first
+   * confirmed wins, and `unstaged` answers the rest. The session that made it needs no fresh sign-in,
+   * any other one does, and a `staged` card takes no other. Retiring a card that signed in ends every
+   * other session. The release before also sends the card as `wrapper`, which the server ignores.
    */
   Rpc.make("Keys.confirmCard", {
     payload: { login: Accounts.Login },
-    error: Schema.Union([SignedOut, Invalid, Stale]),
+    error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
    * A new device's unlock: the account's passkey wrappers for one credential, or its Notfallkarte

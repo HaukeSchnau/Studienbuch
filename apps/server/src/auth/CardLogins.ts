@@ -94,16 +94,11 @@ export interface Ended {
 }
 
 /**
- * Makes the login the account's only card login, in the caller's transaction, and answers the
- * sessions it ended. Answers none, and changes nothing, when the login is another account's.
+ * Gives the account a card login beside those it has, by its `digest`, in the caller's transaction.
+ * Answers false, and changes nothing, when the login is another account's.
  */
-export const replace = Effect.fn("CardLogins.replace")(function* (
-  account: string,
-  login: string,
-  session: string,
-) {
+export const add = Effect.fn("CardLogins.add")(function* (account: string, accountId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const accountId = yield* digest(login);
 
   yield* sql`
     insert into auth_account (id, "accountId", "providerId", "userId")
@@ -116,15 +111,35 @@ export const replace = Effect.fn("CardLogins.replace")(function* (
     select "userId" from auth_account where "providerId" = ${provider} and "accountId" = ${accountId}
   `;
 
-  if (row?.userId !== account) return Option.none<ReadonlyArray<Ended>>();
+  return row?.userId === account;
+});
 
-  const retired = yield* sql`
+/**
+ * Makes the login the account's only card login, in the caller's transaction, and answers the
+ * sessions it ended. Answers none, and changes nothing, when the login is another account's.
+ * `unconfirmed` are the digests of the logins whose card never counted.
+ */
+export const replace = Effect.fn("CardLogins.replace")(function* (
+  account: string,
+  login: string,
+  session: string,
+  unconfirmed: ReadonlyArray<string> = [],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const accountId = yield* digest(login);
+
+  if (!(yield* add(account, accountId))) return Option.none<ReadonlyArray<Ended>>();
+
+  const retired = yield* sql<{ readonly login: string }>`
     delete from auth_account
     where "userId" = ${account} and "providerId" = ${provider} and "accountId" <> ${accountId}
-    returning 1
+    returning "accountId" as login
   `;
 
-  if (retired.length === 0) return Option.some<ReadonlyArray<Ended>>([]);
+  // A card that never counted was only ever shown on the device that made it.
+  if (retired.every((each) => unconfirmed.includes(each.login))) {
+    return Option.some<ReadonlyArray<Ended>>([]);
+  }
 
   // Whoever found the old card may have signed in with it, so a new card signs out every other
   // device, as a new password does. These rows pass no Better Auth hook.

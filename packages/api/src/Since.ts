@@ -133,6 +133,10 @@ export const errors = {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
+    "Keys.NotFresh": {
+      pr: 500,
+      oldClients: "Never sent: only a card made with `confirms` gets it, which they don't send.",
+    },
     "Busy.TryAgain": busy,
   },
   "Keys.fetchSeals": {

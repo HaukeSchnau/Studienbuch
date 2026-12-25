@@ -169,32 +169,66 @@ export interface Removal {
   readonly sessions: ReadonlyArray<string>;
   /** By Better Auth's passkey id. */
   readonly passkeys: ReadonlyArray<string>;
+  /** Every Notfallkarte. */
   readonly card: boolean;
+  /** Only the ones the student hasn't confirmed. */
+  readonly unconfirmed?: boolean | undefined;
   readonly rotation: Option.Option<Keys.Rotation>;
 }
 
+/** Which Notfallkarten a removal takes. */
+type Cards = Parameters<typeof KeyStore.dropRemoved>[1];
+
+const cardsOf = ({ card, unconfirmed }: Removal): Cards =>
+  card ? "all" : unconfirmed === true ? "unconfirmed" : "none";
+
+/** Deletes the logins of `cards`, in the caller's transaction, before their wrappers go. */
+const dropLogins = Effect.fn("WaysIn.dropLogins")(function* (account: string, cards: Cards) {
+  const sql = yield* SqlClient.SqlClient;
+
+  if (cards === "none") return;
+
+  yield* sql`
+    delete from auth_account a
+    where a."userId" = ${account} and a."providerId" = ${CardLogins.provider}
+      and (${cards === "all"}::boolean or exists (
+        select 1 from key_wrapper w
+        where w.account_id = ${account} and w.unconfirmed_login = a."accountId"
+      ))
+  `;
+});
+
 /**
  * Whether the account would keep no way to sign in, neither its address with a password nor a
- * passkey nor its card's login, once the removal deleted `passkeys` and, when `card`, the card.
- * Counted under the account's lock, so two removals count one after the other.
+ * passkey nor the login of a card the student confirmed, once the removal deleted `passkeys` and
+ * `cards`. Counted under the account's lock, so two removals count one after the other.
  */
 const isLastWayIn = Effect.fn("WaysIn.isLastWayIn")(function* (
   account: string,
   passkeys: ReadonlyArray<string>,
-  card: boolean,
+  cards: Cards,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  if (passkeys.length === 0 && !card) return false;
+  if (passkeys.length === 0 && cards === "none") return false;
 
   if (yield* AccountAddress.signsIn(account)) return false;
 
-  const [left = { count: 0 }] = yield* sql<{ readonly count: number }>`
-    select count(*)::int as count from auth_passkey
+  const left = yield* sql`
+    select 1 from auth_passkey
     where "userId" = ${account} and not (id = any(${passkeys}::text[]))
+    union all
+    select 1 from auth_account a
+    where a."userId" = ${account} and a."providerId" = ${CardLogins.provider}
+      and ${cards !== "all"}::boolean
+      and not exists (
+        select 1 from key_wrapper w
+        where w.account_id = ${account} and w.unconfirmed_login = a."accountId"
+      )
+    limit 1
   `;
 
-  return left.count === 0 && (card || (yield* cardOf(account))?.signsIn !== true);
+  return left.length === 0;
 });
 
 /**
@@ -226,6 +260,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
   const sql = yield* SqlClient.SqlClient;
   const sessions = [...new Set(removal.sessions)];
   const chosen = [...new Set(removal.passkeys)];
+  const cards = cardsOf(removal);
 
   // A device leaves by signing out, which asks about its unsent changes first. Only a device that
   // holds the key, and so renews in the same call, removes a way back to the notebook, or nothing:
@@ -233,7 +268,7 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
   if (
     sessions.includes(session) ||
     (Option.isNone(removal.rotation) &&
-      (sessions.length === 0 || chosen.length > 0 || removal.card))
+      (sessions.length === 0 || chosen.length > 0 || cards !== "none"))
   ) {
     return yield* Keys.Invalid.make({ reason: "removal" });
   }
@@ -258,36 +293,35 @@ export const remove = Effect.fn("WaysIn.remove")(function* (
         for update
       `;
 
-      const cardGone = removal.card && (yield* cardOf(account)) === null;
+      const cardGone =
+        cards === "all"
+          ? (yield* cardOf(account)) === null
+          : cards === "unconfirmed" && (yield* KeyStore.unconfirmedCards(account)).length === 0;
 
       if (live.length !== sessions.length || found.length !== chosen.length || cardGone) {
         return yield* Api.Gone.make();
       }
 
-      if (yield* isLastWayIn(account, chosen, removal.card)) return yield* Api.LastWayIn.make();
+      if (yield* isLastWayIn(account, chosen, cards)) return yield* Api.LastWayIn.make();
 
-      const [card] = removal.card
-        ? yield* sql<{ readonly id: string }>`
-            select id from key_wrapper
-            where account_id = ${account} and kind = ${Wrapper.kindByte.code}
-            order by created_at desc
-            limit 1
-          `
-        : [];
+      // One that waits goes with any renewal sent again, which kept no seal for it.
+      const [card] =
+        cards === "all"
+          ? yield* sql<{ readonly id: string }>`
+              select id from key_wrapper
+              where account_id = ${account} and kind = ${Wrapper.kindByte.code}
+              order by unconfirmed_login is null desc, created_at desc
+              limit 1
+            `
+          : [];
 
       const ended = yield* Deletion.endSessions(account, "deviceRemoved", Option.some(sessions));
 
       if (Option.isSome(removal.rotation)) {
         yield* sql`delete from auth_passkey where "userId" = ${account} and id = any(${chosen}::text[])`;
 
-        if (removal.card) {
-          yield* sql`
-            delete from auth_account
-            where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-          `;
-        }
-
-        yield* KeyStore.dropRemoved(account, removal.card);
+        yield* dropLogins(account, cards);
+        yield* KeyStore.dropRemoved(account, cards);
       }
 
       yield* KeyStore.removed(
@@ -409,7 +443,7 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
           // A restore may have taken back the way in the student added before this removal, and
           // then what it removed stays: signing in, but without the notebook's key.
           const named = card !== undefined && (yield* isCard(account, card));
-          const goes = !(yield* isLastWayIn(account, passkeys, named));
+          const goes = !(yield* isLastWayIn(account, passkeys, named ? "all" : "none"));
           const cardGoes = goes && named;
 
           if (goes) {
@@ -418,12 +452,7 @@ export const resend = Effect.fn("WaysIn.resend")(function* (
             `;
           }
 
-          if (cardGoes) {
-            yield* sql`
-              delete from auth_account
-              where "userId" = ${account} and "providerId" = ${CardLogins.provider}
-            `;
-          }
+          yield* dropLogins(account, cardGoes ? "all" : "none");
 
           const lost = yield* KeyStore.replay(account, kept, judged, cardGoes);
           yield* sql.afterCommit(tell(gone));
