@@ -50,7 +50,9 @@ export function useFold(open: boolean, arrives: boolean, closesAfter: number) {
       : {
           height: Math.max(0, share) * height,
           opacity: Math.min(1, Math.max(0, share)),
-          overflow: "hidden",
+          // Clips as "hidden" does. Under "hidden", Yoga measures the content no taller than the fold,
+          // so one that opens from nothing would never learn its height and jump open at the end.
+          overflow: "scroll",
         };
   });
 
