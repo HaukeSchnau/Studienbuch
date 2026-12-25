@@ -72,7 +72,7 @@ the server is stopped first and the whole database comes back, never single tabl
 
    prints the same and opens nothing: when the backup was made, whether changes are lost for good,
    and how many accounts each school has. If it says that the server isn't closed, `prepare` didn't
-   notice the restore: go back to step 5.
+   notice the restore, and the server is running: stop it again (step 2), then go back to step 5.
 
 7. **Get the reopening and the notice to the school approved together** by the Geschäftsführer, with
    the numbers of step 6. The notice goes out by email, with a call. If the Geschäftsführer can't be

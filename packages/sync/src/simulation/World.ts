@@ -268,9 +268,11 @@ const resetServer = Effect.gen(function* () {
 
   yield* sql.unsafe(`truncate ${tables.map((table) => `${backupSchema}.${table}`).join(", ")}`);
 
-  // `gen_random_uuid` would write the id. A seeded run needs its own, because pulls carry it.
+  // `gen_random_uuid` would write the id. A seeded run needs its own, because pulls carry it. The
+  // start is recorded without a mark, as by a release before the mark, so it isn't a restore.
   yield* sql`truncate sync_epoch, restore_start`;
   yield* sql`insert into sync_epoch (id) values (${yield* uuid})`;
+  yield* sql`insert into restore_start (epoch) values (${yield* SyncEpoch.current})`;
   yield* SyncEpoch.start(Option.none());
 });
 

@@ -39,7 +39,7 @@ const standing = Effect.gen(function* () {
     readonly mark: string;
     readonly started: boolean;
     readonly unmarked: boolean;
-    readonly fresh: boolean;
+    readonly recorded: boolean;
     readonly opened: boolean;
     readonly dataUntil: Date | null;
   }>`
@@ -47,7 +47,7 @@ const standing = Effect.gen(function* () {
     select here.mark,
       coalesce(s.mark = here.mark, false) as started,
       s.epoch is not null and s.mark is null as unmarked,
-      not exists (select from restore_start) as fresh,
+      exists (select from restore_start) as recorded,
       s.opened_at is not null as opened,
       s.data_until as "dataUntil"
     from here left join restore_start s on s.epoch = ${epoch}
@@ -72,15 +72,17 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
     Effect.gen(function* () {
       // Two `prepare` runs at once would each see an empty table, or the same restore.
       yield* sql`lock table sync_epoch in exclusive mode`;
-      yield* sql`
+
+      const written = yield* sql`
         insert into sync_epoch (id)
-        select gen_random_uuid() where not exists (select from sync_epoch)
+        select gen_random_uuid() where not exists (select from sync_epoch) returning id
       `;
-      const { epoch, mark, started, unmarked, fresh } = yield* standing;
+
+      const { epoch, mark, started, unmarked, recorded } = yield* standing;
 
       if (started) return false;
 
-      if (fresh) {
+      if (written.length > 0) {
         yield* sql`
           insert into restore_start (epoch, mark, opened_at) values (${epoch}, ${mark}, now())
         `;
@@ -98,6 +100,11 @@ export const start = Effect.fn("SyncEpoch.start")(function* (
         );
 
         return false;
+      }
+
+      // A backup from before 12.12.2026 records no start, and what follows a restore looks for one.
+      if (!recorded) {
+        yield* sql`insert into restore_start (epoch, started_at) values (${epoch}, to_timestamp(0))`;
       }
 
       yield* sql`update sync_epoch set id = gen_random_uuid()`;

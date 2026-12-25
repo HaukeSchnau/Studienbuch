@@ -170,6 +170,21 @@ describe.skipIf(Postgres18.socket === null)("SyncEpoch on PostgreSQL 18", () => 
       }).pipe(Effect.provide(Fixture.database)),
     );
 
+    // The table came on 12.12.2026, and the oldest backups are 31 days old. An older start has to
+    // stand before the restore's, or key renewals don't wait (`KeyStore.quarantined`).
+    it.effect("a backup from before starts were recorded is one restore", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const before = yield* SyncEpoch.current;
+        yield* sql`truncate restore_start`;
+
+        expect([yield* starts, yield* starts, yield* serve]).toEqual([1, 0, "SyncEpoch.Closed"]);
+        expect(
+          yield* sql`select epoch from restore_start where started_at < now() - interval '35 days'`,
+        ).toEqual([{ epoch: before }]);
+      }).pipe(Effect.provide(Fixture.database)),
+    );
+
     it.effect("a start that stops halfway leaves the restore for the next one", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
