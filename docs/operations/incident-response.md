@@ -494,14 +494,30 @@ srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request reco
 Also copy into the record the output of the checks you ran: `fleet status`, `calder runs`,
 `import status`.
 
+- Right after an export, write the SHA-256 of every exported file into `record.md`. The sums stay
+  after the evidence is deleted, since the legal thread keeps the record:
+
+  ```sh
+  ssh srv-2 "sudo -n sh -c 'cd /root/incidents/<incident id> && find . -type f ! -name record.md -exec sha256sum {} +'"
+  ```
+
 - Evidence stays on srv-2, in `/root/incidents/<incident id>/`. Never copy it to a laptop, a chat, an
-  issue, a pull request or this repository.
+  issue, a pull request or this repository. If srv-2 itself may be compromised, put a second copy in
+  the same folder on srv-1, and check it against the sums:
+
+  ```sh
+  ssh srv-1 "sudo -n install -d -m 0700 /root/incidents"
+  ssh srv-2 "sudo -n tar -C /root/incidents -c <incident id>" | ssh srv-1 "sudo -n tar -C /root/incidents -x"
+  ```
+
+- `/root/incidents` has no backup on either host, `record.md` included. A backup would keep the
+  evidence for up to a year after the incident closed.
 - Never copy the database, a dump, a backup snapshot or a device's data as evidence. Answer a
   question about the database with a query that returns ids and counts, never `data` columns or
   email addresses, and only with the Geschäftsführer's go.
 - Never stop or delay the retention timers. Export first, so the clocks can keep running for
   everyone else's data.
-- The folder goes when [the incident closes](#closing-an-incident).
+- The folder goes when [the incident closes](#closing-an-incident), on both hosts.
 
 ## Closing an incident
 
@@ -509,9 +525,10 @@ An incident closes when the cause is fixed on beta, the reports above are sent, 
 holds the timeline, the facts, the effects and the actions taken (Art. 33(5)). Write what would
 have caught it sooner as a follow-up, and fix the cause where the code allows.
 
-Then delete the incident's folder on srv-2, the exported logs included. First the Urbs legal thread
-confirms that it holds the record and the receipts, because GDPR Art. 33(5) asks for the
-documentation. Tell it the date of the deletion.
+Then delete the incident's folder on srv-2, the exported logs included, and on the same day the
+second copy on srv-1 if there is one. First the Urbs legal thread confirms that it holds the record
+with the SHA-256 sums and the receipts, because GDPR Art. 33(5) asks for the documentation. Tell it
+the date of the deletion.
 
 ## The legacy app
 
