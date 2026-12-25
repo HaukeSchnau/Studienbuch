@@ -37,6 +37,7 @@ import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { SchoolTesting } from "@stu/server/src/school/SchoolTesting.ts";
 import { Notebooks } from "@stu/server/src/sync/Notebooks.ts";
 import { Sync } from "@stu/server/src/sync/Sync.ts";
+import { Busy } from "@stu/server/src/routes/Busy.ts";
 import { DeviceDatabase, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
 import { Listener, Spaces, SyncServer } from "@stu/sync/server";
 import { Postgres18 } from "@stu/sync/testing";
@@ -78,7 +79,7 @@ const calls = RpcServer.layerHttp({
   group: Keys.Rpcs.merge(WaysInApi.Rpcs),
   path: Api.path,
   protocol: "http",
-}).pipe(Layer.provide([KeyCalls.handlers, WaysIn.handlers, Api.serialization]));
+}).pipe(Layer.provide([KeyCalls.handlers, WaysIn.handlers, Busy.layer, Api.serialization]));
 
 /** The key calls, the ways in and sync as `serve` runs them, on a prepared database. */
 export const server = Layer.unwrap(

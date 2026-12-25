@@ -551,13 +551,19 @@ export class ForeignRpId extends Schema.TaggedError<
 >()("Auth.ForeignRpId", { rpId: Schema.String, host: Schema.String }) {}
 
 /**
- * A session check got no answer from Better Auth within its deadline, such as behind a lock on the
- * session table. A defect, as Better Auth's rejected promise is.
+ * A session check got no answer from Better Auth: its deadline passed, or its database gave none,
+ * such as behind a lock on the session table or while both connections of its pool wait. A defect,
+ * as Better Auth's rejected promise is, which a call answers with `Busy.TryAgain`.
  */
 export class SessionCheckTimedOut extends Schema.TaggedError<
   SessionCheckTimedOut,
   { readonly brand: unique symbol }
 >()("Auth.SessionCheckTimedOut", {}) {}
+
+/** Whether Better Auth couldn't read the session. It logs the database's error itself. */
+const isUnread = Schema.is(
+  Schema.Struct({ body: Schema.Struct({ code: Schema.Literal("FAILED_TO_GET_SESSION") }) }),
+);
 
 /** The server is no development or preview server, or the seed didn't make the account. */
 export class NotDemo extends Schema.TaggedError<NotDemo, { readonly brand: unique symbol }>()(
@@ -1307,8 +1313,12 @@ const make = Effect.fnUntraced(function* (password: Hasher | undefined, keys: Ke
   const lookUp = Effect.fn("Auth.resolve")(
     function* (headers: Headers.Headers, query?: { readonly disableRefresh: true }) {
       const found = Option.fromNullishOr(
-        yield* Effect.promise(() =>
+        yield* Effect.tryPromise(() =>
           auth.api.getSession({ headers: new globalThis.Headers(headers), query }),
+        ).pipe(
+          Effect.catch(({ cause }) =>
+            Effect.die(isUnread(cause) ? SessionCheckTimedOut.make({}) : cause),
+          ),
         ),
       );
 

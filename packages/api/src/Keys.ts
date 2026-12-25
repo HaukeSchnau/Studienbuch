@@ -4,6 +4,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
 import { Accounts } from "./Accounts.ts";
+import { Busy } from "./Busy.ts";
 
 // An account's key chain and its recovery wrappers (recovery.md, section 7). They aren't sync
 // rows, because nobody but the account reads them, and the server holds public keys, signatures
@@ -311,4 +312,4 @@ export const Rpcs = RpcGroup.make(
    * `null` when the device's wrapper isn't bound to this session.
    */
   Rpc.make("Keys.ownSeal", { success: Schema.NullOr(OwnSeal), error: SignedOut }),
-);
+).middleware(Busy.Answer);

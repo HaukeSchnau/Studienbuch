@@ -36,7 +36,7 @@ export const handlers = Keys.Rpcs.toLayer(
     const ending = <E, R>(step: Effect.Effect<ReadonlyArray<string>, E, R>) =>
       sql.withTransaction(Effect.flatMap(step, (ended) => sql.afterCommit(auth.ended(ended))));
 
-    // A failing database fails the call as a defect, without a reason the device could act on.
+    // A failing database fails the call as a defect. `routes/Busy.ts` answers one that may go again.
     return Keys.Rpcs.of({
       "Keys.state": Effect.fn("KeyCalls.state")(
         function* (_, { headers }) {

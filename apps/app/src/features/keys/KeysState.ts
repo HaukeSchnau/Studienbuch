@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -111,15 +111,27 @@ export const status = Atom.family((accountId: string) =>
         ? yield* NotebookKeys.takeCard(card.value)
         : yield* NotebookKeys.settle;
 
-      const used = Option.isSome(passkey)
-        ? Option.some(
-            yield* Effect.result(
-              NotebookKeys.usePasskey(passkey.value.credentialId, passkey.value.prf),
-            ),
-          )
-        : Option.none();
+      const silent = NotebookKeys.unansweredIn([
+        NotebookKeys.unopened(AsyncResult.success(settled.status)),
+        settled.card,
+        settled.passkey,
+      ]);
 
-      const now = Option.isSome(used) ? yield* NotebookKeys.status : settled.status;
+      // While the server gives no answer, the passkey waits for the next try as the card does.
+      if (Option.isSome(silent) && Option.isSome(passkey)) {
+        yield* NotebookKeys.keepPasskey(passkey.value.credentialId, passkey.value.prf);
+      }
+
+      const used =
+        Option.isSome(passkey) && Option.isNone(silent)
+          ? Option.some(
+              yield* Effect.result(
+                NotebookKeys.usePasskey(passkey.value.credentialId, passkey.value.prf),
+              ),
+            )
+          : Option.none();
+
+      const found = Option.isSome(used) ? yield* NotebookKeys.status : settled.status;
 
       const passkeyProblem = Option.flatMap(used, (result) =>
         result._tag === "Failure" && result.failure._tag === "NotebookKeys.Problem"
@@ -127,23 +139,30 @@ export const status = Atom.family((accountId: string) =>
           : Option.none(),
       );
 
+      const why = Option.orElse(silent, () => NotebookKeys.unansweredIn([passkeyProblem]));
+
+      // A card or passkey the server gave no answer about may open the notebook on the next try, so
+      // nobody knows yet that it stays locked.
+      const now =
+        found._tag === "Locked" && Option.isSome(why)
+          ? NotebookKeys.Status.Unanswered({ why: why.value })
+          : found;
+
       get.set(
         signInProblem,
         now._tag === "Locked" ? Option.orElse(passkeyProblem, () => settled.card) : Option.none(),
       );
 
-      // A passkey's wrapper that went offline waits on the device, and goes out from here too.
-      const offline =
-        now._tag === "Offline" ||
-        Option.contains(settled.card, "offline") ||
-        Option.contains(settled.passkey, "offline") ||
-        Option.contains(passkeyProblem, "offline");
-
-      if (offline) get(connected(accountId));
+      // What went offline waits on the device, and goes out from here too. A busy server is
+      // connected already, so there the student asks again (`AccountNotice`).
+      if (Option.contains(why, "offline")) get(connected(accountId));
 
       // Cleared last: clearing one reads this atom again, which would interrupt the work above.
       // The card is in the account's secrets by now, and so is a passkey's output unless the
-      // device couldn't store it, so a second run finds them there.
+      // device couldn't store it, so a second run finds them there. While the server gives no answer
+      // they stay, or that run would wait for it all over again.
+      if (Option.isSome(why)) return now;
+
       if (Option.isSome(card)) get.set(Offered.card, Option.none());
 
       const handedOver = Option.exists(
@@ -157,6 +176,21 @@ export const status = Atom.family((accountId: string) =>
     }),
   ),
 );
+
+/** Whether finding out where the notebook stands here has taken longer than a moment. */
+export const slow = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(status(accountId)).waiting
+      ? Stream.concat(
+          Stream.succeed(false),
+          Stream.fromEffect(Effect.as(Effect.sleep("3 seconds"), true)),
+        )
+      : Stream.succeed(false),
+  ),
+);
+
+/** Reads the status again, after the server gave no answer or the device's store refused. */
+export const useRetryStatus = (accountId: string) => useAtomRefresh(status(accountId));
 
 /** Whether the device holds the notebook's key, as a value that changes only when that does. */
 const holdsKey = Atom.family((accountId: string) =>

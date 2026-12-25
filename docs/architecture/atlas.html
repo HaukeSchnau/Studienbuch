@@ -1597,7 +1597,7 @@ const INFO = {
   "i-origin": { t: "Server origin", k: "infra", d: ["The web app calls its own origin, so one build serves every preview and beta. Native builds name their server in <code>EXPO_PUBLIC_API_URL</code>, set per store build. A lint rule refuses baked-in origins."], f: ["apps/app/src/infra/api/ServerOrigin.ts", "tools/oxlint/studienbuch/rules/no-baked-origin.ts"], a: [3] },
 
   /* server */
-  "h-rpc": { t: "/api/rpc", k: "wire", d: ["Effect RPC over HTTP POST, JSON. One endpoint for every group in packages/api."], f: ["apps/server/src/routes/Rpc.ts", "packages/api/src/Api.ts"] },
+  "h-rpc": { t: "/api/rpc", k: "wire", d: ["Effect RPC over HTTP POST, JSON. One endpoint for every group in packages/api.", "A call that gave up waiting for a lock or a connection in the database changed nothing and answers <code>Busy.TryAgain</code>. The app sends key calls and the list of ways in again by itself for about 30 seconds."], f: ["apps/server/src/routes/Rpc.ts", "apps/server/src/routes/Busy.ts", "packages/api/src/Api.ts", "packages/api/src/Busy.ts", "apps/app/src/infra/api/ServerCall.ts"] },
 
   "h-auth": { t: "/api/auth/*", k: "wire", d: ["Better Auth's routes. Devices keep no cookies, so the route drops cookies both ways, except the passkey challenge, which crosses as a header.", "Every answer carries a content security policy that allows only inline styles, for Better Auth's HTML error page."], f: ["apps/server/src/auth/Auth.ts", "packages/api/src/Accounts.ts", "apps/server/src/routes/ContentSecurityPolicy.ts"], a: [28] },
 

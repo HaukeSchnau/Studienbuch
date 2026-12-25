@@ -144,7 +144,7 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
     });
   }
 
-  if (isUnreachable(error)) {
+  if (isUnreachable(error) && error.why === "offline") {
     return Refusal.Lost({ text: "Ob es geklappt hat, siehst du, wenn du wieder online bist." });
   }
 
@@ -157,8 +157,20 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
           ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
           : isProblem(error)
             ? NotebookKeys.sentence[error.reason]
-            : "Das hat nicht geklappt. Versuch es noch einmal.",
+            : isUnreachable(error)
+              ? NotebookKeys.sentence[error.why]
+              : "Das hat nicht geklappt. Versuch es noch einmal.",
   });
+};
+
+/** Why the list of ways in doesn't show. */
+export const unlistedText = (cause: Cause.Cause<unknown>) => {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  const why = isUnreachable(error) ? error.why : isProblem(error) ? error.reason : "offline";
+
+  return why === "busy" || why === "server-error"
+    ? NotebookKeys.sentence[why]
+    : "Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.";
 };
 
 const styles = StyleSheet.create({

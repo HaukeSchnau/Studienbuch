@@ -479,7 +479,7 @@ export const handlers = Api.Rpcs.toLayer(
       return kept;
     });
 
-    // A failing database fails the call as a defect, without a reason the device could act on.
+    // A failing database fails the call as a defect. `routes/Busy.ts` answers one that may go again.
     return Api.Rpcs.of({
       "WaysIn.list": Effect.fn("WaysIn.listCall")(
         function* (_, { headers }) {

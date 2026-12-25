@@ -254,22 +254,31 @@ const reasonOf = <A, R>(
   );
 
 describe("NotebookKeys", () => {
-  it("a status that failed counts as locked, and only a loading one as not known yet", () => {
+  it("only the server's answer locks the notebook, and any other end of a try says why", () => {
     const unlocked = NotebookKeys.Status.Unlocked();
     const refused = Ports.SecretsUnavailable.make({ secret: "root-key" });
+    const busy = NotebookKeys.Status.Unanswered({ why: "busy" });
+    const none = Option.none();
 
-    for (const [status, expected] of [
-      [AsyncResult.initial(), Option.none()],
-      [AsyncResult.initial(true), Option.none()],
-      [AsyncResult.success(unlocked), Option.some(true)],
-      [AsyncResult.success(NotebookKeys.Status.Offline()), Option.some(false)],
-      [AsyncResult.fail(refused), Option.some(false)],
+    for (const [status, readable, locked, unopened] of [
+      [AsyncResult.initial(), none, false, none],
+      [AsyncResult.initial(true), none, false, none],
+      [AsyncResult.success(unlocked), Option.some(true), false, none],
+      [AsyncResult.success(NotebookKeys.Status.Locked()), Option.some(false), true, none],
+      [AsyncResult.success(NotebookKeys.Status.NotHere()), Option.some(false), true, none],
+      [AsyncResult.success(busy), Option.some(false), false, Option.some("busy")],
+      [AsyncResult.fail(refused), Option.some(false), false, Option.some("not-stored")],
       [
         AsyncResult.fail(refused, { previousSuccess: Option.some(AsyncResult.success(unlocked)) }),
         Option.some(true),
+        false,
+        none,
       ],
     ] as const) {
-      assert.deepStrictEqual(NotebookKeys.unlocked(status), expected);
+      assert.deepStrictEqual(
+        [NotebookKeys.unlocked(status), NotebookKeys.locked(status), NotebookKeys.unopened(status)],
+        [readable, locked, unopened],
+      );
     }
   });
 
@@ -516,7 +525,7 @@ describe("NotebookKeys", () => {
             kept: Option.map(yield* phone.run(NotebookKeys.pendingCard), (card) => card.unsaved),
           },
           {
-            lost: "Offline",
+            lost: "Unanswered",
             pressed: ["Unlocked", Option.none<NotebookKeys.Reason>()],
             cards: 1,
             kept: Option.some(true),
@@ -599,7 +608,7 @@ describe("NotebookKeys", () => {
             sameKey: Option.getOrUndefined(yield* third.rootKey),
           },
           {
-            offline: ["Offline", Option.some("offline")],
+            offline: ["Unanswered", Option.some("offline")],
             keptOffline: true,
             retried: ["Unlocked", Option.none<NotebookKeys.Reason>()],
             left: false,
@@ -928,7 +937,7 @@ describe("NotebookKeys", () => {
           cardLost: "lost",
           locked: "kept",
           demoAccount: "kept",
-          tabletStatus: "Offline",
+          tabletStatus: "Unanswered",
           pending: "unknown",
         },
       );
@@ -1558,7 +1567,7 @@ describe("NotebookKeys", () => {
             records: records.length,
             devices: wrappers.length,
           },
-          { lost: "Offline", heldWhileLost: true, again: "Unlocked", records: 1, devices: 1 },
+          { lost: "Unanswered", heldWhileLost: true, again: "Unlocked", records: 1, devices: 1 },
         );
         assert.isTrue(
           opened !== undefined && record !== undefined && AccountKey.matches(opened, record),
@@ -1688,7 +1697,11 @@ describe("NotebookKeys", () => {
 
       assert.deepStrictEqual(
         { before, used: used._tag, laptop: Option.getOrUndefined(yield* laptop.rootKey) },
-        { before: "Offline", used: "Success", laptop: Option.getOrUndefined(yield* phone.rootKey) },
+        {
+          before: "Unanswered",
+          used: "Success",
+          laptop: Option.getOrUndefined(yield* phone.rootKey),
+        },
       );
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );

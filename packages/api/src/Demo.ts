@@ -1,6 +1,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Schema from "effect/Schema";
+import { Busy } from "./Busy.ts";
 
 // The demo school's students, whom development servers and previews let anyone sign in as, and the
 // root key the server derives for them (ADR 0027). Every server has the group. Only development and
@@ -99,5 +100,5 @@ export const Rpcs = RpcGroup.make(
   Rpc.make("Demo.rootKey", {
     success: RootKey,
     error: Schema.Union([SignedOut, NotDemo]),
-  }),
+  }).middleware(Busy.Answer),
 );

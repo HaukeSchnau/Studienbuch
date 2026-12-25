@@ -47,8 +47,8 @@ export const connections = Config.schema(
 export const startupOptions = "-c datestyle=ISO,YMD";
 
 /**
- * How long a `serve` or Better Auth session waits, in ms, so a held lock ends in a `Retry` instead
- * of a push that never answers. A transaction that needs longer raises them (`waitLonger`). The
+ * How long a `serve` or Better Auth session waits, in ms, so a held lock ends in a `Retry` of the
+ * push, or in `Busy.TryAgain` for a call, instead of no answer. A transaction that needs longer raises them (`waitLonger`). The
  * command pool has none: an operator watches its runs.
  */
 export const limits = {

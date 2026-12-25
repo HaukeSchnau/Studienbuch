@@ -16,7 +16,7 @@ import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
-import { RemoveLink, WayRow, refusalOf } from "./WaysInUi.tsx";
+import { RemoveLink, WayRow, refusalOf, unlistedText } from "./WaysInUi.tsx";
 
 /** The removal waiting for a fresh sign-in, and what the last one said. */
 export function useSectionsState() {
@@ -60,7 +60,7 @@ export function WaysInSections({
     return (
       <Card padded>
         <Text variant="subhead" style={{ color: color.danger }}>
-          Was dein Konto öffnet, zeigt nur der Server. Dafür braucht dein Gerät eine Verbindung.
+          {unlistedText(shown.cause)}
         </Text>
         <Link label="Noch einmal" onPress={readAgain} />
       </Card>
