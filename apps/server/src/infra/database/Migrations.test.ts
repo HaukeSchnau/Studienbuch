@@ -226,6 +226,51 @@ describe.skipIf(Postgres18.socket === null)("Migrations", () => {
           );
         }),
       );
+
+      // A backup of the release before holds these epochs in `key_operation` only.
+      it.effect("keeps the key epochs a notebook is still below after renewals went again", () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const path = yield* Path.Path;
+
+          const shipped = yield* Migrations.read(
+            path.join(import.meta.dirname, "../../../migrations"),
+          );
+
+          const awaited = shipped.findIndex(({ name }) => name.endsWith("_awaited_epochs"));
+          yield* Migrations.apply(shipped.slice(0, awaited));
+          yield* sql`
+            insert into auth_user (id, name, email, "emailVerified")
+            values ('lou', '', 'lou@example.test', true), ('kim', '', 'kim@example.test', true)
+          `;
+          yield* sql`
+            insert into space (id, kind, key_epoch)
+            values ('below', 'notebook', 0), ('unopened', 'notebook', null), ('reached', 'notebook', 2)
+          `;
+          yield* sql`
+            insert into key_operation (account_id, generation, kept)
+            select account, generation, jsonb_build_object('rotation', jsonb_build_object('boxes', (
+              select jsonb_agg(jsonb_build_object('space', space, 'keyEpoch', generation))
+              from unnest(spaces) as space
+            )))
+            from (values
+              ('lou', array['below', 'unopened', 'reached', 'gone']), ('kim', array['reached'])
+            ) as accounts (account, spaces), generate_series(1, 2) as generation
+          `;
+          yield* sql`insert into key_resent (account_id, epoch) values ('lou', 'a'), ('kim', 'a')`;
+          yield* Migrations.apply(shipped);
+
+          assert.deepStrictEqual(
+            yield* sql`
+              select account_id as account, awaited_epochs as epochs from key_resent order by account_id
+            `,
+            [
+              { account: "kim", epochs: {} },
+              { account: "lou", epochs: { below: 2, unopened: 2 } },
+            ],
+          );
+        }),
+      );
     });
   });
 });

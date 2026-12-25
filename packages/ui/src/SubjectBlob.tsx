@@ -29,8 +29,12 @@ export function SubjectBlob({ drawing, label, tint, ink, seed, size = 36 }: Subj
         <Text
           variant="caption"
           numberOfLines={1}
-          maxFontSizeMultiplier={1}
-          style={[styles.label, { color: ink, fontSize: Math.round(size * 0.34) }]}
+          // Capping the scale at 1 would still scale the line on Android.
+          allowFontScaling={false}
+          style={[
+            styles.label,
+            { color: ink, fontSize: Math.round(size * 0.34), lineHeight: Math.round(size * 0.46) },
+          ]}
         >
           {label}
         </Text>

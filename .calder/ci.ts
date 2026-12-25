@@ -481,9 +481,13 @@ const appFiles = Files.union(
  * the JavaScript over the air (ADR 0041). Any other key, a revert's included, builds and uploads.
  *
  * A `refresh` is also keyed by `appFiles`, so it uploads when the app changed since the last refresh.
- * Should the update path break, testers are a day behind at most. It has steps of its own: a store build
- * takes only its own step's newest result, so under the push's names its key would make the next push
- * build again.
+ * Should the update path break, testers get what they missed with the next one. It has steps of its own:
+ * a store build takes only its own step's newest result, so under the push's names its key would make the
+ * next push build again.
+ *
+ * A busy night may skip the refresh, on purpose: it waits until the run of main's head ends, and the next
+ * push to main cancels it unless it builds already. The next night tries again. Only TestFlight's 90 days
+ * need an upload, and any native change or the manual trigger below makes one.
  */
 const storeBuilds = (ready: Step.Any, options: { readonly refresh?: true } = {}) => {
   const suffix = options.refresh ? "-refresh" : "";

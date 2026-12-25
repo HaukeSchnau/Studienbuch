@@ -2,19 +2,25 @@
 
 export * as SignatureText from "./SignatureText.ts";
 
-/** Who signs: the parents, or the teacher of the course with that name. */
-export type Whose = "parent" | { readonly course: string };
+/** Who signs: the parents, the class teacher, or the teacher of the course with that name. */
+export type Whose = "parent" | "classTeacher" | { readonly course: string };
 
-/** "Eltern", "Lehrkraft für Deutsch". */
+/** "Eltern", "Klassenlehrkraft", "Lehrkraft für Deutsch". */
 export const short = (whose: Whose) =>
-  whose === "parent" ? "Eltern" : `Lehrkraft für ${whose.course}`;
+  whose === "parent"
+    ? "Eltern"
+    : whose === "classTeacher"
+      ? "Klassenlehrkraft"
+      : `Lehrkraft für ${whose.course}`;
 
 /** "Unterschrift der Eltern", "Unterschrift der Lehrkraft für Deutsch". */
 export const of = (whose: Whose) => `Unterschrift der ${short(whose)}`;
 
 /** What the student does before someone signs. */
 export const handOver = (whose: Whose) =>
-  `Gib das Gerät jetzt ${whose === "parent" ? "deinen Eltern" : "deiner Lehrkraft"}.`;
+  whose === "parent"
+    ? "Gib das Gerät jetzt deinen Eltern."
+    : `Gib das Gerät jetzt deiner ${whose === "classTeacher" ? short(whose) : "Lehrkraft"}.`;
 
 /** Over printed signatures. The legal thread's wording (D139). */
 export const unverified =

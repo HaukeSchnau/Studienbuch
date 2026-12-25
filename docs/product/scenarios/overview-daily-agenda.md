@@ -6,8 +6,9 @@ Confidence: established
 
 ## Rule
 
-Overview tells the student what remains in the relevant school day and distinguishes active,
-upcoming, completed, and free periods.
+Overview tells the student what is now and what remains in the relevant school day, and distinguishes
+active, upcoming, completed, and free periods. The day stands on the hero's wave, a sticker per lesson
+with a marker at now. At large text sizes it is a list with the same facts.
 
 ## Example
 
@@ -18,14 +19,14 @@ And every period exposes its distinct user-visible state
 
 ## Evidence contract
 
-| Outcome                                                           | Executable evidence                                                                                       |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `DAILY_AGENDA_IDENTIFIED` — the relevant school day is identified | `overview-agenda` and its stable relative-day label are visible                                           |
-| `PERIOD_ORDER_VISIBLE` — periods are chronological                | The seeded completed, active, free, and upcoming entries appear in fixture order within `overview-agenda` |
-| `ACTIVE_PERIOD_VISIBLE` — the active lesson is recognizable       | The active course exposes `active` state and a remaining-time label                                       |
-| `COMPLETED_PERIOD_VISIBLE` — the completed lesson is recognizable | The completed course exposes `completed` state and its completion indicator                               |
-| `FREE_PERIOD_VISIBLE` — a schedule gap is understandable          | The text `Freistunde` is visible in the seeded gap                                                        |
-| `UPCOMING_PERIOD_VISIBLE` — the future lesson is actionable       | The upcoming course exposes `upcoming` state and its course destination action                            |
+| Outcome                                                           | Executable evidence                                                                                            |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `DAILY_AGENDA_IDENTIFIED` — the relevant school day is identified | `overview-agenda` and its stable relative-day label are visible                                                |
+| `PERIOD_ORDER_VISIBLE` — periods are chronological                | The seeded completed, active, free, and upcoming entries appear in fixture order within `overview-agenda`      |
+| `ACTIVE_PERIOD_VISIBLE` — the active lesson is recognizable       | The hero names the active course with its remaining minutes, its teacher and room, and the marker stands at it |
+| `COMPLETED_PERIOD_VISIBLE` — the completed lesson is recognizable | The completed course is quieter than the rest, and its accessible label says "vorbei"                          |
+| `FREE_PERIOD_VISIBLE` — a schedule gap is understandable          | The seeded gap shows a cup labelled "Frei", and the hero says "Freistunde" while it lasts                      |
+| `UPCOMING_PERIOD_VISIBLE` — the future lesson is actionable       | The upcoming course exposes `upcoming` state and its course destination action                                 |
 
 ## State
 

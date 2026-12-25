@@ -12,6 +12,10 @@ const entrances = {
     from: { opacity: 0, transform: [{ translateY: 56 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
   },
+  line: {
+    from: { opacity: 0, transform: [{ translateY: 16 }] },
+    to: { opacity: 1, transform: [{ translateY: 0 }] },
+  },
   above: {
     from: { opacity: 0, transform: [{ translateY: -6 }] },
     to: { opacity: 1, transform: [{ translateY: 0 }] },
@@ -21,9 +25,10 @@ const entrances = {
 export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error that drops in over the button that failed,
-   * "here" for what fades in where it stays while its frame arrives.
+   * "here" for what fades in where it stays while its frame arrives, "line" for a line of words
+   * that takes another's place.
    */
-  readonly from?: "below" | "above" | "here";
+  readonly from?: "below" | "above" | "here" | "line";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;
   /** 620 milliseconds for a screen's parts, 480 for a confirmation, 320 for an error. */
