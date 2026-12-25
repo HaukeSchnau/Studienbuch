@@ -13,6 +13,7 @@ import { AbsencesRoutes } from "../absences/AbsencesRoutes.ts";
 import { GradesRoutes } from "../grades/GradesRoutes.ts";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
 import { ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
@@ -71,6 +72,9 @@ function SignOut({
   // Reading what only this device holds starts the account's engine, so it is current at the press.
   useAtomMount(AccountState.unsent(accountId));
 
+  const status = KeysState.status(accountId);
+  useAtomMount(status);
+
   const press = async (): Promise<void> => {
     const notebook = AsyncResult.fromExit(await check());
     // After the check, which can take seconds: a change saved meanwhile counts too.
@@ -78,9 +82,15 @@ function SignOut({
 
     const warning = Account.signOutWarning(unsent, notebook);
 
-    const page = offerRefusals
-      ? AsyncResult.value(unsent).pipe(Option.flatMapNullishOr(({ refusals }) => pageOf(refusals)))
-      : Option.none();
+    // A locked notebook's pages show no refused changes.
+    const readable = Option.contains(NotebookKeys.unlocked(registry.get(status)), true);
+
+    const page =
+      offerRefusals && readable
+        ? AsyncResult.value(unsent).pipe(
+            Option.flatMapNullishOr(({ refusals }) => pageOf(refusals)),
+          )
+        : Option.none();
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
