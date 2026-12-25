@@ -21,7 +21,12 @@ export interface Overview extends HomeworkState.Screen {
   /** The first name from the encrypted profile, which a locked device can't read. */
   readonly name: Option.Option<string>;
   /** The school's end once it has given notice, for the banner that asks to save the entries. */
-  readonly ending: Option.Option<NotebookSchool.Ending>;
+  readonly ending: Option.Option<Ending>;
+}
+
+export interface Ending extends NotebookSchool.Ending {
+  /** Whether this device can save the entries. One that can't deletes them without asking again. */
+  readonly canSave: boolean;
 }
 
 /** The day on the wave and the same day as a list, with the Stand under it once it is old. */
@@ -140,7 +145,11 @@ export const overview = Atom.family((accountId: string) =>
     return Option.some({
       ...current.value,
       name: name.value,
-      ending: NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), current.value.today),
+      ending: Option.flatMap(
+        NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), current.value.today),
+        (ending) =>
+          Option.map(get(DeviceStatus.canSave(accountId)), (canSave) => ({ ...ending, canSave })),
+      ),
     });
   }),
 );

@@ -535,7 +535,7 @@ export const deleteAccount = runtime
  * and a notebook that was never opened here holds nothing readable, which no key opens any more. A
  * device that can't tell counts as able.
  */
-const canSave = Effect.fn("AccountState.canSave")(
+export const canSave = Effect.fn("AccountState.canSave")(
   function* (accountId: string) {
     const current = yield* (yield* SessionStore.Service).current;
 
