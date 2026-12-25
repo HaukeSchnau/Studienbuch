@@ -1,5 +1,6 @@
 import { playwright } from "vite-plus/test/browser-playwright";
 import { defineConfig, type Plugin } from "vite-plus";
+import type { BrowserCommand } from "vite-plus/test/node";
 
 // Logic tests run in Node. Code that needs a browser's own APIs (IndexedDB, WebCrypto keys, OPFS)
 // or renders components runs as `*.browser.test.ts(x)` through Playwright, with the browsers from
@@ -13,6 +14,10 @@ const ownTypeScript = /^\.{1,2}\/.*\.tsx?$/u;
 
 const webAlias = { "react-native": "react-native-web" };
 const webExtensions = [".web.ts", ".web.tsx", ".web.js", ".ts", ".tsx", ".mjs", ".js", ".json"];
+
+/** `reduceMotion` in src/infra/testing asks for it: only Playwright can set a page's media features. */
+const emulateReducedMotion: BrowserCommand<[reduce: boolean]> = ({ page }, reduce) =>
+  page.emulateMedia({ reducedMotion: reduce ? "reduce" : "no-preference" });
 
 const metroForTheWeb: Plugin = {
   name: "studienbuch:metro-for-the-web",
@@ -47,6 +52,19 @@ const metroForTheWeb: Plugin = {
     };
   },
 };
+
+const firefox = playwright({
+  launchOptions: {
+    // Vitest turns this on for `importMapMocks`, and with it Firefox now and then crashes a page that
+    // is still loading (`!ModuleIsLinked(module)`). It can go back on once Firefox fixes that
+    // assertion, or if we ever need those mocks.
+    firefoxUserPrefs: { "dom.multiple_import_maps.enabled": false },
+    // Firefox commits its OPFS bookkeeping to disk, three syncs each time, whenever a file handle is
+    // made, opened or closed. A busy CI host answers its jobs' syncs last, and tests that open many
+    // databases ran past their timeout. A test's profile outlives no power cut, so nothing is synced.
+    env: { ...process.env, LD_PRELOAD: process.env.LIBEATMYDATA },
+  },
+});
 
 export default defineConfig({
   test: {
@@ -108,12 +126,13 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
+            commands: { emulateReducedMotion },
             provider: playwright(),
             // CI (Calder sets `CI=true`) runs them in Chromium and Firefox, other machines in Chromium
             // only: each browser adds workers, and agents share a host. `CI=true` adds Firefox locally.
             instances:
               process.env.CI === "true"
-                ? [{ browser: "chromium" }, { browser: "firefox" }]
+                ? [{ browser: "chromium" }, { browser: "firefox", provider: firefox }]
                 : [{ browser: "chromium" }],
             screenshotFailures: false,
           },

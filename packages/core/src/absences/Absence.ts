@@ -19,12 +19,15 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Notebook } from "../notebook/Notebook.ts";
+import { NotebookProfile } from "../notebook/NotebookProfile.ts";
 import { Course } from "../school/Course.ts";
 import { Term } from "../school/Term.ts";
+import { Signature } from "../signatures/Signature.ts";
 import { Text } from "../text/Text.ts";
 import { Timetable } from "../timetable/Timetable.ts";
 
@@ -60,7 +63,7 @@ export type Missed = typeof Missed.Type;
 /**
  * In the notebook space, one row per noted absence, a single day or several in one term. The
  * missed lessons are kept in the row, because devices hold a day's lessons only for a few weeks
- * after it (D113). M4.3 adds the parent's signature as an optional field.
+ * after it (D113).
  */
 export const Row = Sync.table("Absence", {
   class: "encrypted",
@@ -72,6 +75,9 @@ export const Row = Sync.table("Absence", {
     reason: Reason,
     /** Sorted by course, one entry each. */
     courses: Schema.NonEmptyArray(Missed),
+    parentSignature: Schema.optional(Signature.Drawn),
+    /** Each missed course's teacher signs for their lessons. {@link signers} says which count. */
+    teacherSignatures: Schema.optional(Schema.Record(Course.Id, Signature.Drawn)),
   },
   indexes: ["termId"],
   writableBy: { notebook: ["owner"] },
@@ -97,7 +103,13 @@ export class AlreadyRecorded extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Absence.AlreadyRecorded", { courseId: Course.Id }) {}
 
-export const Refusal = Schema.Union([CourseNotChosen, AlreadyRecorded]);
+/** The absence doesn't exist, as when another device deleted it before this one signed it. */
+export class NotFound extends Schema.TaggedError<NotFound, { readonly brand: unique symbol }>()(
+  "Absence.NotFound",
+  { id: Id },
+) {}
+
+export const Refusal = Schema.Union([CourseNotChosen, AlreadyRecorded, NotFound]);
 
 export type Refusal = typeof Refusal.Type;
 
@@ -128,7 +140,7 @@ export const record = Sync.mutator("absence.record", {
     reason: Reason,
     courses: Schema.NonEmptyArray(Missed),
   }),
-  error: Refusal,
+  error: Schema.Union([CourseNotChosen, AlreadyRecorded]),
   writes: [Row],
   spaces: (args) => [args.notebook],
   run: Effect.fn("Absence.record")(function* ({ notebook, id, courses, ...row }) {
@@ -161,7 +173,181 @@ export const record = Sync.mutator("absence.record", {
   }),
 });
 
-/** Deleting an absence that is already gone succeeds, so a replay is harmless. */
+/** A parent or guardian, who signs for the whole absence. */
+export const Parent = Schema.TaggedStruct("Parent", {});
+
+/** The teacher of a missed course, who signs for its lessons. */
+export const Teacher = Schema.TaggedStruct("Teacher", { courseId: Course.Id });
+
+export const Signer = Schema.Union([Parent, Teacher]);
+
+export type Signer = typeof Signer.Type;
+
+/** What {@link signers} reads of an absence. */
+type Signable = Pick<Row, "courses" | "parentSignature" | "teacherSignatures">;
+
+const drawnBy = (row: Signable, signer: Signer): Signature.Drawn | undefined =>
+  signer._tag === "Parent" ? row.parentSignature : row.teacherSignatures?.[signer.courseId];
+
+/**
+ * Whether the signer has a signature that counts. A teacher's does under the parent's signature it
+ * was drawn under, and a student of age needs none of the parent.
+ */
+const stands = (row: Signable, signer: Signer, ofAge: boolean): boolean => {
+  const drawn = drawnBy(row, signer);
+
+  if (drawn === undefined || signer._tag === "Parent" || ofAge) return drawn !== undefined;
+
+  return row.parentSignature !== undefined && drawn.follows === row.parentSignature.id;
+};
+
+/** The row's field that holds the signer's signature, with `drawn` in it or without one. */
+const withDrawn = (row: Signable, signer: Signer, drawn: Signature.Drawn | undefined) => {
+  // `Tx.patch` removes a field given as `undefined`.
+  if (signer._tag === "Parent") return { parentSignature: drawn };
+
+  const { [signer.courseId]: _, ...others } = row.teacherSignatures ?? {};
+
+  if (drawn !== undefined) return { teacherSignatures: { ...others, [signer.courseId]: drawn } };
+
+  return { teacherSignatures: Record.isEmptyReadonlyRecord(others) ? undefined : others };
+};
+
+/**
+ * Adds a signer's signature. One that counts already stays, so what a device drew offline can't
+ * take the place of a signature given meanwhile. It checks no order: {@link signers} says what
+ * counts.
+ */
+export const sign = Sync.mutator("absence.sign", {
+  version: 1,
+  args: Schema.Struct({
+    notebook: Notebook.Id,
+    id: Id,
+    signer: Signer,
+    signature: Signature.Drawn,
+  }),
+  error: NotFound,
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Absence.sign")(function* ({ notebook, id, signer, signature }) {
+    const tx = yield* Tx.Service;
+    const row = Option.getOrUndefined(yield* tx.get(Row, notebook, id));
+
+    if (row === undefined) return yield* NotFound.make({ id });
+
+    const profile = yield* tx.get(
+      NotebookProfile.Row,
+      notebook,
+      Sync.idIn(NotebookProfile.Row, notebook),
+    );
+
+    if (
+      stands(
+        row,
+        signer,
+        Option.exists(profile, ({ adult }) => adult === true),
+      )
+    )
+      return;
+
+    yield* tx.patch(Row, notebook, id, withDrawn(row, signer, signature));
+  }),
+});
+
+/**
+ * Removes the signature the student saw. A later one of the same signer stays, and removing one
+ * that is already gone succeeds, so a replay is harmless.
+ */
+export const unsign = Sync.mutator("absence.unsign", {
+  version: 1,
+  args: Schema.Struct({
+    notebook: Notebook.Id,
+    id: Id,
+    signer: Signer,
+    signature: Signature.Id,
+  }),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Absence.unsign")(function* ({ notebook, id, signer, signature }) {
+    const tx = yield* Tx.Service;
+    const row = Option.getOrUndefined(yield* tx.get(Row, notebook, id));
+
+    if (row === undefined || drawnBy(row, signer)?.id !== signature) return;
+
+    yield* tx.patch(Row, notebook, id, withDrawn(row, signer, undefined));
+  }),
+});
+
+/** One signer of an absence, with their signature. */
+export interface Signing {
+  readonly signer: Signer;
+  readonly drawn: Signature.Drawn | undefined;
+  /**
+   * `Again` is a teacher whose signature no longer counts, because the parent's one it was drawn
+   * under was replaced or removed since.
+   */
+  readonly status: "Signed" | "Missing" | "Again";
+}
+
+/**
+ * Who has signed an absence and who still has to: the parent, then the teacher of each course it
+ * missed. A student of age needs only the teachers, and a parent shows only if they signed before.
+ */
+export const signers = (row: Signable, ofAge: boolean): ReadonlyArray<Signing> => {
+  const parent = row.parentSignature;
+
+  const teachers = row.courses.map(({ courseId }): Signing => {
+    const signer = Teacher.make({ courseId });
+    const drawn = drawnBy(row, signer);
+
+    return {
+      signer,
+      drawn,
+      status: drawn === undefined ? "Missing" : stands(row, signer, ofAge) ? "Signed" : "Again",
+    };
+  });
+
+  return parent === undefined && ofAge
+    ? teachers
+    : [
+        {
+          signer: Parent.make({}),
+          drawn: parent,
+          status: parent === undefined ? "Missing" : "Signed",
+        },
+        ...teachers,
+      ];
+};
+
+/** Whether everyone who has to sign the absence has. */
+export const excused = (row: Signable, ofAge: boolean): boolean =>
+  signers(row, ofAge).every(({ status }) => status === "Signed");
+
+/** Whether `signing` is up next: the parent first, then the teachers in any order. */
+export const due = (signing: Signing, all: ReadonlyArray<Signing>): boolean =>
+  signing.status !== "Signed" &&
+  (signing.signer._tag === "Parent" ||
+    all.every(({ signer, status }) => signer._tag === "Teacher" || status === "Signed"));
+
+/**
+ * The most characters one signature's strokes may take on this absence. Every signer gets the same
+ * share of what the lessons leave of a sealed row's 32 KiB (`Command.maxSealedBytes`), so all
+ * signatures fit, whoever signs first. One share stays free for the class teacher, whom a school
+ * may have sign in place of the courses' teachers.
+ */
+export const strokesRoom = ({ courses }: Pick<Row, "courses">): number => {
+  // Bytes at most, as JSON: the id, days and reason; a course; a lesson's day; and all of a
+  // signature but its strokes.
+  const row = 1_600 + 110 * courses.length + 13 * lessons({ courses });
+  const share = (32_700 - row) / (courses.length + 2) - 200;
+
+  return Math.min(Math.floor(share), Signature.maxLength);
+};
+
+/**
+ * Deletes an absence with its signatures. Deleting one that is already gone succeeds, so a replay
+ * is harmless.
+ */
 const remove = Sync.mutator("absence.delete", {
   version: 1,
   args: Schema.Struct({ notebook: Notebook.Id, id: Id }),

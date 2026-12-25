@@ -3,6 +3,7 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import type { ReactNode } from "react";
 import { Platform, useColorScheme } from "react-native";
 
+import { TitleFont } from "./TitleFont.tsx";
 import { WebStyles } from "./WebStyles.tsx";
 
 /**
@@ -40,7 +41,7 @@ export function AppTheme({ children }: { readonly children: ReactNode }) {
       }}
     >
       <WebStyles />
-      {children}
+      <TitleFont>{children}</TitleFont>
     </ThemeProvider>
   );
 }

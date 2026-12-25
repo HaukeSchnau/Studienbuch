@@ -329,6 +329,16 @@ summary,
   }
 }
 
+/* A desktop window at 400 % zoom, where one row would run off both edges. */
+@media (max-width: 359px) {
+  .site-nav {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 8px;
+    border-radius: 28px;
+  }
+}
+
 .nav-link {
   position: relative;
   display: inline-grid;

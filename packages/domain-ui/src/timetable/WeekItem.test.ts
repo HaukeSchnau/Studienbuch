@@ -172,11 +172,11 @@ describe("WeekItem.week", () => {
 
 describe("WeekItem words", () => {
   it.each([
-    { label: "A", chips: ["KW 47", "A-Woche"] },
-    { label: "Woche 2", chips: ["KW 47", "Woche 2"] },
-    { label: undefined, chips: ["KW 47"] },
-  ])("chips for the label $label", ({ label, chips }) => {
-    expect(WeekItem.chips(monday, label)).toEqual(chips);
+    { label: "A", name: "KW 47, A-Woche" },
+    { label: "Woche 2", name: "KW 47, Woche 2" },
+    { label: undefined, name: "KW 47" },
+  ])("names the week with the label $label", ({ label, name }) => {
+    expect(WeekItem.name(monday, label)).toBe(name);
   });
 
   it.each([

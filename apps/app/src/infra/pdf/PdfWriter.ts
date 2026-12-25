@@ -111,6 +111,12 @@ const wrap = (text: string, look: Look, room: number): ReadonlyArray<string> =>
 
 const footerLook = looks.note;
 
+/** How wide a block's drawing is, about as a signature on paper. */
+const drawingWidth = 150;
+
+const drawnHeight = (drawing: Pdf.Drawing | undefined) =>
+  drawing === undefined ? 0 : (drawingWidth * drawing.height) / drawing.width;
+
 /** Lays the blocks out on pages, with the footer and page number on each. */
 const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
   const footerLines = wrap(footer, footerLook, page.width - margin.left - margin.right - 70);
@@ -127,6 +133,7 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
       left,
       keep: look.heading || block.keep === true,
       lines: wrap(block.text, look, page.width - margin.right - left),
+      drawing: block.drawing,
     };
   });
 
@@ -147,7 +154,7 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
     return block.keep ? own + needed(index + 1) : own;
   };
 
-  laid.forEach(({ look, left, lines }, index) => {
+  laid.forEach(({ look, left, lines, drawing }, index) => {
     const atTop = top === margin.top;
     const before = atTop ? 0 : look.before;
     const startsRun = laid[index - 1]?.keep !== true;
@@ -156,8 +163,10 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
     if (startsRun && !atTop && top + needed(index) > bottom) newPage();
     else top += before;
 
-    lines.forEach((text) => {
-      if (top + look.leading > bottom) newPage();
+    lines.forEach((text, line) => {
+      const drawn = line === lines.length - 1 ? drawnHeight(drawing) : 0;
+
+      if (top + look.leading + drawn > bottom) newPage();
 
       top += look.leading;
       pages[pages.length - 1]?.push(
@@ -172,6 +181,11 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
         }),
       );
     });
+
+    if (drawing !== undefined) {
+      pages[pages.length - 1]?.push(Pdf.Mark.Strokes({ left, top, width: drawingWidth, drawing }));
+      top += drawnHeight(drawing);
+    }
   });
 
   return pages.map((marks, index) => {
@@ -243,6 +257,21 @@ const content = (marks: ReadonlyArray<Pdf.Mark>, codes: Record<Pdf.Font, Codes>)
             `${number(left)} ${number(page.height - top - height)} ${number(boxWidth)} ${number(height)} re S`,
             "Q",
           ].join("\n"),
+        // The page's y axis points up and the drawing's down, so the matrix flips it.
+        Strokes: ({ left, top, width: drawnWidth, drawing: { width: field, strokes } }) => {
+          const scale = drawnWidth / field;
+
+          return [
+            `q 0 G 1 J 1 j ${number(1 / scale)} w`,
+            `${scale} 0 0 ${-scale} ${number(left)} ${number(page.height - top)} cm`,
+            ...strokes
+              .map((stroke) =>
+                stroke.map(({ x, y }, at) => `${number(x)} ${number(y)} ${at === 0 ? "m" : "l"}`),
+              )
+              .map((stroke) => `${stroke.join(" ")} S`),
+            "Q",
+          ].join("\n");
+        },
       }),
     )
     .join("\n");
