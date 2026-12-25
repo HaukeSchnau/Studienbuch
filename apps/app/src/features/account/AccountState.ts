@@ -3,7 +3,7 @@ import type { Access } from "@stu/api/Access";
 import { AccountDeletion } from "@stu/api/AccountDeletion";
 import type { Demo } from "@stu/api/Demo";
 import { CryptoSuite } from "@stu/e2ee";
-import { SyncClient, SyncQuery } from "@stu/sync/client";
+import { SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -100,15 +100,12 @@ export const keepsNothing = Atom.make((get) =>
 export const useAccess = () => Account.access(useAtomValue(current));
 
 /**
- * The commands of `accountId` that the server hasn't settled, for "Abmelden". Reading it starts the
- * engine. When the engine can't start, nothing else can open the account's database either, so
- * they stay unknown.
+ * The changes of `accountId` that only this device holds, for "Abmelden": the commands the server
+ * hasn't settled, and those that were refused. Reading it starts the engine. When the engine can't
+ * start, nothing else can open the account's database either, so they stay unknown.
  */
 export const unsent = Atom.family((accountId: string) =>
-  Atom.map(
-    SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), SyncClient.outbox)(),
-    AsyncResult.map(AccountEngine.unsentOf),
-  ),
+  SyncQuery.family(Atom.runtime(AccountEngine.app(accountId)), AccountEngine.onlyHere)(),
 );
 
 /** The confirmed session waiting for its passkey offer, then every change. */
