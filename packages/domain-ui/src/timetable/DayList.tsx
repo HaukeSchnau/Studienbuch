@@ -14,7 +14,7 @@ import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
-import { StandLine } from "./StandFoot.tsx";
+import { QuietLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayListProps {
   readonly items: ReadonlyArray<AgendaItem.Item>;
@@ -22,6 +22,8 @@ export interface DayListProps {
   readonly notice?: AgendaItem.Notice | undefined;
   /** The Stand under the list, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /** `AgendaItem.lastCourses`, under the list. */
+  readonly lastCourses?: string | undefined;
   readonly onOpen: (id: string) => void;
 }
 
@@ -29,7 +31,7 @@ export interface DayListProps {
  * A day at large text sizes, on the Übersicht and in Meine Woche (D147): its lessons one under the
  * other on the canvas, each by its sticker, and the lesson running now in its subject's full colour.
  */
-export function DayList({ items, notice, stand, onOpen }: DayListProps) {
+export function DayList({ items, notice, stand, lastCourses, onOpen }: DayListProps) {
   const { color } = Theme.useTheme();
   const stacked = useStacked();
 
@@ -62,6 +64,7 @@ export function DayList({ items, notice, stand, onOpen }: DayListProps) {
           ))}
         </View>
       )}
+      {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
       {stand === undefined ? null : <StandLine stand={stand} />}
     </View>
   );

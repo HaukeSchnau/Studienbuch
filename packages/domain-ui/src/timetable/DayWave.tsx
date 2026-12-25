@@ -31,12 +31,14 @@ import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
-import { StandLine } from "./StandFoot.tsx";
+import { QuietLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /** `AgendaItem.lastCourses`, under the wave. */
+  readonly lastCourses?: string | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
   readonly wide?: boolean;
   readonly onOpen: (id: string) => void;
@@ -50,7 +52,15 @@ export interface DayWaveProps {
  * with the marker at now. Dragging along the wave shows any other moment of the day; a tap opens the
  * lesson. It stands in the hero's green and paints its own ground.
  */
-export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: DayWaveProps) {
+export function DayWave({
+  day,
+  stand,
+  lastCourses,
+  wide = false,
+  onOpen,
+  onTake,
+  onLesson,
+}: DayWaveProps) {
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
   const { color } = Theme.useTheme();
@@ -173,9 +183,10 @@ export function DayWave({ day, stand, wide = false, onOpen, onTake, onLesson }: 
           />
         ))}
       </Trail>
-      {stand === undefined ? null : (
+      {stand === undefined && lastCourses === undefined ? null : (
         <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-          <StandLine stand={stand} />
+          {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+          {stand === undefined ? null : <StandLine stand={stand} />}
         </View>
       )}
     </View>

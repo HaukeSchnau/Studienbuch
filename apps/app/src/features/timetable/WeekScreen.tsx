@@ -74,11 +74,16 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   // It stays while an older week is still read, so the finger can go on.
   const grid = card._tag !== "NoTimetable" && !list;
 
-  const gridOf = (each: number) => {
+  const cardOf = (each: number) => {
     const shown = weeks.get(each)?.card;
 
-    return shown?._tag === "Week" ? shown.week : undefined;
+    return shown?._tag === "Week" ? shown : undefined;
   };
+
+  const gridOf = (each: number) => cardOf(each)?.week;
+
+  // While an older week is still read, the opening one tells whether the line needs room.
+  const keepsRoom = (cardOf(page) ?? cardOf(0))?.lastCourses !== undefined;
 
   const chosen = gridOf(page)?.days.findIndex((day) => day.id === tag) ?? -1;
   const grown = chosen === -1 ? undefined : chosen;
@@ -148,6 +153,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
               show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
             }}
             stand={card._tag === "Week" ? card.stand : undefined}
+            lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
             onOpen={open}
           />
         ) : (
@@ -165,6 +171,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
                   items={day?.items ?? []}
                   notice={day?.notice}
                   stand={shown.stand}
+                  lastCourses={shown.lastCourses?.days[selected]}
                   onOpen={open}
                 />
               </>

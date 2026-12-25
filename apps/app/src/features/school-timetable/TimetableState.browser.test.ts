@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { CivilTime, Timetable } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -7,15 +8,15 @@ import * as Order from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { TimetableState } from "./TimetableState.ts";
 
 // Browser tests only because the engine's imports need a browser: what they test isn't tied to one.
-
-const accountId = "timetable-lena";
 
 const lesson = (courseId: string, date: string, start = 8) =>
   JSON.stringify({
@@ -33,7 +34,6 @@ const lesson = (courseId: string, date: string, start = 8) =>
  * device still holds Spanisch's Course space with its summer lessons, as `courseMembership` keeps it.
  */
 const seed = Effect.gen(function* () {
-  yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
@@ -58,42 +58,49 @@ const seed = Effect.gen(function* () {
   `;
 });
 
+/** An account's engine that stays offline, on a public computer, so it keeps its data in memory. */
+const device = Effect.fnUntraced(function* (account: string) {
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+  yield* AtomRegistry.getResult(
+    registry,
+    Atom.runtime(AccountEngine.device).atom(
+      Effect.flatMap(SessionStore.Service, (store) =>
+        store.signedIn({ accountId: account, token: Redacted.make("token"), demo: false }, true),
+      ),
+    ),
+  );
+
+  const runtime = Atom.runtime(AccountEngine.app(account));
+  registry.mount(runtime);
+
+  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
+    AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+
+  yield* onEngine(Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true)));
+
+  return onEngine;
+});
+
 it.effect(
   "reads the lessons of the courses chosen for each lesson's term, the week labels, and one lesson whole",
   () =>
     Effect.gen(function* () {
-      const registry = AtomRegistry.make();
-      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const onEngine = yield* device("timetable-lena");
 
-      // Signed in on a public computer, so the engine keeps its data in memory.
-      yield* AtomRegistry.getResult(
-        registry,
-        Atom.runtime(AccountEngine.device).atom(
-          Effect.flatMap(SessionStore.Service, (store) =>
-            store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
+      const [held, opened, dropped] = yield* onEngine(
+        Effect.andThen(
+          seed,
+          Effect.all(
+            [
+              TimetableState.query.run("2027-01-25"),
+              TimetableState.lessonQuery.run("ma-summer"),
+              TimetableState.lessonQuery.run("sp-summer"),
+            ],
+            { concurrency: 1 },
           ),
         ),
-      );
-
-      const runtime = Atom.runtime(AccountEngine.app(accountId));
-      registry.mount(runtime);
-
-      const [held, opened, dropped] = yield* AtomRegistry.getResult(
-        registry,
-        runtime.atom(
-          Effect.andThen(
-            seed,
-            Effect.all(
-              [
-                TimetableState.query.run("2027-01-25"),
-                TimetableState.lessonQuery.run("ma-summer"),
-                TimetableState.lessonQuery.run("sp-summer"),
-              ],
-              { concurrency: 1 },
-            ),
-          ),
-        ),
-        { suspendOnWaiting: true },
       );
 
       expect(
@@ -117,4 +124,129 @@ it.effect(
       );
       expect(dropped).toEqual(Option.none());
     }).pipe(Effect.scoped),
+);
+
+/**
+ * The device in January: the school's plan reaches into February, whose first two days are off, and
+ * Lena chose Mathematik and Spanisch for the winter only. The summer offers no Spanisch any more, and
+ * the next school year begins with Mathematik again.
+ */
+const january = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`
+    insert into sync_space (id, kind, role, version) values
+      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1),
+      ('c-ma', 'course', 'reader', 1), ('c-sp', 'course', 'reader', 1)
+  `;
+
+  yield* sql`
+    insert into base_row (space, tbl, id, version, data) values
+      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
+      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
+      ('demo', 'ImportStatus', 'demo', 1, '{"observedAt":"2027-01-29T06:00:00.000Z","coveredUntil":"2027-02-26"}'),
+      ('demo', 'Closure', 'ferien', 1, '{"name":"Halbjahresferien","dates":[{"start":"2027-02-01","end":"2027-02-02"}]}'),
+      ('demo', 'Term', 'winter', 1, '{"schoolYearId":"y","name":"Winter","dates":{"start":"2026-08-01","end":"2027-01-31"}}'),
+      ('demo', 'Term', 'summer', 1, '{"schoolYearId":"y","name":"Sommer","dates":{"start":"2027-02-01","end":"2027-07-31"}}'),
+      ('demo', 'Term', 'next-winter', 1, '{"schoolYearId":"y2","name":"Winter","dates":{"start":"2027-08-01","end":"2028-01-31"}}'),
+      ('demo', 'CourseOffering', 'c-ma@summer', 1, '{"courseId":"c-ma","termId":"summer","gradeLevels":[11],"classIds":[],"groupKey":"ma"}'),
+      ('demo', 'CourseOffering', 'c-ma@next-winter', 1, '{"courseId":"c-ma","termId":"next-winter","gradeLevels":[11,12],"classIds":[],"groupKey":"ma"}'),
+      ('nb-lena', 'Enrollment', 'winter', 1, '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-sp"]}'),
+      ('c-ma', 'Lesson', 'ma-january', 1, ${lesson("c-ma", "2027-01-29")}),
+      ('c-ma', 'Lesson', 'ma-february', 1, ${lesson("c-ma", "2027-02-03")}),
+      ('c-sp', 'Lesson', 'sp-february', 1, ${lesson("c-sp", "2027-02-03", 10)}),
+      ('c-ma', 'Lesson', 'ma-august', 1, ${lesson("c-ma", "2027-08-25")})
+  `;
+});
+
+const decodeDate = Schema.decodeSync(CivilTime.PlainDate);
+
+/** What the Übersicht and Meine Woche take from a reading around the change of Halbjahr. */
+const around = (held: Option.Option<TimetableState.Reading>) => {
+  const { plan, carried } = Option.getOrThrow(held);
+
+  const on = (date: string) =>
+    Timetable.Shown.$match(Timetable.shown(plan, { date: decodeDate(date), time: 0 }), {
+      Day: ({ date: day, rows }) => [
+        CivilTime.format(day),
+        ...rows.map((row) => (row._tag === "Lesson" ? row.lesson.id : "free")),
+      ],
+      Closed: ({ name, resumes, first }) => [
+        name,
+        CivilTime.format(resumes),
+        ...Option.toArray(Option.map(first, ({ id }) => id)),
+      ],
+      Unpublished: ({ date: day }) => ["unpublished", CivilTime.format(day)],
+      None: () => [],
+    });
+
+  const { columns } = Timetable.week(plan, decodeDate("2027-02-01"), decodeDate("2027-01-30"));
+
+  return {
+    lastWeekend: on("2027-01-30"),
+    holidays: on("2027-02-01"),
+    firstWeek: columns.map((column) =>
+      column._tag === "Open" ? column.lessons.map(({ lesson: { id } }) => id) : column._tag,
+    ),
+    carried: carried.map(({ start }) => CivilTime.format(start)),
+    august: plan.lessons.some(({ id }) => id === "ma-august"),
+  };
+};
+
+it.effect("reads a Halbjahr without a Kurswahl with the last one of its school year", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-january");
+
+    yield* onEngine(january);
+
+    /** The timetable from the last week of January on, after `change`. */
+    const after = (
+      change: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+    ) =>
+      onEngine(
+        SqlClient.SqlClient.pipe(
+          Effect.flatMap(change),
+          Effect.andThen(TimetableState.query.run("2027-01-25")),
+          Effect.map(around),
+        ),
+      );
+
+    const february = {
+      lastWeekend: ["2027-02-03", "ma-february"],
+      holidays: ["Halbjahresferien", "2027-02-03", "ma-february"],
+      firstWeek: ["Closed", "Closed", ["ma-february"], [], []],
+      carried: ["2027-02-01"],
+      august: false,
+    };
+
+    expect(yield* after(() => Effect.void)).toEqual(february);
+
+    // The app started before the school's offerings for the Halbjahr arrived.
+    expect(
+      yield* after((sql) => sql`delete from base_row where id = 'c-ma@summer'`),
+      "without offerings",
+    ).toEqual({
+      lastWeekend: ["unpublished", "2027-03-01"],
+      holidays: ["Halbjahresferien", "2027-02-03"],
+      firstWeek: ["Closed", "Closed", [], [], []],
+      carried: [],
+      august: false,
+    });
+
+    expect(
+      yield* after(
+        (sql) => sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('nb-lena', 'Enrollment', 'summer', 1, '{"termId":"summer","gradeLevel":11,"courseIds":["c-sp"]}')
+        `,
+      ),
+      "with a Kurswahl of its own",
+    ).toEqual({
+      lastWeekend: ["2027-02-03", "sp-february"],
+      holidays: ["Halbjahresferien", "2027-02-03", "sp-february"],
+      firstWeek: ["Closed", "Closed", ["sp-february"], [], []],
+      carried: [],
+      august: false,
+    });
+  }).pipe(Effect.scoped),
 );

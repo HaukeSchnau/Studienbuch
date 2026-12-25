@@ -28,6 +28,8 @@ export interface Overview extends HomeworkState.Screen {
 export interface Agenda extends AgendaItem.Agenda {
   readonly day: DayLine.Day;
   readonly stand: AgendaItem.Stand | undefined;
+  /** The line about the day's courses (`AgendaItem.lastCourses`). */
+  readonly lastCourses: string | undefined;
 }
 
 /**
@@ -50,6 +52,7 @@ export const agendaAt = (
       list.card === undefined
         ? undefined
         : AgendaItem.staleStand(held.observedAt, now, disconnected),
+    lastCourses: AgendaItem.lastCoursesOf(shown, held.carried),
   };
 };
 
@@ -85,6 +88,7 @@ export const agenda = Atom.family((accountId: string) =>
             card: undefined,
             day: DayLine.unknown(now.value.date),
             stand: undefined,
+            lastCourses: undefined,
           }),
           onSome: (value) =>
             agendaAt(
