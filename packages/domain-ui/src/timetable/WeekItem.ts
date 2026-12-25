@@ -170,6 +170,19 @@ export const week = (
   };
 };
 
+/**
+ * `AgendaItem.lastCourses` for a week's `columns`, or the one the day list shows. Only days that show
+ * lessons, or say there are none, rest on the courses.
+ */
+export const lastCourses = (
+  columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
+  carried: ReadonlyArray<CivilTime.DateRange>,
+): string | undefined =>
+  AgendaItem.lastCourses(
+    columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
+    carried,
+  );
+
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
   DateText.span(monday, CivilTime.addDays(monday, days - 1));

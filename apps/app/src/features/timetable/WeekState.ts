@@ -21,6 +21,13 @@ export interface Grid {
   readonly days: ReadonlyArray<WeekItem.DayList>;
   /** The Stand in the card's foot, once it is old. */
   readonly stand: AgendaItem.Stand | undefined;
+  /**
+   * The line about the week's courses, and about each column's for the day list
+   * (`WeekItem.lastCourses`). `undefined` while no week of the timetable has one.
+   */
+  readonly lastCourses:
+    | { readonly week: string | undefined; readonly days: ReadonlyArray<string | undefined> }
+    | undefined;
 }
 
 /** What the card under the header shows. */
@@ -154,6 +161,15 @@ export const week = Atom.family(
                     WeekItem.day(shown, index, reading.names, now.value, homework),
                   ),
                   stand: AgendaItem.staleStand(reading.observedAt, now.value, disconnected),
+                  lastCourses:
+                    reading.carried.length === 0
+                      ? undefined
+                      : {
+                          week: WeekItem.lastCourses(shown.columns, reading.carried),
+                          days: shown.columns.map((column) =>
+                            WeekItem.lastCourses([column], reading.carried),
+                          ),
+                        },
                 });
               },
             }),

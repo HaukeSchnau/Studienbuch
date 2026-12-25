@@ -337,6 +337,35 @@ export const agenda = (
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
   });
 
+export const lastCoursesLine = "Noch mit deinen bisherigen Kursen.";
+
+/**
+ * {@link lastCoursesLine} under lessons on `dates` when one of them is in a term read with the last
+ * Kurswahl (`Enrollment.carried`), whose dates `carried` holds.
+ */
+export const lastCourses = (
+  dates: ReadonlyArray<CivilTime.PlainDate>,
+  carried: ReadonlyArray<CivilTime.DateRange>,
+): string | undefined =>
+  dates.some((date) => carried.some((term) => CivilTime.contains(term, date)))
+    ? lastCoursesLine
+    : undefined;
+
+/** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
+export const lastCoursesOf = (
+  shown: Timetable.Shown<Source>,
+  carried: ReadonlyArray<CivilTime.DateRange>,
+): string | undefined =>
+  lastCourses(
+    Timetable.Shown.$match(shown, {
+      Day: ({ date }) => [date],
+      Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
+      Unpublished: () => [],
+      None: () => [],
+    }),
+    carried,
+  );
+
 /** The Stand in the card's foot, once it is old (`Timetable.staleSince`). */
 export interface Stand {
   /** "Stand: heute, 07:40" */

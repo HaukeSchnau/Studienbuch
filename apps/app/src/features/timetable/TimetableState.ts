@@ -2,6 +2,7 @@ import {
   CivilTime,
   Closure,
   Course,
+  CourseOffering,
   Enrollment,
   Exam,
   ImportStatus,
@@ -16,7 +17,7 @@ import {
 } from "@stu/core";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
-import { eq, gte } from "drizzle-orm";
+import { eq, gte, inArray } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -44,6 +45,8 @@ export interface Reading {
   readonly observedAt: Option.Option<number>;
   /** The school's label of a week, such as "A", by ISO week (`CivilTime.isoWeek`). */
   readonly weekLabels: ReadonlyMap<string, string>;
+  /** The dates of the terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<CivilTime.DateRange>;
 }
 
 const decode = {
@@ -58,14 +61,14 @@ const decode = {
   exam: DeviceSchema.decodeView(Exam.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
+  offering: DeviceSchema.decodeView(CourseOffering.Row),
   weekLabel: DeviceSchema.decodeView(WeekLabel.Row),
 };
 
 /**
- * The device receives the Course spaces of every course its notebook ever chose
- * (`Enrollment.courseMembership`), so a lesson or an exam counts only when its course is chosen for
- * the term of its date. Lessons and exams are read from `from` on (as `CivilTime.format` writes
- * it), and the school's other rows whole, as a school holds a few hundred of them at most.
+ * The device holds the lessons of every course the notebook ever chose (`courseMembership`), so one
+ * counts only when its course is chosen for its term, or carried into it (`Enrollment.carried`).
+ * Lessons and exams are read from `from` on, as `CivilTime.format` writes it, other rows whole.
  */
 const read = Effect.fn("TimetableState.read")(function* (from: string) {
   const db = yield* DeviceDatabase.make;
@@ -122,8 +125,34 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
+  // For most of the year no lesson falls in such a term, and the offerings are never read.
+  const following = Enrollment.following(enrollments, terms).filter(({ term }) =>
+    lessons.some(({ date }) => CivilTime.contains(term.row.dates, date)),
+  );
+
+  const offerings =
+    following.length === 0
+      ? []
+      : inSchool(
+          yield* Effect.flatMap(
+            db
+              .select()
+              .from(Device.CourseOffering)
+              .where(
+                inArray(
+                  Device.CourseOffering.termId,
+                  following.map(({ term }) => term.id),
+                ),
+              ),
+            decode.offering,
+          ),
+        );
+
+  const carried = Enrollment.carried(enrollments, terms, offerings);
+  const taken = [...enrollments, ...carried];
+
   const chosen = (row: Pick<Lesson.Row, "courseId" | "date">) =>
-    Enrollment.chosenOn(enrollments, terms, row.date).includes(row.courseId);
+    Enrollment.chosenOn(taken, terms, row.date).includes(row.courseId);
 
   const written = exams.filter(chosen);
 
@@ -152,6 +181,9 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
       DateTime.toEpochMillis(row.observedAt),
     ),
     weekLabels: new Map(weekLabels.map((row) => [row.id, row.label])),
+    carried: terms.flatMap(({ id, row }) =>
+      carried.some(({ termId }) => termId === id) ? [row.dates] : [],
+    ),
   });
 });
 
@@ -167,6 +199,7 @@ const tables = [
   Exam.Row,
   Term.Row,
   Enrollment.Row,
+  CourseOffering.Row,
   WeekLabel.Row,
 ];
 
