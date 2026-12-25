@@ -556,6 +556,14 @@ export const removeRenewing = <E, R>(
   );
 
 /**
+ * Hears the key state each `reconcile` read, so a screen that only counts the ways in asks the
+ * server for nothing more.
+ */
+export const Seen = Context.Reference<
+  (state: Keys.State) => Effect.Effect<void, never, CryptoSuite.Service | Ports.DeviceSecrets>
+>("@stu/app/features/keys/NotebookKeys/Seen", { defaultValue: () => () => Effect.void });
+
+/**
  * How the device's root key stands with the account's chain: its newest generation (`current`), an
  * older one the device couldn't renew from its own seal (`behind`; unlocking again brings the
  * newest), or none of it (`mismatch`).
@@ -575,6 +583,7 @@ export const reconcile = guarded(
 
     if (Option.isNone(rootKey)) return "current" satisfies Reconciled;
     const state = yield* (yield* KeyServer.Service).state.pipe(Effect.catchTags({ ...fromServer }));
+    yield* (yield* Seen)(state);
 
     if (state.records.length === 0) {
       if (Option.isNone(seed)) return "current" satisfies Reconciled;
@@ -1579,6 +1588,27 @@ export const holdsCard = (summary: Summary) =>
 /** Whether a passkey opens the notebook. */
 export const opensWithPasskey = (summary: Summary) =>
   summary.methods.some((method) => method.kind === "prf");
+
+/**
+ * Whether a passkey or a card whose code showed opens the notebook, as `summary` counts them. Other
+ * devices don't count: the student may not have them any more.
+ */
+export const opensOnNewDevice = Effect.fn("NotebookKeys.opensOnNewDevice")(function* (
+  state: Keys.State,
+) {
+  const newest = state.records.at(-1);
+
+  if (newest === undefined) return false;
+  const unseen = new Set(yield* unseenCards);
+
+  for (const { statement } of state.wrappers) {
+    if (statement.kind === Wrapper.kindByte.device || unseen.has(statement.id)) continue;
+
+    if (yield* Effect.orElseSucceed(Wrapper.verify(statement, newest), () => false)) return true;
+  }
+
+  return false;
+});
 
 const kinds: ReadonlyArray<Wrapper.Kind> = ["device", "prf", "code"];
 

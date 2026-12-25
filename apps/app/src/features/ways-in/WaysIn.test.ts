@@ -164,6 +164,133 @@ describe("WaysIn", () => {
     });
   });
 
+  it("says before a removal when nothing but this device opens the notebook after it", () => {
+    const only = (kept: "passkey" | "card" | "both" | "nothing"): WaysIn.Rows => ({
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: rows.passkeys
+        .filter((row) => row.passkey === "pk-1pw")
+        .map((row) => ({
+          ...row,
+          wrappers: kept === "card" || kept === "nothing" ? [] : ["thief"],
+        })),
+      card: kept === "card" || kept === "both" ? rows.card : Option.none(),
+      unknown: [],
+    });
+
+    const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+
+    assert.deepStrictEqual(
+      {
+        // The passkey that stays only signs in, so it's no way back.
+        onlyCard: warns(only("card"), "card"),
+        // "Nur noch dieses Gerät" would be wrong.
+        cardWithOtherDevice: warns({ ...only("card"), devices: rows.devices }, "card"),
+        onlyPasskey: warns(only("passkey"), "thief"),
+        cardOfTwo: warns(only("both"), "card"),
+        bothAtOnce: warns(only("both"), "card", "thief"),
+        // A passkey that only signs in: nothing else opened the notebook before either.
+        nothingBefore: warns(only("nothing")),
+        // Signed in, but its notebook is locked, so it's no way back.
+        lockedOtherDevice: warns(
+          {
+            ...only("card"),
+            devices: rows.devices.map((row) => (row.current ? row : { ...row, wrappers: [] })),
+          },
+          "card",
+        ),
+        lastOtherDevice: warns(
+          { ...only("nothing"), devices: rows.devices },
+          "iphone-device",
+          "laptop-device",
+        ),
+      },
+      {
+        onlyCard: true,
+        cardWithOtherDevice: false,
+        onlyPasskey: true,
+        cardOfTwo: false,
+        bothAtOnce: true,
+        nothingBefore: false,
+        lockedOtherDevice: true,
+        lastOtherDevice: true,
+      },
+    );
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+      paragraphs: [WaysIn.unchecked("dieses Gerät")],
+      offerCard: false,
+    });
+  });
+
+  it("says on a locked device when it removes the last other device that opens the notebook", () => {
+    const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
+
+    const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+
+    assert.deepStrictEqual(
+      {
+        laptopStays: warns(here),
+        laptopGoesToo: warns(here, "device:laptop"),
+        cardStays: warns({ ...here, card: rows.card }, "device:laptop"),
+        passkeyOnlySignsIn: warns(
+          { ...here, passkeys: rows.passkeys.map((row) => ({ ...row, wrappers: [] })) },
+          "device:laptop",
+        ),
+      },
+      { laptopStays: false, laptopGoesToo: true, cardStays: false, passkeyOnlySignsIn: true },
+    );
+  });
+
+  it("asks to secure the notebook until something really opens it, not once a passkey signed in", () => {
+    const passkey = (wrappers: ReadonlyArray<string>, lastUsed: string | null = null) =>
+      rows.passkeys.slice(0, 1).map((row) => ({
+        ...row,
+        wrappers,
+        facts: lastUsed === null ? row.facts : `zuletzt benutzt am ${lastUsed}`,
+      }));
+
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      unknown: [],
+    };
+
+    assert.deepStrictEqual(
+      {
+        signsInOnly: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey([]) }),
+        usedHereAndSignsInOnly: WaysIn.passkeyUnlinked({
+          ...here,
+          passkeys: passkey([], "25.12.2026"),
+        }),
+        linked: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey(["new"]) }),
+        card: WaysIn.passkeyUnlinked({ ...here, passkeys: passkey([]), card: rows.card }),
+        otherDevice: WaysIn.passkeyUnlinked({
+          ...here,
+          passkeys: passkey([]),
+          devices: rows.devices,
+        }),
+        otherDeviceAndLinked: WaysIn.passkeyUnlinked({
+          ...here,
+          passkeys: passkey(["new"]),
+          devices: rows.devices,
+        }),
+        noPasskey: WaysIn.passkeyUnlinked(here),
+      },
+      {
+        signsInOnly: Option.some("this-device"),
+        usedHereAndSignsInOnly: Option.some("this-device"),
+        linked: Option.none(),
+        card: Option.none(),
+        // A second phone, or an installation that is gone and still listed.
+        otherDevice: Option.some("other-device"),
+        otherDeviceAndLinked: Option.none(),
+        noPasskey: Option.none(),
+      },
+    );
+  });
+
   it("tells a passkey that lost its link from one that never opened the notebook", () => {
     const having = (wrappers: ReadonlyArray<string>): WaysIn.Rows => ({
       ...rows,

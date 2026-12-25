@@ -49,13 +49,21 @@ const question = (row: WaysIn.Passkey | WaysIn.Card) =>
  * "Entfernen" opens the review step; a passkey's or the card's asks once and removes it with a
  * renewal of the key, which only a device whose notebook is open can make.
  */
-export function WaysInSections({ accountId }: { readonly accountId: string }) {
+export function WaysInSections({
+  accountId,
+  onCard,
+}: {
+  readonly accountId: string;
+  /** "Notfallkarte erstellen", which the question offers when nothing else would open the notebook. */
+  readonly onCard: () => void;
+}) {
   const router = useRouter();
   const { color } = Theme.useTheme();
   const confirm = useConfirm();
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
+  const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
 
   if (AsyncResult.isFailure(shown)) {
@@ -73,11 +81,16 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
   const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
+    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key);
+
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,
-      paragraphs: question(row),
+      paragraphs: [...question(row), ...warning.paragraphs],
       proceed: "Entfernen",
+      instead: warning.offerCard ? "Notfallkarte erstellen" : undefined,
     });
+
+    if (answer === "instead") return onCard();
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
@@ -98,7 +111,14 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
 
   const removable = (row: WaysIn.Passkey | WaysIn.Card) =>
     devicesOnly ? null : (
-      <RemoveLink row={row} busy={removal.waiting} onPress={() => void ask(row)} />
+      <RemoveLink
+        row={row}
+        busy={removal.waiting}
+        // Not `busy` while it checks: a disabled link loses the focus the dialog returns.
+        onPress={() => {
+          if (!checking.waiting) void ask(row);
+        }}
+      />
     );
 
   return (

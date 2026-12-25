@@ -11,6 +11,7 @@ import { Banner } from "../../ui/Banner.tsx";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import { WaysInState } from "../ways-in/WaysInState.ts";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
@@ -34,6 +35,8 @@ export function AccountNotice({ children }: { readonly children: ReactNode }) {
     ),
   });
 }
+
+const passkeySignsInOnly = "Dein Passkey meldet dich an, öffnet dein Notizbuch aber nicht.";
 
 /**
  * A deletion for inactivity or an ended session leads to "Anmelden", a notebook without its key
@@ -66,6 +69,7 @@ function Notice({
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const mismatch = useAtomValue(KeysState.mismatch);
+  const unlinkedPasskey = useAtomValue(WaysInState.unlinkedPasskey(accountId));
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
@@ -113,11 +117,25 @@ function Notice({
                     text: "Deine neuen Einträge warten, bis der Server deinen Schlüssel wieder hat. Dieses Gerät schickt ihn gerade.",
                     action: <Link label="Erneut senden" onPress={republish} />,
                   }
-                : privateWindow
+                : Option.isSome(unlinkedPasskey)
                   ? {
-                      text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                      // Words approved by the legal thread on 25.12.2026.
+                      text:
+                        unlinkedPasskey.value === "this-device"
+                          ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                          : passkeySignsInOnly,
+                      action: (
+                        <Link
+                          label="Notizbuch absichern"
+                          onPress={() => router.push("/notizbuch-schluessel")}
+                        />
+                      ),
                     }
-                  : undefined;
+                  : privateWindow
+                    ? {
+                        text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                      }
+                    : undefined;
 
   return <Banner notice={notice}>{children}</Banner>;
 }

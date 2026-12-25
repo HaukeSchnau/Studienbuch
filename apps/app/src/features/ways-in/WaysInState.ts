@@ -131,6 +131,36 @@ export const shown = Atom.family((accountId: string) =>
   }),
 );
 
+/**
+ * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
+ * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook.
+ */
+export const unlinkedPasskey = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(KeysState.onlyDevices)
+      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), ({ rows }) =>
+          WaysIn.passkeyUnlinked(rows),
+        )
+      : Option.none(),
+  ),
+);
+
+/**
+ * The list as "Entfernen" is pressed, for the question (`WaysIn.removalWarning`), so a way in that
+ * came or went since the screen read it counts. It gives up after a few seconds, as
+ * `KeysState.checkSignOut` does. Nobody reads the rows' names here.
+ */
+export const check = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()(() =>
+    Effect.gen(function* () {
+      const list = yield* Effect.flatMap(WaysInServer.Service, (server) => server.list);
+      const names = { here: thisDeviceName(), bySession: () => Option.none() };
+
+      return { list, rows: WaysIn.rows(list, names, yield* DateTime.now) };
+    }).pipe(Effect.timeout("3 seconds"), Effect.provide(waysInServer)),
+  ),
+);
+
 /** A removal as a screen asks for it: with `renew`, this device renews its key in the same call. */
 export interface Removal {
   readonly list: Api.List;

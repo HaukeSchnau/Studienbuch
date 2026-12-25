@@ -132,6 +132,11 @@ export type Refusal = Data.TaggedEnum<{
 
 export const Refusal = Data.taggedEnum<Refusal>();
 
+/** The list the student decided on is out of date. */
+export const changed = Refusal.Changed({
+  text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
+});
+
 /** How a failed removal reads; a fresh sign-in shows its own step instead. */
 export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
@@ -139,9 +144,7 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
   if (isNotFresh(error)) return Refusal.NotFresh();
 
   if (isChanged(error) || (isProblem(error) && error.reason === "stale")) {
-    return Refusal.Changed({
-      text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
-    });
+    return changed;
   }
 
   if (isUnreachable(error)) {

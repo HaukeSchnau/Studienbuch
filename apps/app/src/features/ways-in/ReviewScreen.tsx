@@ -16,13 +16,14 @@ import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
-import { RemoveTick, WayRow, refusalOf, type Refusal } from "./WaysInUi.tsx";
+import { RemoveTick, WayRow, changed, refusalOf, type Refusal } from "./WaysInUi.tsx";
 
 /**
  * "Gerät entfernen": the step between "Entfernen" on a device and its removal. It shows the device
@@ -48,6 +49,8 @@ interface Done {
   readonly keeps: ReadonlyArray<WaysIn.Row>;
   readonly reconnecting: ReadonlyArray<WaysIn.Passkey>;
   readonly cardRemoved: boolean;
+  /** Nothing opens the notebook any more, so no new key comes. */
+  readonly lockedOut: boolean;
 }
 
 const why =
@@ -125,6 +128,8 @@ function Step({
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
+  const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
+  const confirm = useConfirm();
 
   if (state.confirming) {
     return (
@@ -189,6 +194,7 @@ function Step({
   }
 
   const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly);
+  const lockedOut = devicesOnly && Option.isSome(step.last);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
   const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
 
@@ -223,8 +229,37 @@ function Step({
     />
   );
 
+  /**
+   * Whether to go on. The server takes a locked device's removal without comparing the list, so it
+   * reads the list again first, in case the last other way into the notebook went since.
+   */
+  const checked = async () => {
+    if (!devicesOnly) return true;
+    const read = Exit.getSuccess(await check());
+
+    if (Option.isNone(read)) {
+      const answer = await confirm.ask({
+        title: `${lost.title} entfernen?`,
+        paragraphs: [WaysIn.unchecked("das andere Gerät")],
+        proceed: "Entfernen",
+      });
+
+      return answer === "proceed";
+    }
+
+    const now = WaysIn.review(read.value.list, read.value.rows, removing, state.ticks, true);
+
+    if (Option.isSome(step.last) || Option.isNone(now.last)) return true;
+    readAgain();
+    state.setRefusal(Option.some({ refusal: changed, at }));
+
+    return false;
+  };
+
   const run = async () => {
     state.setRefusal(Option.none());
+
+    if (!(await checked())) return;
 
     const outcome: Done = {
       name: lost.title,
@@ -236,6 +271,7 @@ function Step({
       ),
       reconnecting: rows.passkeys.filter((row) => step.reconnecting.has(row.key)),
       cardRemoved: step.choice.card,
+      lockedOut,
     };
 
     const exit = await remove({
@@ -256,6 +292,25 @@ function Step({
     state.setRefusal(Option.some({ refusal, at }));
   };
 
+  const removeButton = (
+    <Button
+      label={WaysIn.removeLabel(lost.title, step.others)}
+      kind="danger"
+      block
+      busy={removal.waiting || shown.waiting || checking.waiting}
+      onPress={() => void run()}
+    />
+  );
+
+  const cancelButton = (
+    <Button
+      label="Abbrechen"
+      kind={lockedOut ? "filled" : "quiet"}
+      block
+      onPress={() => router.replace("/notizbuch-schluessel")}
+    />
+  );
+
   return (
     <HeroScreen
       title={`${lost.title} entfernen`}
@@ -267,11 +322,31 @@ function Step({
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles von deinem Konto. Bis dahin schützt es seine Displaysperre.`}
         </Text>
-        <Text variant="headline">
-          {devicesOnly
-            ? "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet. Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist."
-            : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommt nur, was du unten behältst."}
-        </Text>
+        {lockedOut ? null : (
+          <Text variant="headline">
+            {devicesOnly
+              ? "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet. Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist."
+              : "Dein Notizbuch bekommt einen neuen Schlüssel. Den bekommt nur, was du unten behältst."}
+          </Text>
+        )}
+        {Option.match(step.last, {
+          onNone: () => null,
+          onSome: (text) => (
+            <>
+              <Text variant="headline" style={{ color: color.warning }}>
+                {text}
+              </Text>
+              {devicesOnly ? null : (
+                <Button
+                  label="Notfallkarte erstellen"
+                  kind="quiet"
+                  block
+                  onPress={() => router.replace("/notizbuch-schluessel")}
+                />
+              )}
+            </>
+          ),
+        })}
         {devicesOnly ? (
           <Button
             label="Notizbuch entsperren"
@@ -331,20 +406,10 @@ function Step({
         ) : null}
       </View>
       <View style={styles.actions}>
-        <Button
-          label={WaysIn.removeLabel(lost.title, step.others)}
-          kind="danger"
-          block
-          busy={removal.waiting || shown.waiting}
-          onPress={() => void run()}
-        />
-        <Button
-          label="Abbrechen"
-          kind="quiet"
-          block
-          onPress={() => router.replace("/notizbuch-schluessel")}
-        />
+        {lockedOut ? cancelButton : removeButton}
+        {lockedOut ? removeButton : cancelButton}
       </View>
+      {confirm.dialog}
     </HeroScreen>
   );
 }
@@ -360,28 +425,30 @@ function DoneView({ accountId, done }: { readonly accountId: string; readonly do
       subtitle={`${capitalized(WaysIn.theDevice(done.name))} ist abgemeldet`}
       back="/notizbuch-schluessel"
     >
-      <Card padded>
-        <View style={styles.status}>
-          <StatusSticker status="confirmed" size={32} />
-          <View style={styles.grow}>
-            <Text variant="title2" style={{ color: color.accent }}>
-              Neuer Schlüssel
-            </Text>
-            <Text variant="subhead" style={{ color: color.inkSoft }}>
-              {done.renewed
-                ? "Dein Notizbuch hat einen neuen Schlüssel. Ihn bekommt nur noch:"
-                : "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet."}
-            </Text>
+      {done.lockedOut ? null : (
+        <Card padded>
+          <View style={styles.status}>
+            <StatusSticker status="confirmed" size={32} />
+            <View style={styles.grow}>
+              <Text variant="title2" style={{ color: color.accent }}>
+                Neuer Schlüssel
+              </Text>
+              <Text variant="subhead" style={{ color: color.inkSoft }}>
+                {done.renewed
+                  ? "Dein Notizbuch hat einen neuen Schlüssel. Ihn bekommt nur noch:"
+                  : "Dein Notizbuch bekommt einen neuen Schlüssel, sobald ein Gerät es öffnet."}
+              </Text>
+            </View>
           </View>
-        </View>
-        {done.renewed ? (
-          <View>
-            {done.keeps.map((row) => (
-              <WayRow key={row.key} row={row} />
-            ))}
-          </View>
-        ) : null}
-      </Card>
+          {done.renewed ? (
+            <View>
+              {done.keeps.map((row) => (
+                <WayRow key={row.key} row={row} />
+              ))}
+            </View>
+          ) : null}
+        </Card>
+      )}
       <ReconnectPasskeys
         accountId={accountId}
         passkeys={done.reconnecting}

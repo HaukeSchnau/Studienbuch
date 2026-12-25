@@ -23,6 +23,7 @@ import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
+import { WaysIn } from "../ways-in/WaysIn.ts";
 
 // Signing up, in and out on this device. Signing in needs the network once; after that the device
 // works on its own data, and an ended session only pauses sync until the same account signs in
@@ -1211,7 +1212,7 @@ const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
     "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
   ),
   unknown: Option.some(
-    "Dieses Gerät kann gerade nicht prüfen, ob du dein Notizbuch auch ohne dieses Gerät öffnen kannst. Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.",
+    `${WaysIn.unchecked("dieses Gerät")} Ohne Passkey oder Notfallkarte ist es nach dem Abmelden weg.`,
   ),
 };
 

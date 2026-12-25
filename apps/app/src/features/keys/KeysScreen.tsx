@@ -23,7 +23,9 @@ import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
+import { LinkPasskey } from "../ways-in/LinkPasskey.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
+import { WaysInState } from "../ways-in/WaysInState.ts";
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -85,6 +87,7 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
+  const unlinkedPasskey = Option.isSome(useAtomValue(WaysInState.unlinkedPasskey(accountId)));
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -124,12 +127,30 @@ function Overview({
     if (Option.contains(waited, "passkey")) void newPasskey();
   };
 
+  const confirmation = (
+    <ConfirmSignIn
+      accountId={accountId}
+      why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
+      onConfirmed={retry}
+    />
+  );
+
   return (
     <HeroScreen
       title="Geräte und Schlüssel"
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
+      {/* The confirmation shows where the student pressed. */}
+      {unlinkedPasskey && Option.isSome(screen.waiting) ? (
+        confirmation
+      ) : (
+        <LinkPasskey
+          accountId={accountId}
+          creating={created.waiting}
+          onCard={() => void newCard()}
+        />
+      )}
       {AsyncResult.match(summary, {
         onInitial: () => null,
         onFailure: () => (
@@ -172,22 +193,22 @@ function Overview({
         ),
       })}
       {/* Also where the notebook is locked here, which removes devices only. */}
-      <WaysInSections accountId={accountId} />
+      <WaysInSections accountId={accountId} onCard={() => void newCard()} />
       {/* The actions need the device's key, which the summary waits for. */}
       {!AsyncResult.isSuccess(summary) ? null : Option.isSome(screen.waiting) ? (
-        <ConfirmSignIn
-          accountId={accountId}
-          why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."
-          onConfirmed={retry}
-        />
+        unlinkedPasskey ? null : (
+          confirmation
+        )
       ) : (
         <View style={styles.actions}>
-          <Button
-            label="Notfallkarte erstellen"
-            block
-            busy={created.waiting}
-            onPress={() => void newCard()}
-          />
+          {unlinkedPasskey ? null : (
+            <Button
+              label="Notfallkarte erstellen"
+              block
+              busy={created.waiting}
+              onPress={() => void newCard()}
+            />
+          )}
           {AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value) ? (
             <Text variant="subhead" style={{ color: color.inkSoft }}>
               Deine alte Notfallkarte gilt dann nicht mehr.

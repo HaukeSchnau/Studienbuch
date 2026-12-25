@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { Keys } from "@stu/api/Keys";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -72,6 +73,9 @@ export const mismatch = AccountState.memory(false);
  * the newest, as when its wrapper's session ended before a renewal: unlocking again brings it.
  */
 const behind = AccountState.memory(false);
+
+/** No passkey and no card opens the notebook, as `reconciled` last found it. */
+export const onlyDevices = AccountState.memory(false);
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -189,11 +193,23 @@ export const reconciled = Atom.family((accountId: string) =>
           get.registry.refresh(summary(accountId));
         });
 
+      const seen = (state: Keys.State) =>
+        NotebookKeys.opensOnNewDevice(state).pipe(
+          // A keychain that doesn't answer leaves what was known.
+          Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
+          Effect.ignore,
+        );
+
       // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(NotebookKeys.reconcile.pipe(Effect.flatMap(flag))),
+        AccountEngine.inEngineScope(
+          NotebookKeys.reconcile.pipe(
+            Effect.provideService(NotebookKeys.Seen, seen),
+            Effect.flatMap(flag),
+          ),
+        ),
       ).pipe(Effect.ignore);
 
       // Until the server takes the held entries: the hold ending runs this atom again, which
@@ -312,7 +328,7 @@ export const unlockWithCode = Atom.family((accountId: string) =>
 
 /**
  * A passkey prompt, which also signs in again, and its PRF output: "Mit Passkey" on a locked
- * device, which fails when the passkey can't open the notebook.
+ * device, which fails when the passkey can't open the notebook. Answers what it can do.
  */
 export const withPasskey = Atom.family((accountId: string) =>
   runtime(accountId).fn<void>()(
@@ -324,6 +340,8 @@ export const withPasskey = Atom.family((accountId: string) =>
 
         // Also after a failure: an output the device kept opens the notebook once it's back.
         yield* NotebookKeys.usePasskey(used.credentialId, used.prf);
+
+        return Option.isSome(used.prf) ? ("opens" as const) : ("signs-in-only" as const);
       }).pipe(Effect.ensuring(refresh(accountId, get))),
     oneAttempt,
   ),
