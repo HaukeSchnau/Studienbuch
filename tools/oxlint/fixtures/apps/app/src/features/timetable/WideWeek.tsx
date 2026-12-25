@@ -1,4 +1,9 @@
-import { Dimensions, useWindowDimensions, View } from "react-native";
+import {
+  Dimensions,
+  useWindowDimensions,
+  useWindowDimensions as useScreen,
+  View,
+} from "react-native";
 
 export function WideWeek() {
   // The text's size and the window's height may come from the window.
@@ -10,5 +15,13 @@ export function WideWeek() {
   // oxlint-disable-next-line studienbuch/no-window-width -- fixture: the whole window under a name
   const window = Dimensions.get("window");
 
-  return <View style={{ height: height * fontScale, width: wide ? across : window.scale }} />;
+  // oxlint-disable-next-line studienbuch/no-window-width -- fixture: handed on whole, under another name
+  const room = area(useScreen());
+
+  return (
+    <View style={{ height: height * fontScale, width: wide ? across : window.scale + room }} />
+  );
 }
+
+const area = (size: { readonly width: number; readonly height: number }) =>
+  size.width * size.height;

@@ -20,6 +20,10 @@ describe("Pages.arrange", () => {
     ["an iPad held sideways", 1180, 820, "Beside"],
     ["a phone's browser held sideways", 844, 390, "One"],
     ["the lower half of a split fold", 852, 440, "One"],
+    ["one point too low", 852, 479, "One"],
+    ["the lowest two pages", 852, 480, "Beside"],
+    ["just too tall for its width", 779, 1000, "Below"],
+    ["just square enough", 780, 1000, "Beside"],
   ] as const)("%s", (_, width, height, expected) => {
     assert.strictEqual(Pages.arrange({ width, height }, false), expected);
   });

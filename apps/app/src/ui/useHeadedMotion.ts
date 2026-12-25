@@ -52,6 +52,7 @@ export function useHeadedMotion(
     readonly tallest: number;
   },
 ) {
+  // oxlint-disable-next-line studienbuch/no-window-width -- the sheet moves over the whole window.
   const window = useWindowDimensions();
   const navigation = useNavigation<SheetNavigation>();
   const { progress } = useTransitionProgress();

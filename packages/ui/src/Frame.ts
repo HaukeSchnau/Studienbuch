@@ -2,6 +2,8 @@
 import { createContext, use } from "react";
 import { useWindowDimensions } from "react-native";
 
+import { Tokens } from "./Tokens.ts";
+
 export * as Frame from "./Frame.ts";
 
 export interface Frame {
@@ -24,13 +26,10 @@ export const Provider = Around.Provider;
 /** Around a page's picture of a phone, which the page may zoom and tilt. */
 export const Pictured = createContext(false);
 
-const unknown: Frame = { width: Number.POSITIVE_INFINITY, height: Number.POSITIVE_INFINITY };
+/** A phone, for a page that is prerendered without a window: React Native for the web gives 0 then. */
+export const unknown: Frame = { width: Tokens.layout.phoneWidth, height: 844 };
 
-/**
- * The frame a page or a part of it stands in: the window, unless something gave it less. Endless
- * while nobody knows it: a page is prerendered without a window, whose width React Native for the
- * web then gives as 0.
- */
+/** The frame a page or a part of it stands in: the window, unless something gave it less. */
 export function useFrame(): Frame {
   const around = use(Around);
   const { width, height } = useWindowDimensions();

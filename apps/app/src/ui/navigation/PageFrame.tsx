@@ -21,9 +21,8 @@ export function PageFrame({
   const height = useWindowHeight();
   const { left, right } = useSafeAreaInsets();
 
-  return (
-    <Frame.Provider value={{ width: width - beside - left - right, height }}>
-      {children}
-    </Frame.Provider>
-  );
+  // Without a window yet, the frame says what it is without one.
+  const frame = width === 0 ? undefined : { width: width - beside - left - right, height };
+
+  return <Frame.Provider value={frame}>{children}</Frame.Provider>;
 }

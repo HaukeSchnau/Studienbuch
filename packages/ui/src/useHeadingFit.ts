@@ -25,8 +25,9 @@ export function useHeadingFit(
   room?: number,
 ) {
   const { fontScale } = useWindowDimensions();
+  const frame = Frame.useFrame();
   // A page prerendered without a window shows the usual size.
-  const { width } = Frame.useFrame();
+  const width = frame === Frame.unknown ? Number.POSITIVE_INFINITY : frame.width;
   const { layout, onLayout } = useLayout();
 
   const fitted = HeadingFit.fit(text, weight, {

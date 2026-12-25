@@ -237,7 +237,7 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
       part === undefined
         ? undefined
         : day.parts.slice(0, part).filter((each) => each.stop !== undefined).length,
-    width: layout?.width ?? (Number.isFinite(frame.width) ? frame.width : 0),
+    width: layout?.width ?? frame.width,
     onLayout,
     // The part it stands in, whose own words may differ from those of now: in a short break, or with
     // two lessons at once.

@@ -368,6 +368,8 @@ export const layout = {
   // The least page that holds two phones' pages side by side (Pages.ts). Pages ask their own frame
   // (Frame.useFrame).
   widePage: 642,
+  // Lower than this, as on a phone held sideways, a page has no room to spare.
+  leastHeight: 480,
   // The least page on which Meine Woche's wide grid writes "Werte und Normen" in full.
   wideWeek: 647,
   // The window from which the web has its rail, and sheets lie in its middle.

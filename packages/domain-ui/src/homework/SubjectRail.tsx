@@ -24,8 +24,9 @@ export interface SubjectRailProps {
  */
 export function SubjectRail({ choices, chosen, onChoose }: SubjectRailProps) {
   const { fontScale } = useWindowDimensions();
-  const { width } = Frame.useFrame();
-  const wide = width >= Tokens.layout.dialogWidth;
+  const { width, height } = Frame.useFrame();
+  // A phone held sideways is as wide, but two rows would leave no room for the words.
+  const wide = width >= Tokens.layout.dialogWidth && height >= Tokens.layout.leastHeight;
   const cell = wide ? widest : cellWidth(width, fontScale);
 
   const rail = useRail(

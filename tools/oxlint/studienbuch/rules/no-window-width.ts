@@ -1,6 +1,7 @@
-import { defineRule, type ESTree } from "vite-plus/lint/plugins";
+import { type Context, defineRule, type ESTree } from "vite-plus/lint/plugins";
 
-import { memberKey, pathOf, propertyKey, unwrap } from "../syntax.ts";
+import { importOf } from "../bindings.ts";
+import { memberKey, propertyKey, unwrap } from "../syntax.ts";
 import { withFixtures, type Scope } from "../scope.ts";
 
 // The window's width belongs to what lies over all of it or beside the pages: the frame itself, the
@@ -11,18 +12,46 @@ export const scope: Scope = {
     "packages/ui/src/Frame.ts",
     "apps/app/src/ui/navigation/{PageFrame.tsx,useArrangement.ts}",
     "apps/app/src/ui/SheetFrame.tsx",
-    "apps/app/src/ui/useHeadedMotion.ts",
-    "apps/app/src/features/timetable/LessonFlight.ts",
     "**/*.test.{ts,tsx}",
   ],
 };
 
-const isWindow = (node: ESTree.Node) => {
-  const call = unwrap(node);
+/** Whether a call asks for the window's size, whatever the import is called here. */
+const isWindow = (context: Context, { callee }: ESTree.CallExpression) => {
+  const name = unwrap(callee);
+  const member = name.type === "MemberExpression" ? name : undefined;
+  const base = member === undefined ? name : unwrap(member.object);
+  const key = member === undefined ? undefined : memberKey(member);
+
+  if (base.type !== "Identifier") return false;
+
+  const from = importOf(context, base);
+
+  if (from?.module !== "react-native") return false;
+
+  // `Dimensions` is read by its `get`, the hook is called itself.
+  return from.name === "*"
+    ? key === "useWindowDimensions"
+    : from.name === "Dimensions"
+      ? key === "get"
+      : from.name === "useWindowDimensions";
+};
+
+/** Whether what is done with the size at once leaves its width alone. */
+const leavesWidth = (node: ESTree.Node): boolean => {
+  const parent = node.parent;
+
+  if (parent?.type === "MemberExpression") {
+    return parent.object === node && ![null, "width"].includes(memberKey(parent));
+  }
 
   return (
-    call.type === "CallExpression" &&
-    ["useWindowDimensions", "Dimensions.get"].includes(pathOf(call.callee) ?? "")
+    parent?.type === "VariableDeclarator" &&
+    parent.id.type === "ObjectPattern" &&
+    parent.id.properties.every(
+      (property) =>
+        property.type !== "RestElement" && ![null, "width"].includes(propertyKey(property)),
+    )
   );
 };
 
@@ -38,25 +67,11 @@ export const rule = defineRule({
   },
   create(context) {
     return {
-      MemberExpression(node) {
-        if (memberKey(node) === "width" && isWindow(node.object)) {
+      // Only `fontScale`, `height` and the like may be taken from it at once. The whole size under a
+      // name, handed on or returned would carry the width past this rule.
+      CallExpression(node) {
+        if (isWindow(context, node) && !leavesWidth(node)) {
           context.report({ node, messageId: "windowWidth" });
-        }
-      },
-      VariableDeclarator(node) {
-        if (node.init === null || !isWindow(node.init)) return;
-
-        // A name for the whole window would carry its width past this rule.
-        if (node.id.type !== "ObjectPattern") {
-          context.report({ node: node.id, messageId: "windowWidth" });
-
-          return;
-        }
-
-        for (const property of node.id.properties) {
-          if (property.type === "RestElement" || propertyKey(property) === "width") {
-            context.report({ node: property, messageId: "windowWidth" });
-          }
         }
       },
     };

@@ -13,15 +13,12 @@ const roomy = 840;
 /** An open fold, about as wide as it is tall. A tablet held upright has less. */
 const square = 0.78;
 
-/** Lower than this, as on a phone held sideways, two pages would show their titles alone. */
-const least = 480;
-
 /**
  * The one rule for every window, by its size alone: neither the platform nor a fold's crease counts.
  * `large`: the text is so large that rows stack (`useLargeText`).
  */
 export function arrange({ width, height }: Frame, large: boolean): Arrangement {
-  if (large || width < Tokens.layout.widePage || height < least) return "One";
+  if (large || width < Tokens.layout.widePage || height < Tokens.layout.leastHeight) return "One";
 
   return width >= roomy || width >= square * height ? "Beside" : "Below";
 }
