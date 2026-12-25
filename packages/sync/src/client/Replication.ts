@@ -363,34 +363,31 @@ export const make = (device: Device) => {
             break;
           }
 
-          // The server would answer `BlobsMissing`. The end of the upload runs a round.
-          if (uploading.has(command.mutationId)) {
-            blocked = Option.some("uploading");
-            break;
-          }
+          const sent = command.sealed;
 
-          if (command.sealed !== null) {
-            if (early(command.sealed.writes)) {
-              blocked = Option.some("held");
-              break;
-            }
+          const writes = sent?.writes ?? (command.failure === null ? command.writes : null) ?? [];
 
-            for (const box of command.sealed.boxes) opening.add(box.space);
-            commands.push(command.sealed);
-            continue;
-          }
+          const sealed = early(writes)
+            ? "held"
+            : (sent ?? (yield* Sealing.seal(command, actor, device.keyring, opening)));
 
-          const sealed =
-            command.failure === null && early(command.writes ?? [])
-              ? "held"
-              : yield* Sealing.seal(command, actor, device.keyring, opening);
-
+          // A reason of its keys or its space comes first, because a photo that uploads would hide
+          // from the student what only they can solve. The upload goes on meanwhile.
           if (Predicate.isString(sealed)) {
             blocked = Option.some(sealed);
             break;
           }
 
-          yield* Outbox.keepSealed(sealed);
+          // The server would answer `BlobsMissing`. The end of the upload runs a round, which seals
+          // the command under the keys of that time.
+          if (uploading.has(command.mutationId)) {
+            blocked = Option.some("uploading");
+            break;
+          }
+
+          if (sent === null) yield* Outbox.keepSealed(sealed);
+          else for (const box of sent.boxes) opening.add(box.space);
+
           commands.push(sealed);
         }
 
@@ -920,7 +917,16 @@ export const make = (device: Device) => {
 
       if (pushed === "retry" || pushed === "revoked?" || pulled === "retry") return "retry";
 
-      if (pushed === "uploading") return "idle";
+      // The pull may have brought a reason the student has to know, such as a key a restore took
+      // back, or the upload may have ended. Otherwise the end of the upload runs the next round.
+      if (pushed === "uploading") {
+        const next = yield* batch((yield* Outbox.meta).settledMutationId, 1);
+
+        if (!Option.contains(next.blocked, "uploading")) continue;
+        yield* hold(Option.none());
+
+        return "idle";
+      }
 
       // A command that arrived during the round goes out in the next pass.
       if ((yield* Outbox.after(fence.pushedUpTo, 1)).length === 0) return "idle";

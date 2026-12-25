@@ -212,6 +212,9 @@ export const Forget = Schema.TaggedStruct("Forget", {});
  */
 export const Collect = Schema.TaggedStruct("Collect", {});
 
+/** The photos' bucket stops answering the server, or answers again. */
+export const Bucket = Schema.TaggedStruct("Bucket", { down: Schema.Boolean });
+
 /** The server's database is copied, as its nightly backup is. The world starts with one. */
 export const ServerBackup = Schema.TaggedStruct("ServerBackup", {});
 
@@ -375,7 +378,7 @@ const readableSteps = [
 ] as const;
 
 /** What happens to the server's database as a whole. */
-const serverSteps = [Forget, Collect, ServerBackup, ServerRestore, LoseListen] as const;
+const serverSteps = [Forget, Collect, Bucket, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
 export const Step = Schema.Union([
@@ -1269,6 +1272,9 @@ export const run = (workload: Workload) =>
       }),
     );
 
+    const bucketDown = (down: boolean) =>
+      Effect.map(world.server(MemoryBucket.Service), (bucket) => void (bucket.down = down));
+
     const apply = Effect.fnUntraced(function* (step: Step) {
       switch (step._tag) {
         case "Add":
@@ -1514,6 +1520,12 @@ export const run = (workload: Workload) =>
           yield* world.sessions.endOnPush(step.device);
 
           return "armed";
+        }
+
+        case "Bucket": {
+          yield* bucketDown(step.down);
+
+          return step.down ? "stopped answering" : "answers";
         }
 
         case "LoseListen": {
@@ -1841,14 +1853,18 @@ export const run = (workload: Workload) =>
           yield* (yield* Calendar).skip(collectAfter);
           yield* backUp;
 
-          const collected = yield* world
-            .server(Effect.flatMap(DateTime.now, Blobs.collect))
-            .pipe(Effect.orDie);
-
-          return Option.match(collected, {
-            onNone: () => "no bucket",
-            onSome: ({ adopted, deleted }) => `deleted ${deleted} photos, adopted ${adopted}`,
-          });
+          return yield* world.server(Effect.flatMap(DateTime.now, Blobs.collect)).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => "no bucket",
+                onSome: ({ adopted, deleted }) => `deleted ${deleted} photos, adopted ${adopted}`,
+              }),
+            ),
+            Effect.catchTags({
+              "BlobStore.BucketUnavailable": () => Effect.succeed("the bucket doesn't answer"),
+            }),
+            Effect.orDie,
+          );
         }
 
         case "ServerBackup": {
@@ -2331,6 +2347,8 @@ export const run = (workload: Workload) =>
 
       if (violations.length > 0) return result();
     }
+
+    yield* bucketDown(false);
 
     // Every device back online at full speed, signed in and holding the newest key, however late.
     // What is armed stays armed, but a session no longer ends: nobody would sign in again.

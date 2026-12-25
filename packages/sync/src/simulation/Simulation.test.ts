@@ -1424,6 +1424,49 @@ const cases = {
     ],
     reaches: ["settled a idle"],
   },
+  // b holds the key a restore took back, and photographs the board while the bucket is down. The pin
+  // behind the photo stays there while b sends its renewal again, and both go once the photo is up.
+  "a photo waits for the bucket while a restore takes its key back": {
+    seed: 6,
+    steps: [
+      ...oneNote,
+      Simulation.ServerBackup.make({}),
+      Simulation.Renew.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Bucket.make({ down: true }),
+      Simulation.ServerRestore.make({}),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Attach.make({ device: "b", pick: 0 }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Reconcile.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Bucket.make({ down: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: [
+      '14 {"_tag":"Reconcile","device":"b"} sent 1 renewals again: taken',
+      '15 {"_tag":"Sync","device":"b"} busy',
+      "settled b idle",
+    ],
+  },
+  // a renews while b's photo waits for the bucket, so b seals the photo's note under the new key.
+  "a key is renewed while a photo waits for the bucket": {
+    seed: 7,
+    steps: [
+      ...oneNote,
+      Simulation.Bucket.make({ down: true }),
+      Simulation.Attach.make({ device: "b", pick: 0 }),
+      Simulation.Pin.make({ device: "b", course: "course-ma" }),
+      Simulation.Renew.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Unlock.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Bucket.make({ down: false }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+    reaches: ['11 {"_tag":"Sync","device":"b"} busy', '13 {"_tag":"Sync","device":"b"} idle'],
+  },
   // b is offline while the photo it names in an edit is removed and deleted.
   "an offline edit of a note whose photo was deleted": {
     seed: 4,

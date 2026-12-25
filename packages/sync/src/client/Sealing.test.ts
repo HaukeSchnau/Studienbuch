@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { AccountKey, CryptoSuite, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
+import { AccountKey, CryptoSuite, SealedBlob, SealedRow, SpaceKey, Wrapper } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -18,6 +18,7 @@ import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { DeviceSqlite } from "../simulation/DeviceSqlite.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Notes } from "./fixture/Notes.ts";
@@ -147,6 +148,21 @@ const create = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
     sync.mutate(Notes.create, { notebook: "nb-lena", id: Notes.NoteId.make(id), title }),
   );
+
+/** Photographs a worksheet, which the device still has to upload, and answers the photo's hash. */
+const photograph = Effect.fnUntraced(function* (id: string) {
+  const sync = yield* SyncClient.Service;
+  const sealed = yield* Effect.orDie(SealedBlob.seal(bytes(4)));
+  const photo = { blob: sealed.hash, key: sealed.key, type: "image/jpeg", width: 4, height: 3 };
+
+  yield* sync.mutate(
+    Notes.photograph,
+    { notebook: "nb-lena", id: Notes.SheetId.make(id), title: "Tafel", photo },
+    { blobs: [sealed] },
+  );
+
+  return sealed.hash;
+});
 
 const rename = (id: string, title: string) =>
   Effect.flatMap(SyncClient.Service, (sync) =>
@@ -278,6 +294,20 @@ const stopFirst =
       lastMutationId: (request.commands[0]?.mutationId ?? 1) - 1,
       outcomes: request.commands.slice(0, 1).map((command) => answer(command.mutationId)),
     });
+
+/** Her notebook's key box at epoch 0, and the one a renewal made that opened epoch 1. */
+const renewedBox = Effect.gen(function* () {
+  const keys = yield* AccountKey.derive(Redacted.make(Devices.rootKey), Devices.actor, 0);
+  const record = yield* AccountKey.record(keys, "first");
+  const old = { epoch: 0, key: yield* SpaceKey.generate };
+  const epoch1 = yield* SpaceKey.generate;
+
+  return {
+    epoch1,
+    before: yield* SpaceKey.box("nb-lena", [old], record, keys),
+    box: yield* SpaceKey.box("nb-lena", [{ epoch: 1, key: epoch1 }, old], record, keys),
+  };
+});
 
 /** Lena's generations 1 and 2, and device A's wrapper, which generation 2 sealed its key to. */
 const renewedAccount = Effect.gen(function* () {
@@ -1632,6 +1662,160 @@ describe("Seal", () => {
           a,
         );
       }).pipe(Effect.provide(TestCrypto.layer("old-epoch")), Effect.scoped),
+    ),
+  );
+
+  // A restore lists epoch 0 again, whose key a lost phone may hold. The app tells the student to
+  // open the other device then, so a photo that still uploads mustn't hide it, nor keep it up after.
+  it.effect.each(["photo", "key"] as const)(
+    "a photo uploads while its notebook's key is taken back, and the %s comes last",
+    (last) =>
+      onEachDriver((driver) =>
+        Effect.gen(function* () {
+          const a = yield* Layer.build(device(driver, "a"));
+          const { box, epoch1 } = yield* renewedBox;
+
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const sync = yield* SyncClient.Service;
+              const held = Effect.map(sync.status.get, (status) => status.held);
+              yield* Devices.space("nb-lena", "notebook", "owner");
+              const first = [{ space: "nb-lena", reset: true, to: 1, ops: [yield* boxOp(box, 1)] }];
+              let epoch = 1;
+
+              const listed: Scripted.PullAnswer = (request) =>
+                Scripted.page({
+                  spaces: notebook(1, epoch),
+                  lastMutationId: server.pushes.length === 0 ? 0 : 2,
+                })(request);
+
+              const server = Scripted.scripted({
+                push: [Scripted.applyAll],
+                pull: [
+                  Scripted.page({ spaces: notebook(1, 1), patches: first, lastMutationId: 0 }),
+                  ...Array.from({ length: 12 }, () => listed),
+                ],
+              });
+
+              const round = Effect.all([replicate(server.remote), held], { concurrency: 1 });
+
+              yield* replicate(server.remote);
+              const hash = yield* photograph("n1");
+              yield* create("n2", "Dahinter");
+
+              const uploaded = BlobCache.uploaded(hash);
+              const relisted = Effect.sync(() => void (epoch = 1));
+
+              // The pull of this very round takes the key back.
+              epoch = 0;
+              const takenBack = yield* round;
+              yield* last === "key" ? uploaded : relisted;
+              const halfway = yield* round;
+              const before = server.pushes.length;
+              yield* last === "key" ? relisted : uploaded;
+              const done = yield* round;
+              const commands = server.pushes[0]?.commands ?? [];
+
+              expect(
+                {
+                  takenBack,
+                  halfway,
+                  before,
+                  done,
+                  pushes: server.pushes.map(Scripted.ids),
+                  opens: [
+                    Option.isSome(yield* openPushed(commands, "n1", epoch1)),
+                    Option.isSome(yield* openPushed(commands, "n2", epoch1)),
+                  ],
+                },
+                driver,
+              ).toEqual({
+                takenBack: ["retry", Option.some("old-epoch")],
+                halfway:
+                  last === "key" ? ["retry", Option.some("old-epoch")] : ["idle", Option.none()],
+                before: 0,
+                done: ["idle", Option.none()],
+                pushes: [[1, 2]],
+                opens: [true, true],
+              });
+            }),
+            a,
+          );
+        }).pipe(Effect.provide(TestCrypto.layer("photo-old-epoch")), Effect.scoped),
+      ),
+  );
+
+  it.effect("a photo the server lacks goes up again, and its row goes under the renewed key", () =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const a = yield* Layer.build(device(driver, "a"));
+        const { before, box, epoch1 } = yield* renewedBox;
+
+        yield* Effect.provide(
+          Effect.gen(function* () {
+            yield* Devices.space("nb-lena", "notebook", "owner");
+            const hash = yield* photograph("n1");
+            yield* create("n2", "Dahinter");
+
+            const listing = (each: SpaceKey.KeyBox, to: number, reset: boolean) =>
+              Effect.map(boxOp(each, to), (op) => [{ space: "nb-lena", reset, to, ops: [op] }]);
+
+            const server = Scripted.scripted({
+              push: [
+                stopFirst((mutationId) =>
+                  Protocol.BlobsMissing.make({ mutationId, hashes: [hash] }),
+                ),
+                Scripted.applyAll,
+              ],
+              pull: [
+                Scripted.page({
+                  spaces: notebook(1, 0),
+                  patches: yield* listing(before, 1, true),
+                  lastMutationId: 0,
+                }),
+                // Another device renews the key while the photo goes up again.
+                Scripted.page({
+                  spaces: notebook(2, 1),
+                  patches: yield* listing(box, 2, false),
+                  lastMutationId: 0,
+                }),
+                Scripted.page({ spaces: notebook(3, 1), lastMutationId: 2 }),
+              ],
+            });
+
+            // The first round only brings the key. In the second the device takes the photo for
+            // uploaded, as before a restore, and seals both rows under epoch 0.
+            yield* replicate(server.remote);
+            yield* BlobCache.uploaded(hash);
+            const waiting = yield* replicate(server.remote);
+            yield* BlobCache.uploaded(hash);
+            const done = yield* replicate(server.remote);
+            const commands = server.pushes[1]?.commands ?? [];
+
+            expect(
+              {
+                waiting,
+                done,
+                pushes: server.pushes.map(Scripted.ids),
+                opens: [
+                  Option.isSome(yield* openPushed(commands, "n1", epoch1)),
+                  Option.isSome(yield* openPushed(commands, "n2", epoch1)),
+                ],
+              },
+              driver,
+            ).toEqual({
+              waiting: "idle",
+              done: "idle",
+              pushes: [
+                [1, 2],
+                [1, 2],
+              ],
+              opens: [true, true],
+            });
+          }),
+          a,
+        );
+      }).pipe(Effect.provide(TestCrypto.layer("photo-renewed")), Effect.scoped),
     ),
   );
 
