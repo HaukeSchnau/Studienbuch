@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { isIPad } from "./is-ipad.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
@@ -148,6 +149,9 @@ export function HeroScreen({
         contentInsetAdjustmentBehavior="automatic"
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
         automaticallyAdjustKeyboardInsets
+        // A keyboard also moves the page behind its sheet, whose title would stay under the dots of an
+        // iPad's window: React Native stops this scroll at 0, which is above the safe area.
+        scrollToOverflowEnabled={isIPad}
         keyboardShouldPersistTaps="handled"
         onScroll={wave ? cover.onScroll : undefined}
         scrollEventThrottle={16}

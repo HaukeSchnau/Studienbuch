@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { isIPad } from "./is-ipad.ts";
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
 import { useClearTop } from "./useClearTop.ts";
@@ -47,7 +48,6 @@ export function Sheet({ footer, children, ...sheet }: SheetProps) {
 }
 
 const android = Platform.OS === "android";
-const iPad = Platform.OS === "ios" && Platform.isPad;
 
 const top = Tokens.space.xl;
 
@@ -55,8 +55,9 @@ const top = Tokens.space.xl;
 const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
 
 /**
- * The tallest sheet that iPadOS floats in the middle of a window. It cuts off a taller one, and its
- * footer with it, without telling anyone. A narrow window has the phones' sheet, as wide as itself.
+ * A height iPadOS shows whole when it floats a sheet in the middle of a window. It cuts off a taller
+ * one, and its footer with it, without telling anyone: measured on iPadOS 27, from 640 or 660 points
+ * on. A narrow window has the phones' sheet, as wide as itself.
  */
 const tallestFloating = 640;
 
@@ -67,7 +68,7 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
   const keyboard = useKeyboardHeight();
   const { height: window, width } = useWindowDimensions();
   const frame = useLayout();
-  const floats = iPad && frame.layout !== undefined && frame.layout.width < width;
+  const floats = isIPad && frame.layout !== undefined && frame.layout.width < width;
   // iOS keeps its sheets off the home indicator by itself, on top of their height.
   const room = SheetRoom.useHeight() ?? window - Tokens.space.sm - homeIndicator;
   const most = Math.min(room - clear, floats ? tallestFloating : Number.POSITIVE_INFINITY);
