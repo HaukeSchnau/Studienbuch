@@ -1983,6 +1983,15 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
   const done = card.unsaved ? Effect.void : dropCard(card.code);
   const recover = recoverWith("code", card.code, Keys.RecoveryCode.make({}));
 
+  // That the card doesn't open the renewed key is this device's finding, and the server may never
+  // have got it. Only the server retires a card, so it waits here and goes out after the renewal.
+  const recoverNewest = recover.pipe(
+    Effect.catchTags({
+      "NotebookKeys.Problem": (refused) =>
+        Effect.fail(refused.reason === "no-match" ? problem("renewal-due") : refused),
+    }),
+  );
+
   const settled = (status: Status, reason = Option.none<Reason>()): CardSettled => ({
     status,
     card: reason,
@@ -2017,7 +2026,7 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
         // Behind a renewal elsewhere, the card opens the newest key first, and then counts.
         Effect.catchTags({
           "NotebookKeys.Problem": orRecover(
-            card.unsaved ? recover : Effect.andThen(recover, counts(card.code)),
+            card.unsaved ? recoverNewest : Effect.andThen(recoverNewest, counts(card.code)),
           ),
         }),
         Effect.as(Option.none<Reason>()),
@@ -2026,8 +2035,8 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
       if (Option.isNone(refused)) yield* done;
 
-      // A card another one retired, or the student removed, never fits again, and the card step says
-      // so. One that fails otherwise goes now rather than at every step.
+      // The server retired it, for another card or because the student removed it, and the card step
+      // says so. One that fails otherwise goes now rather than at every step.
       if (Option.contains(refused, "no-match")) yield* writeCard(card, "replaced");
       else if (Option.isSome(refused) && useless.has(refused.value) && !card.unsaved) {
         yield* dropCard(card.code);
