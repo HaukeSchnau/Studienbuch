@@ -97,14 +97,15 @@ export const connected = Atom.family((accountId: string) =>
 
 /**
  * How many offers `offered` has held. The key status runs again for a new one and not once it
- * cleared the last, so it can clear an offer as soon as the device keeps it. It holds no secret.
+ * cleared the last, so it can clear an offer as soon as the device keeps it. A lazy one would run it
+ * again anyway while nothing listens yet. It holds no secret.
  */
 const offers = <A>(offered: Atom.Atom<Option.Option<A>>) =>
   Atom.make((get): number => {
     const before = Option.getOrElse(get.self<number>(), () => 0);
 
     return Option.isSome(get(offered)) ? before + 1 : before;
-  });
+  }).pipe(Atom.setLazy(false));
 
 const cardOffers = offers(Offered.card);
 const passkeyOffers = offers(Offered.prf);
@@ -174,7 +175,9 @@ export const status = Atom.family((accountId: string) =>
 
       get.set(
         signInProblem,
-        now._tag === "Locked" ? Option.orElse(passkeyProblem, () => settled.card) : Option.none(),
+        now._tag === "Locked"
+          ? Option.firstSomeOf([passkeyProblem, settled.passkey, settled.card])
+          : Option.none(),
       );
 
       // What went offline waits on the device, and goes out from here too. A busy server is
