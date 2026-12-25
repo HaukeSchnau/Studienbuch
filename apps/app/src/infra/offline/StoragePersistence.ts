@@ -53,6 +53,13 @@ export const state = Atom.family((publicComputer: boolean) =>
 export type Risk = "browser" | "app" | "window" | "none";
 
 /**
+ * Safari's home screen version. WebKit refuses it lasting storage but doesn't expect to delete its
+ * data (webkit.org/blog/10218), which goes with the icon, as an app's does. On iOS 27 it survived
+ * clearing the website data in Safari; a simulator can't show what clearing it in Settings does.
+ */
+const onHomeScreen = () => "standalone" in navigator && navigator.standalone === true;
+
+/**
  * `Risk` for screens. A browser counts until it promised to keep the data: Firefox asks the person,
  * and gives no answer while its question stays open.
  */
@@ -62,9 +69,11 @@ export const risk = Atom.family((publicComputer: boolean) =>
 
     const now = AsyncResult.value(get(state(publicComputer)));
 
-    if (Option.isNone(now) || now.value === "may be deleted") return "browser";
-
     // A public computer chose memory, and starts no notebook without another way in.
-    return now.value === "memory only" && !publicComputer ? "window" : "none";
+    if (Option.contains(now, "memory only")) return publicComputer ? "none" : "window";
+
+    if (onHomeScreen()) return "app";
+
+    return Option.contains(now, "kept") ? "none" : "browser";
   }),
 );

@@ -73,6 +73,13 @@ const cardStep = (
 const answers = (persist: () => Promise<boolean>) =>
   vi.spyOn(navigator.storage, "persist").mockImplementation(persist);
 
+/** Safari's version on the home screen, while the test holds it. */
+const onHomeScreen = () => {
+  Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+
+  return { [Symbol.dispose]: () => void Reflect.deleteProperty(navigator, "standalone") };
+};
+
 const granted = () => Promise.resolve(true);
 const refused = () => Promise.resolve(false);
 const unanswered = () => new Promise<boolean>(() => {});
@@ -108,6 +115,17 @@ it.each([
 
   await view.getByText("Ich riskiere den Verlust").click();
   await expect.element(view.getByText("Ohne Notfallkarte weiter?")).toBeVisible();
+});
+
+it("the card can wait on the home screen, though WebKit refuses to keep the data there", async () => {
+  using _home = onHomeScreen();
+  using _ = answers(refused);
+  await using view = await cardStep(onlyThisDevice);
+
+  await view.getByText("Ich riskiere den Verlust").click();
+  await expect
+    .element(view.getByText(/oder löschst du die App, sind deine Einträge weg/u))
+    .toBeVisible();
 });
 
 // For a day after "Passwort vergessen?" the password adds no card, so asking for one would hold the
