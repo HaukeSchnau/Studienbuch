@@ -33,8 +33,11 @@ export const adoptedDays = 2;
 /** How much an account with photos may store: about 2,500 of them, to stop abuse and no student. */
 export const quotaBytes = 1024 * 1024 * 1024;
 
-/** How long a deletion the bucket didn't confirm may still take the object. */
-const removalSettles = Duration.minutes(10);
+/**
+ * How long a deletion the bucket didn't confirm may still take the object: ten minutes from when the
+ * server stops waiting for it, and under one before that, since it is noted before it goes out.
+ */
+const removalSettles = Duration.minutes(15);
 
 /** Blobs per statement and per page, so that none takes long. */
 const pageSize = 1_000;

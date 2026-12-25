@@ -503,10 +503,13 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         expect(yield* Effect.flip(uploadFor(lena, { hash, ct }))).toEqual(
           Ports.BucketUnavailable.make(),
         );
-        bucket.objects.delete(hash);
 
-        // The tests share one clock, so those that move it come last.
-        yield* TestClock.adjust("10 minutes");
+        // The tests share one clock, so those that move it come last. The bucket has ten minutes from
+        // when the server stops waiting, which can be a while after it noted the deletion.
+        yield* TestClock.adjust("11 minutes");
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
+        bucket.objects.delete(hash);
+        yield* TestClock.adjust("4 minutes");
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["BlobsMissing", hash]);
         yield* uploadFor(lena, { hash, ct });
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
@@ -535,7 +538,7 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         yield* Effect.flip(Blobs.collect(day(40)));
         expect(yield* stored(stubborn.hash)).toBe(true);
 
-        yield* TestClock.adjust("10 minutes");
+        yield* TestClock.adjust("15 minutes");
         yield* Blobs.collect(day(40));
         expect(yield* stored(stubborn.hash)).toBe(false);
       }),
