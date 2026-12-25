@@ -389,14 +389,17 @@ export const linkStep = (
       : "nothing";
 
 /**
- * What the question before a removal adds when nothing but this device opens the notebook after it.
+ * What the question before a removal adds when nothing but this device opens the notebook after it,
+ * with how the student could lose it then (`NotebookKeys.lossHere`).
  * Where nothing else did before, the removal changes nothing about that.
  */
-export const lastWayElsewhere = (all: Rows, drops: ReadonlySet<string>): Option.Option<string> =>
+export const lastWayElsewhere = (
+  all: Rows,
+  drops: ReadonlySet<string>,
+  loss: string,
+): Option.Option<string> =>
   opensElsewhere(all) && !opensElsewhere(all, drops)
-    ? Option.some(
-        "Danach öffnet nur noch dieses Gerät dein Notizbuch. Geht es verloren oder kaputt, sind deine Einträge weg.",
-      )
+    ? Option.some(`Danach öffnet nur noch dieses Gerät dein Notizbuch. ${loss}`)
     : Option.none();
 
 /**
@@ -419,11 +422,12 @@ export interface RemovalWarning {
 export const removalWarning = (
   read: Option.Option<{ readonly list: Api.List; readonly rows: Rows }>,
   key: string,
+  loss: string,
 ): RemovalWarning =>
   Option.match(read, {
     onNone: () => ({ paragraphs: [unchecked("dieses Gerät")], offerCard: false }),
     onSome: ({ list, rows: all }) => {
-      const last = lastWayElsewhere(all, dropped(list, all, chosen(all, new Set([key]))));
+      const last = lastWayElsewhere(all, dropped(list, all, chosen(all, new Set([key]))), loss);
 
       return { paragraphs: Option.toArray(last), offerCard: Option.isSome(last) };
     },
@@ -511,6 +515,7 @@ export const review = (
   removing: string,
   ticks: ReadonlySet<string>,
   locked: boolean,
+  loss: string,
 ): Review => {
   const removed = new Set([removing]);
 
@@ -538,7 +543,7 @@ export const review = (
     others:
       choice.sessions.size - 1 + choice.passkeys.size + Number(choice.card || choice.unconfirmed),
     last: !locked
-      ? lastWayElsewhere(all, drops)
+      ? lastWayElsewhere(all, drops, loss)
       : opensElsewhere(all) && !opensElsewhere(all, ended)
         ? Option.some(lockedOut)
         : Option.none(),

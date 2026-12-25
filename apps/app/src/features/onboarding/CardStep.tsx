@@ -154,7 +154,7 @@ function Decline({
   return (
     <>
       <AuthHeading>Ohne Notfallkarte weiter?</AuthHeading>
-      <Lead>{WithoutCard.risk[left]}</Lead>
+      <Lead>{WithoutCard.risk(left, NotebookKeys.lossHere(KeysState.useRisk()))}</Lead>
       <Form>
         <Button kind="action" label="Notfallkarte sichern" block onPress={onBack} />
         <Button kind="danger" label="Ich riskiere den Verlust" block onPress={onDecline} />

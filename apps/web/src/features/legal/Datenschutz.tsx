@@ -222,7 +222,11 @@ export function Datenschutz() {
         den von Ihnen angeforderten Dienst unbedingt erforderlich (§&nbsp;25 Absatz&nbsp;2
         Nummer&nbsp;2 TDDDG). Auf einem öffentlichen Computer können Sie bei der Anmeldung
         „Öffentlicher Computer“ wählen. Dann liegen Ihre Einträge und Schlüssel nur im
-        Arbeitsspeicher und sind weg, sobald Sie sich abmelden oder den Tab schließen.
+        Arbeitsspeicher und sind weg, sobald Sie sich abmelden oder den Tab schließen. Manche
+        Browser löschen gespeicherte Websitedaten von selbst, wenn Sie Studienbuch längere Zeit
+        nicht öffnen, Safari zum Teil schon nach sieben Tagen. An Ihre Einträge kommen Sie dann nur
+        mit einem anderen Gerät, der Notfallkarte oder einem Passkey, der das Studienbuch öffnen
+        kann.
       </p>
 
       <h3>Wiederherstellung</h3>

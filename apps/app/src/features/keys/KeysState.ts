@@ -18,6 +18,7 @@ import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { PasswordManager } from "../../infra/password-manager/PasswordManager.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
@@ -56,6 +57,15 @@ export const runtime = Atom.family((accountId: string) =>
     ),
   ),
 );
+
+/** What takes the notebook from this device besides losing it (`NotebookKeys.lossHere`). */
+export const useRisk = () =>
+  useAtomValue(
+    StoragePersistence.risk(
+      // Until that is known, nothing asks the browser to keep a public computer's data.
+      AsyncResult.getOrElse(useAtomValue(AccountState.keepsNothing), () => true),
+    ),
+  );
 
 /** The account signed in on this device, while one is. */
 export const useAccountId = (): Option.Option<string> =>

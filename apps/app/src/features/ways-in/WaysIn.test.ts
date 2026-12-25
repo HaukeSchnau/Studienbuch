@@ -244,7 +244,7 @@ describe("WaysIn", () => {
     });
 
     const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops), ""));
 
     assert.deepStrictEqual(
       {
@@ -282,7 +282,7 @@ describe("WaysIn", () => {
         lastOtherDevice: true,
       },
     );
-    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card", ""), {
       paragraphs: [WaysIn.unchecked("dieses Gerät")],
       offerCard: false,
     });
@@ -292,7 +292,7 @@ describe("WaysIn", () => {
     const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
 
     const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true, "").last);
 
     assert.deepStrictEqual(
       {
@@ -517,8 +517,8 @@ describe("WaysIn", () => {
   // A device without the key sends no renewal, so it must not say that links are dropped.
   it("drops and reconnects nothing where the notebook is locked, and takes only device ticks there", () => {
     const keys = new Set(["device:laptop", "passkey:pk-1pw", "card"]);
-    const locked = WaysIn.review(list, rows, "iphone", keys, true);
-    const open = WaysIn.review(list, rows, "iphone", keys, false);
+    const locked = WaysIn.review(list, rows, "iphone", keys, true, "");
+    const open = WaysIn.review(list, rows, "iphone", keys, false, "");
 
     assert.deepStrictEqual(
       {

@@ -21,6 +21,7 @@ import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -241,7 +242,7 @@ function KeyRowOf({
       icon="key"
       tint="green"
       seed={0}
-      {...keyRow(summary)}
+      {...keyRow(summary, KeysState.useRisk())}
       onPress={() => router.push("/notizbuch-schluessel")}
     />
   );
@@ -249,7 +250,10 @@ function KeyRowOf({
 
 type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
 
-function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
+function keyRow(
+  summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
+  risk: StoragePersistence.Risk,
+): KeyRow {
   const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
@@ -266,7 +270,7 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
             detail:
               value.securedBy === "devices"
                 ? NotebookKeys.onlyDevicesOpen
-                : "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
+                : NotebookKeys.lossHere(risk, "dieses Gerät"),
             attention: true,
           },
   });

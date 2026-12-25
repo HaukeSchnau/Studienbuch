@@ -13,6 +13,7 @@ import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
 import { CardPdfButton, useCardPdf } from "./CardPdfButton.tsx";
@@ -30,12 +31,11 @@ import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
 
-const securedText: Record<NotebookKeys.SecuredBy, string> = {
+const securedText = (risk: StoragePersistence.Risk): Record<NotebookKeys.SecuredBy, string> => ({
   "card-or-passkey": "Du kommst auch ohne dieses Gerät an dein Notizbuch.",
   devices: NotebookKeys.onlyDevicesOpen,
-  "this-device":
-    "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-};
+  "this-device": `Dein Notizbuch hängt an diesem Gerät. ${NotebookKeys.lossHere(risk)} Niemand kann sie zurückholen, auch Studienbuch nicht.`,
+});
 
 /**
  * "Geräte und Schlüssel": what happens if this device is gone, every way into the notebook by
@@ -128,6 +128,7 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
+  const risk = KeysState.useRisk();
   const takesNew = useAtomValue(WaysInState.takesNew(accountId));
   const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
   const opened = useOpenedBefore();
@@ -271,7 +272,7 @@ function Overview({
                     {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
                   </Text>
                   <Text variant="subhead" style={{ color: color.inkSoft }}>
-                    {securedText[securedBy]}
+                    {securedText(risk)[securedBy]}
                   </Text>
                 </View>
               </View>

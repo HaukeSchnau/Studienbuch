@@ -13,6 +13,8 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
@@ -70,6 +72,7 @@ export function WaysInSections({
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
+  const loss = NotebookKeys.lossHere(KeysState.useRisk());
 
   if (AsyncResult.isFailure(shown)) {
     return (
@@ -86,7 +89,7 @@ export function WaysInSections({
   const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
-    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key);
+    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key, loss);
 
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,

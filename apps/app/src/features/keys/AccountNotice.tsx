@@ -110,6 +110,7 @@ function Notice({
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const stands = useAtomValue(KeysState.stands);
+  const risk = KeysState.useRisk();
 
   const restoredTo = Option.flatten(
     AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
@@ -221,7 +222,7 @@ function Notice({
                                 // Words approved by the legal thread on 25.12.2026.
                                 text:
                                   unlinkedPasskey.value === "this-device"
-                                    ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                                    ? `${passkeySignsInOnly} ${NotebookKeys.lossHere(risk, "dieses Gerät")}`
                                     : passkeySignsInOnly,
                                 action: (
                                   <Link
@@ -232,7 +233,7 @@ function Notice({
                               }
                             : privateWindow
                               ? {
-                                  text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                                  text: NotebookKeys.privateWindow,
                                 }
                               : undefined;
 
