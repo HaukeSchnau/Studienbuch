@@ -138,8 +138,11 @@ export const changed = Refusal.Changed({
   text: "Inzwischen hat sich etwas geändert, zum Beispiel auf einem anderen Gerät. Prüf die Liste noch einmal.",
 });
 
-/** How a failed removal reads; a fresh sign-in shows its own step instead. */
-export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
+/**
+ * How a failed removal reads; a fresh sign-in shows its own step instead. `takesNew`: whether the
+ * server takes a new passkey or card now, which it doesn't before a review after a restore.
+ */
+export const refusalOf = (cause: Cause.Cause<unknown>, takesNew: boolean): Refusal => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
 
   if (isNotFresh(error)) return Refusal.NotFresh();
@@ -154,7 +157,9 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
 
   return Refusal.Said({
     text: isLastWayIn(error)
-      ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+      ? takesNew
+        ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
+        : "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du. Einen neuen kannst du erstellen, sobald du hier fertig bist."
       : isSignedOut(error)
         ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
         : isDemoAccount(error)

@@ -127,6 +127,7 @@ function Step({
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
+  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const confirm = useConfirm();
@@ -283,7 +284,7 @@ function Step({
 
     if (Exit.isSuccess(exit)) return state.setDone(Option.some(outcome));
 
-    const refusal = refusalOf(exit.cause);
+    const refusal = refusalOf(exit.cause, !unreviewed);
 
     if (refusal._tag === "NotFresh") return state.setConfirming(true);
 

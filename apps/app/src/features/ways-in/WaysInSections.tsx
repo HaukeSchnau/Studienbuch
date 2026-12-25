@@ -100,7 +100,7 @@ export function WaysInSections({
     const exit = await remove({ list, choice, dropped, renew: true });
 
     if (Exit.isSuccess(exit)) return;
-    const refusal = refusalOf(exit.cause);
+    const refusal = refusalOf(exit.cause, onCard !== undefined);
 
     if (refusal._tag === "NotFresh") return state.setWaiting(true);
 

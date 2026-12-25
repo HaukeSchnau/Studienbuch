@@ -131,10 +131,11 @@ export const status = Atom.family((accountId: string) =>
           : Option.none(),
       );
 
-      get.set(
-        signInProblem,
-        now._tag === "Locked" ? Option.orElse(passkeyProblem, () => settled.card) : Option.none(),
-      );
+      const problem = Option.orElse(passkeyProblem, () => settled.card);
+
+      // The run after this one finds nothing left of the sign-in, so it leaves the reason standing.
+      if (now._tag !== "Locked") get.set(signInProblem, Option.none());
+      else if (Option.isSome(problem)) get.set(signInProblem, problem);
 
       // A passkey's wrapper that went offline waits on the device, and goes out from here too.
       const offline =
