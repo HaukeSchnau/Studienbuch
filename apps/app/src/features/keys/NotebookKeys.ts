@@ -2484,18 +2484,36 @@ export const summary = Effect.gen(function* () {
  * What signing out does to the notebook, which goes with this device's key: `kept` when a passkey or
  * a confirmed card opens it, `devices` when only other devices do, `lost` when nothing does, and
  * `unknown` while the server can't say. Another device may be an installation that is gone, or sign
- * out at the same moment.
+ * out at the same moment. The rest is a card that waits on a locked device (`cardAtSignOut`).
  */
-export type AtSignOut = "kept" | "devices" | "lost" | "unknown";
+export type AtSignOut =
+  | "kept"
+  | "devices"
+  | "lost"
+  | "code"
+  | "card-waits"
+  | "login-waits"
+  | "unknown";
 
 /**
- * A device without the key loses nothing, unless its first key waits as `pending-key` (the server
- * may hold it). The server derives a demo account's key again at every sign-in.
+ * The server may never have got the card. `code`: the student hasn't said they have it yet. One they
+ * have opens nothing until it goes out from here, and `login-waits` signs in to the account already.
+ */
+const cardAtSignOut = (card: PendingCard): AtSignOut =>
+  card.unsaved ? "code" : card.endsAtSaved ? "card-waits" : "login-waits";
+
+/**
+ * A device without the key loses nothing, unless a card waits there, or its first key does as
+ * `pending-key` (the server may hold it). The server derives a demo account's key again at every sign-in.
  */
 export const atSignOut = Effect.gen(function* () {
   if (yield* demoSignIn) return "kept" as const;
 
   if (Option.isNone(yield* heldRootKey)) {
+    const card = Option.filter(yield* pendingCard, (held) => !held.replaced);
+
+    if (Option.isSome(card)) return cardAtSignOut(card.value);
+
     return Option.isSome(yield* heldPending) ? ("unknown" as const) : ("kept" as const);
   }
 

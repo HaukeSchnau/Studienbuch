@@ -3473,3 +3473,30 @@ it.effect("a retired card an earlier release stored still says so, and ends with
     );
   }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
 );
+
+// Signing out forgets the card with the device, and the server may never have got it.
+it.effect("signing out of a locked device takes a card that waits there", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    yield* phone.run(NotebookKeys.status);
+    const text = yield* phone.run(createCard);
+
+    const asks = (endsAtSaved: boolean) =>
+      Effect.gen(function* () {
+        const laptop = yield* device(server);
+        yield* laptop.run(fresh((yield* RecoveryCode.generate).bytes, endsAtSaved));
+        const shown = yield* laptop.run(NotebookKeys.atSignOut);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
+        const saved = yield* laptop.run(NotebookKeys.atSignOut);
+        yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(text)));
+
+        return [shown, saved, yield* laptop.run(NotebookKeys.atSignOut)];
+      });
+
+    assert.deepStrictEqual(
+      { login: yield* asks(false), card: yield* asks(true) },
+      { login: ["code", "login-waits", "kept"], card: ["code", "card-waits", "kept"] },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);

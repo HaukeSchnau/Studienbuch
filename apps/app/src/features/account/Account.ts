@@ -1222,8 +1222,11 @@ export const signOut = Effect.fn("Account.signOut")(function* <E, R>(
 /** What signing out would lose, a paragraph each, for the one dialog before "Abmelden". */
 export interface SignOutWarning {
   readonly paragraphs: ReadonlyArray<string>;
-  /** Only this device opens the notebook, so the dialog offers "Notfallkarte erstellen" first. */
-  readonly offerCard: boolean;
+  /**
+   * What the dialog offers first: a new `card` where only devices open the notebook, or a look at the
+   * `code` this device still shows.
+   */
+  readonly offer: "card" | "code" | "nothing";
 }
 
 const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änderungen`);
@@ -1285,17 +1288,41 @@ const changesLoss = (
         ),
       ];
 
-const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
-  kept: Option.none(),
-  devices: Option.some(
-    "Danach öffnen nur noch deine anderen Geräte dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.",
-  ),
-  lost: Option.some(
-    "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
-  ),
-  unknown: Option.some(
-    `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
-  ),
+/**
+ * What signing out takes from the notebook, or from a card that waits here. `behindLock` is the app
+ * lock's screen, where no other page opens. Words about a card approved by the legal thread on
+ * 26.12.2026.
+ */
+const notebookLoss = (
+  atSignOut: NotebookKeys.AtSignOut,
+  behindLock: boolean,
+): Option.Option<string> => {
+  const waits = `${NotebookKeys.unconfirmedCard} Meldest du dich jetzt ab, öffnet sie dein Notizbuch nicht. ${behindLock ? "Entsperre vorher die App und dann dein Notizbuch." : "Entsperre vorher dein Notizbuch."}`;
+
+  switch (atSignOut) {
+    case "kept":
+      return Option.none();
+    case "devices":
+      return Option.some(
+        "Danach öffnen nur noch deine anderen Geräte dein Notizbuch. Verlierst du sie alle, sind deine Einträge weg.",
+      );
+    case "lost":
+      return Option.some(
+        "Dein Notizbuch hängt an diesem Gerät. Wenn du dich abmeldest, sind deine Noten und Hausaufgaben weg, und niemand kann sie zurückholen. Mit einer Notfallkarte kommst du wieder rein.",
+      );
+    case "code":
+      return Option.some(
+        `Der Code deiner Notfallkarte steht noch auf diesem Gerät. Nach dem Abmelden ist er hier weg. Hast du ihn nicht aufgeschrieben, kommst du vielleicht nicht mehr in dein Konto.${behindLock ? " Entsperre die App, wenn du den Code noch ansehen willst." : ""}`,
+      );
+    case "card-waits":
+      return Option.some(waits);
+    case "login-waits":
+      return Option.some(`${waits} Wirf sie aber nicht weg: Mit ihr meldest du dich an.`);
+    case "unknown":
+      return Option.some(
+        `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
+      );
+  }
 };
 
 /**
@@ -1306,12 +1333,18 @@ const notebookLoss: Record<NotebookKeys.AtSignOut, Option.Option<string>> = {
 export const signOutWarning = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
   notebook: AsyncResult.AsyncResult<NotebookKeys.AtSignOut, unknown>,
+  behindLock = false,
 ): Option.Option<SignOutWarning> => {
   const atSignOut = AsyncResult.isSuccess(notebook) ? notebook.value : "unknown";
-  const paragraphs = Arr.getSomes([notebookLoss[atSignOut], ...changesLoss(onlyHere)]);
+  const loss = notebookLoss(atSignOut, behindLock);
+  const paragraphs = Arr.getSomes([loss, ...changesLoss(onlyHere)]);
+  const byCard = atSignOut === "lost" || atSignOut === "devices";
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
-    ? Option.some({ paragraphs, offerCard: atSignOut === "lost" || atSignOut === "devices" })
+    ? Option.some({
+        paragraphs,
+        offer: atSignOut === "code" ? "code" : byCard ? "card" : "nothing",
+      })
     : Option.none();
 };
 
