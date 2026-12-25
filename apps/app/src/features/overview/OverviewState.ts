@@ -1,12 +1,4 @@
-import {
-  CivilTime,
-  DateText,
-  type HomeworkDates,
-  type Notebook,
-  type School,
-  Timetable,
-} from "@stu/core";
-import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { CivilTime, DateText, type HomeworkDates, type School, Timetable } from "@stu/core";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DayLine } from "@stu/domain-ui/timetable/DayLine";
@@ -28,20 +20,8 @@ export * as OverviewState from "./OverviewState.ts";
 export interface Overview extends HomeworkState.Screen {
   /** The first name from the encrypted profile, which a locked device can't read. */
   readonly name: Option.Option<string>;
-  /** `None` until the device has read the notebook, or when the account has none. */
-  readonly panel: Option.Option<Panel>;
   /** The school's end once it has given notice, for the banner that asks to save the entries. */
   readonly ending: Option.Option<NotebookSchool.Ending>;
-}
-
-/** The notebook's homework as the panel shows it. */
-export interface Panel {
-  readonly notebook: Notebook.Id;
-  /**
-   * `undefined` until the device holds the notebook's key. Without it the homework rows stay
-   * sealed, and an empty list would say there is no homework.
-   */
-  readonly items: ReadonlyArray<HomeworkItem.Item> | undefined;
 }
 
 /** The day on the wave and the same day as a list, with the Stand under it once it is old. */
@@ -156,16 +136,10 @@ export const overview = Atom.family((accountId: string) =>
 
     if (AsyncResult.isInitial(lessons.value)) return Option.none();
 
-    const { today, readable, reading } = current.value;
-
     return Option.some({
       ...current.value,
       name: name.value,
-      ending: NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), today),
-      panel: Option.map(reading, (value) => ({
-        notebook: value.notebook,
-        items: readable ? HomeworkItem.panel(value.homework, today) : undefined,
-      })),
+      ending: NotebookSchool.ending(get(DeviceStatus.endsOn(accountId)), current.value.today),
     });
   }),
 );

@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import type * as Reactivity from "effect/reactivity/Reactivity";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { Devices } from "./fixture/Devices.ts";
 import NotesMigrations from "./fixture/migrations/migrations.js";
@@ -199,6 +200,42 @@ it.effect("a swap run again changes nothing, and keeps what the device kept sinc
           ],
         }),
       );
+    }),
+  ),
+);
+
+// The renewals name the sessions a removal ended, which a device keeps no longer than the server.
+it.effect("the hold forgets a renewal 35 days after the device kept it, and still stands", () =>
+  onEachDriver((database) =>
+    Effect.gen(function* () {
+      yield* withEngine(database, refusing);
+      yield* TestClock.adjust("20 days");
+      yield* withEngine(
+        database,
+        Effect.flatMap(SyncClient.Service, (sync) =>
+          sync.keep([{ generation: 2, operation: { renewal: "later" } }]),
+        ),
+      );
+      yield* Effect.provide(Rejoin.swap(4), database);
+
+      const generations = Effect.map(
+        Effect.provide(Rejoin.hold, database),
+        Option.map(({ kept }) => kept.map((each) => each.generation)),
+      );
+
+      const before = yield* generations;
+      yield* TestClock.adjust("16 days");
+      // The next start is enough: this device keeps and sends no renewal meanwhile.
+      yield* withEngine(database, Effect.void);
+      const past = yield* generations;
+      yield* TestClock.adjust("20 days");
+      yield* withEngine(database, Effect.void);
+
+      expect({ before, past, empty: yield* generations }).toEqual({
+        before: Option.some([1, 2]),
+        past: Option.some([2]),
+        empty: Option.some([]),
+      });
     }),
   ),
 );

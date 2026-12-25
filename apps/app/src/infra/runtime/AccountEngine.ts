@@ -1,4 +1,3 @@
-import { Keys } from "@stu/api/Keys";
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { type Outbox, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
@@ -9,7 +8,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as RpcClient from "effect/rpc/RpcClient";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -18,11 +16,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { ApiProtocol } from "../api/ApiProtocol.ts";
-import { Deadline } from "../api/Deadline.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
 import { Forgetting } from "./Forgetting.ts";
+import { KeptRenewals } from "./KeptRenewals.ts";
 import { Layers } from "./Layers.ts";
 
 // The sync engine of the account signed in on a device, on that account's database, secrets and
@@ -56,17 +54,7 @@ export const layer = (
  * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round.
  */
 const engine = Layer.unwrap(
-  Effect.gen(function* () {
-    const keys = yield* RpcClient.make(Keys.Rpcs);
-
-    const ownSeal = keys["Keys.ownSeal"]().pipe(
-      Deadline.within(() => "late" as const),
-      Effect.map(Option.fromNullishOr),
-      Effect.orElseSucceed(() => Option.none<Keys.OwnSeal>()),
-    );
-
-    return SyncClient.layer(Studienbuch.schema, { ownSeal });
-  }),
+  Effect.map(KeptRenewals.ownSeal, (ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
 ).pipe(
   Layer.provide(
     Layer.unwrap(Effect.map(Ports.Session, (session) => ApiProtocol.authenticated(session.token))),

@@ -13,14 +13,12 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
 import { RemoveLink, WayRow, refusalOf } from "./WaysInUi.tsx";
 
-/**
- * The removal waiting for a fresh sign-in, and what the last one said, in this screen's memory
- * only.
- */
+/** The removal waiting for a fresh sign-in, and what the last one said. */
 export function useSectionsState() {
   const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState(Option.none<string>());
@@ -43,7 +41,13 @@ const question = (row: WaysIn.Passkey | WaysIn.Card) =>
  * "Entfernen" opens the review step; a passkey's or the card's asks once and removes it with a
  * renewal of the key, which only a device whose notebook is open can make.
  */
-export function WaysInSections({ accountId }: { readonly accountId: string }) {
+export function WaysInSections({
+  accountId,
+  opened,
+}: {
+  readonly accountId: string;
+  readonly opened: ReturnType<typeof useOpenedBefore>;
+}) {
   const router = useRouter();
   const { color } = Theme.useTheme();
   const confirm = useConfirm();
@@ -75,6 +79,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
 
     if (answer !== "proceed") return;
     state.setSaid(Option.none());
+    opened.remember(rows);
     const choice = WaysIn.chosen(rows, new Set([row.key]));
     const dropped = WaysIn.dropped(list, rows, choice);
     const exit = await remove({ list, choice, dropped, renew: true });
@@ -165,6 +170,7 @@ export function WaysInSections({ accountId }: { readonly accountId: string }) {
           </Alert>
         ),
       })}
+      <ReconnectPasskeys accountId={accountId} passkeys={opened.passkeys} whose="Dein Passkey" />
       {confirm.dialog}
     </>
   );

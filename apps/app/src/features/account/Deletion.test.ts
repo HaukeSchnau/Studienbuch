@@ -15,7 +15,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { PendingSignUpTesting } from "../../infra/auth/PendingSignUpTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
@@ -78,7 +78,7 @@ const comeBack = (away: Ports.LifecycleState) =>
 
 /** One device, signed out, with nothing kept from before. */
 const device = Layer.mergeAll(SessionStore.layer, Account.confirmations).pipe(
-  Layer.provideMerge(Layer.mergeAll(DeviceSessions.layer, signUpStore, lifecycle)),
+  Layer.provideMerge(Layer.mergeAll(DeviceSessions.layer, PendingSignUpTesting.layer, lifecycle)),
   Layer.provideMerge(keychain),
   Layer.provideMerge(Device.layer({ name: "phone" })),
   Layer.provideMerge(Layer.succeed(Ports.Server)({ origin: new URL("https://one.example") })),

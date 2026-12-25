@@ -81,5 +81,32 @@ pkgs.runCommand "studienbuch-server-smoke"
     wait $server_pid || status=$?
     [ $status -eq 0 ] || fail "serve exited with $status on SIGTERM"
 
+    # The host restarts `serve` without `prepare`. On a dump restored onto the same PostgreSQL
+    # server it must refuse until `prepare` ran and an operator opened it (ADR 0054), and then start
+    # as usual. `prepare` fails until then, so the host doesn't cut over.
+    pg_dump --format=custom --file=$TMPDIR/night.dump studienbuch
+    pg_restore --clean --if-exists --single-transaction --dbname=studienbuch $TMPDIR/night.dump
+    refuses() {
+      ! timeout 60 "''${server[@]}" $1 2>$TMPDIR/refused || fail "$1 passed on a restored database"
+      # The host shows no more than the last ten lines, which have to say what happened and what to do.
+      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*console restore open" \
+        || fail "$1 stopped without saying why: $(cat $TMPDIR/refused)"
+    }
+    refuses serve "hasn't noticed"
+    refuses prepare "stays closed"
+    refuses prepare "stays closed"
+    refuses serve "stays closed"
+    timeout 60 "''${server[@]}" console restore open --confirm || fail "restore open failed"
+    timeout 60 "''${server[@]}" prepare || fail "prepare failed on an opened database"
+
+    "''${server[@]}" serve &
+    server_pid=$!
+    for _ in $(seq 60); do
+      get -f "$origin/api/health/ready" -o $TMPDIR/reopened.json 2>/dev/null && break
+      kill -0 $server_pid 2>/dev/null || fail "serve exited after the database was opened"
+      sleep 0.5
+    done
+    [ -f $TMPDIR/reopened.json ] || fail "not ready 30 s after the database was opened"
+
     echo "$ready" > $out
   ''

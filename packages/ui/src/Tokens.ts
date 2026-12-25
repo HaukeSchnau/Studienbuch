@@ -46,18 +46,13 @@ const light = {
   heroUnderline: "#CFE3FF",
   // Under the choices of a switch, such as the week's day buttons.
   track: "#DDE9DB",
-  // The homework panel. White text on it reads 4.7:1, so "Alle" can be small.
+  // Homework's blue: the panel and its page. White text on it reads 4.7:1.
   panel: "#3674C7",
-  panelCard: "#203755",
-  panelTitle: "#3CC233",
-  // A due date that has passed, on a panel card.
-  panelDue: "#FF9C9C",
-  // The subject's name and quieter words on a panel card.
-  panelSoft: "#C9D6E8",
-  // The darker wave across the panel, legacy's AufgabenClipper (the panel under 10 % black). It
-  // reaches the panel's bottom, so it is also the colour below it.
-  panelFold: "#3168B3",
-  // Navy, the homework panel's colour on a card: the "Hausaufgabe offen" pill on a lesson.
+  // The band below a homework that is swiped, with "Erledigt" in white.
+  panelBand: "#2A5EA5",
+  // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
+  panelMark: "#FFE27A",
+  // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
   // The picture across days without school: the sky, two hills under snow or in summer, and the firs.
@@ -115,11 +110,8 @@ const dark = {
   heroUnderline: "#A9CBFA",
   track: "#1C2C23",
   panel: "#1B3A63",
-  panelCard: "#0E1B2D",
-  panelTitle: "#65C55B",
-  panelDue: "#FF9C9C",
-  panelSoft: "#A9B9CF",
-  panelFold: "#163051",
+  panelBand: "#2C5690",
+  panelMark: "#FFE27A",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",

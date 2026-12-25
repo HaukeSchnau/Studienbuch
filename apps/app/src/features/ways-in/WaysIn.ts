@@ -296,16 +296,40 @@ export const reconnecting = (all: Rows, choice: Chosen, drops: ReadonlySet<strin
       row.wrappers.every((wrapper) => drops.has(wrapper)),
   );
 
+/** The passkeys that open the notebook in `all`. One that only ever signed in isn't among them. */
+export const linked = (all: Rows) => all.passkeys.filter((row) => row.wrappers.length > 0);
+
 /**
- * Whether `lost`, a passkey a removal left without a link, holds a new one in `now`, as after
- * "Passkey jetzt verbinden". A list read before the removal still shows the old links.
+ * What became of the link `before` had, in a list read later: `kept`, `lost` with a removal, made
+ * `again` as after "Passkey jetzt verbinden", or the passkey itself is `gone`.
  */
-export const linkedAgain = (lost: Passkey, now: Rows) =>
-  now.passkeys.some(
-    (row) =>
-      row.passkey === lost.passkey &&
-      row.wrappers.some((wrapper) => !lost.wrappers.includes(wrapper)),
-  );
+export const linkSince = (before: Passkey, now: Rows): "kept" | "lost" | "again" | "gone" => {
+  const row = now.passkeys.find((each) => each.passkey === before.passkey);
+
+  if (row === undefined) return "gone";
+
+  if (row.wrappers.length === 0) return "lost";
+
+  return row.wrappers.some((wrapper) => before.wrappers.includes(wrapper)) ? "kept" : "again";
+};
+
+/**
+ * Those of `passkeys` to link again, by the list read last. When a removal `dropped` their links,
+ * only a later list says otherwise: one from before it still shows the links, and none may come.
+ */
+export const toLinkAgain = (
+  passkeys: ReadonlyArray<Passkey>,
+  now: Option.Option<Rows>,
+  dropped: boolean,
+) =>
+  passkeys.filter((row) => {
+    const link = Option.match(now, {
+      onNone: () => "kept" as const,
+      onSome: (rows) => linkSince(row, rows),
+    });
+
+    return link === "lost" || (dropped && link === "kept");
+  });
 
 /** "iPhone entfernen", or "iPhone und 2 weitere entfernen". */
 export const removeLabel = (name: string, others: number) =>

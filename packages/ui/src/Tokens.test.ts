@@ -66,9 +66,8 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["onAction on action", palette.onAction, palette.action, body],
     ["white on hero", white, palette.hero, scheme === "light" ? large : body],
     ["white on panel", white, palette.panel, body],
-    ["panelTitle on panelCard", palette.panelTitle, palette.panelCard, body],
-    ["panelDue on panelCard", palette.panelDue, palette.panelCard, body],
-    ["panelSoft on panelCard", palette.panelSoft, palette.panelCard, body],
+    ["white on panelBand", white, palette.panelBand, body],
+    ["panelMark on panel", palette.panelMark, palette.panel, edge],
     ["danger on dangerTint", palette.danger, palette.dangerTint, body],
     ["warning on warningTint", palette.warning, palette.warningTint, body],
     // A banner's way out, such as "Anmelden".
