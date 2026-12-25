@@ -29,6 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
+import { atKeyboard } from "../../infra/accessibility/keyboard.ts";
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
@@ -269,17 +270,17 @@ export class NotToggled extends Schema.TaggedError<NotToggled, { readonly brand:
 
 /**
  * The homework last marked done, for as long as "Rückgängig" offers to open it again: until the next
- * change, and for a few seconds only, or half a minute with a screen reader, which takes longer to
+ * change, and for a few seconds only, or half a minute with a screen reader or by keyboard, which take longer to
  * get there. The undo is `setDone` without a day.
  */
 export const undoable = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const last = get(lastDone(accountId));
 
-    if (Option.isSome(last)) {
+    if (Option.isSome(last) && !get(undoHeld(accountId))) {
       const timer = setTimeout(
         () => get.set(lastDone(accountId), Option.none()),
-        get(screenReaderOn) ? undoStays.reader : undoStays.eyes,
+        get(screenReaderOn) || atKeyboard() ? undoStays.slow : undoStays.eyes,
       );
 
       get.addFinalizer(() => clearTimeout(timer));
@@ -289,11 +290,14 @@ export const undoable = Atom.family((accountId: string) =>
   }),
 );
 
+/** Whether "Rückgängig" has the focus, which would be lost with it. */
+export const undoHeld = Atom.family((_accountId: string) => Atom.make(false));
+
 /** The last change to a homework's box, if it marked it done. */
 const lastDone = Atom.family((_accountId: string) => Atom.make(Option.none<Toggle>()));
 
 /** Milliseconds "Rückgängig" stays. A homework's box under "Erledigt" opens it again at any time. */
-const undoStays = { eyes: 3600, reader: 30_000 };
+const undoStays = { eyes: 3600, slow: 30_000 };
 
 /**
  * What the student last asked of a homework's box. While the device writes it, it counts whatever is
@@ -342,6 +346,8 @@ export const setDone = Atom.family((accountId: string) =>
 
     registry.update(changes, (all) => new Map([...all, [toggle.id, writing]]));
     registry.set(last, toggle.doneOn === undefined ? Option.none() : Option.some(toggle));
+    // A pressed "Rückgängig" goes without telling that it lost the focus.
+    registry.set(undoHeld(accountId), false);
 
     // Only while nothing newer was asked of the same box.
     const settle = (then: Option.Option<Asked>) =>

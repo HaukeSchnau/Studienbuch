@@ -5,6 +5,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useAnnounceStatus } from "@stu/ui/useAnnounce";
+import { keepFocusFor } from "@stu/ui/useKeptFocus";
 import * as Option from "effect/Option";
 import { useIsFocused } from "expo-router";
 import { StyleSheet, View } from "react-native";
@@ -16,7 +17,8 @@ import { HomeworkState } from "./HomeworkState.ts";
 
 /**
  * "Rückgängig" above the tab bar while the last homework marked done can be opened again
- * (`HomeworkState.undoable`). Place it after the screen's scroll view.
+ * (`HomeworkState.undoable`). Place it after the screen's scroll view. While it has the keyboard focus
+ * it stays, and a press hands the focus to the box of the homework it brings back.
  */
 export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
   const { color, elevation } = Theme.useTheme();
@@ -24,6 +26,7 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
   const haptic = useHaptics();
   const undoable = useAtomValue(HomeworkState.undoable(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
+  const hold = useAtomSet(HomeworkState.undoHeld(accountId));
 
   // A locked notebook takes no change, and another device may have deleted or opened it meanwhile.
   const homework = Option.getOrUndefined(
@@ -51,7 +54,10 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
         <Arrive key={shown.value.id} duration={320}>
           <Press
             accessibilityRole="button"
+            onFocus={() => hold(true)}
+            onBlur={() => hold(false)}
             onPress={() => {
+              keepFocusFor(shown.value.id);
               haptic("light");
               toggle({ ...shown.value, doneOn: undefined });
             }}

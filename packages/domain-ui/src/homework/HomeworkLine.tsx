@@ -2,7 +2,9 @@ import { Fold } from "@stu/ui/Fold";
 import { memoByValue } from "@stu/ui/memo-by-value";
 import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
+import { useFocusGoesOn } from "@stu/ui/useFocusGoesOn";
 import type { CivilTime } from "@stu/core";
+import type { ComponentRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import type { HomeworkItem } from "./HomeworkItem.ts";
@@ -23,6 +25,12 @@ export interface HomeworkLineProps extends Lines.Shown {
   readonly onPass: (past: boolean) => void;
   /** Opens a homework's page, if there is one. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /**
+   * On a list a ticked homework leaves for good, what takes the keyboard focus after its last row,
+   * such as the list's heading (`useFocusGoesOn`). A function, because the props are compared by
+   * value, and a ref holds the whole page.
+   */
+  readonly focusAfter?: (() => ComponentRef<typeof View> | null) | undefined;
 }
 
 /** One line of `useHomeworkList`, which opens and closes with it. */
@@ -36,43 +44,50 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
   onTick,
   onPass,
   onOpen,
+  focusAfter,
 }: HomeworkLineProps) {
+  const leaves = motion === "leaves";
+  const after = stays(lineKey, motion);
+  const row = useFocusGoesOn({ leaves, after, last: focusAfter });
+
   return (
-    <Fold
-      open={motion !== "leaves"}
-      // The sun pops up by itself, at once: its place is empty by then.
-      arrives={motion === "arrives" && line._tag !== "AllDone"}
-      closesAfter={stays(lineKey, motion)}
-    >
-      {Lines.Line.$match(line, {
-        Heading: ({ group }) => (
-          <View style={styles.heading}>
-            <Text
-              variant="headline"
-              weight="black"
-              accessibilityRole="header"
-              aria-level={2}
-              style={styles.white}
-            >
-              {group}
-            </Text>
-          </View>
-        ),
-        Row: ({ source, group }) => (
-          <TickRow
-            source={source}
-            group={group}
-            headed={headed}
-            today={today}
-            onTick={onTick}
-            onPass={onPass}
-            onOpen={onOpen}
-          />
-        ),
-        AllDone: () => <AllDone evening={evening} arrives={motion === "arrives"} />,
-        NothingOpen: ({ ever }) => <NothingOpen ever={ever} />,
-      })}
-    </Fold>
+    <View ref={row}>
+      <Fold
+        open={!leaves}
+        // The sun pops up by itself, at once: its place is empty by then.
+        arrives={motion === "arrives" && line._tag !== "AllDone"}
+        closesAfter={after}
+      >
+        {Lines.Line.$match(line, {
+          Heading: ({ group }) => (
+            <View style={styles.heading}>
+              <Text
+                variant="headline"
+                weight="black"
+                accessibilityRole="header"
+                aria-level={2}
+                style={styles.white}
+              >
+                {group}
+              </Text>
+            </View>
+          ),
+          Row: ({ source, group }) => (
+            <TickRow
+              source={source}
+              group={group}
+              headed={headed}
+              today={today}
+              onTick={onTick}
+              onPass={onPass}
+              onOpen={onOpen}
+            />
+          ),
+          AllDone: () => <AllDone evening={evening} arrives={motion === "arrives"} />,
+          NothingOpen: ({ ever }) => <NothingOpen ever={ever} />,
+        })}
+      </Fold>
+    </View>
   );
 });
 
