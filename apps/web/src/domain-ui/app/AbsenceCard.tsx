@@ -13,7 +13,7 @@ export interface AbsenceEntry {
   /** "15.10." */
   readonly date: string;
   readonly hours: number;
-  readonly reason: string | undefined;
+  readonly reason: string;
   readonly excused: boolean;
 }
 
@@ -67,11 +67,9 @@ export function AbsenceCard({
                 </Text>
                 <Text variant="headline" style={{ color: color.ink }}>
                   {entry.hours} {entry.hours === 1 ? "Stunde" : "Stunden"}
-                  {entry.reason === undefined ? null : (
-                    <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
-                      , {entry.reason}
-                    </Text>
-                  )}
+                  <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
+                    , {entry.reason}
+                  </Text>
                 </Text>
               </View>
               <View style={styles.status}>

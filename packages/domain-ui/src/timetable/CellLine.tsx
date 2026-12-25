@@ -36,7 +36,7 @@ export function CellLine({
       style={
         kind === "note"
           ? [styles.note, { backgroundColor: color.note }]
-          : [styles.exam, { backgroundColor: color.warning, borderColor: color.surface }]
+          : [styles.exam, { backgroundColor: color.exam, borderColor: color.surface }]
       }
     >
       <Text
@@ -44,7 +44,7 @@ export function CellLine({
         allowFontScaling={false}
         numberOfLines={1}
         style={{
-          color: kind === "note" ? color.noteInk : color.surface,
+          color: kind === "note" ? color.noteInk : color.onExam,
           fontSize: size,
           lineHeight: height - 4,
         }}
