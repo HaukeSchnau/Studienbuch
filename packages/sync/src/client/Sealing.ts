@@ -137,18 +137,13 @@ export const seal = Effect.fnUntraced(function* (
       select key_epoch from sync_space where id = ${draft.space}
     `;
 
-    const [held] = yield* sql<{ readonly newest: number | null }>`
-      select max(key_epoch) as newest from sync_space_key
-      where space = ${draft.space} and made_here = 0
-    `;
-
     const epoch = space?.key_epoch ?? 0;
     const opened = space !== undefined && space.key_epoch !== null;
 
     // A renewal opened a newer epoch than the server lists. Whoever holds an older one, as a lost
     // phone does, could read what goes out under it, so nothing does until it lists the newest.
     // Every delivered key counts, current or not: a server can't lower the floor by hiding a box.
-    if ((held?.newest ?? 0) > epoch) return "old-epoch" satisfies Blocked;
+    if ((yield* Keyring.takenBack).has(draft.space)) return "old-epoch" satisfies Blocked;
 
     const stored = opened
       ? yield* Keyring.currentKey(draft.space, epoch)

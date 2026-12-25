@@ -545,20 +545,27 @@ describe.skipIf(Postgres18.socket === null)("A session check", () => {
         (sql) => sql`select from account_activity where account_id = ${account} for update`,
       );
 
-    /** Whether a check of `account` ended well while another connection held its row. */
-    const passes = Effect.fnUntraced(function* (account: string) {
+    /** Whether `check` ended well while another connection held the row of `account`. */
+    const passes = Effect.fnUntraced(function* <E extends { readonly _tag: string }, R>(
+      account: string,
+      check: Effect.Effect<void, E, R>,
+    ) {
       const { release } = yield* DatabaseTesting.holding(row(account));
-      const checked = yield* Effect.exit(InactiveAccounts.seen(account));
+      const checked = yield* Effect.exit(check);
       yield* release;
 
       return DatabaseTesting.settled(Exit.asVoid(checked));
     });
 
     it.effect(
-      "writes only an account's first of a day, or to forget an unlock, and waits for none",
+      "writes only an account's first of a day, or to forget an unlock, and waits for no other and no disk",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
+          const stalled = yield* Layer.build(DatabaseTesting.stalled);
+
+          const check = (account: string) =>
+            Effect.provide(InactiveAccounts.seen(account), stalled);
 
           const today = yield* DateTime.now.pipe(
             Effect.map(DateTime.toEpochMillis),
@@ -566,8 +573,8 @@ describe.skipIf(Postgres18.socket === null)("A session check", () => {
             Effect.map((day) => CivilTime.format(day)),
           );
 
-          yield* InactiveAccounts.seen("demo-lena");
-          const again = yield* passes("demo-lena");
+          yield* check("demo-lena");
+          const again = yield* passes("demo-lena", check("demo-lena"));
 
           const written = yield* sql.withTransaction(
             Effect.andThen(
@@ -580,7 +587,7 @@ describe.skipIf(Postgres18.socket === null)("A session check", () => {
 
           yield* Lockouts.add("demo-lena", "incident-1");
           yield* Lockouts.unlock("demo-lena");
-          const unlocked = yield* passes("demo-lena");
+          const unlocked = yield* passes("demo-lena", check("demo-lena"));
 
           // The last day is long ago, and two devices come back at the same moment.
           yield* InactiveAccounts.seen("demo-tom");
@@ -588,8 +595,8 @@ describe.skipIf(Postgres18.socket === null)("A session check", () => {
 
           const both = yield* DatabaseTesting.behind(
             row("demo-tom"),
-            InactiveAccounts.seen("demo-tom"),
-            InactiveAccounts.seen("demo-tom"),
+            check("demo-tom"),
+            check("demo-tom"),
           );
 
           expect({

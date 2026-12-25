@@ -20,13 +20,15 @@ const connections = (env: Record<string, string>) =>
 describe("Database.connections", () => {
   it.effect("keeps serve, Better Auth, prepare and a console within the role's limit", () =>
     Effect.gen(function* () {
-      for (const [env, total] of [
-        [{ DATABASE_CONNECTIONS: "11" }, 11],
-        [{}, 40],
+      for (const [env, total, auth] of [
+        [{ DATABASE_CONNECTIONS: "9" }, 9, 2],
+        [{ DATABASE_CONNECTIONS: "11" }, 11, 2],
+        [{}, 40, 8],
       ] as const) {
         const pools = yield* Effect.flatten(connections(env));
 
         assert.strictEqual(pools.serve + pools.auth + 2 * pools.command, total);
+        assert.strictEqual(pools.auth, auth);
         assert.isAtLeast(pools.serve, 3);
       }
     }),

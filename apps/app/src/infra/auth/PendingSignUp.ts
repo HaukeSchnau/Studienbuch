@@ -4,8 +4,9 @@ import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 // Where a sign-up waits for its address's confirmation, so a reload or the OS ending the app comes
-// back to the code: a phone's keychain, and in a browser the tab's sessionStorage, which goes with
-// the tab. Neither reaches another device. `sign-up-store.ts` and `sign-up-store.web.ts` provide it.
+// back to the code: a phone's database (`StepDatabase`), which goes with the app, and in a browser
+// the tab's sessionStorage, which goes with the tab. Neither reaches another device.
+// `sign-up-store.ts` and `sign-up-store.web.ts` provide it.
 
 export * as PendingSignUp from "./PendingSignUp.ts";
 

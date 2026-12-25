@@ -23,6 +23,8 @@ import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { SaveToPasswordManager } from "./PasswordManagerButtons.tsx";
 import { ReadBackForm } from "./SaveCardScreen.tsx";
+import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
+import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 
 /**
@@ -85,6 +87,8 @@ function Overview({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const summary = useAtomValue(KeysState.summary(accountId));
+  const unreviewed = useAtomValue(KeysState.stands) === "unreviewed";
+  const opened = useOpenedBefore();
 
   const [created, createCard] = useAtom(KeysState.createRecoveryCode(accountId), {
     mode: "promiseExit",
@@ -130,51 +134,55 @@ function Overview({
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
     >
-      {AsyncResult.match(summary, {
-        onInitial: () => null,
-        onFailure: () => (
-          <Card padded>
-            {summary.pipe(keyReasonOf, Option.isNone) ? (
-              <Text variant="subhead" style={{ color: color.danger }}>
-                Das hat nicht geklappt. Versuch es noch einmal.
-              </Text>
-            ) : null}
-            <KeyProblem reason={keyReasonOf(summary)} />
-            {Option.contains(keyReasonOf(summary), "locked") ? (
-              <Link
-                label="Notizbuch entsperren"
-                onPress={() => router.push("/notizbuch-entsperren")}
-              />
-            ) : null}
-          </Card>
-        ),
-        onSuccess: ({ value }) => (
-          <>
+      {/* A review comes before "Abgesichert", which would say that all is well. */}
+      <ConfirmWaysIn accountId={accountId} opened={opened}>
+        {AsyncResult.match(summary, {
+          onInitial: () => null,
+          onFailure: () => (
             <Card padded>
-              <View style={styles.status}>
-                <StatusSticker status={value.secured ? "confirmed" : "attention"} size={32} />
-                <View style={styles.grow}>
-                  <Text
-                    variant="title2"
-                    style={{ color: value.secured ? color.accent : color.warning }}
-                  >
-                    {value.secured ? "Abgesichert" : "Nicht abgesichert"}
-                  </Text>
-                  <Text variant="subhead" style={{ color: color.inkSoft }}>
-                    {value.secured
-                      ? "Du kommst auch ohne dieses Gerät an dein Notizbuch."
-                      : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
-                  </Text>
-                </View>
-              </View>
+              {summary.pipe(keyReasonOf, Option.isNone) ? (
+                <Text variant="subhead" style={{ color: color.danger }}>
+                  Das hat nicht geklappt. Versuch es noch einmal.
+                </Text>
+              ) : null}
+              <KeyProblem reason={keyReasonOf(summary)} />
+              {Option.contains(keyReasonOf(summary), "locked") ? (
+                <Link
+                  label="Notizbuch entsperren"
+                  onPress={() => router.push("/notizbuch-entsperren")}
+                />
+              ) : null}
             </Card>
-          </>
-        ),
-      })}
-      {/* Also where the notebook is locked here, which removes devices only. */}
-      <WaysInSections accountId={accountId} />
-      {/* The actions need the device's key, which the summary waits for. */}
-      {!AsyncResult.isSuccess(summary) ? null : Option.isSome(screen.waiting) ? (
+          ),
+          onSuccess: ({ value }) => (
+            <>
+              <Card padded>
+                <View style={styles.status}>
+                  <StatusSticker status={value.secured ? "confirmed" : "attention"} size={32} />
+                  <View style={styles.grow}>
+                    <Text
+                      variant="title2"
+                      style={{ color: value.secured ? color.accent : color.warning }}
+                    >
+                      {value.secured ? "Abgesichert" : "Nicht abgesichert"}
+                    </Text>
+                    <Text variant="subhead" style={{ color: color.inkSoft }}>
+                      {value.secured
+                        ? "Du kommst auch ohne dieses Gerät an dein Notizbuch."
+                        : "Dein Notizbuch hängt an diesem Gerät. Geht es verloren, sind deine Noten und Hausaufgaben weg. Niemand kann sie zurückholen, auch Studienbuch nicht."}
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            </>
+          ),
+        })}
+        {/* Also where the notebook is locked here, which removes devices only. */}
+        <WaysInSections accountId={accountId} opened={opened} />
+      </ConfirmWaysIn>
+      {/* The actions need the device's key, which the summary waits for, and the server takes no new
+          way in before the student's review (`ConfirmWaysIn`). */}
+      {!AsyncResult.isSuccess(summary) || unreviewed ? null : Option.isSome(screen.waiting) ? (
         <ConfirmSignIn
           accountId={accountId}
           why="Für eine neue Notfallkarte oder einen neuen Passkey meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät heimlich einen Weg in dein Notizbuch anlegen."

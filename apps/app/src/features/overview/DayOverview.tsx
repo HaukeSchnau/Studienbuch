@@ -6,13 +6,12 @@ import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { Tokens } from "@stu/ui/Tokens";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useIsFocused, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useWindowDimensions, View } from "react-native";
 
-import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
+import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -68,14 +67,7 @@ function Snowfall() {
 /** The shower over the Übersicht, for as long as its sky is drawn: a new sky starts a new one. */
 export const useSnowfall = () => {
   const [shower, setShower] = useAtom(OverviewState.shower);
-  const shown = useAtomValue(AppLifecycle.state);
-
-  const active = Option.match(AsyncResult.value(shown), {
-    onNone: () => true,
-    onSome: ({ foreground }) => foreground,
-  });
-
-  const inFront = useIsFocused() && active;
+  const inFront = useInFront();
 
   useEffect(() => () => setShower(Shower.initial), [setShower]);
 

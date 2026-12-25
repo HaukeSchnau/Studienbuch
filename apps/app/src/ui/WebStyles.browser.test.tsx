@@ -68,14 +68,37 @@ function recordMotion() {
   return { moved, [Symbol.dispose]: () => stop.abort() };
 }
 
+/**
+ * The start of the fade of the dialog that says `text`, also one that lasts no time. Chromium's
+ * compositor starts a fade frames after the dialog is visible, and never if it closes before that.
+ */
+const fadeOf = (text: string) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const stop = new AbortController();
+
+  const settle = ({ target }: Event) => {
+    if (!(target instanceof Element) || !target.textContent.includes(text)) return;
+
+    stop.abort();
+    resolve();
+  };
+
+  document.addEventListener("animationstart", settle, { signal: stop.signal });
+
+  return promise;
+};
+
 const pressEverything = async () => {
+  const sheet = fadeOf("Mathematik");
+  const dialog = fadeOf("Bis bald");
+
   await userEvent.click(page.getByRole("switch"));
   await userEvent.click(page.getByText("Stunde", { exact: true }));
-  await expect.element(page.getByText("Mathematik")).toBeVisible();
+  await sheet;
   await userEvent.click(page.getByText("Schließen"));
   await expect.element(page.getByText("Mathematik")).not.toBeInTheDocument();
   await userEvent.click(page.getByText("Abmelden", { exact: true }));
-  await expect.element(page.getByText("Bis bald")).toBeVisible();
+  await dialog;
 };
 
 it("nothing moves with reduced motion but the spinner", async () => {

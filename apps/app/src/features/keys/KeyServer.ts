@@ -56,9 +56,17 @@ export class Service extends Context.Service<
     readonly fetchSeals: (
       method: Keys.Method,
     ) => Effect.Effect<Keys.Seals, Unreachable | Keys.SignedOut | Keys.TooManyAttempts>;
+    /** An automatic renewal, answered as the server keeps it (`Keys.rotateKept`). */
     readonly rotate: (
       rotation: Keys.Rotation,
-    ) => Effect.Effect<void, Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale>;
+    ) => Effect.Effect<
+      Keys.Kept,
+      Unreachable | Keys.SignedOut | Keys.Invalid | Keys.Stale | Keys.NotFresh
+    >;
+    /** Sends renewals again that a restore of the server took back, oldest first (`Keys.resend`). */
+    readonly resend: (
+      renewals: ReadonlyArray<Keys.Kept>,
+    ) => Effect.Effect<Keys.Resent, Unreachable | Keys.SignedOut>;
     /** The root key the server derives for a demo account (ADR 0027). None for any other account. */
     readonly demoRootKey: Effect.Effect<
       Option.Option<Redacted.Redacted<Uint8Array>>,
@@ -99,7 +107,9 @@ export const layer = Layer.effect(Service)(
       fetchSeals: (method) =>
         client["Keys.fetchSeals"]({ method }).pipe(Effect.catchTags({ ...unreachable }), inTime),
       rotate: (rotation) =>
-        client["Keys.rotate"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+        client["Keys.rotateKept"]({ rotation }).pipe(Effect.catchTags({ ...unreachable }), inTime),
+      resend: (operations) =>
+        client["Keys.resend"]({ operations }).pipe(Effect.catchTags({ ...unreachable }), inTime),
       demoRootKey: client["Demo.rootKey"]().pipe(
         Effect.map(({ rootKey }) => Option.some(Redacted.make(rootKey))),
         Effect.catchTags({

@@ -708,12 +708,15 @@ export const startOver = Effect.fn("ImportRun.startOver")(
 
     if (!Lease.passed(row.leaseUntil, yield* DateTime.now)) return yield* Lease.Busy.make();
 
-    // Only the courses stay, so a group the next snapshot can't tell apart keeps its id. A course
-    // publishes only with an offering, which the next nightly run makes afresh.
-    const courses = row.previous === null ? [] : (yield* decodePrevious(row.previous)).courses;
+    // Only the courses and their groups stay, so a group the next snapshot can't tell apart keeps
+    // its id. A course publishes only with an offering, which the next nightly run makes afresh.
+    const { courses, filings } =
+      row.previous === null ? SchoolImport.empty : yield* decodePrevious(row.previous);
 
     const previous =
-      courses.length === 0 ? null : yield* encodePrevious({ ...SchoolImport.empty, courses });
+      courses.length === 0
+        ? null
+        : yield* encodePrevious({ ...SchoolImport.empty, courses, filings });
 
     yield* sql`
       update import_school
