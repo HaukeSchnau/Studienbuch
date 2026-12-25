@@ -844,7 +844,7 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
-  /** Whether a space is below an epoch a renewal the server keeps opened (`KeyStore.belowKept`). */
+  /** Whether a space is below an epoch a renewal had opened (`KeyStore.belowResent`). */
   const belowKept = Effect.fnUntraced(
     function* (account: Account) {
       const sql = yield* SqlClient.SqlClient;
