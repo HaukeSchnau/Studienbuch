@@ -16,6 +16,7 @@ import { Offline } from "../device-status/Offline.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { AccountIdRow } from "./AccountIdRow.tsx";
+import { CrashReportsCard } from "./CrashReportsCard.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
 import { ServerInfo } from "./ServerInfo.ts";
@@ -70,6 +71,7 @@ export function DiagnosticsScreen() {
           {...storageRow(storage, persistence, () => router.push("/notizbuch-schluessel"))}
         />
       </Card>
+      <CrashReportsCard />
     </HeroScreen>
   );
 }

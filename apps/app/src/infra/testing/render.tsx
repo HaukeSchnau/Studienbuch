@@ -1,4 +1,4 @@
-import { ExpoRoot, Slot } from "expo-router";
+import { type ErrorBoundaryProps, ExpoRoot, Slot } from "expo-router";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { page, utils, type Locator, type LocatorSelectors } from "vite-plus/test/browser";
@@ -22,15 +22,23 @@ export interface Screen extends LocatorSelectors, AsyncDisposable {
 export interface RenderOptions {
   /** The other screens of the test router by path, as `{ anmelden: () => <Text>…</Text> }`. */
   readonly routes?: Readonly<Record<string, ComponentType>>;
+  /** What the root layout exports as its `ErrorBoundary`. */
+  readonly errorBoundary?: ComponentType<ErrorBoundaryProps>;
 }
 
 /** expo-router's view of a directory of routes, as Metro's `require.context` hands it. */
-function routeContext(screens: Readonly<Record<string, ComponentType>>): RouteContext {
+function routeContext(
+  screens: Readonly<Record<string, ComponentType>>,
+  errorBoundary: ComponentType<ErrorBoundaryProps> | undefined,
+): RouteContext {
   const modules = new Map(
     Object.entries(screens).map(([path, screen]) => [`./${path}.tsx`, screen]),
   );
 
-  const load = (id: string) => ({ default: modules.get(id) });
+  const load = (id: string) => ({
+    default: modules.get(id),
+    ErrorBoundary: id === "./_layout.tsx" ? errorBoundary : undefined,
+  });
 
   // SAFETY: `RequireContext` also declares a generic call signature, which only `require` itself
   // satisfies; expo-router reads `default` from what `load` returns.
@@ -45,7 +53,10 @@ function routeContext(screens: Readonly<Record<string, ComponentType>>): RouteCo
  * Renders `ui` as the app's "/" for one test, under expo-router. Acquire it with `await using` so
  * the tree unmounts, and the frame's address comes back, when the test ends, pass or fail.
  */
-export async function render(ui: ReactNode, { routes = {} }: RenderOptions = {}): Promise<Screen> {
+export async function render(
+  ui: ReactNode,
+  { routes = {}, errorBoundary }: RenderOptions = {},
+): Promise<Screen> {
   const address = window.location.href;
   const container = document.createElement("div");
   const pageLoads: Array<string> = [];
@@ -64,7 +75,9 @@ export async function render(ui: ReactNode, { routes = {} }: RenderOptions = {})
     event.preventDefault();
   });
 
-  root.render(<ExpoRoot context={routeContext({ _layout: Slot, index: () => ui, ...routes })} />);
+  const context = routeContext({ _layout: Slot, index: () => ui, ...routes }, errorBoundary);
+
+  root.render(<ExpoRoot context={context} />);
 
   return {
     ...utils.getElementLocatorSelectors(container),
