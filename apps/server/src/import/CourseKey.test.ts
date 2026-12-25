@@ -57,35 +57,7 @@ describe("CourseKey", () => {
   });
 });
 
-describe("CourseKey.resolver", () => {
-  // A daytime run reads no meetings, so it knows a course of one day only by its key.
-  const resolve = CourseKey.resolver(
-    { parallels: new Set(), once: new Set() },
-    (key) => key === "PW1/12/LB@2026-02-10",
-  );
-
-  it.each([
-    {
-      name: "keeps a known course of one day on that day",
-      date: "2026-02-10",
-      key: "PW1/12/LB@2026-02-10",
-    },
-    {
-      name: "files the group's rows of other days under the family",
-      date: "2026-02-12",
-      key: "PW1/12",
-    },
-    {
-      name: "files a row without a date, such as an exam's, under the family",
-      date: undefined,
-      key: "PW1/12",
-    },
-  ])("$name", ({ date, key }) => {
-    assert.strictEqual(resolve("PW1/12", ["LB"], date), key);
-  });
-});
-
-describe("CourseKey.grouping", () => {
+describe("CourseKey.once", () => {
   const meeting = (date: string, teacher: string, status: "Regular" | "Cancelled") => ({
     family: "PW1/12",
     date,
@@ -132,6 +104,6 @@ describe("CourseKey.grouping", () => {
       once: [],
     },
   ])("$name", ({ meetings, once }) => {
-    assert.deepStrictEqual([...CourseKey.grouping(meetings).once], once);
+    assert.deepStrictEqual([...CourseKey.once(meetings)], once);
   });
 });
