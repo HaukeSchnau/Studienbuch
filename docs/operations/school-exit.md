@@ -248,8 +248,8 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
 - Copies on students' devices: devices still signed in at the deletion, or signed out by an operator
   for that account in the 90 days before, remove them when they next connect within 13 months and the
-  student has seen the last step. A public computer and a device that never opened the notebook skip
-  that step. The rest are not in Urbs's possession.
+  student has seen the last step. A public computer, a removed device and a device that never opened
+  the notebook skip that step. The rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
