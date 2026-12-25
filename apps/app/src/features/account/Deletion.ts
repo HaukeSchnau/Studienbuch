@@ -79,7 +79,7 @@ export const sentence: Record<Reason, string> = {
     "Zum Löschen braucht dein Gerät eine Verbindung zum Server. Versuch es noch einmal, wenn du online bist.",
   "not-fresh": "Bestätige kurz, dass du es bist, dann geht es weiter.",
   "signed-out":
-    "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du dein Konto löschen.",
+    "Du bist auf diesem Gerät abgemeldet. Melde dich neu an, dann kannst du dein Konto löschen.",
   demo: "Dieses Demo-Konto teilen sich alle Tester, darum lässt es sich nicht löschen.",
   "not-forgotten":
     "Dein Konto ist gelöscht. Dieses Gerät hat seine Kopie noch nicht entfernt. Lass die App offen, dann entfernt es sie, sobald es kann.",

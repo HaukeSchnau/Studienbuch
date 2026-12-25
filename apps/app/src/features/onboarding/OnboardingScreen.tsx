@@ -128,7 +128,11 @@ export function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>
       <AuthHeading>Einen Moment …</AuthHeading>
-      {school ? <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead> : null}
+      {school ? (
+        <Lead>
+          Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet.
+        </Lead>
+      ) : null}
     </>
   );
 }

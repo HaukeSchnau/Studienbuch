@@ -86,7 +86,8 @@ function Notice({
         }
       : access === "ended"
         ? {
-            text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
+            // A session also ends by a new password, a new card or an operator, and the device can't tell.
+            text: "Du bist auf diesem Gerät abgemeldet. Deine Einträge bleiben hier und gleichen sich wieder ab, sobald du dich anmeldest. Kommt dir das seltsam vor, schau danach unter „Geräte und Schlüssel“ nach.",
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : Option.contains(unlocked, false) && !cardStep

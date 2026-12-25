@@ -36,7 +36,7 @@ a's sign-in has ended
 | A typo stays on the device     | Offline, a changed character answers "Da stimmt ein Zeichen nicht"                           |
 | A replaced card is refused     | The old code answers "Mit dieser Karte kannst du dich nicht anmelden"                        |
 | Only the read-back replaces    | Before "Einmal abtippen", the old card signs in and the new one answers as unknown           |
-| Other devices are signed out   | Device a shows "Deine Anmeldung ist abgelaufen" and keeps its entries                        |
+| Other devices are signed out   | Device a shows "Du bist auf diesem Gerät abgemeldet" and keeps its entries                   |
 | A public computer works        | With "Öffentlicher Computer", the card signs in and opens the notebook                       |
 | The card confirms a sign-in    | An hour after sign-in, "Notfallkarte erstellen" asks "Kurz bestätigen" and the card confirms |
 | The device's key arrives       | Its first sends lost, a start straight on "Geräte und Schlüssel" says this device opens it   |

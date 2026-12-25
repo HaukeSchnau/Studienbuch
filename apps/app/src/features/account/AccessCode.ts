@@ -23,8 +23,9 @@ export type Reason = "unavailable" | "rate-limited" | "offline";
 export const sentence: Record<Reason, string> = {
   unavailable: "Dieser Zugangscode passt nicht. Er ist unbekannt, abgelaufen oder schon eingelöst.",
   "rate-limited":
-    "Das waren zu viele Versuche hintereinander. Warte einen Moment und versuch es dann noch einmal.",
-  offline: "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet.",
+    "Das waren zu viele Versuche hintereinander. Versuch es in einer Viertelstunde noch einmal.",
+  offline:
+    "Studienbuch erreicht den Server gerade nicht. Prüf dein Internet und versuch es gleich noch einmal.",
 };
 
 /** The reason for a failed redemption. A server that couldn't be reached or read is `offline`. */

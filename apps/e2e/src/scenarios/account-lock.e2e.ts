@@ -22,7 +22,7 @@ const during: Homework.Entry = {
   description: "Wartet auf dem Gerät, bis das Konto entsperrt ist",
 };
 
-const expired = /^Deine Anmeldung ist abgelaufen\. Deine Einträge bleiben auf diesem Gerät/;
+const expired = /^Du bist auf diesem Gerät abgemeldet\. Deine Einträge bleiben hier/;
 
 const locked = /^Dein Konto ist gesperrt\. Wende dich an deine Schule\./;
 

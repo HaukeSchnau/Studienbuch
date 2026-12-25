@@ -58,7 +58,7 @@ RunSchool.test(
     await expect(b.getByRole("button", { name: "Notfallkarte erstellen" })).toBeVisible();
 
     await a.reload();
-    await expect(a.getByText("Deine Anmeldung ist abgelaufen")).toBeVisible();
+    await expect(a.getByText("Du bist auf diesem Gerät abgemeldet")).toBeVisible();
     await Student.cardRefused(await device(), old);
     await Student.signInWithCard(await device(), card, "Mila");
 

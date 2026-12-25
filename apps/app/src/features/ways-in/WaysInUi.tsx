@@ -153,7 +153,7 @@ export const refusalOf = (cause: Cause.Cause<unknown>): Refusal => {
     text: isLastWayIn(error)
       ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
       : isSignedOut(error)
-        ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
+        ? "Du bist auf diesem Gerät abgemeldet. Melde dich neu an, dann kannst du hier etwas entfernen."
         : isDemoAccount(error)
           ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
           : isProblem(error)

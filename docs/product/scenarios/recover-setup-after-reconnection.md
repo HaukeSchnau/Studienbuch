@@ -22,7 +22,7 @@ And the student never typed the code a second time
 
 | Outcome                          | Executable evidence                                                               |
 | -------------------------------- | --------------------------------------------------------------------------------- |
-| The offline refusal is explained | "Keine Verbindung zum Server. Für den Zugangscode brauchst du einmal Internet."   |
+| The offline refusal is explained | "Studienbuch erreicht den Server gerade nicht."                                   |
 | The code survives the outage     | The field labelled "Zugangscode" still holds it after the network returns         |
 | Back online, the code goes on    | "Weiter" leads to "Konto anlegen" with "Demoschule am Wiesengrund, Schülerzugang" |
 

@@ -130,8 +130,9 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
   return (
     <>
       <Done title="Schau in dein Postfach">
-        Wir haben einen Code an <Strong>{email}</Strong> geschickt. Er gilt {Accounts.codeMinutes}{" "}
-        Minuten.
+        {/* A known address gets no mail, and the server's answer doesn't say so. */}
+        Der Code gilt {Accounts.codeMinutes} Minuten. Kommt keiner an <Strong>{email}</Strong>? Dann
+        gibt es zu dieser Adresse vielleicht schon ein Konto. Melde dich damit an.
       </Done>
       <Form>
         <CodeField value={code.value} onChangeText={code.set} />

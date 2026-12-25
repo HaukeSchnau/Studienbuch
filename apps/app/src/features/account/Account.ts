@@ -75,13 +75,14 @@ export class Problem extends Schema.TaggedError<Problem, { readonly brand: uniqu
 ) {}
 
 export const sentence: Record<Reason, string> = {
-  "wrong-password": "E-Mail-Adresse oder Passwort stimmt nicht.",
+  "wrong-password":
+    "E-Mail-Adresse oder Passwort stimmt nicht, oder du hast deine Adresse noch nicht bestätigt.",
   "invalid-email":
     "Diese E-Mail-Adresse sieht nicht richtig aus. Sie braucht ein @ und eine Domain wie schule.de.",
   "weak-password": `Dein Passwort braucht mindestens ${Accounts.minPasswordLength} Zeichen.`,
   "sign-up-closed": "Neue Konten gibt es bald mit dem Zugangscode deiner Schule.",
   "reservation-refused":
-    "Dieser Zugangscode lässt sich nicht mehr verwenden. Gib ihn noch einmal ein, oder frag deine Schule nach einem neuen.",
+    "Das hat zu lange gedauert, oder der Zugangscode gilt nicht mehr. Gib ihn noch einmal ein. Klappt das nicht, frag deine Schule nach einem neuen.",
   // The server answers a wrong, spent and expired code alike, so an address without an account
   // can't be told apart. The sentence covers all three.
   "wrong-code": `Der Code stimmt nicht oder gilt nicht mehr. Nach fünf falschen Versuchen und nach ${Accounts.codeMinutes} Minuten brauchst du einen neuen.`,
@@ -89,7 +90,7 @@ export const sentence: Record<Reason, string> = {
     "Gib zum Bestätigen das Passwort ein, das du beim Konto erstellen gewählt hast.",
   "password-mismatch":
     "Das ist nicht das Passwort, das du beim Konto erstellen gewählt hast. Der Code gilt weiter.",
-  "too-many-attempts": "Zu viele Versuche. Warte kurz und versuch es dann noch einmal.",
+  "too-many-attempts": "Zu viele Versuche. Versuch es in einer Viertelstunde noch einmal.",
   offline: "Keine Verbindung zum Server. Zum Anmelden brauchst du einmal Internet.",
   "server-error": "Beim Server ist gerade etwas schiefgelaufen. Versuch es gleich noch einmal.",
   "other-account":
@@ -99,7 +100,7 @@ export const sentence: Record<Reason, string> = {
   "passkey-unsupported": "Dieses Gerät kann hier keine Passkeys nutzen.",
   "passkey-registered": "Dieser Passkey gehört schon zu deinem Konto.",
   "passkey-none":
-    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Melde dich mit deinem Passwort an.",
+    "Auf diesem Gerät gibt es keinen Passkey für Studienbuch. Nimm deine Notfallkarte. Hast du ein Konto mit E-Mail-Adresse, melde dich zuerst damit an.",
   "passkey-no-biometrics":
     "Für einen Passkey braucht dein Gerät Face ID oder Touch ID. Richte es in den Einstellungen ein.",
   "passkey-failed": "Mit dem Passkey hat es nicht geklappt. Versuch es noch einmal.",
@@ -109,7 +110,7 @@ export const sentence: Record<Reason, string> = {
   "unknown-card":
     "Mit dieser Karte kannst du dich nicht anmelden. Hast du ein Konto mit E-Mail-Adresse? Dann melde dich zuerst damit an und öffne dein Notizbuch danach mit der Karte. Vielleicht hast du sie auch durch eine neue ersetzt. Wirf sie erst weg, wenn dein Notizbuch wieder offen ist.",
   "account-locked":
-    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich wieder anmeldest.",
+    "Dein Konto ist gesperrt. Wende dich an deine Schule. Deine Einträge bleiben auf den Geräten, auf denen du angemeldet warst. Lösch dort nichts. Sie gleichen sich wieder ab, sobald dein Konto entsperrt ist und du dich dort wieder anmeldest.",
   "card-not-kept":
     "Dieses Gerät konnte deine Notfallkarte gerade nicht speichern. Ohne sie geht es nicht weiter. Versuch es noch einmal.",
   busy: "Auf diesem Gerät läuft schon eine Anmeldung. Warte, bis sie fertig ist.",
@@ -124,7 +125,7 @@ export const sentence: Record<Reason, string> = {
   "not-confirmed":
     "Deine E-Mail-Adresse ist noch nicht bestätigt. Gib den Code aus der Mail noch einmal ein.",
   "reset-unanswered":
-    "Vom Server kam keine Antwort. Vielleicht ist dein neues Passwort schon gespeichert. Dann meldest du dich damit an.",
+    "Dein neues Passwort ist vielleicht schon gespeichert. Versuch, dich damit anzumelden.",
   "not-reset":
     "Dein neues Passwort ist noch nicht gespeichert. Gib den Code aus der Mail noch einmal ein.",
   failed: "Das hat nicht geklappt. Versuch es noch einmal.",
