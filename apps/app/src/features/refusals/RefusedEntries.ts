@@ -116,7 +116,10 @@ export interface Card extends Told {
   readonly hanging: ReadonlyArray<Told>;
 }
 
-/** The cards of `refusals` in words, for the PDF. */
+/**
+ * The cards of `refusals` in words, for the PDF. "Klausur geklärt" isn't among them: it reminds the
+ * student alone (`Absence.NotedExam`), and others may read the paper.
+ */
 export const cards = (
   refusals: ReadonlyArray<Outbox.Rejected>,
   words: Words,
@@ -128,7 +131,9 @@ export const cards = (
     drawing: words.drawing?.(rejected) ?? Option.none(),
   });
 
-  return groups(refusals).map(({ rejected, hanging }) => ({
+  const onPaper = refusals.filter(({ name }) => name !== Absence.settleExam.name);
+
+  return groups(onPaper).map(({ rejected, hanging }) => ({
     ...tell(rejected),
     sentence: isBack(rejected, words.holds)
       ? RefusalText.entryIsBack
