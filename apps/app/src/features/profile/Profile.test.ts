@@ -46,6 +46,9 @@ const ready = (
         profile: { displayName: "Lena Beispiel" },
         term: Option.some(choices("c11")),
         refused: Option.none(),
+        asked: Option.none(),
+        ahead: Option.none(),
+        refusedAhead: Option.none(),
         examSubjects: new Map(),
         ...snapshot,
       },
@@ -70,6 +73,19 @@ it("shows only what the device holds of who the student is", () => {
       "Lena Beispiel",
       "Demoschule am Wiesengrund",
       "Jahrgang 11",
+    ],
+    // A new Halbjahr keeps the last one's Jahrgang and class until the student has answered.
+    [
+      ready({
+        term: Option.some({
+          ...choices(),
+          enrollment: Option.none(),
+          previous: choices("c11").enrollment,
+        }),
+      }),
+      "Lena Beispiel",
+      "Demoschule am Wiesengrund",
+      "Jahrgang 11, Klasse 11c",
     ],
     // Between terms there is no course choice, so no Jahrgang either.
     [ready({ term: Option.none() }), "Lena Beispiel", "Demoschule am Wiesengrund", undefined],

@@ -1,5 +1,5 @@
 import {
-  type CivilTime,
+  CivilTime,
   type Course,
   CourseHistory,
   type CourseOffering,
@@ -13,12 +13,15 @@ import {
   Subject,
   type Teacher,
   Term,
+  TermChange,
 } from "@stu/core";
 import type { Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import type { NextTermPlan } from "../course-history/NextTermPlan.ts";
 
 // The answers of the first start after sign-up, in the Flutter app's order: name, Jahrgang and
 // "volljährig", then Klasse and the elective courses. The name and "volljährig" go to the encrypted
@@ -41,10 +44,25 @@ export interface Student {
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
 }
 
+/** What the change of Halbjahr asks the student (`TermChange`), with what that Halbjahr offers. */
+export interface Asked {
+  readonly change: Exclude<TermChange.Change, { readonly _tag: "None" }>;
+  /** Its `previous` is what goes on of the last choice, which the step starts from. */
+  readonly term: TermChoices;
+  /** The last Halbjahr's courses, the missing ones among them. */
+  readonly last: ReadonlyArray<Course.Id>;
+  readonly dates: CivilTime.DateRange;
+}
+
 /** What the device holds of the student's notebook and school on one day. */
 export interface Snapshot extends Student {
   /** The day's term, when the day is in one, with everything that can be chosen in it. */
   readonly term: Option.Option<TermChoices>;
+  readonly asked: Option.Option<Asked>;
+  /** The Halbjahr to come once its courses are chosen, which the edit in Profil doesn't have. */
+  readonly ahead: Option.Option<TermChoices>;
+  /** The refused choice for the Halbjahr to come, which the Übersicht shows, as no step does. */
+  readonly refusedAhead: Option.Option<Refused>;
 }
 
 /** The school's rows of every term and the notebook's course choices, which {@link on} reads. */
@@ -60,12 +78,14 @@ export interface SchoolRows {
   readonly teachers: ReadonlyMap<string, Teacher.Row>;
   /** One per term at most. */
   readonly enrollments: ReadonlyArray<Enrollment.Row>;
-  /** The notebook's history (`CourseHistory`), which {@link past} starts from. */
+  /** The notebook's history (`CourseHistory`), which {@link steps} starts from. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
 }
 
 /** A refused course choice, to show and then dismiss. */
 export interface Refused {
+  /** The term it was for, unless its arguments can't be read. */
+  readonly termId: string | undefined;
   readonly clientId: string;
   readonly mutationId: number;
   readonly reason: { readonly _tag: string };
@@ -103,18 +123,80 @@ export type Held = Data.TaggedEnum<{
 export const Held = Data.taggedEnum<Held>();
 
 /**
- * The reading on `today`, with the term that holds it. Today comes from the clock rather than the
- * read, so a screen left open across a term's end shows the new term from the school's midnight.
+ * The reading on `today`, with the term that holds it and what the change of Halbjahr asks by the
+ * lessons `ahead`. Today comes from the clock rather than the read, so a screen left open across a
+ * term's end shows the new term from the school's midnight.
  */
-export const on = (held: Held, today: CivilTime.PlainDate): Reading => {
+export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.Held): Reading => {
   if (held._tag !== "Ready") return held;
 
+  const { school, student } = held;
+  const asked = ahead.arriving ? Option.none() : askedOn(school, student, today, ahead.plan);
+
+  // The step of a Halbjahr that begins with a new choice starts from what goes on (`Asked`).
+  const term = Option.map(termOn(school, student, today), (each) =>
+    Option.match(asked, {
+      onNone: () => each,
+      onSome: (about) => (about.term.id === each.id ? about.term : each),
+    }),
+  );
+
+  const chosen = Option.flatMap(
+    Arr.findFirst(
+      school.terms,
+      ({ id, row }) =>
+        !Term.hasBegun(row, today) && school.enrollments.some(({ termId }) => termId === id),
+    ),
+    ({ id }) => termChoices(school, student, id, school.enrollments),
+  );
+
+  // The course step asks about today's Halbjahr, so a refusal for the one to come shows elsewhere.
+  const isLater = ({ termId }: Refused) =>
+    termId !== undefined &&
+    school.terms.some(({ id, row }) => id === termId && !Term.hasBegun(row, today));
+
   const ready = Reading.Ready({
-    snapshot: { ...held.student, term: termOn(held.school, held.student, today) },
+    snapshot: {
+      ...student,
+      refused: Option.filter(student.refused, (each) => !isLater(each)),
+      term,
+      asked,
+      ahead: chosen,
+      refusedAhead: Option.filter(student.refused, isLater),
+    },
   });
 
   // A name or course choice the notebook's later pages hold would be asked for again.
   return held.arriving && next(ready) !== "done" ? Reading.Waiting({ school: false }) : ready;
+};
+
+const askedOn = (
+  school: SchoolRows,
+  student: Student,
+  today: CivilTime.PlainDate,
+  plan: NextTermPlan.Held["plan"],
+): Option.Option<Asked> => {
+  const change = TermChange.on({ ...school, plan }, today);
+
+  if (change._tag === "None") return Option.none();
+
+  return Option.all({
+    term: termChoices(school, student, change.termId, school.enrollments),
+    dates: Option.map(
+      Arr.findFirst(school.terms, ({ id }) => id === change.termId),
+      ({ row }) => row.dates,
+    ),
+  }).pipe(
+    Option.map(({ term, dates }) => ({
+      change,
+      dates,
+      last: Option.match(term.previous, {
+        onNone: (): ReadonlyArray<Course.Id> => [],
+        onSome: ({ courseIds }) => courseIds,
+      }),
+      term: { ...term, previous: Option.some(change.row) },
+    })),
+  );
 };
 
 /** What can be chosen in `term`, starting from `enrollment`, else `previous`. */
@@ -158,11 +240,11 @@ const termOn = (
   });
 
 /**
- * The steps for an ended term without a Kurswahl, as Noten's "Kurse eintragen" and "Kurse ändern"
- * open them: from the courses recorded for it, else from its school year's other term's, as a new
- * Halbjahr starts from the last one. `None` for a term the school doesn't have.
+ * The steps for one term, whichever day it is: an ended one without a Kurswahl, as Noten's "Kurse
+ * eintragen" and "Kurse ändern" open them, or the one to come (`TermChangeScreen`). From its own courses,
+ * else from its school year's other term's. `None` for a term the school doesn't have.
  */
-export const past = (held: Held, termId: string): Option.Option<Snapshot> => {
+export const steps = (held: Held, termId: string): Option.Option<Snapshot> => {
   if (held._tag !== "Ready") return Option.none();
 
   const { school, student } = held;
@@ -171,27 +253,40 @@ export const past = (held: Held, termId: string): Option.Option<Snapshot> => {
     (each) => each.courseIds.length > 0,
   );
 
-  const choiceIn = (id: string) => Arr.findFirst(taken, (each) => each.termId === id);
+  return Option.map(termChoices(school, student, termId, taken), (term) => ({
+    ...student,
+    refused: Option.filter(student.refused, (each) => each.termId === termId),
+    term: Option.some(term),
+    asked: Option.none(),
+    ahead: Option.none(),
+    refusedAhead: Option.none(),
+  }));
+};
+
+/** What can be chosen in the term `termId`, from its choice of `chosen`, else its school year's other. */
+const termChoices = (
+  school: SchoolRows,
+  student: Student,
+  termId: string,
+  chosen: ReadonlyArray<Enrollment.Row>,
+): Option.Option<TermChoices> => {
+  const choiceIn = (id: string) => Arr.findFirst(chosen, (each) => each.termId === id);
 
   return Option.map(
     Arr.findFirst(school.terms, (each) => each.id === termId),
-    (term) => ({
-      ...student,
-      term: Option.some(
-        choicesIn(
-          school,
-          student,
-          term,
-          choiceIn(term.id),
-          Arr.findFirst(
-            school.terms.filter(
-              (each) => each.row.schoolYearId === term.row.schoolYearId && each.id !== term.id,
-            ),
-            (each) => Option.isSome(choiceIn(each.id)),
-          ).pipe(Option.flatMap((each) => choiceIn(each.id))),
-        ),
+    (term) =>
+      choicesIn(
+        school,
+        student,
+        term,
+        choiceIn(term.id),
+        Arr.findFirst(
+          school.terms.filter(
+            (each) => each.row.schoolYearId === term.row.schoolYearId && each.id !== term.id,
+          ),
+          (each) => Option.isSome(choiceIn(each.id)),
+        ).pipe(Option.flatMap((each) => choiceIn(each.id))),
       ),
-    }),
   );
 };
 
@@ -256,6 +351,192 @@ export const choiceChange = <C extends Omit<Enrollment.Row, "termId">>(
 export const termOf = (reading: Reading): Option.Option<Term.Id> =>
   reading._tag === "Ready" ? Option.map(reading.snapshot.term, (term) => term.id) : Option.none();
 
+/** What the change of Halbjahr asks about the term `termId`, if it does. */
+export const askedAbout = (
+  reading: AsyncResult.AsyncResult<Reading, unknown>,
+  termId: string,
+): Option.Option<Asked> =>
+  reading.pipe(
+    AsyncResult.value,
+    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
+    Option.filter(({ term }) => term.id === termId),
+  );
+
+/** Whether the slip on the Übersicht asks about the new Halbjahr, not the course step. */
+export const asksOnSlip = (reading: AsyncResult.AsyncResult<Reading, unknown>): boolean =>
+  reading.pipe(
+    AsyncResult.value,
+    Option.exists(
+      (now) =>
+        now._tag === "Ready" &&
+        Option.exists(now.snapshot.asked, ({ change }) => change._tag !== "Choose"),
+    ),
+  );
+
+/** The Halbjahr that waits for the course step because none of the last courses is offered in it. */
+export const unchosen = (
+  reading: AsyncResult.AsyncResult<Reading, unknown>,
+): Option.Option<CivilTime.DateRange> =>
+  reading.pipe(
+    AsyncResult.value,
+    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
+    Option.filter(({ change }) => change._tag === "Choose"),
+    Option.map(({ dates }) => dates),
+  );
+
+/** The Halbjahr in which one of the student's courses is missing (`Timetable.Plan`'s `lacking`). */
+export const lacking = (
+  reading: AsyncResult.AsyncResult<Reading, unknown>,
+): CivilTime.DateRange | undefined =>
+  reading.pipe(
+    AsyncResult.value,
+    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
+    Option.filter(({ change }) => change._tag !== "Same"),
+    Option.map(({ dates }) => dates),
+    Option.getOrUndefined,
+  );
+
+/** When this device first showed the slip that says what the app saves, and for which Halbjahr. */
+export interface Shown {
+  readonly termId?: string;
+  readonly on?: CivilTime.PlainDate;
+}
+
+/**
+ * What the device notes about the slip it shows on `today`, where that differs from `shown`. A slip that
+ * names a course takes the day back, so that the app never saves what it didn't say for two weeks.
+ */
+export const noted = (
+  { asked }: Pick<Snapshot, "asked">,
+  shown: Shown,
+  today: CivilTime.PlainDate,
+): Option.Option<Shown> =>
+  Option.flatMap(asked, ({ change }) => {
+    const next = change._tag === "Same" ? { termId: change.termId, on: today } : {};
+
+    return next.termId === shown.termId ? Option.none() : Option.some(next);
+  });
+
+/**
+ * The Kurswahl the app saves for a student who saw the slip and didn't answer for two school weeks
+ * (`TermChange.savesOn`), by a pull on `pulledOn`: an older one may have missed an answer.
+ */
+export const unanswered = (
+  { asked }: Pick<Snapshot, "asked">,
+  plan: NextTermPlan.Held["plan"],
+  shown: Shown,
+  pulledOn: CivilTime.PlainDate,
+): Option.Option<Enrollment.Row> =>
+  Option.gen(function* () {
+    const { change, dates } = yield* asked;
+
+    if (change._tag !== "Same" || shown.termId !== change.termId || shown.on === undefined) {
+      return yield* Option.none();
+    }
+
+    const from = yield* TermChange.savesOn(plan, dates, shown.on);
+
+    return CivilTime.order(from, pulledOn) <= 0 ? change.row : yield* Option.none();
+  });
+
+/**
+ * The Halbjahre without courses of their own that are read with those of `termId`
+ * (`Enrollment.carried`), so that a correction of `termId` would change them too.
+ */
+export const readWith = (
+  { enrollments, kept, terms, offerings }: SchoolRows,
+  termId: string,
+): ReadonlyArray<Enrollment.Row> => {
+  const taken = CourseHistory.taken(enrollments, kept);
+  const following = Enrollment.following(taken, terms);
+
+  return Enrollment.carried(taken, terms, offerings).filter((row) =>
+    following.some(({ term, last }) => term.id === row.termId && last.termId === termId),
+  );
+};
+
+/** The Halbjahre that ended without an answer (`Enrollment.carriedToEnd`) and have no entry yet. */
+export const ended = (
+  held: Held,
+  { arriving, lastRead }: NextTermPlan.Held,
+): ReadonlyArray<Enrollment.Row> =>
+  held._tag !== "Ready" || held.arriving || arriving
+    ? []
+    : Enrollment.carriedToEnd(
+        held.school.enrollments,
+        held.school.terms,
+        held.school.offerings,
+        lastRead,
+      ).filter(
+        ({ termId, courseIds }) =>
+          courseIds.length > 0 && !held.school.kept.some((each) => each.termId === termId),
+      );
+
+/**
+ * The name each course shows with that is open to the student or among `others`, as its sticker in the
+ * course step says it: the subject's, with its letters where two of them share one (`bySubject`).
+ */
+export const courseNames = (
+  term: TermChoices,
+  others: ReadonlyArray<Course.Id>,
+): ReadonlyMap<string, string> => {
+  const open = Option.match(earlier(term), {
+    onNone: () => [],
+    onSome: (row) => Enrollment.groups(term.offerings, { ...row, termId: term.id }),
+  });
+
+  const ids = Arr.dedupe([...others, ...open.flatMap(({ courseIds }) => courseIds)]);
+
+  return new Map(
+    bySubject(ids.map((id) => electiveOf(term, id))).flatMap(({ name, courses }) =>
+      courses.map(({ courseId }) => [courseId, name] as const),
+    ),
+  );
+};
+
+const electiveOf = (term: TermChoices, courseId: Course.Id): Elective => {
+  const course = term.courses.get(courseId);
+
+  return {
+    courseId,
+    course: course?.name ?? courseId,
+    subject: Option.fromNullishOr(term.subjects.get(course?.subjectId ?? "")),
+    teachers: [],
+    examSubject: Option.none(),
+  };
+};
+
+/** The names of an offering's teachers, as students know them. */
+export const teachersOf = (term: TermChoices, ids: ReadonlyArray<Teacher.Id>) =>
+  ids
+    .flatMap((id) => {
+      const teacher = term.teachers.get(id);
+
+      return teacher === undefined ? [] : [teacher.displayName ?? teacher.shortName];
+    })
+    .sort((a, b) => a.localeCompare(b, "de"));
+
+/** A missing subject and the new courses that may stand for its old one. */
+export interface Instead {
+  readonly subject: string;
+  readonly courseIds: ReadonlyArray<string>;
+}
+
+/** The missing subjects that have new courses, by name (`TermChange`). */
+export const instead = (asked: Snapshot["asked"]): ReadonlyArray<Instead> =>
+  Option.match(asked, {
+    onNone: () => [],
+    onSome: ({ change, term, last }) => {
+      if (change._tag !== "Named") return [];
+
+      const names = courseNames(term, last);
+
+      return change.missing.flatMap(({ courseId, instead: courseIds }) =>
+        courseIds.length === 0 ? [] : [{ subject: names.get(courseId) ?? "", courseIds }],
+      );
+    },
+  });
+
 /** Whether the reading's day is in the term `termId`. */
 export const inTerm = (reading: Reading, termId: string) =>
   Option.contains(termOf(reading), termId);
@@ -265,15 +546,16 @@ export type Step = "waiting" | "who" | "courses" | "done";
 
 /**
  * The step the student is on. The name comes first. Then a course choice for today's term is
- * required whenever the term offers courses to some grade, and one the server refused, or this
- * device after its steps had gone, brings the course step back.
+ * required whenever the term offers courses to some grade, unless the last one goes on into it
+ * (`TermChange`), and one the server refused, or this device after its steps had gone, brings the
+ * course step back.
  */
 export const next = (reading: Reading): Step => {
   if (reading._tag === "Waiting") return "waiting";
 
   if (reading._tag === "NoSchool") return "done";
 
-  const { profile, term, refused } = reading.snapshot;
+  const { profile, term, refused, asked } = reading.snapshot;
 
   if (profile.displayName === undefined) return "who";
 
@@ -281,7 +563,14 @@ export const next = (reading: Reading): Step => {
 
   return Option.exists(
     term,
-    (choices) => gradeLevels(choices).length > 0 && Option.isNone(choices.enrollment),
+    (choices) =>
+      gradeLevels(choices).length > 0 &&
+      Option.isNone(choices.enrollment) &&
+      (Option.isNone(choices.previous) ||
+        Option.exists(
+          asked,
+          (each) => each.change._tag === "Choose" && each.term.id === choices.id,
+        )),
   )
     ? "courses"
     : "done";
@@ -350,12 +639,17 @@ export const earlier = (term: TermChoices): Option.Option<Enrollment.Row> =>
 export const isChange = (term: TermChoices) =>
   Option.isNone(term.enrollment) && Option.isSome(term.previous);
 
-/** The grade levels the term offers courses to or has classes in, lowest first. */
+/**
+ * The grade levels the term offers courses to or has classes in, lowest first. None before the school
+ * offers a course: a choice made then would stay empty.
+ */
 export const gradeLevels = (term: TermChoices): ReadonlyArray<School.GradeLevel> =>
-  Arr.dedupe([
-    ...term.offerings.flatMap((offering) => offering.gradeLevels),
-    ...term.classes.map((each) => each.gradeLevel),
-  ]).sort((a, b) => a - b);
+  term.offerings.length === 0
+    ? []
+    : Arr.dedupe([
+        ...term.offerings.flatMap((offering) => offering.gradeLevels),
+        ...term.classes.map((each) => each.gradeLevel),
+      ]).sort((a, b) => a - b);
 
 /** The classes of a grade level, by name. `enrollment.set` requires one when there are any. */
 export const classesOf = (term: TermChoices, gradeLevel: School.GradeLevel) =>
@@ -527,23 +821,11 @@ export const electiveGroups = (
       key,
       required,
       electives: courseIds
-        .map((courseId) => {
-          const course = term.courses.get(courseId);
-
-          return {
-            courseId,
-            course: course?.name ?? courseId,
-            subject: Option.fromNullishOr(term.subjects.get(course?.subjectId ?? "")),
-            teachers: (teacherIds.get(courseId) ?? [])
-              .flatMap((id) => {
-                const teacher = term.teachers.get(id);
-
-                return teacher === undefined ? [] : [teacher.displayName ?? teacher.shortName];
-              })
-              .sort((a, b) => a.localeCompare(b, "de")),
-            examSubject: Option.fromNullishOr(fixed.get(courseId)),
-          };
-        })
+        .map((courseId) => ({
+          ...electiveOf(term, courseId),
+          teachers: teachersOf(term, teacherIds.get(courseId) ?? []),
+          examSubject: Option.fromNullishOr(fixed.get(courseId)),
+        }))
         .sort((a, b) => label(a).localeCompare(label(b), "de")),
     }))
     .sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), "de"));

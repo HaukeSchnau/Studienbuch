@@ -63,9 +63,9 @@ export const offer = Atom.family(({ accountId, id, ...params }: Key) =>
 );
 
 /**
- * What the student touched in the sheet (`HomeworkState.draft`). A new homework's draft is stored
- * once something is written: a course or day alone, picked and then left, would stand there
- * the next time in place of what fits then.
+ * What the student touched in the sheet (`HomeworkState.draft`). It is written with how many photos the
+ * draft then has. A new homework's draft is stored once something is written or a photo is there: a
+ * course or day alone, picked and then left, would stand there the next time in place of what fits then.
  */
 export const touched = Atom.family(({ accountId, id, ...params }: Key) => {
   const stored = HomeworkState.draft({ accountId, key: HomeworkInput.draftKey(id, params) });
@@ -73,8 +73,8 @@ export const touched = Atom.family(({ accountId, id, ...params }: Key) => {
 
   return Atom.writable(
     (get) => AsyncResult.map(get(stored), (draft) => ({ ...get(picked), ...draft })),
-    (ctx, draft: HomeworkInput.Draft) => {
-      const keep = id !== undefined || HomeworkInput.isWritten(draft);
+    (ctx, [draft, photos]: readonly [draft: HomeworkInput.Draft, photos: number]) => {
+      const keep = id !== undefined || HomeworkInput.isWritten(draft, photos);
 
       ctx.set(picked, keep ? {} : draft);
       ctx.set(stored, keep ? draft : {});

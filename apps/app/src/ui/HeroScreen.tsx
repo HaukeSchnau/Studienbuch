@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
@@ -5,8 +6,17 @@ import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
+import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { type Href, useRouter } from "expo-router";
-import { useState, type ReactNode } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import {
   Platform,
   RefreshControl,
@@ -16,6 +26,7 @@ import {
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -23,10 +34,21 @@ import { isIPad } from "./is-ipad.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
+import { Scroll } from "./scroll-around.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 import { useClearTop } from "./useClearTop.ts";
 
+/** What a screen can ask of its page. */
+export interface Scroller {
+  /** Scrolls until `view` is in view, and not at all if it is. */
+  readonly reveal: (view: ComponentRef<typeof View>) => void;
+  /** How far it is scrolled, and the way there at once. Without a place, to its top. */
+  readonly place: () => number;
+  readonly go: (place: number | undefined) => void;
+}
+
 export interface HeroScreenProps {
+  readonly scroller?: Ref<Scroller> | undefined;
   readonly title: string;
   /**
    * The day on the green hero's wave, in place of the subtitle. Only the Übersicht has it; every other
@@ -83,7 +105,10 @@ export interface HeroScreenProps {
    * The new look's top of a page: `back` as a plain chevron on every platform, and the page's one thing
    * to do at its right. Its route hides iOS's header.
    */
-  readonly bar?: Pick<PageBarProps, "action">;
+  readonly bar?: Pick<PageBarProps, "action"> & {
+    /** The title stands on the bar's own line, where the page has half a window's height. */
+    readonly titled?: boolean;
+  };
   /**
    * The page, or another step in the same place, has a text field of its own, not one in a sheet over
    * it. Without this, an iPad's keyboard may cover that field.
@@ -115,6 +140,7 @@ export function HeroScreen({
   back,
   bar,
   field = false,
+  scroller,
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
@@ -123,16 +149,19 @@ export function HeroScreen({
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
   const scroll = useTabScroll();
+  const { page, onScroll } = useScroller(scroller, scroll, Platform.OS === "ios" ? -insets.top : 0);
   const overCanvas = !wave || cover.overCanvas;
-  const window = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
+  const room = Frame.useFrame();
   // A banner above the tabs makes the screen lower than the window.
   const frame = useLayout();
-  // On a phone the dates stand close under the status bar, so the week gets the room.
-  const wide = window.width >= Tokens.layout.wideBreakpoint;
+  // Only Meine Woche has dates. On a phone they stand close under the status bar, so the week gets
+  // the room.
+  const wide = room.width >= Tokens.layout.wideWeek;
   const top = useHeroTop(dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   return (
-    <View style={[styles.screen, { backgroundColor: color.canvas }]}>
+    <View ref={page} style={[styles.screen, { backgroundColor: color.canvas }]}>
       {back === undefined || bar !== undefined ? null : <HeaderBack to={back} />}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
@@ -147,18 +176,20 @@ export function HeroScreen({
         contentContainerStyle={[
           fill && Platform.OS === "ios"
             ? {
-                minHeight: (frame.layout?.height ?? window.height) - insets.top - insets.bottom,
+                minHeight: (frame.layout?.height ?? room.height) - insets.top - insets.bottom,
               }
             : styles.grow,
           { backgroundColor: color.canvas },
         ]}
         contentInsetAdjustmentBehavior="automatic"
+        // Else iOS takes the page's own top for a place outside it (`Scroller.go`).
+        scrollToOverflowEnabled={scroller !== undefined}
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
         // keyboard of a sheet would move the page behind it too, and React Native then leaves that
         // page's title under the dots of an iPad's window.
         automaticallyAdjustKeyboardInsets={field || !isIPad}
         keyboardShouldPersistTaps="handled"
-        onScroll={wave ? cover.onScroll : undefined}
+        onScroll={wave ? cover.onScroll : scroller === undefined ? undefined : onScroll}
         scrollEventThrottle={16}
         refreshControl={
           refresh === undefined || Platform.OS === "web" ? undefined : (
@@ -189,11 +220,8 @@ export function HeroScreen({
         ) : (
           <PageHeader
             title={title}
-            dates={
-              dates
-                ? { room: datesRoom(window.width), fontScale: window.fontScale, wide }
-                : undefined
-            }
+            titled={bar?.titled}
+            dates={dates ? { room: datesRoom(room.width), fontScale, wide } : undefined}
             fill={fill}
             subtitle={subtitle}
             action={action}
@@ -202,7 +230,12 @@ export function HeroScreen({
             leading={leading}
             back={
               back === undefined ? undefined : bar !== undefined ? (
-                <PageBar {...bar} color={color.accent} onBack={() => Navigate.back(router, back)} />
+                <PageBar
+                  action={bar.action}
+                  title={bar.titled === true ? title : undefined}
+                  color={color.accent}
+                  onBack={() => Navigate.back(router, back)}
+                />
               ) : Platform.OS === "ios" ? undefined : (
                 <Pill icon="back" label="Zurück" onPress={() => Navigate.back(router, back)} />
               )
@@ -210,7 +243,7 @@ export function HeroScreen({
             top={top}
             maxWidth={maxWidth}
           >
-            {children}
+            <Scroll value={scroll}>{children}</Scroll>
           </PageHeader>
         )}
         {columns ? (
@@ -229,6 +262,54 @@ export function HeroScreen({
       ) : null}
     </View>
   );
+}
+
+/** Above a part that came into view, so what stands before it shows too. */
+const above = Tokens.space.xxxl + Tokens.space.xxl;
+
+/** What `HeroScreenProps.scroller` does, for the page around the scroll view. */
+export function useScroller(
+  scroller: Ref<Scroller> | undefined,
+  scroll: RefObject<ScrollViewInstance | null>,
+  /** Where its top is: iOS starts a scroll view below the status bar, at less than nothing. */
+  top: number,
+) {
+  const still = useReducedMotion();
+  const page = useRef<ComponentRef<typeof View>>(null);
+  const offset = useRef(top);
+
+  useImperativeHandle(
+    scroller,
+    () => ({
+      place: () => offset.current,
+      go: (y = top) => {
+        offset.current = y;
+        scroll.current?.scrollTo({ y, animated: false });
+      },
+      reveal: (view) => {
+        const room = page.current?.getBoundingClientRect();
+        const part = view.getBoundingClientRect();
+
+        if (room === undefined || (part.top >= room.top && part.bottom <= room.bottom)) return;
+
+        // All of it, also in a page hardly taller than itself.
+        const before = Math.max(0, Math.min(above, room.height - part.height));
+
+        scroll.current?.scrollTo({
+          y: Math.max(0, offset.current + part.top - room.top - before),
+          animated: !still,
+        });
+      },
+    }),
+    [scroll, still, top],
+  );
+
+  return {
+    page,
+    onScroll: ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      offset.current = nativeEvent.contentOffset.y;
+    },
+  };
 }
 
 /**

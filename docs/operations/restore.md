@@ -280,6 +280,19 @@ everything again. If nothing was lost, open it with step 10. The school needs no
 
 - Commands older than 7 days, and those of a device that never connects again.
 - Accounts and sign-ins made after the backup. Those devices ask to sign in again.
+- A new Notfallkarte confirmed after the backup. An account without an address and without a passkey has
+  no other way to sign in, and confirming the card usually took a new sign-in, which is gone too. The
+  card it had at the backup works again, if the student kept it. Otherwise its entries stay on its
+  devices only. At most this many accounts are affected, since the count includes those with an address
+  or a passkey:
+
+  ```sh
+  ssh srv-1 'clickhouse client -q "
+    select count() from otel.otel_traces
+    where SpanName = '"'KeyCalls.confirmCard'"' and StatusCode != '"'Error'"'
+      and ResourceAttributes['"'service.instance.id'"'] = '"'studienbuch-beta'"'
+      and Timestamp > toDateTime('"'<backup, such as 2026-12-26 01:30:00>'"', '"'UTC'"')"'
+  ```
 
 - Records of deletions made after the backup: the `instructed_deletion` row, and a `school_exit` row
   that the backup didn't have. The school's filed instruction and the filed letter remain the proof.

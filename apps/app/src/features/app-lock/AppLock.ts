@@ -12,8 +12,13 @@ export * as AppLock from "./AppLock.ts";
 export const grace = Duration.minutes(1);
 
 export interface Lock {
-  /** The owner has to confirm before the app shows the account. Every start begins locked. */
-  readonly locked: boolean;
+  /**
+   * `locked` until the owner confirms, then `opening` while the notebook opens over the app, then
+   * `open`. Every start begins locked.
+   */
+  readonly phase: "locked" | "opening" | "open";
+  /** How often it locked in this run, so each time asks anew and starts with a closed notebook. */
+  readonly lockings: number;
   /** Whether the app is on screen, `None` until the platform first says. */
   readonly foreground: Option.Option<boolean>;
   /** When the app left the screen, while it is away, in epoch milliseconds. */
@@ -23,7 +28,8 @@ export interface Lock {
 }
 
 export const started: Lock = {
-  locked: true,
+  phase: "locked",
+  lockings: 1,
   foreground: Option.none(),
   awaySince: Option.none(),
   returns: 0,
@@ -33,43 +39,55 @@ export const started: Lock = {
  * The app came on screen or left it `at`. Back after `grace` or longer away it locks, and also when
  * the clock went back meanwhile, since then nothing tells how long it was away.
  */
-export const moved = (lock: Lock, foreground: boolean, at: number): Lock =>
-  foreground
-    ? {
-        locked:
-          lock.locked ||
-          Option.exists(
-            lock.awaySince,
-            (since) => at < since || at - since >= Duration.toMillis(grace),
-          ),
-        foreground: Option.some(true),
-        awaySince: Option.none(),
-        returns: lock.returns + 1,
-      }
-    : {
-        ...lock,
-        foreground: Option.some(false),
-        awaySince: Option.orElse(lock.awaySince, () => Option.some(at)),
-      };
+export const moved = (lock: Lock, foreground: boolean, at: number): Lock => {
+  if (!foreground) {
+    return {
+      ...lock,
+      foreground: Option.some(false),
+      awaySince: Option.orElse(lock.awaySince, () => Option.some(at)),
+    };
+  }
+
+  const locks =
+    lock.phase !== "locked" &&
+    Option.exists(lock.awaySince, (since) => at < since || at - since >= Duration.toMillis(grace));
+
+  return {
+    phase: locks ? "locked" : lock.phase,
+    lockings: locks ? lock.lockings + 1 : lock.lockings,
+    foreground: Option.some(true),
+    awaySince: Option.none(),
+    returns: lock.returns + 1,
+  };
+};
 
 /**
- * The owner confirmed `at`. The system's sheet takes the app away while it asks, so time away
- * counts again from here, not from when the sheet opened.
+ * The owner confirmed `at`: on the lock screen, whose notebook then opens, or for the switch on Profil,
+ * which leaves the app open. The system's sheet takes the app away while it asks, so time away counts
+ * again from here, not from when the sheet opened.
  */
-export const unlocked = (lock: Lock, at: number): Lock => ({
+export const confirmed = (lock: Lock, at: number, phase: "opening" | "open"): Lock => ({
   ...lock,
-  locked: false,
+  phase,
   awaySince: Option.map(lock.awaySince, () => at),
 });
 
+/** The notebook is out of the way. One that locked again meanwhile stays locked. */
+export const opened = (lock: Lock): Lock =>
+  lock.phase === "opening" ? { ...lock, phase: "open" } : lock;
+
+/** Whether the notebook opens now: not behind the system's sheet, where nobody would see it. */
+export const opens = (lock: Lock): boolean =>
+  lock.phase === "opening" && !Option.contains(lock.foreground, false);
+
 /** What the app shows: `loading` while it doesn't know yet whether the lock is on. */
-export type View = "loading" | "open" | "locked";
+export type View = "loading" | Lock["phase"];
 
 /** The view for a lock that is on, off, or not read yet (`None`). */
 export const view = (on: Option.Option<boolean>, lock: Lock): View =>
   Option.match(on, {
     onNone: () => "loading",
-    onSome: (isOn) => (isOn && lock.locked ? "locked" : "open"),
+    onSome: (isOn) => (isOn ? lock.phase : "open"),
   });
 
 /**

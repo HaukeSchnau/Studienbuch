@@ -15,9 +15,17 @@ export interface ButtonProps {
    * "filled" is the primary action in green, "quiet" a white pill as on the hero, "outline" a step
    * beside a primary one, "action" the one blue step forward of a sign-in or setup card, "secondary"
    * the white way beside it, "danger" a step that deletes something, such as "Trotzdem abmelden",
-   * "note" the one step on a `Note`, in its ink.
+   * "note" the one step on a `Note`, "sky" the one on a screen that is green all over.
    */
-  readonly kind?: "filled" | "quiet" | "outline" | "action" | "secondary" | "danger" | "note";
+  readonly kind?:
+    | "filled"
+    | "quiet"
+    | "outline"
+    | "action"
+    | "secondary"
+    | "danger"
+    | "note"
+    | "sky";
   /** A glyph before the label. */
   readonly icon?: IconName;
   readonly busy?: boolean;
@@ -49,8 +57,9 @@ export function Button({
   const { color, elevation } = Theme.useTheme();
   const ref = useFocusPastDisabled(busy);
 
-  // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour.
-  const dimmed = disabled && (kind === "action" || large);
+  // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour. A question's
+  // red one is disabled only for a moment, and grey would flash.
+  const dimmed = disabled && (kind === "action" || kind === "danger" || large);
 
   const look =
     disabled && !dimmed
@@ -100,6 +109,13 @@ export function Button({
           note: {
             background: color.noteInk,
             foreground: color.note,
+            shadow: "none",
+            edge: "transparent",
+          },
+          sky: {
+            // Both reach 3:1 against the green, which the accent misses in the dark.
+            background: color.ink,
+            foreground: color.surface,
             shadow: "none",
             edge: "transparent",
           },

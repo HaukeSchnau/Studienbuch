@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
 
 import { userEvent } from "vite-plus/test/browser";
 
@@ -39,6 +40,9 @@ const snapshot = (offering: CourseOffering.Row): Onboarding.Snapshot => ({
   profile: {},
   refused: Option.none(),
   examSubjects: new Map(),
+  asked: Option.none(),
+  ahead: Option.none(),
+  refusedAhead: Option.none(),
   term: Option.some({
     id: term,
     name: "1. Halbjahr",
@@ -59,36 +63,102 @@ const start: Flow = { kind: "start" };
 
 const edit: Flow = { kind: "edit", saved: () => {}, isOpen: () => true };
 
-// The draft names the course step, as after a restart in the middle of it, or one an older release kept.
+const ahead: Flow = { ...edit, kind: "ahead" };
+
+const mia = Schema.decodeSync(NotebookProfile.DisplayName)("Mia");
+
+/** A student with a name and last Halbjahr's courses, in one that has none of them. */
+const newHalbjahr = (offering: CourseOffering.Row): Onboarding.Snapshot => {
+  const now = snapshot(offering);
+
+  return {
+    ...now,
+    profile: { displayName: mia },
+    term: Option.map(now.term, (each) => ({
+      ...each,
+      previous: Option.some({
+        termId: Term.Id.make("last"),
+        gradeLevel: 11,
+        courseIds: [Course.Id.make("de")],
+      }),
+    })),
+  };
+};
+
+const older = { ...OnboardingState.emptyDraft, name: "Mia", step: "courses" } as const;
+
+const fresh = OnboardingState.emptyDraft;
+
+// An older draft names the course step, as after a restart in the middle of it, or one an older release
+// kept. At a new Halbjahr the reading names it (`Onboarding.next`).
 it.each([
   {
-    name: "nothing to choose",
+    name: "at a school with nothing to choose, the name step",
     flow: start,
-    offering: required,
+    held: snapshot(required),
+    draft: older,
     heading: "Dieses Studienbuch gehört",
+    asksName: true,
   },
-  { name: "a subject to choose", flow: start, offering: elective, heading: "Deine Fächer" },
   {
-    name: "nothing to choose, in Profil's edit,",
-    flow: edit,
-    offering: required,
-    heading: "Kurse",
+    name: "at a school with a subject to choose, the course step",
+    flow: start,
+    held: snapshot(elective),
+    draft: older,
+    heading: "Deine Fächer",
+    asksName: false,
   },
-])("a restart at a school with $name shows: $heading", async ({ flow, offering, heading }) => {
+  {
+    name: "in Profil's edit, the course step also without a choice",
+    flow: edit,
+    held: snapshot(required),
+    draft: older,
+    heading: "Kurse",
+    asksName: false,
+  },
+  {
+    name: "in a new Halbjahr with nothing to choose, the name step",
+    flow: start,
+    held: newHalbjahr(required),
+    draft: fresh,
+    heading: "Neues Halbjahr",
+    asksName: true,
+  },
+  {
+    name: "in a new Halbjahr with a subject to choose, the course step",
+    flow: start,
+    held: newHalbjahr(elective),
+    draft: fresh,
+    heading: "Neues Halbjahr",
+    asksName: false,
+  },
+  {
+    name: "from the slip of a new Halbjahr, the course step also without a choice",
+    flow: ahead,
+    held: newHalbjahr(required),
+    draft: fresh,
+    heading: "Neues Halbjahr",
+    asksName: false,
+  },
+])("shows $name", async ({ flow, held, draft, heading, asksName }) => {
   await using screen = await render(
     <RegistryContext.Provider value={AtomRegistry.make()}>
       <Choices
         flow={flow}
         accountId="skips-choices"
-        snapshot={snapshot(offering)}
-        start="who"
-        draft={{ ...OnboardingState.emptyDraft, name: "Mia", step: "courses" }}
+        snapshot={held}
+        start="courses"
+        draft={draft}
       />
     </RegistryContext.Provider>,
   );
 
   await expect.element(screen.getByRole("heading", { name: heading })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /^Fertig/ })).toBeVisible();
+
+  expect(
+    screen.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).query() !== null,
+  ).toBe(asksName);
 });
 
 /** The first start on what the device holds, as the gate shows it. */

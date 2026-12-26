@@ -1,7 +1,7 @@
 /**
  * Who may put photos on homework: the accounts `PHOTO_ACCOUNTS` names, until photos are ready for
- * everybody. Another account's upload gets the final answer of a full quota, never one its device
- * tries again, because its other changes would wait behind that. Downloads ask nothing here.
+ * everybody. Another account's upload gets a final answer, never one its device tries again, because
+ * its other changes would wait behind that. Downloads ask nothing here.
  */
 import { Photos } from "@stu/api/Photos";
 import { Blobs, Ports } from "@stu/sync/server";

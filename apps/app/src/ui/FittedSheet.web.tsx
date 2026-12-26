@@ -1,9 +1,10 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 
 import type { SheetProps } from "./Sheet.tsx";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { SheetFrame, useDialog } from "./SheetFrame.tsx";
 import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useSheetMotion } from "./useSheetMotion.web.ts";
@@ -21,7 +22,7 @@ export function FittedSheet({
   children,
 }: SheetProps) {
   const { color, elevation } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = useDialog();
   const keyboard = useKeyboardHeight();
   const motion = useSheetMotion({ closing, dialog: wide, onClose });
   const { sheet, dim, looks, follow, grab, leave, leaveBeside } = motion;
@@ -61,13 +62,15 @@ export function FittedSheet({
               <View {...grab} style={styles.handle} />
             </>
           )}
-          <SheetBody
-            footer={footer}
-            below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
-            steady={steady}
-          >
-            {children}
-          </SheetBody>
+          <SheetFrame>
+            <SheetBody
+              footer={footer}
+              below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
+              steady={steady}
+            >
+              {children}
+            </SheetBody>
+          </SheetFrame>
         </View>
       </View>
     </Modal>
@@ -87,7 +90,7 @@ const styles = StyleSheet.create({
   },
   dialog: {
     width: "100%",
-    maxWidth: 560,
+    maxWidth: Tokens.layout.dialogWidth,
     maxHeight: "90%",
     paddingTop: Tokens.space.lg,
     borderRadius: Tokens.radius.card,

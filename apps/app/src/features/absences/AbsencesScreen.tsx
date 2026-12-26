@@ -1,6 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { type CivilTime, Term } from "@stu/core";
-import { AbsenceBoard } from "@stu/domain-ui/absence/AbsenceBoard";
+import { Absence, CivilTime, Term } from "@stu/core";
+import { AbsenceBoard, type AbsenceBoardProps } from "@stu/domain-ui/absence/AbsenceBoard";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
 import { Text } from "@stu/ui/Text";
@@ -9,12 +9,14 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { HeroScreen, type Scroller } from "../../ui/HeroScreen.tsx";
 import { locked, Notice } from "../../ui/Notice.tsx";
+import { SecondPage, TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -24,12 +26,13 @@ import { AbsenceInput } from "./AbsenceInput.ts";
 import { AbsenceRefusals } from "./AbsenceRefusals.tsx";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesState } from "./AbsencesState.ts";
-import { AbsenceTermView } from "./AbsenceTermView.tsx";
+import { AbsenceTermView, useTermDays } from "./AbsenceTermView.tsx";
 
 /**
  * Fehlzeiten. It opens on "Offen": what the student still has to do, a missed Klausur to sort out and
- * signatures to get, with what is done below. "Halbjahr" shows one term's days. The address keeps
- * the view and the term, so back and a reload return to them.
+ * signatures to get, with what is done below. "Halbjahr" shows one term's days. A page wide enough shows
+ * both at once, where touching a slip or its day marks the two. The address keeps the view last touched
+ * and the term, so back, a reload and a phone that closes return to them.
  */
 export function AbsencesScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -54,82 +57,187 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   );
 
   const lessons = AbsencesState.useLessons(accountId, books);
+  const pages = usePages();
+  const scroller = useRef<Scroller>(null);
+  const inTerm = ansicht === AbsencesRoutes.termView;
+
+  // "Offen" alone adds to the term that holds today. Beside the calendar, the term it shows.
+  const term = Option.flatMap(status, ({ today }) =>
+    Term.shown(books, today, inTerm || pages !== "One" ? halbjahr : undefined),
+  );
+
+  // What both pages show, once there is something to show.
+  const content = Option.flatMap(status, ({ today, reading, readable, locked: closed }) =>
+    readable && !closed
+      ? Option.map(Option.all({ reading, term }), (all) => ({ ...all, today }))
+      : Option.none(),
+  );
+
+  const days = useTermDays({
+    content,
+    plan: Option.flatMap(lessons, ({ plan }) => plan),
+  });
+
+  const arrangement = Option.isSome(content) ? pages : "One";
+  const both = arrangement !== "One";
+  const view = inTerm ? AbsencesRoutes.termView : "offen";
+
+  usePlaces(scroller, { view: both ? "offen" : view, arrangement });
 
   if (Option.isNone(status)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
   const { today, offline, reading, readable } = status.value;
-  const inTerm = ansicht === AbsencesRoutes.termView;
-  // "Offen" adds to the term that holds today.
-  const term = Term.shown(books, today, inTerm ? halbjahr : undefined);
 
   const reach = Option.all({ term, lessons }).pipe(
     Option.filter(() => readable),
-    Option.map(({ term: shown, lessons: { days } }) => AbsenceInput.reach(shown, days)),
+    Option.map(({ term: shown, lessons: { days: taught } }) => AbsenceInput.reach(shown, taught)),
   );
 
-  const view = inTerm ? AbsencesRoutes.termView : "offen";
-
   const show = (next: string) => {
-    haptic("tick");
-    router.setParams({ ansicht: next === AbsencesRoutes.termView ? next : undefined });
+    if (next !== view) {
+      router.setParams({ ansicht: next === AbsencesRoutes.termView ? next : undefined });
+    }
   };
 
+  /** Beside the calendar, a slip marks its day there, in the term that has it. */
+  const mark = (id: string) => {
+    const of = books.find(({ absences }) => absences.some((absence) => absence.id === id));
+    const absence = of?.absences.find((each) => each.id === id);
+    const missed = absence === undefined ? [] : Absence.missedDays([absence]);
+    // The calendar has no weekend.
+    const day = missed.find(({ date }) => CivilTime.dayOfWeek(date) <= 5)?.date;
+
+    if (of === undefined || day === undefined) {
+      router.push(AbsencesRoutes.signatures(id));
+
+      return;
+    }
+
+    days.mark(day, of.id);
+    router.setParams({ halbjahr: of.id, ansicht: undefined });
+  };
+
+  const termView = Option.match(content, {
+    onNone: () => null,
+    onSome: ({ term: shown }) => (
+      <AbsenceTermView
+        books={books}
+        term={shown}
+        days={days}
+        arrangement={arrangement}
+        onChoose={(day) => {
+          days.choose(day, both);
+          // TalkBack's double tap comes without a touch, which `TwoPages` would hear.
+          show(AbsencesRoutes.termView);
+        }}
+      />
+    ),
+  });
+
+  // Why nothing more can be added to the shown term, right under its days.
+  const closed = Option.match(reach, {
+    // Nothing until the lessons are read, so no reason flashes by.
+    onNone: () => null,
+    onSome: ({ _tag }) =>
+      _tag === "Open" ? null : (
+        <Text variant="footnote" style={{ color: color.inkSoft }}>
+          {AbsenceClosed.text[_tag]}
+        </Text>
+      ),
+  });
+
   return (
-    <HeroScreen
-      title="Fehlzeiten"
-      status={<OfflineChip offline={offline} />}
-      refresh={refresh}
-      back="/"
-      bar={{
-        action: Option.exists(reach, ({ _tag }) => _tag === "Open")
-          ? {
-              label: "Fehlzeit eintragen",
-              icon: "plus",
-              onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
-            }
-          : undefined,
-      }}
-    >
-      {Option.match(reading, {
-        onNone: () => null,
-        onSome: (value) => <AbsenceRefusals accountId={accountId} reading={value} today={today} />,
-      })}
-      {status.value.locked ? (
-        <Notice {...locked("Deine Fehlzeiten")} />
-      ) : !readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
-        <Notice
-          title="Noch keine Kurse"
-          text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Fehlzeiten ein."
-        />
-      ) : (
-        <View style={styles.content}>
-          <Views label="Ansicht" options={views} value={Option.some(view)} onChange={show} />
-          {inTerm ? (
-            <AbsenceTermView
-              reading={reading.value}
-              books={books}
-              term={term.value}
-              plan={Option.flatMap(lessons, ({ plan }) => plan)}
-              today={today}
+    <TwoPages
+      arrangement={arrangement}
+      onTouch={(page) => show(page === "Second" ? AbsencesRoutes.termView : "offen")}
+      first={
+        <HeroScreen
+          scroller={scroller}
+          title="Fehlzeiten"
+          status={<OfflineChip offline={offline} />}
+          refresh={refresh}
+          back="/"
+          bar={{
+            titled: arrangement === "Below",
+            action: Option.exists(reach, ({ _tag }) => _tag === "Open")
+              ? {
+                  label: "Fehlzeit eintragen",
+                  icon: "plus",
+                  onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
+                }
+              : undefined,
+          }}
+        >
+          {Option.match(reading, {
+            onNone: () => null,
+            onSome: (value) => (
+              <AbsenceRefusals accountId={accountId} reading={value} today={today} />
+            ),
+          })}
+          {status.value.locked ? (
+            <Notice {...locked("Deine Fehlzeiten")} />
+          ) : !readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
+            <Notice
+              title="Noch keine Kurse"
+              text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Fehlzeiten ein."
             />
           ) : (
-            <OpenAbsences accountId={accountId} reading={reading.value} today={today} />
+            <View style={styles.content}>
+              {both ? null : (
+                <Views
+                  label="Ansicht"
+                  options={views}
+                  value={Option.some(view)}
+                  onChange={(next) => {
+                    haptic("tick");
+
+                    // The pills tell the chosen one again as well.
+                    if (next !== view) days.forget();
+
+                    show(next);
+                  }}
+                />
+              )}
+              {inTerm && !both ? (
+                termView
+              ) : (
+                <OpenAbsences
+                  accountId={accountId}
+                  reading={reading.value}
+                  today={today}
+                  beside={
+                    both
+                      ? {
+                          marked: days.marked,
+                          // The page opens at its top, whatever day the calendar starts with.
+                          asked: days.asked,
+                          onMarked: (slip) => {
+                            scroller.current?.reveal(slip);
+                            days.answered();
+                          },
+                          onOpen: mark,
+                        }
+                      : undefined
+                  }
+                  inLine={arrangement === "Below"}
+                />
+              )}
+              {both ? null : closed}
+            </View>
           )}
-          {Option.match(reach, {
-            // Nothing until the lessons are read, so no reason flashes by.
-            onNone: () => null,
-            onSome: ({ _tag }) =>
-              _tag === "Open" ? null : (
-                <Text variant="footnote" style={{ color: color.inkSoft }}>
-                  {AbsenceClosed.text[_tag]}
-                </Text>
-              ),
-          })}
-        </View>
-      )}
-    </HeroScreen>
+        </HeroScreen>
+      }
+      second={
+        <SecondPage arrangement={arrangement}>
+          <View style={styles.content}>
+            {termView}
+            {closed}
+          </View>
+        </SecondPage>
+      }
+    />
   );
 }
 
@@ -142,10 +250,19 @@ function OpenAbsences({
   accountId,
   reading,
   today,
+  beside,
+  inLine,
 }: {
   readonly accountId: string;
   readonly reading: AbsencesState.Reading;
   readonly today: CivilTime.PlainDate;
+  /** The calendar stands beside: what it marks here, and a slip pressed marks its day there. */
+  readonly beside:
+    | (Pick<AbsenceBoardProps, "marked" | "asked" | "onMarked"> & {
+        readonly onOpen: (id: string) => void;
+      })
+    | undefined;
+  readonly inLine: boolean;
 }) {
   const router = useRouter();
   const haptic = useHaptics();
@@ -164,7 +281,11 @@ function OpenAbsences({
         haptic("success");
         setLanded(landed + 1);
       }}
-      onOpen={(id) => router.push(AbsencesRoutes.signatures(id))}
+      onOpen={beside?.onOpen ?? ((id) => router.push(AbsencesRoutes.signatures(id)))}
+      marked={beside?.marked}
+      asked={beside?.asked}
+      onMarked={beside?.onMarked}
+      inLine={inLine}
       onSign={(id, signer) => router.push(AbsencesRoutes.sign(id, signer))}
       onSettle={(exam, settled) => {
         // The stamp has its own as it lands.

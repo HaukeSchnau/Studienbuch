@@ -6,11 +6,15 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { GarageTesting } from "./GarageTesting.ts";
 import { S3Bucket } from "./S3Bucket.ts";
 
@@ -143,6 +147,36 @@ describe("S3Bucket on Garage", () => {
     );
   });
 });
+
+// The bucket may still carry out a deletion it answered with an error. A second one that succeeds
+// would hide that from `Blobs`, which then lets a phone upload the photo again in between.
+it.effect("sends a deletion once, and a question again", () =>
+  Effect.gen(function* () {
+    const sent: Array<string> = [];
+
+    const flaky = HttpClient.make((request) => {
+      sent.push(request.method);
+      const status = sent.filter((method) => method === request.method).length === 1 ? 504 : 200;
+
+      return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status })));
+    });
+
+    const bucket = yield* S3Bucket.make({
+      endpoint: new URL("https://bucket.example"),
+      region: "test",
+      bucket: "test",
+      prefix: "",
+      accessKeyId: "id",
+      secretAccessKey: Redacted.make("secret"),
+    }).pipe(Effect.provideService(HttpClient.HttpClient, flaky));
+
+    const { hash } = yield* photo("board");
+    expect(yield* bucket.remove(hash).pipe(Effect.flip)).toEqual(Ports.BucketUnavailable.make());
+    const held = yield* Effect.forkChild(bucket.holds(hash));
+    yield* TestClock.adjust("10 seconds");
+    expect([yield* Fiber.join(held), sent]).toEqual([true, ["DELETE", "HEAD", "HEAD"]]);
+  }).pipe(Effect.provide(CryptoSuite.layer)),
+);
 
 describe("S3Bucket.layer", () => {
   const complete = {

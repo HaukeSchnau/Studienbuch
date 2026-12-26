@@ -12,7 +12,8 @@ alone, as at a Jahrgang without classes: "Deine Fächer" says "Tipp an, was du h
 schon im Plan.", and the edit is headed "Kurse". Its required courses come with it.
 
 Where such a Jahrgang has no course to choose either, the first start leaves "Deine Fächer" out: the
-name step ends it with "Fertig", also after a restart.
+name step ends it with "Fertig", also after a restart. The same holds where a new Halbjahr asks for its
+courses ([the new Halbjahr goes on](new-halbjahr-keeps-the-courses.md)) and has none to choose.
 
 ## Example
 

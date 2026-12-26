@@ -45,6 +45,7 @@ const held: HomeworkState.Reading = {
       course: "MA23",
       courseId: "c-1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -65,18 +66,47 @@ const held: HomeworkState.Reading = {
       reason: encodeNotMember(Refusal.NotMember.make({ space: notebook })),
     },
   ],
+  replaced: [
+    {
+      key: {
+        space: notebook,
+        table: Homework.Row.name,
+        id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+        part: ["description"],
+        at: 0,
+      },
+      row: {
+        courseId: Course.Id.make("c-1"),
+        title: Schema.decodeSync(Homework.Title)("Vokabeln lernen"),
+        description: Schema.decodeSync(Homework.Description)("Unit 5, vom Laptop"),
+        dueOn,
+      },
+    },
+  ],
+  replacedAnywhere: [
+    {
+      space: notebook,
+      table: Homework.Row.name,
+      id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+      part: ["description"],
+      at: 0,
+      row: { description: "Unit 5, vom Laptop" },
+    },
+  ],
   terms: [],
   enrollments: [],
+  carried: [],
   courses: new Map(),
 };
 
-it("a locked notebook shows no homework title, and its refusals return with the key", () => {
-  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten"];
+it("a locked notebook shows no homework text, and its cards return with the key", () => {
+  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten", "Unit 5"];
   const locked = JSON.stringify(HomeworkState.shown(held, { readable: false, disconnected: true }));
   const unlocked = HomeworkState.shown(held, { readable: true, disconnected: true });
 
   for (const title of titles) assert.notInclude(locked, title);
   assert.deepStrictEqual(unlocked.refusals, held.refusals);
+  assert.deepStrictEqual(unlocked.replaced, held.replaced);
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 

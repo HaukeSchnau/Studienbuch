@@ -1910,8 +1910,10 @@ describe("Account", () => {
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
-    const changes = (count: number, refused = 0) =>
-      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+    const some = (length: number) => Array.from({ length }, String);
+
+    const changes = (count: number, refused = 0, replaced = 0) =>
+      AsyncResult.success({ count, refusals: some(refused), replaced: some(replaced) });
 
     const asks = (
       [
@@ -1919,6 +1921,8 @@ describe("Account", () => {
         [changes(1), kept],
         [changes(0, 1), kept],
         [changes(2, 1), kept],
+        [changes(0, 0, 1), kept],
+        [changes(2, 1, 1), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
         [changes(0), lost],
@@ -1946,6 +1950,8 @@ describe("Account", () => {
       "1",
       "2",
       "1",
+      "3",
+      "1",
       "1",
       "1 with card",
       "2 with card",
@@ -1962,7 +1968,7 @@ describe("Account", () => {
 
   // Words approved by the legal thread. Behind the app lock no page opens, so they say what comes first.
   it("a card that waits on a locked device says what signing out takes", () => {
-    const nothing = AsyncResult.success({ count: 0, refusals: [] });
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [] });
 
     const says = (notebook: NotebookKeys.AtSignOut, behindLock: boolean) =>
       Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), behindLock), {

@@ -19,8 +19,10 @@ import { Protocol } from "../protocol/Protocol.ts";
 import type { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { DeviceSchema } from "./DeviceSchema.ts";
 import { Keyring } from "./Keyring.ts";
 import { Outbox } from "./Outbox.ts";
+import { Replaced } from "./Replaced.ts";
 import { Sealing } from "./Sealing.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 
@@ -262,6 +264,8 @@ export const applyPull = Effect.fnUntraced(function* (
     yield* sql`delete from sync_space_key where ${sql.in("space", dropped)}`;
     yield* sql`delete from sync_key_box where ${sql.in("space", dropped)}`;
     yield* sql`delete from sync_space where ${sql.in("id", dropped)}`;
+    yield* sql`delete from sync_replaced where ${sql.in("space", dropped)}`;
+    tables.add(DeviceSchema.keys.replaced);
   }
 
   const spaces = yield* batch(
@@ -389,7 +393,8 @@ export const applyPull = Effect.fnUntraced(function* (
 
   if (synced.length > 0) {
     yield* sql`
-      update sync_space set synced_at = ${now}, first_synced_at = coalesce(first_synced_at, ${now})
+      update sync_space set synced_at = ${now}, restored = 0,
+        first_synced_at = coalesce(first_synced_at, ${now})
       where ${sql.in("id", synced)}
     `;
   }
@@ -445,9 +450,8 @@ const overlayKey = (row: { readonly space: string; readonly tbl: string; readonl
 
 /**
  * Clears the overlay and runs every waiting command again, one savepoint each, so one that fails
- * loses only its own effect and stays queued. A sealed one keeps its drafts for the push, or the
- * verdict the server can't give (`Sync.verdict`). A `SqlError` fails the replay. Returns the tables
- * whose overlay rows came out otherwise, so screens over the others don't read again.
+ * loses only its own effect. A sealed one keeps its drafts and what it took away unseen
+ * (`Replaced`), or the verdict the server can't give. Returns the tables whose overlay rows changed.
  */
 export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, actor: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -467,7 +471,9 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
 
   const awaiting = yield* awaitingSnapshot;
 
-  for (const command of yield* Outbox.pending) {
+  const commands = yield* Outbox.pending;
+
+  for (const [index, command] of commands.entries()) {
     // The server never takes the blob its rows name, whichever build wrote them.
     if (command.refused !== null) {
       yield* Outbox.materialize(command.mutationId, [], command.refused);
@@ -522,14 +528,31 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       : yield* Effect.exit(
           sql.withTransaction(
             Effect.gen(function* () {
-              const { tx, written } = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
-              yield* Effect.provideService(invoked.value.run, Tx.Service, tx);
-              const rows = written();
+              const run = yield* SqliteTx.tracked({ actor, writes: mutator.writes });
+              yield* Effect.provideService(invoked.value.run, Tx.Service, run.tx);
 
-              const drafts =
-                command.mode === "Seal" ? yield* Sealing.drafts(definition, rows, writers) : [];
+              if (command.mode === "Mutate") return { drafts: [], lost: null };
+              const rows = run.written();
+              const drafts = yield* Sealing.drafts(definition, rows, writers);
 
-              return { rows, drafts };
+              // A build before `saw` queued it, or the server was restored under it. What it took
+              // away before that stays with it.
+              if (sent || command.saw === null) return { drafts, lost: command.lost };
+
+              const alone = yield* Effect.forEach(
+                command.saw.filter((row) => !rows.some((each) => Replaced.sameRow(each, row))),
+                (row) => Effect.map(run.now(row), (now) => ({ ...row, before: now, after: now })),
+                { concurrency: 1 },
+              );
+
+              const lost = yield* Replaced.lost(
+                definition,
+                command.saw,
+                commands.slice(index + 1).flatMap((later) => later.saw ?? []),
+                [...rows, ...alone],
+              );
+
+              return { drafts, lost: lost.length === 0 ? null : lost };
             }),
           ),
         );
@@ -544,8 +567,8 @@ export const replay = Effect.fnUntraced(function* (definition: Sync.Definition, 
       writers.wrote(command.mutationId, command.writes ?? []);
     } else if (Exit.isSuccess(exit)) {
       if (command.mode === "Seal") {
-        const { drafts } = exit.value;
-        yield* Outbox.materialize(command.mutationId, drafts, null);
+        const { drafts, lost } = exit.value;
+        yield* Outbox.materialize(command.mutationId, drafts, null, lost);
         writers.wrote(command.mutationId, drafts);
       }
     } else if (Option.isSome(refused)) {
@@ -714,7 +737,7 @@ export const holds = Effect.fnUntraced(function* (
 export const forgetCursors = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`update sync_space set version = null, synced_at = null`;
+  yield* sql`update sync_space set version = null, synced_at = null, restored = 1`;
   yield* sql`update base_row set version = ${unconfirmed}`;
   yield* sql`update sync_sealed_row set version = ${unconfirmed}`;
 });

@@ -3,8 +3,9 @@ import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { HolidaySky } from "@stu/domain-ui/timetable/HolidaySky";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
+import { Frame } from "@stu/ui/Frame";
+import { Pages } from "@stu/ui/Pages";
 import { PerchesContext } from "@stu/ui/usePerch";
-import { Tokens } from "@stu/ui/Tokens";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
 import { useEffect } from "react";
@@ -13,6 +14,7 @@ import { useWindowDimensions, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { BrowserWarning } from "../keys/BrowserWarning.tsx";
+import { useOpenCourses } from "../term-change/useOpenCourses.ts";
 import { LessonFlight } from "../timetable/LessonFlight.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -22,6 +24,7 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
   const haptic = useHaptics();
   const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
+  const openCourses = useOpenCourses(accountId);
   const setShower = useAtomSet(OverviewState.shower);
   const touched = () => setShower((last) => Shower.more(last, performance.now()));
 
@@ -36,6 +39,7 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
             note={<BrowserWarning accountId={accountId} />}
             stand={stand}
             lastCourses={lastCourses}
+            onAnswer={openCourses}
             wide={wide}
             onOpen={(id) => {
               const stop = day.stops.find((each) => each.id === id);
@@ -98,6 +102,7 @@ export const useSnowfall = () => {
 export function DayListOverview({ accountId }: { readonly accountId: string }) {
   const { perches, open } = LessonFlight.useLessonPlaces();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
+  const openCourses = useOpenCourses(accountId);
   const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
   const note = <BrowserWarning accountId={accountId} />;
@@ -112,6 +117,7 @@ export function DayListOverview({ accountId }: { readonly accountId: string }) {
         note={note}
         stand={stand}
         lastCourses={lastCourses}
+        onAnswer={openCourses}
         onOpen={(id) => {
           const item = card.items.find((each) => each.id === id);
 
@@ -127,9 +133,9 @@ export function DayListOverview({ accountId }: { readonly accountId: string }) {
  * text needs more of it.
  */
 export const useWidePage = () => {
-  const { width, fontScale } = useWindowDimensions();
+  const { fontScale } = useWindowDimensions();
 
-  return width >= Tokens.layout.wideBreakpoint * Math.max(1, fontScale);
+  return Pages.listsBeside(Frame.useFrame(), fontScale);
 };
 
 /** Whose day the list shows when it isn't today's: "Das steht morgen an:". */

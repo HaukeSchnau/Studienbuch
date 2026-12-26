@@ -10,16 +10,21 @@ import { Abitur } from "./Abitur.ts";
 /** A subject's results by Halbjahr: `undefined` where it isn't chosen, `null` where it has no Stand. */
 type Results = ReadonlyArray<number | null | undefined>;
 
-/** `estimated` names the estimated results as `subject@index`, `levels` each Halbjahr's Jahrgang. */
+/**
+ * `estimated` names the estimated results as `subject@index`, `levels` each Halbjahr's Jahrgang. The
+ * first one is a school year's `half`.
+ */
 const halbjahre = (
   subjects: Readonly<Record<string, Results>>,
   estimated: ReadonlySet<string>,
   levels: ReadonlyArray<number>,
+  half: 0 | 1,
 ): Abitur.Input["halbjahre"] => {
   const count = Math.max(...Object.values(subjects).map((results) => results.length));
 
   return Array.from({ length: count }, (_, index) => ({
     name: `${String(index + 1)}. Halbjahr`,
+    schoolYear: String(Math.floor((index + half) / 2)),
     gradeLevel: levels[index] ?? 13,
     chosen: Object.keys(subjects).filter((subject) => subjects[subject]?.[index] !== undefined),
     results: new Map(
@@ -71,9 +76,10 @@ const project = (
   levels: ReadonlyArray<number> = [12, 12, 13, 13],
   results: Readonly<Record<string, number>> = {},
   kinds: ReadonlyMap<string, Subject.Kind> = new Map(),
+  half: 0 | 1 = 0,
 ) =>
   Abitur.project({
-    halbjahre: halbjahre(subjects, estimated, levels),
+    halbjahre: halbjahre(subjects, estimated, levels, half),
     examSubjects: marks(...marked),
     results: new Map(Object.entries(results)),
     kinds,
@@ -206,6 +212,15 @@ describe("Abitur.project", () => {
       blockI: { points: 400 },
       shortfalls: [],
       halbjahre: 1,
+    });
+
+    // The first attempt is known by its second Halbjahr alone.
+    const late = Object.fromEntries([...p, "ku"].map((each) => [each, [0, 10, 10]]));
+
+    expect(project(late, p, new Set(), [12, 12, 12], {}, new Map(), 1)).toMatchObject({
+      blockI: { points: 400 },
+      shortfalls: [],
+      halbjahre: 2,
     });
   });
 

@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
+import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Theme } from "@stu/ui/Theme";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
@@ -26,6 +27,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
 import { Avatar } from "./Avatar.tsx";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
@@ -125,6 +127,10 @@ function OwnRows({
       {named ? (
         <EditRow accountId={accountId} missing={facts.missing} mark={quiet ? "dot" : "note"} />
       ) : null}
+      {Option.match(facts.ahead, {
+        onNone: () => null,
+        onSome: (termId) => <AheadRow accountId={accountId} termId={termId} />,
+      })}
       {/* Present from the first render, so a screen reader reads what replaces "Wird geprüft". */}
       <View accessibilityLiveRegion="polite">
         <SettingsRow
@@ -169,6 +175,23 @@ function EditRow({
       onPress={() => {
         reset(OnboardingState.emptyDraft);
         router.push("/profil-bearbeiten");
+      }}
+    />
+  );
+}
+
+/** The way to change the next Halbjahr's courses between the answer and its first day. */
+function AheadRow({ accountId, termId }: { readonly accountId: string; readonly termId: string }) {
+  const router = useRouter();
+  const reset = useAtomSet(OnboardingState.aheadDraft(accountId));
+
+  return (
+    <SettingsRow
+      art={DayArt.calendar}
+      title="Kurse im neuen Halbjahr"
+      onPress={() => {
+        reset(OnboardingState.emptyDraft);
+        router.push(TermChangeRoutes.courses(termId));
       }}
     />
   );

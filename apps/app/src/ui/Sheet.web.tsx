@@ -2,10 +2,11 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useRef, type ComponentRef } from "react";
-import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
 import { FittedSheet } from "./FittedSheet.web.tsx";
 import type { SheetProps } from "./Sheet.tsx";
+import { SheetFrame, useDialog } from "./SheetFrame.tsx";
 import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 
 /**
@@ -20,7 +21,7 @@ export function Sheet(sheet: SheetProps) {
 
 function Full({ label, onClose, children }: SheetProps) {
   const { color, elevation } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = useDialog();
   const panel = useRef<ComponentRef<typeof View>>(null);
 
   useFocusKeptInside(panel);
@@ -45,7 +46,7 @@ function Full({ label, onClose, children }: SheetProps) {
         >
           {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the web's sheet has no native header or tab bar to scroll under. */}
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            {children}
+            <SheetFrame>{children}</SheetFrame>
           </ScrollView>
         </View>
       </View>
@@ -62,6 +63,11 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Tokens.radius.panel,
     borderTopRightRadius: Tokens.radius.panel,
   },
-  dialog: { width: "100%", maxWidth: 560, maxHeight: "90%", borderRadius: Tokens.radius.card },
+  dialog: {
+    width: "100%",
+    maxWidth: Tokens.layout.dialogWidth,
+    maxHeight: "90%",
+    borderRadius: Tokens.radius.card,
+  },
   content: { padding: Tokens.space.xl },
 });

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DaySwitch } from "@stu/domain-ui/timetable/DaySwitch";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
@@ -16,7 +17,7 @@ import { PerchesContext } from "@stu/ui/usePerch";
 import { useRefocus } from "@stu/ui/useRefocus";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
@@ -25,6 +26,7 @@ import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { useOpenCourses } from "../term-change/useOpenCourses.ts";
 import { LessonFlight } from "./LessonFlight.ts";
 import { WeekState } from "./WeekState.ts";
 
@@ -50,7 +52,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const refresh = DeviceStatus.useRefresh(accountId);
   const haptic = useHaptics();
   const { color } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const list = useLargeText();
   const { ref: arrow, refocus: toArrow } = useRefocus();
   const { perches, open } = LessonFlight.useLessonPlaces();
@@ -64,6 +66,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   );
 
   const weeks = useAtomValue(WeekState.around({ accountId, page }));
+  const openCourses = useOpenCourses(accountId);
   const current = weeks.get(page);
   const hours = Option.getOrUndefined(useAtomValue(WeekState.hours(accountId)));
 
@@ -73,7 +76,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   }
 
   const { heading, name, offline, card } = current;
-  const wide = width >= Tokens.layout.wideBreakpoint;
+  const wide = width >= Tokens.layout.wideWeek;
   // It stays while an older week is still read, so the finger can go on.
   const grid = card._tag !== "NoTimetable" && !list;
 
@@ -156,6 +159,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
               }}
               stand={card._tag === "Week" ? card.stand : undefined}
               lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
+              onAnswer={openCourses}
               onOpen={(id) => {
                 const cell = gridOf(page)?.cells.find((each) => each.id === id);
 
@@ -178,6 +182,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
                     notice={day?.notice}
                     stand={shown.stand}
                     lastCourses={shown.lastCourses?.days[selected]}
+                    onAnswer={openCourses}
                     onOpen={(id) => {
                       const item = day?.items.find((each) => each.id === id);
 

@@ -35,6 +35,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { NotebookCover, opens } from "../../ui/NotebookCover.tsx";
 import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { StepPage } from "../../ui/StepPage.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { Form, Lead, ProblemBox, SkyLink } from "../account/AccountForm.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
@@ -110,8 +111,8 @@ interface StepFrameProps {
 }
 
 /**
- * A step of the choices: a scene of the way in for the first start. Profil's edit and Noten's past term
- * have the same pieces on their own card, without the way.
+ * A step of the choices: a scene of the way in for the first start, and a page of the app for the next
+ * Halbjahr. Profil's edit and Noten's past term have the same pieces on their own card.
  */
 function StepFrame({
   flow,
@@ -129,6 +130,15 @@ function StepFrame({
       {problem}
     </>
   );
+
+  if (flow.kind === "ahead") {
+    return (
+      <StepPage title={title ?? newTerm} back="/" lead={lead} action={action}>
+        {children}
+        {problems}
+      </StepPage>
+    );
+  }
 
   return flow.kind === "start" ? (
     <Scene
@@ -209,12 +219,15 @@ export function Waiting({ school = true }: { readonly school?: boolean }) {
 }
 
 /**
- * The first start, an edit from Profil, which leaves for Profil once it is saved, or the courses of
- * an ended term from Noten (`courseHistory.record`), which asks only for Jahrgang and courses.
+ * The first start, an edit from Profil, which leaves for Profil once it is saved, the next Halbjahr's
+ * courses, or those of an ended term from Noten (`courseHistory.record`), which asks only for Jahrgang
+ * and courses.
  */
 export type Flow =
   | { readonly kind: "start" }
   | ({ readonly kind: "edit" } & Route)
+  /** The Halbjahr the slip on the Übersicht asks about, with the course step alone. */
+  | ({ readonly kind: "ahead" } & Route)
   | ({
       readonly kind: "past";
       /** The term's name, such as "1. Halbjahr 2025/26". */
@@ -282,9 +295,9 @@ export function Choices(props: StepsProps) {
       : Option.none();
 
   // Without a grade level, as at a school year's first term, the course step has nothing to show.
-  // A past term asks for its Jahrgang on the course step.
+  // A past term asks for its Jahrgang on the course step, and the next Halbjahr keeps this one's.
   const step =
-    props.flow.kind === "past"
+    props.flow.kind === "past" || props.flow.kind === "ahead"
       ? "courses"
       : canChoose && Option.isSome(answers.gradeLevel) && Option.isNone(unasked)
         ? (draft.step ?? (start === "courses" ? "courses" : "who"))
@@ -544,7 +557,7 @@ const whoHeading = (flow: Flow, change: boolean) => {
 const coursesHeading = (flow: Flow, change: boolean, classes: boolean) => {
   if (flow.kind === "past") return `Kurse im ${flow.name}`;
 
-  if (change) return newTerm;
+  if (change || flow.kind === "ahead") return newTerm;
 
   if (flow.kind === "start") return "Deine Fächer";
 
@@ -571,7 +584,7 @@ const coursesLead = (
   if (flow.kind === "past") return "Welche Kurse hattest du damals?";
 
   if (!change) {
-    if (flow.kind === "start" && !classes) {
+    if (isLaid(flow) && !classes) {
       return [
         ...(offers ? ["Tipp an, was du hast."] : []),
         ...(rest ? ["Der Rest steht schon im Plan."] : []),
@@ -648,7 +661,7 @@ function CoursesStep(props: StepsProps) {
         ({ chooser }) => Onboarding.planSubjects(term, chooser, new Set()).length > 0,
       );
 
-      const start = flow.kind === "start";
+      const laid = isLaid(flow);
 
       const levels = asksForLevel ? (
         <PillChoice
@@ -669,7 +682,7 @@ function CoursesStep(props: StepsProps) {
         onSome: ({ classes, chooser, chosen, subjects, leftOut }) => (
           <>
             {asksForClass ? (
-              <Laid on={start}>
+              <Laid on={laid}>
                 <PillChoice
                   label="Klasse"
                   options={classes.map((each) => ({ value: each.id, label: each.name }))}
@@ -683,14 +696,14 @@ function CoursesStep(props: StepsProps) {
             <SubjectStickers
               // Another Jahrgang or Klasse has other courses, so nothing stays open.
               key={`${String(chooser.gradeLevel)} ${chooser.classId ?? ""}`}
-              onPaper={start}
+              onPaper={laid}
               choices={subjects}
               chosen={chosen}
               missing={new Set(leftOut.map((each) => each.examSubject))}
               onChange={(next) => save({ ...draft, chosen: [...next] })}
             />
             {leftOut.length === 0 ? null : (
-              <Laid on={start}>
+              <Laid on={laid}>
                 <LeftOutNotes
                   leftOut={leftOut}
                   finish={flow.kind === "past" ? "Speichern" : "Fertig"}
@@ -714,6 +727,7 @@ function CoursesStep(props: StepsProps) {
           SubjectChoice.progress(subjects, chosen, {
             before: Onboarding.classAnswered(term, chooser) ? [] : ["Klasse"],
             rest,
+            instead: flow.kind === "ahead" ? Onboarding.instead(snapshot.asked) : [],
           }),
       });
 
@@ -892,7 +906,10 @@ const removeQuestion: Question = {
   proceed: "Entfernen",
 };
 
-/** On a sheet of paper where the step stands on the green; a card is paper already. */
+/** The steps whose choices lie on sheets, on the green or on the canvas. A card is paper already. */
+const isLaid = (flow: Flow) => flow.kind === "start" || flow.kind === "ahead";
+
+/** On a sheet of paper where the step has no card ({@link isLaid}). */
 function Laid({ on, children }: { readonly on: boolean; readonly children: ReactNode }) {
   const { color } = Theme.useTheme();
 
@@ -938,6 +955,7 @@ function FinishFrame({
 }) {
   const finish = useFinish(props, choice, stickers);
   const start = props.flow.kind === "start";
+  const laid = isLaid(props.flow);
 
   return (
     <StepFrame
@@ -951,8 +969,8 @@ function FinishFrame({
         <>
           <Progress beside={progress.beside}>
             <Button
-              kind={start ? "filled" : "action"}
-              large={start}
+              kind={laid ? "filled" : "action"}
+              large={laid}
               label="Fertig"
               note={progress.waitsFor}
               block
@@ -961,7 +979,7 @@ function FinishFrame({
               onPress={finish.press}
             />
           </Progress>
-          {start ? null : (
+          {laid ? null : (
             <View style={styles.center}>
               <Link variant="subhead" label="Zurück" onPress={onBack} />
             </View>
@@ -982,6 +1000,14 @@ function FinishFrame({
 /** The course choice if it changed. Without a term today there is none. */
 type Choice = Option.Option<Omit<typeof Enrollment.set.args.Type, "notebook">>;
 
+const finishOf = {
+  start: OnboardingState.finish,
+  edit: OnboardingState.edit,
+  ahead: OnboardingState.answer,
+  // Noten's step saves with `SavePast` instead.
+  past: OnboardingState.edit,
+};
+
 /** Saves the answers, and says why it couldn't. A first start that is through shows its end. */
 export function useFinish(
   { flow, accountId, snapshot, draft }: StepsProps,
@@ -991,10 +1017,7 @@ export function useFinish(
   const answers = answersOf(snapshot, draft);
   const [ending, setEnding] = useEnding(accountId);
 
-  const [result, finish] = useAtom(
-    flow.kind === "start" ? OnboardingState.finish(accountId) : OnboardingState.edit(accountId),
-    { mode: "promiseExit" },
-  );
+  const [result, finish] = useAtom(finishOf[flow.kind](accountId), { mode: "promiseExit" });
 
   // A new term's courses are no first start, so nothing ends there. One whose courses the server
   // refused before the student saw the end still has its own.
@@ -1015,7 +1038,7 @@ export function useFinish(
     if (ends && Exit.isFailure(exit)) setEnding(Option.none());
 
     // The first start's gate moves on by itself once it reads the answers.
-    if (flow.kind === "edit" && Exit.isSuccess(exit) && flow.isOpen()) flow.saved();
+    if (flow.kind !== "start" && Exit.isSuccess(exit) && flow.isOpen()) flow.saved();
   };
 
   return {

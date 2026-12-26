@@ -38,6 +38,8 @@ import v19 from "./schema.v19.json" with { type: "json" };
 import v20 from "./schema.v20.json" with { type: "json" };
 import v21 from "./schema.v21.json" with { type: "json" };
 import v22 from "./schema.v22.json" with { type: "json" };
+import v23 from "./schema.v23.json" with { type: "json" };
+import v24 from "./schema.v24.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -84,6 +86,8 @@ const committed = Effect.forEach(
     v20,
     v21,
     v22,
+    v23,
+    v24,
   ],
   (snapshot) => decodeSnapshot(snapshot),
   {
@@ -147,6 +151,7 @@ describe("Studienbuch.RefusalTag", () => {
   it("is the tags of every refusal a command can end with: the mutators', Tx's and the engine's", () => {
     expectTypeOf<Studienbuch.RefusalTag>().toEqualTypeOf<
       | Homework.NotFound["_tag"]
+      | Homework.TooManyPhotos["_tag"]
       | Grade.Refusal["_tag"]
       | Absence.Refusal["_tag"]
       | ExamSubjects.Refusal["_tag"]

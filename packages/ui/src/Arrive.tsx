@@ -50,6 +50,11 @@ const entrances = {
     "70%": { transform: [{ translateY: -6 }, { rotate: "-0.8deg" }] },
     to: { transform: [{ translateY: 0 }, { rotate: "0deg" }] },
   },
+  print: {
+    from: { opacity: 0, transform: [{ translateY: -170 }, { scale: 2.2 }, { rotate: "-15deg" }] },
+    "62%": { opacity: 1, transform: [{ translateY: 6 }, { scale: 1.03 }, { rotate: "4deg" }] },
+    to: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }, { rotate: "0deg" }] },
+  },
   sheet: {
     from: { opacity: 0, transform: [{ translateY: 260 }, { scale: 2.4 }, { rotate: "-24deg" }] },
     "20%": { opacity: 1 },
@@ -95,9 +100,9 @@ const spine = { transformOrigin: "0% 50%" };
 export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error over its button, "here" fades in, "line" for
-   * words that take another's place, "small" pops up for joy, "laid" for paper put down, "sheet" from a
-   * closing sheet, "side" for a step of the way in, "packed" into the backpack and "pack" out of it,
-   * "opened" for a cover, "popped" for a sticker that jumps out, "hop" for one just chosen.
+   * words in another's place, "small" pops up for joy, "laid" for paper put down, "print" for a photo
+   * on it, "sheet" from a closing sheet, "side" for a step of the way in, "packed" into the backpack,
+   * "pack" out of it, "opened" for a cover, "popped" for a sticker that jumps out, "hop" if just chosen.
    */
   readonly from?:
     | "below"
@@ -107,6 +112,7 @@ export interface ArriveProps {
     | "small"
     | "stamp"
     | "laid"
+    | "print"
     | "sheet"
     | "side"
     | "packed"

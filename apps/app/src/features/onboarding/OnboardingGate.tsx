@@ -9,6 +9,7 @@ import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OpeningNotebook, useOpening } from "../keys/OpeningNotebook.tsx";
+import { TermChangeState } from "../term-change/TermChangeState.ts";
 import { CardTrouble, SaveCardScreen, useStepCard } from "../keys/SaveCardScreen.tsx";
 import { EndScene, useEnding } from "./EndScene.tsx";
 import { Onboarding } from "./Onboarding.ts";
@@ -78,6 +79,7 @@ function Gate({
   useAtomMount(OnboardingState.draft(accountId));
   // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
   useAtomMount(CourseHistoryState.keep(accountId));
+  useAtomMount(TermChangeState.settle(accountId));
 
   if (AsyncResult.isInitial(pending)) return <SceneWait />;
 

@@ -24,7 +24,7 @@ export function LegalPage({
     <div className="public-page legal">
       <SiteHeader />
       <main className="legal-main">
-        <Blob className="legal-blob" duration={30} rotate={24} outline="kidney" tone="green" />
+        <Blob className="legal-blob" still rotate={24} outline="kidney" tone="green" />
         <div className="container legal-column">
           <h1>{title}</h1>
           <p className="legal-updated">Stand: {updated}</p>
