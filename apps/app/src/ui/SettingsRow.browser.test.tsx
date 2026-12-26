@@ -6,7 +6,7 @@ import { render } from "../infra/testing/render.tsx";
 import { SettingsRow } from "./SettingsRow.tsx";
 
 it("says that a row whose press still runs is busy, by its own name, and can't be pressed", async () => {
-  render(<SettingsRow title="Entfernen" busy onPress={() => expect.unreachable()} />);
+  await render(<SettingsRow title="Entfernen" busy onPress={() => expect.unreachable()} />);
 
   const row = page.getByRole("button", { name: "Entfernen", exact: true });
 

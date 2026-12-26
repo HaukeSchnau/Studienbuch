@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { EmailAddress } from "@stu/ui/EmailAddress";
 import { Text } from "@stu/ui/Text";
+import { Tokens } from "@stu/ui/Tokens";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../infra/testing/render.tsx";
@@ -12,8 +13,8 @@ const address = `${name}${domain}`;
 
 it("breaks a long address behind its @ alone, and is copied without a sign for the break", async () => {
   await page.viewport(320, 640);
-  render(
-    <Text testID="sentence" style={{ marginHorizontal: 20 }}>
+  await render(
+    <Text testID="sentence" style={{ marginHorizontal: Tokens.layout.margin }}>
       Ein Code an <EmailAddress address={address} variant="body" weight="bold" /> ging raus.
     </Text>,
   );
@@ -34,7 +35,7 @@ it("breaks a long address behind its @ alone, and is copied without a sign for t
 
 it("keeps a name in view that is too long for a line even alone", async () => {
   await page.viewport(240, 640);
-  render(<EmailAddress address={address} variant="title2" weight="black" alone />);
+  await render(<EmailAddress address={address} variant="title2" weight="black" alone />);
 
   const part = page.getByText(name, { exact: true });
 

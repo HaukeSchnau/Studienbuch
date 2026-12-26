@@ -13,9 +13,11 @@ export function EmailAddress(props: EmailAddressProps) {
   return (
     <Text {...{ variant, weight }}>
       {lines.map((line) => (
-        <Text key={line} {...{ variant, weight }} style={[style, size, box]}>
-          {line}
-        </Text>
+        <span key={line} style={box}>
+          <Text {...{ variant, weight }} style={[style, size]}>
+            {line}
+          </Text>
+        </span>
       ))}
     </Text>
   );
