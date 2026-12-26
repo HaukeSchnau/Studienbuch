@@ -4,6 +4,7 @@ import type { TextInput } from "react-native";
 import { useDateCalendar } from "../calendar/DateChips.tsx";
 import type { Values } from "./HomeworkForm.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
+import { usePhotoChoice } from "./usePhotoChoice.ts";
 
 /** What a homework still needs before it can be saved, in the sheet's order. */
 type Missing = "course" | "title" | "due";
@@ -21,10 +22,13 @@ const words = { course: "Wähl noch ein Fach.", title: undefined, due: "Wähl no
  */
 export function useHomeworkForm({
   values,
+  reading = false,
   onSave,
   onFeel,
 }: {
   readonly values: Values;
+  /** A photo was chosen and is still being read. */
+  readonly reading?: boolean;
   readonly onSave: () => void;
   readonly onFeel: Feel;
 }) {
@@ -34,6 +38,7 @@ export function useHomeworkForm({
   // Once it shows it stays, so nothing closes under a student who clears it.
   const [description, setDescription] = useState<"folded" | "wanted" | "there">("folded");
   const calendar = useDateCalendar();
+  const photoChoice = usePhotoChoice(reading, onFeel);
   const part = firstMissing(values);
 
   if (description === "folded" && values.description !== "") setDescription("there");
@@ -42,7 +47,14 @@ export function useHomeworkForm({
   useEffect(() => onFeel("light"), [onFeel]);
 
   return {
-    form: { title, shakes, calendar, description, onDescribe: () => setDescription("wanted") },
+    form: {
+      title,
+      shakes,
+      calendar,
+      description,
+      onDescribe: () => setDescription("wanted"),
+      photoChoice,
+    },
     missing: part !== undefined && part === asked ? words[part] : undefined,
     press: () => {
       setAsked(part);

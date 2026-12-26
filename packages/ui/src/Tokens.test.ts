@@ -88,6 +88,7 @@ const pairs = (palette: Tokens.Palette, scheme: Tokens.Scheme) =>
     ["paperSoft on paper", palette.paperSoft, palette.paper, body],
     ["paperAccent on paper", palette.paperAccent, palette.paper, body],
     ["paperInk on paperFold", palette.paperInk, palette.paperFold, body],
+    ["paperInk on paperNote", palette.paperInk, palette.paperNote, body],
     ["paperSoft on paperFold", palette.paperSoft, palette.paperFold, body],
     ["paperWarning on paper", palette.paperWarning, palette.paper, body],
     ["paperWarning on paperFold", palette.paperWarning, palette.paperFold, body],

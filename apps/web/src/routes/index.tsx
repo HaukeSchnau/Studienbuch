@@ -11,6 +11,7 @@ import landingCss from "#/features/marketing/landing.css?url";
 import { PaperContrast } from "#/features/marketing/PaperContrast.tsx";
 import { Privacy } from "#/features/marketing/Privacy.tsx";
 import { SubjectStrip } from "#/features/marketing/SubjectStrip.tsx";
+import { Motion } from "#/ui/Motion.ts";
 
 const description =
   "Stundenplan, Vertretungen, Noten, Fehlzeiten und Hausaufgaben in einer App, auch ohne Empfang. Noten, Fehlzeiten und Hausaufgaben sind Ende-zu-Ende-verschlüsselt. Für Schülerinnen und Schüler, und für Schulen, die ihr Papier-Studienbuch ablösen wollen.";
@@ -31,13 +32,14 @@ export const Route = createFileRoute("/")({
 
 function Landing() {
   const [demo, dispatch] = Demo.useDemo();
+  const { still, toggle } = Motion.useStandstill();
 
   return (
-    <div className="public-page landing">
+    <div className="public-page landing" data-still={still}>
       <SiteHeader />
       <main>
         <Hero demo={demo} dispatch={dispatch} />
-        <SubjectStrip />
+        <SubjectStrip still={still} onToggle={toggle} />
         <PaperContrast />
         <Features demo={demo} dispatch={dispatch} />
         <Privacy demo={demo} dispatch={dispatch} />

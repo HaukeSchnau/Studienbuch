@@ -15,9 +15,10 @@ import {
   Timetable,
   WeekLabel,
 } from "@stu/core";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
-import { eq, gte, inArray } from "drizzle-orm";
+import { eq, gte } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,6 +28,8 @@ import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
+import { GrantedCourses } from "../course-history/GrantedCourses.ts";
 
 // The school's timetable as the device holds it, for the Übersicht's card, Meine Woche, the lesson
 // sheet, homework and Fehlzeiten: the student's lessons from a date on with their courses and exams, and the school's
@@ -45,8 +48,21 @@ export interface Reading {
   readonly observedAt: Option.Option<number>;
   /** The school's label of a week, such as "A", by ISO week (`CivilTime.isoWeek`). */
   readonly weekLabels: ReadonlyMap<string, string>;
-  /** The dates of the terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
-  readonly carried: ReadonlyArray<CivilTime.DateRange>;
+  /** The terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<{
+    readonly termId: string;
+    readonly dates: CivilTime.DateRange;
+    /** `Enrollment.hasMore`: lessons are missing until the student answers. */
+    readonly hasMore: boolean;
+  }>;
+  /**
+   * The terms with courses the student just chose and the server hasn't confirmed, whose lessons the
+   * device can't have yet (`Enrollment.courseMembership`), by their subjects. Project days have none.
+   */
+  readonly ungranted: ReadonlyArray<{
+    readonly dates: CivilTime.DateRange;
+    readonly subjects: ReadonlyArray<string>;
+  }>;
 }
 
 const decode = {
@@ -61,7 +77,6 @@ const decode = {
   exam: DeviceSchema.decodeView(Exam.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
-  offering: DeviceSchema.decodeView(CourseOffering.Row),
   weekLabel: DeviceSchema.decodeView(WeekLabel.Row),
 };
 
@@ -121,34 +136,21 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  const granted = yield* GrantedCourses.read(notebook.id);
+
   const weekLabels = inSchool(
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
-  // For most of the year no lesson falls in such a term, and the offerings are never read.
-  const following = Enrollment.following(enrollments, terms).filter(({ term }) =>
-    lessons.some(({ date }) => CivilTime.contains(term.row.dates, date)),
+  // For most of the year the plan doesn't reach such a term, or it is over.
+  const carried = yield* CarriedCourses.read(
+    { schoolId: notebook.schoolId, chosen: enrollments, terms },
+    ({ dates }) =>
+      CivilTime.format(dates.end) >= from &&
+      status?.coveredUntil !== undefined &&
+      CivilTime.order(dates.start, status.coveredUntil) <= 0,
   );
 
-  const offerings =
-    following.length === 0
-      ? []
-      : inSchool(
-          yield* Effect.flatMap(
-            db
-              .select()
-              .from(Device.CourseOffering)
-              .where(
-                inArray(
-                  Device.CourseOffering.termId,
-                  following.map(({ term }) => term.id),
-                ),
-              ),
-            decode.offering,
-          ),
-        );
-
-  const carried = Enrollment.carried(enrollments, terms, offerings);
   const taken = [...enrollments, ...carried];
 
   const chosen = (row: Pick<Lesson.Row, "courseId" | "date">) =>
@@ -156,12 +158,12 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const written = exams.filter(chosen);
 
-  const named = new Map(courses.map((course) => [course.id, course]));
+  const byId = new Map(courses.map((course) => [course.id, course]));
 
   return Option.some<Reading>({
     plan: {
       lessons: lessons.filter(chosen).map((lesson) => {
-        const course = named.get(lesson.courseId);
+        const course = byId.get(lesson.courseId);
 
         return {
           ...lesson,
@@ -181,9 +183,41 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
       DateTime.toEpochMillis(row.observedAt),
     ),
     weekLabels: new Map(weekLabels.map((row) => [row.id, row.label])),
-    carried: terms.flatMap(({ id, row }) =>
-      carried.some(({ termId }) => termId === id) ? [row.dates] : [],
+    carried: Enrollment.following(enrollments, terms).flatMap(({ term, last }) =>
+      carried.flatMap((row) =>
+        row.termId === term.id
+          ? [
+              {
+                termId: term.id,
+                dates: term.row.dates,
+                hasMore: Enrollment.hasMore(row, last.courseIds),
+              },
+            ]
+          : [],
+      ),
     ),
+    ungranted: terms.flatMap(({ id, row }) => {
+      const chosen = enrollments.find(({ termId }) => termId === id)?.courseIds ?? [];
+      const waiting = chosen.filter((courseId) => !granted.has(courseId));
+
+      const named = waiting.flatMap((courseId) => {
+        const course = byId.get(courseId);
+        const subject = subjects.get(course?.subjectId ?? "");
+
+        return course === undefined || subject === undefined
+          ? []
+          : [SubjectMark.named(course.name, Option.some(subject)).subject];
+      });
+
+      return waiting.length === 0
+        ? []
+        : [
+            {
+              dates: row.dates,
+              subjects: Arr.dedupe(named).sort((a, b) => a.localeCompare(b, "de")),
+            },
+          ];
+    }),
   });
 });
 

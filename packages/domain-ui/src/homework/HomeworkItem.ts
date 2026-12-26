@@ -50,6 +50,8 @@ export const locked = {
 export interface Source extends HomeworkDates.Listed {
   readonly title: string;
   readonly description?: string | undefined;
+  /** The photos on it, of which a row shows only that there are some. */
+  readonly photos?: ReadonlyArray<unknown> | undefined;
   readonly course: string;
   readonly subject: Option.Option<Pick<Subject.Row, "name" | "shortName">>;
   readonly waiting: boolean;

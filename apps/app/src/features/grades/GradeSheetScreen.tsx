@@ -197,7 +197,7 @@ const open = (
   },
 ): Option.Option<Opened> =>
   Option.gen(function* () {
-    const term = yield* Term.shown(Gradebook.terms(reading), today, termId);
+    const term = yield* Term.shown(Gradebook.terms(reading, today), today, termId);
     const course = yield* Option.fromNullishOr(term.courses.find((each) => each.id === courseId));
     const current = course.entries.find((each) => each.id === id);
 

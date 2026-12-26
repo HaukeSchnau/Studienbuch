@@ -1,4 +1,5 @@
 import { CourseHistory, Homework, NotebookProfile } from "@stu/core";
+import { Attachments } from "@stu/sync";
 import { SyncClient, type Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -71,6 +72,11 @@ export const change = (
       return tick(args.doneOn !== undefined, title);
     case Homework.delete.name:
       return removal(title);
+    case Homework.addPhoto.name:
+      // Its homework is gone with its title, and the photo itself says which one it was.
+      return title === undefined ? "Ein Foto zu einer Hausaufgabe" : `Foto hinzugefügt: ${title}`;
+    case Homework.removePhoto.name:
+      return about("Foto entfernt", title);
     case NotebookProfile.set.name:
     case NotebookProfile.update.name:
       return "Dein Profil im Notizbuch";
@@ -85,19 +91,31 @@ const changesHomework: ReadonlySet<string> = new Set([
   Homework.update.name,
   Homework.setDone.name,
   Homework.delete.name,
+  Homework.addPhoto.name,
+  Homework.removePhoto.name,
 ]);
 
+/** A refused change with its reason's tag, which says whether the device lost its photo. */
+type Reasoned = Pick<Outbox.Rejected, "args"> & {
+  readonly reason: Pick<Outbox.Rejected["reason"], "_tag">;
+};
+
+const isLost = ({ reason }: Reasoned) => reason._tag === "SyncClient.BlobLost";
+
 /**
- * Whether "Nochmal versuchen" can work for a refused change. A change to a homework
- * needs it still on the device (`titles`): one another device deleted never comes back.
+ * Whether "Nochmal versuchen" can work for a refused change. A change to a homework needs it still on
+ * the device (`titles`): one another device deleted never comes back, and neither does a lost photo.
  */
 export const canRetry = (
-  rejected: Pick<Outbox.Rejected, "name" | "args">,
+  rejected: Reasoned & Pick<Outbox.Rejected, "name">,
   titles: ReadonlyMap<string, string>,
 ): boolean => {
   const { id } = argsOf(rejected);
 
-  return !changesHomework.has(rejected.name) || (id !== undefined && titles.has(id));
+  return (
+    !isLost(rejected) &&
+    (!changesHomework.has(rejected.name) || (id !== undefined && titles.has(id)))
+  );
 };
 
 /**
@@ -118,6 +136,14 @@ export const kept = (rejected: Pick<Outbox.Rejected, "name" | "args">): string |
       return undefined;
   }
 };
+
+const decodePhoto = Schema.decodeUnknownOption(Schema.Struct({ photo: Attachments.Ref }));
+
+/** The photo of a refused change, which the device keeps until "Verwerfen", unless it lost it. */
+export const photo = (rejected: Reasoned): Option.Option<Attachments.Ref> =>
+  isLost(rejected)
+    ? Option.none()
+    : Option.map(decodePhoto(rejected.args), (decoded) => decoded.photo);
 
 /** Where the engine files a refused tick of the homework `id`. */
 export const tickOf = (id: string) => SyncClient.filed(Homework.setDone, id);

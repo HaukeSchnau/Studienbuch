@@ -16,6 +16,7 @@ import { FormProblem } from "../refusal/FormProblem.tsx";
 import { NewerText } from "../refusal/NewerText.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
 import { DueCalendar, DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
+import { SheetPhotos, type SheetPhotosProps } from "./SheetPhotos.tsx";
 import { SubjectRail } from "./SubjectRail.tsx";
 import type { useHomeworkForm } from "./useHomeworkForm.ts";
 import type { Feel } from "./useHomeworkList.tsx";
@@ -63,6 +64,8 @@ export interface HomeworkFormProps {
   readonly newer?: { readonly [field in TextField]?: string } | undefined;
   readonly onTake?: ((field: TextField) => void) | undefined;
   readonly onKeep?: ((field: TextField) => void) | undefined;
+  /** The photos of a new homework. An edit has none: they are on the homework's page. */
+  readonly photos?: SheetPhotosProps | undefined;
   /** `useHomeworkForm`'s, whose button stands below the form. */
   readonly form: ReturnType<typeof useHomeworkForm>["form"];
   readonly onFeel: Feel;
@@ -84,11 +87,13 @@ export function HomeworkForm({
   newer = {},
   onTake,
   onKeep,
+  photos,
   form,
   onFeel,
   children,
 }: HomeworkFormProps) {
-  const { color } = Theme.useTheme();
+  const folded = form.description === "folded" && newer.description === undefined;
+  const none = photos?.photos.length === 0 && !photos.reading;
 
   const pick = (change: () => void) => () => {
     onFeel("tick");
@@ -130,7 +135,7 @@ export function HomeworkForm({
           />
         </Shake>
       </View>
-      {form.description !== "folded" || newer.description !== undefined ? (
+      {folded ? null : (
         <View style={styles.description}>
           {newerText("description")}
           <WritingField
@@ -143,21 +148,20 @@ export function HomeworkForm({
             counter={{ count: values.description.length, limit: descriptionLimit }}
           />
         </View>
-      ) : (
-        // A row, so another button fits beside it.
-        <View style={styles.more}>
-          <Press
-            accessibilityRole="button"
-            aria-expanded={false}
-            onPress={form.onDescribe}
-            style={styles.moreButton}
-          >
-            <Icon name="lines" color={color.inkSoft} size={20} />
-            <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
-              Mehr dazu
-            </Text>
-          </Press>
-        </View>
+      )}
+      <View style={styles.more}>
+        {folded ? <More icon="lines" label="Mehr dazu" onPress={form.onDescribe} /> : null}
+        {none && photos.onChoose !== undefined ? (
+          <More
+            icon="camera"
+            label="Foto"
+            open={form.photoChoice.open}
+            onPress={form.photoChoice.toggle}
+          />
+        ) : null}
+      </View>
+      {photos === undefined ? null : (
+        <SheetPhotos {...photos} choice={form.photoChoice} onFeel={onFeel} />
       )}
       {children}
       {form.calendar.open ? (
@@ -170,6 +174,36 @@ export function HomeworkForm({
         />
       ) : null}
     </View>
+  );
+}
+
+/** A small button below the line, which folds something out. */
+function More({
+  icon,
+  label,
+  open = false,
+  onPress,
+}: {
+  readonly icon: "lines" | "camera";
+  readonly label: string;
+  readonly open?: boolean;
+  readonly onPress: () => void;
+}) {
+  const { color } = Theme.useTheme();
+  const ink = open ? color.action : color.inkSoft;
+
+  return (
+    <Press
+      accessibilityRole="button"
+      aria-expanded={open}
+      onPress={onPress}
+      style={styles.moreButton}
+    >
+      <Icon name={icon} color={ink} size={20} />
+      <Text variant="subhead" weight="heavy" style={{ color: ink }}>
+        {label}
+      </Text>
+    </Press>
   );
 }
 

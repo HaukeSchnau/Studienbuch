@@ -1,4 +1,5 @@
 import { GradeRules } from "@stu/core";
+import { Frame } from "@stu/ui/Frame";
 import { Checkable } from "@stu/ui/Checkable";
 import { Dial } from "@stu/ui/Dial";
 import { Text } from "@stu/ui/Text";
@@ -6,7 +7,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { Graded } from "./GradeOverview.tsx";
 import { GradeText } from "./GradeText.ts";
@@ -92,7 +93,7 @@ function Value({
   readonly beside: boolean;
 }) {
   const { color } = Theme.useTheme();
-  const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
+  const narrow = Frame.useFrame().width < Tokens.layout.phoneWidth;
   const large = useLargeFont();
 
   const shown = value ?? rests[scale];

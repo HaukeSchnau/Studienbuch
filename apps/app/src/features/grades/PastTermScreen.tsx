@@ -32,7 +32,7 @@ export function PastTermScreen() {
 function Past({ accountId, termId }: { readonly accountId: string; readonly termId: string }) {
   const router = useRouter();
   const isOpen = useIsOpen();
-  const reading = useAtomValue(OnboardingState.past({ accountId, termId }));
+  const reading = useAtomValue(OnboardingState.steps({ accountId, termId }));
   const draft = useAtomValue(OnboardingState.pastDraft(accountId));
   const save = useAtomSet(OnboardingState.pastDraft(accountId));
   const back = GradesRoutes.term(termId);

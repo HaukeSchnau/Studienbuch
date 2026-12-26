@@ -1,7 +1,7 @@
 import { Tokens } from "@stu/ui/Tokens";
-import { Platform, useWindowDimensions } from "react-native";
+import { useWindowDimensions } from "react-native";
 
-import { useKeyboardHeight } from "./useKeyboardHeight.ts";
+import { useWindowHeight } from "./useWindowHeight.ts";
 
 /**
  * The least window for a foot with a line or two over its button, which leaves room for a phone's
@@ -14,10 +14,8 @@ const least = { Short: 480, Tall: 780 };
  * browser zoomed to 400 %, a tall foot would leave none for the content.
  */
 export function useRoomToPin(foot: keyof typeof least = "Short") {
-  const { height, fontScale } = useWindowDimensions();
-  const keyboard = useKeyboardHeight();
-  // React Native for the web takes an open keyboard off the window's height; the phones don't.
-  const window = Platform.OS === "web" ? height + keyboard : height;
+  const { fontScale } = useWindowDimensions();
+  const height = useWindowHeight();
 
-  return window >= least[foot] && fontScale < Tokens.layout.largeTextAtFontScale;
+  return height >= least[foot] && fontScale < Tokens.layout.largeTextAtFontScale;
 }

@@ -60,6 +60,7 @@ export function Blob({
   outline,
   tone,
   className,
+  still = false,
   duration = 24,
   offset = 0,
   rotate = 0,
@@ -67,6 +68,8 @@ export function Blob({
   outline: keyof typeof outlines;
   tone: keyof typeof tones;
   className: string;
+  /** It never moves, for a page that is only read. */
+  still?: boolean;
   /** Seconds per breath. Vary it per placement so the page never pulses in unison. */
   duration?: number;
   /** Where in the cycle to start, from 0 to 1. */
@@ -75,11 +78,11 @@ export function Blob({
   rotate?: number;
 }) {
   const { d, morph, viewBox } = outlines[outline];
-  const motion = Motion.useAllowed();
+  const motion = Motion.useAllowed() && !still;
 
   return (
     // The drift animation owns the outer transform, so the rotation needs an element of its own.
-    <div aria-hidden className={`blob ${className}`}>
+    <div aria-hidden className={`blob ${still ? "" : "blob-drifting "}${className}`}>
       <svg
         className="blob-shape"
         style={{ transform: `rotate(${String(rotate)}deg)` }}

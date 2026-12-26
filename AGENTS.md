@@ -70,6 +70,7 @@ The domain. UI copy is German, code is English:
 | Konto, Zugangscode  | `Account`, `AccessCode` | A login, and the one-time code that grants it a school                                           |
 | Notfallkarte        | `RecoveryCode`          | A saved code that restores the account's key on a new device                                     |
 | Gerät koppeln       | `Pairing`               | Moving the key to a new device by QR code                                                        |
+| Ersetzte Fassung    | `Replaced`, `Version`   | A text or signature a change on this device took from another device's version, kept on a card   |
 |                     | `Space`                 | The unit of sync: a set of rows and its members                                                  |
 |                     | `Membership`            | Who receives a space, with a role                                                                |
 |                     | `Mutator`               | A named, pure change to rows. It runs on the device, and for readable tables again on the server |

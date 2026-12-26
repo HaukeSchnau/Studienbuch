@@ -6,6 +6,7 @@
  */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { School } from "../school/School.ts";
+import { SchoolYear } from "../school/SchoolYear.ts";
 import { CivilTime } from "./CivilTime.ts";
 
 export * as DateText from "./DateText.ts";
@@ -44,9 +45,13 @@ export const month = (date: CivilTime.PlainDate) => months[date.month - 1] ?? ""
 export const dayMonthYear = (date: CivilTime.PlainDate) =>
   `${String(date.day)}.${String(date.month)}.${String(date.year)}`;
 
-/** "9.11.", or "9.11.2027" in another year than `today`'s. */
+/** Whether `date` needs no year: it lies in `today`'s year, or in the same school year. */
+const isNear = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  date.year === today.year || CivilTime.contains(SchoolYear.around(today).row.dates, date);
+
+/** "9.11.", or "9.11.2027" outside `today`'s year and school year. */
 export const dayMonth = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  date.year === today.year ? `${String(date.day)}.${String(date.month)}.` : dayMonthYear(date);
+  isNear(date, today) ? `${String(date.day)}.${String(date.month)}.` : dayMonthYear(date);
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
@@ -115,6 +120,10 @@ export const formal = (date: CivilTime.PlainDate) =>
  */
 export const long = (date: CivilTime.PlainDate) => `${weekday(date)}, ${longDayMonth(date)}`;
 
-/** `long`, with the year when it isn't `today`'s: "Mittwoch, 27. Oktober 2027". */
+/** "9. Januar", or "9. Januar 2028" where {@link dayMonth} has the year. */
+export const inWords = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  isNear(date, today) ? longDayMonth(date) : `${longDayMonth(date)} ${String(date.year)}`;
+
+/** `long`, with the year as {@link inWords} has it: "Mittwoch, 27. Oktober 2027". */
 export const full = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  date.year === today.year ? long(date) : `${long(date)} ${String(date.year)}`;
+  `${weekday(date)}, ${inWords(date, today)}`;

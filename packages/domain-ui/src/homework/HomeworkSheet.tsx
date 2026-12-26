@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Paper, rules } from "@stu/ui/Paper";
 import { StruckText, type StruckTextProps } from "@stu/ui/StruckText";
@@ -178,7 +179,8 @@ const wordsWhole = (
  * word either, which only Android would do: `wordsWhole` makes it fit.
  */
 export function useSheetLines() {
-  const { fontScale: scale, width } = useWindowDimensions();
+  const { fontScale: scale } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const large = useLargeFont();
   const line = Math.round((large ? 26 : 32) * scale);
 

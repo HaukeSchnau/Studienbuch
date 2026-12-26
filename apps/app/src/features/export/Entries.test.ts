@@ -67,12 +67,14 @@ const source: Entries.Source = {
     gradeLevel: Option.some(12),
     schoolClass: Option.none(),
     missing: [],
+    ahead: Option.none(),
   },
   grades: {
     settings: { state: "DE-NI", firstGradedLevel: 8 },
     terms: [winter, earlier],
     enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-0"] }],
+    carried: [],
     offerings: [],
     closures: [],
     lastRead: Option.none(),
@@ -102,6 +104,7 @@ const source: Entries.Source = {
       doneOn: date("2026-11-01"),
       course: "DE-G1",
       subject: Option.none(),
+      photos: [],
       waiting: false,
     },
     {
@@ -113,6 +116,7 @@ const source: Entries.Source = {
       doneOn: undefined,
       course: "MA-E1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -120,9 +124,11 @@ const source: Entries.Source = {
     notebook: Notebook.Id.make("nb-lena"),
     looks: new Map(),
     refusals: [],
+    replaced: [],
     terms: [earlier, winter],
     enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
+    carried: [],
     courses: new Map(),
     ofAge: false,
     codes: new Map(),
@@ -156,6 +162,7 @@ const source: Entries.Source = {
       },
     ],
   },
+  replaced: [],
   courses: new Map([
     ["ma-1", { subject: "Mathematik", code: "MA-E1", taught: [taught("2026-12-07", "Müller")] }],
     ["de-1", { subject: "Deutsch", code: "DE-G1", taught: [] }],
@@ -233,6 +240,33 @@ it("names a course's teachers under a Halbjahr only from lessons inside it", () 
   assert.include(lines.slice(current), "Mathematik (MA-E1) · Lehrkraft: Müller");
 });
 
+it("lists a Halbjahr the student never answered for with the last courses, and not as entered afterwards", () => {
+  const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27", "2026");
+  const last = { termId: summer.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] };
+
+  const heading = (day: string, lastRead: string) =>
+    texts(
+      Entries.document({
+        ...source,
+        now: { ...source.now, date: date(day) },
+        grades: {
+          ...source.grades,
+          terms: [winter, earlier, summer],
+          carried: [last],
+          lastRead: Option.some(date(lastRead)),
+        },
+      }),
+    ).lines.filter((line) => line.startsWith(summer.row.name));
+
+  assert.deepStrictEqual(heading("2027-01-31", "2027-01-31"), []);
+  assert.deepStrictEqual(heading("2027-02-01", "2027-02-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
+  assert.deepStrictEqual(heading("2027-08-01", "2027-08-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
+});
+
 it("says in the footer when the device last synced at the school's time, and that it was still pulling", () => {
   assert.strictEqual(
     texts(Entries.document(source)).footer,
@@ -279,5 +313,54 @@ it("names who taught a course on which day, a substitution by whom it replaced",
       names,
     ),
     new Map([["ma-1", [taught("2026-12-07", "Müller"), taught("2026-12-08", "Müller")]]]),
+  );
+});
+
+it("ends with the versions this device replaced, each text whole and a signature as drawn", () => {
+  const strokes = Signature.Strokes.make("M100 100l40 0");
+
+  const document = Entries.document({
+    ...source,
+    replaced: [
+      {
+        about: "Beschreibung: Aufsatz",
+        sentence: "",
+        texts: ["Quellen: Kapitel 3 und 4"],
+        take: "",
+        leave: "",
+      },
+      {
+        about: "Gelöscht: Fehlzeit Di, 8.12.",
+        sentence: "",
+        texts: ["Krank"],
+        signatures: [{ name: "Unterschrift der Eltern vom 9. Dezember 2026", strokes }],
+        leave: "",
+      },
+      {
+        about: "Unterschrift der Eltern: Fehlzeit Mo, 7.12.",
+        sentence: "",
+        texts: [],
+        drawing: { strokes, day: "Mi, 9.12." },
+        leave: "",
+      },
+    ],
+  });
+
+  const blocks = document._tag === "Flow" ? document.blocks : [];
+  const last = blocks.slice(blocks.findIndex((each) => each.text === "Ersetzte Fassungen"));
+
+  assert.deepStrictEqual(
+    last.map((each) => [each.text, "drawing" in each]),
+    [
+      ["Ersetzte Fassungen", false],
+      ["Diese Texte und Unterschriften wurden auf einem deiner Geräte ersetzt.", false],
+      ["Beschreibung: Aufsatz", false],
+      ["Quellen: Kapitel 3 und 4", false],
+      ["Gelöscht: Fehlzeit Di, 8.12.", false],
+      ["Krank", false],
+      ["Unterschrift der Eltern vom 9. Dezember 2026", true],
+      ["Unterschrift der Eltern: Fehlzeit Mo, 7.12.", false],
+      ["Mi, 9.12.", true],
+    ],
   );
 });

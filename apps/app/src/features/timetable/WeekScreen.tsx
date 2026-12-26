@@ -1,14 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DaySwitch } from "@stu/domain-ui/timetable/DaySwitch";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
-import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Pill } from "@stu/ui/Pill";
-import { Heading } from "@stu/ui/Heading";
-import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -16,15 +13,17 @@ import { PerchesContext } from "@stu/ui/usePerch";
 import { useRefocus } from "@stu/ui/useRefocus";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
+import { StickerLine } from "../../ui/StickerLine.tsx";
 import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { useOpenCourses } from "../term-change/useOpenCourses.ts";
 import { LessonFlight } from "./LessonFlight.ts";
 import { WeekState } from "./WeekState.ts";
 
@@ -32,7 +31,7 @@ import { WeekState } from "./WeekState.ts";
  * "Meine Woche": the grid of the shown week under its dates, with "KW 47, A-Woche" and arrows between
  * weeks, which also turn under the finger. A tapped weekday grows and shows everything. At large text
  * sizes a day list with a day switcher takes the grid's place. A lesson opens its sheet over the
- * week. A school without a timetable gets a card saying so.
+ * week. A school without a timetable gets a line saying so.
  */
 export function WeekScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -50,7 +49,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const refresh = DeviceStatus.useRefresh(accountId);
   const haptic = useHaptics();
   const { color } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const list = useLargeText();
   const { ref: arrow, refocus: toArrow } = useRefocus();
   const { perches, open } = LessonFlight.useLessonPlaces();
@@ -64,6 +63,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   );
 
   const weeks = useAtomValue(WeekState.around({ accountId, page }));
+  const openCourses = useOpenCourses(accountId);
   const current = weeks.get(page);
   const hours = Option.getOrUndefined(useAtomValue(WeekState.hours(accountId)));
 
@@ -73,7 +73,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   }
 
   const { heading, name, offline, card } = current;
-  const wide = width >= Tokens.layout.wideBreakpoint;
+  const wide = width >= Tokens.layout.wideWeek;
   // It stays while an older week is still read, so the finger can go on.
   const grid = card._tag !== "NoTimetable" && !list;
 
@@ -156,6 +156,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
               }}
               stand={card._tag === "Week" ? card.stand : undefined}
               lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
+              onAnswer={openCourses}
               onOpen={(id) => {
                 const cell = gridOf(page)?.cells.find((each) => each.id === id);
 
@@ -178,6 +179,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
                     notice={day?.notice}
                     stand={shown.stand}
                     lastCourses={shown.lastCourses?.days[selected]}
+                    onAnswer={openCourses}
                     onOpen={(id) => {
                       const item = day?.items.find((each) => each.id === id);
 
@@ -194,23 +196,17 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/** A school that hasn't brought its timetable into Studienbuch (D105, answer 5). */
+/**
+ * A school whose timetable isn't in Studienbuch, for whatever reason. Words approved by the legal
+ * thread on 26.12.2026.
+ */
 function NoTimetable() {
-  const { color, subject } = Theme.useTheme();
-
   return (
-    <Card style={styles.empty}>
-      <MarkerBlob tint={subject.green.tint} seed={1} size={64}>
-        <Icon name="calendar" color={subject.green.text} size={32} />
-      </MarkerBlob>
-      <Heading variant="title2" style={[styles.centred, { color: color.ink }]}>
-        Noch kein Stundenplan
-      </Heading>
-      <Text variant="callout" style={[styles.centred, { color: color.inkSoft }]}>
-        Deine Schule stellt ihren Stundenplan noch nicht in Studienbuch bereit. Sobald sie das tut,
-        stehen hier deine Stunden, mit Vertretungen und Ferien.
-      </Text>
-    </Card>
+    <StickerLine
+      drawing={DayArt.calendar}
+      text="Der Stundenplan deiner Schule steht noch nicht in Studienbuch bereit."
+      more="Sobald er da ist, stehen hier deine Stunden, mit Vertretungen und Ferien."
+    />
   );
 }
 
@@ -220,11 +216,4 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   band: { gap: Tokens.space.md },
   grow: { flexGrow: 1 },
-  empty: {
-    alignItems: "center",
-    gap: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.xl,
-    paddingVertical: Tokens.space.xl,
-  },
-  centred: { textAlign: "center", width: "100%", maxWidth: 320 },
 });

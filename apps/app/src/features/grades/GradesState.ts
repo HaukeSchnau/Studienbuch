@@ -37,6 +37,7 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Versions } from "../replaced/Versions.ts";
 import type { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
 
@@ -56,6 +57,8 @@ export interface Reading extends Gradebook.Source {
   readonly notebook: Notebook.Id;
   /** The refused grade changes, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The versions this device replaced unseen, oldest first. */
+  readonly replaced: ReadonlyArray<Versions.Version<Grade.Row>>;
 }
 
 const decode = {
@@ -169,6 +172,7 @@ const read = Effect.gen(function* () {
   );
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("grades"));
+  const replaced = yield* Versions.of(Grade.Row);
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),
@@ -177,6 +181,7 @@ const read = Effect.gen(function* () {
     closures,
     enrollments,
     kept,
+    carried: Enrollment.carried(CourseHistory.taken(enrollments, kept), terms, offerings),
     offerings,
     lastRead: Enrollment.lastRead(school, status),
     grades,
@@ -184,6 +189,7 @@ const read = Effect.gen(function* () {
     examSubjects: ExamSubjects.bySubject(examSubjects),
     examResults: ExamSubjects.results(examSubjects),
     refusals,
+    replaced,
     courses: new Map(
       courses.map((course) => {
         const subject = Option.fromNullishOr(subjects.get(course.subjectId ?? ""));
@@ -222,7 +228,7 @@ const query = SyncQuery.read({
     Exam.Row,
     ExamSubjects.Row,
   ],
-  queries: [SyncClient.refusals],
+  queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -254,7 +260,7 @@ const shown = (
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
       }
-    : { ...held, kept: [], grades: [], refusals: [] };
+    : { ...held, kept: [], grades: [], refusals: [], replaced: [] };
 
 /**
  * The device's status, today at the school and what the screens show of the notebook. `None` until all

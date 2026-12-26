@@ -79,6 +79,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, lineHeight: 20 },
   pills: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.sm },
   pill: {
+    maxWidth: "100%",
     paddingHorizontal: Tokens.space.lg,
     borderRadius: Tokens.radius.pill,
     alignItems: "center",

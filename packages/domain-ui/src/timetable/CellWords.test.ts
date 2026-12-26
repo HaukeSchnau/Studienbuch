@@ -66,10 +66,10 @@ describe("CellWords.of", () => {
       in45: "28 sticker, Mathe, note Voss",
     },
     {
-      name: "a change without a new value, whose one line is the room on the note",
+      name: "a change without a new value, whose one line is its word",
       more: { note: "Extra", shortChange: "Extra" },
       in90: "40 sticker, Mathe, room A101, note Extra",
-      in45: "28 sticker, Mathe, note A101",
+      in45: "28 sticker, Mathe, note Extra",
     },
     {
       name: "a lesson whose teacher is gone without a substitute",

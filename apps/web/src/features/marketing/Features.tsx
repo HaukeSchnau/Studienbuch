@@ -1,6 +1,6 @@
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { Paperwork } from "@stu/domain-ui/absence/Paperwork";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Tokens } from "@stu/ui/Tokens";
 import { useRefocus } from "@stu/ui/useRefocus";
 import type { ReactNode } from "react";
@@ -12,7 +12,7 @@ import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
 import { PhoneWindow } from "./PhoneFrame.tsx";
-import { CourseScreen, MorningScreen, phone, SignedSlip } from "./Screens.tsx";
+import { CourseScreen, MorningScreen, phone, phoneFrame, SignedSlip } from "./Screens.tsx";
 
 function Feature({
   area,
@@ -123,33 +123,35 @@ function Slips({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }
   const missing = slip.signers.filter((signer) => signer.status === "Missing");
 
   return (
-    <ScreenWidth.Pictured value={phone}>
-      <View style={styles.desk}>
-        <View ref={desk.ref} tabIndex={-1}>
-          <Paperwork
-            exams={[]}
-            slips={[slip]}
-            today={Demo.date}
-            // The stamped slip keeps its place, as it does for a screen reader in the app.
-            reader
-            onSign={(_, signer) => {
-              desk.refocus();
-              dispatch({ kind: "sign", signer });
-            }}
-            onSettle={nothing}
-            onStamp={nothing}
-            onClosed={nothing}
-          />
+    <Frame.Provider value={phoneFrame}>
+      <Frame.Pictured value>
+        <View style={styles.desk}>
+          <View ref={desk.ref} tabIndex={-1}>
+            <Paperwork
+              exams={[]}
+              slips={[slip]}
+              today={Demo.date}
+              // The stamped slip keeps its place, as it does for a screen reader in the app.
+              reader
+              onSign={(_, signer) => {
+                desk.refocus();
+                dispatch({ kind: "sign", signer });
+              }}
+              onSettle={nothing}
+              onStamp={nothing}
+              onClosed={nothing}
+            />
+          </View>
+          {/* The stamp announces itself. */}
+          <p aria-live="polite" className="visually-hidden">
+            {demo.signed === 0 || slip.excused ? "" : AbsenceText.missing(missing)}
+          </p>
+          <div aria-hidden inert>
+            <SignedSlip slip={Demo.absences[2]} />
+          </div>
         </View>
-        {/* The stamp announces itself. */}
-        <p aria-live="polite" className="visually-hidden">
-          {demo.signed === 0 || slip.excused ? "" : AbsenceText.missing(missing)}
-        </p>
-        <div aria-hidden inert>
-          <SignedSlip slip={Demo.absences[2]} />
-        </div>
-      </View>
-    </ScreenWidth.Pictured>
+      </Frame.Pictured>
+    </Frame.Provider>
   );
 }
 

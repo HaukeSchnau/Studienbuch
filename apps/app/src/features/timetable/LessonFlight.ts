@@ -109,6 +109,7 @@ const spotOf = (view: ComponentRef<typeof View> | undefined): Flight.Spot | unde
   if (view === undefined) return undefined;
 
   const { x, y, width, height } = view.getBoundingClientRect();
+  // oxlint-disable-next-line studienbuch/no-window-width -- the sticker flies over the whole window.
   const window = Dimensions.get("window");
   const seen = x + width > 0 && x < window.width && y + height > 0 && y < window.height;
 

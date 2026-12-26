@@ -32,6 +32,8 @@ export interface Input {
   readonly halbjahre: ReadonlyArray<{
     /** As the student knows it: "1. Halbjahr 2025/26". */
     readonly name: string;
+    /** The id of the school year it is in, by which a repeated Jahrgang's attempts are told apart. */
+    readonly schoolYear: string;
     readonly gradeLevel: number;
     readonly results: Halbjahr;
     /** Every subject chosen, with a Stand or still without one. */
@@ -407,17 +409,15 @@ interface Pool {
 }
 
 export const project = (input: Input): Projection => {
-  // § 15 Abs. 2: no result of a repeated year's first attempt counts, so a Jahrgang seen three or
-  // more times keeps its Halbjahre from the last attempt on.
-  const kept = input.halbjahre.filter((each, index) => {
-    const same = input.halbjahre.filter((other) => other.gradeLevel === each.gradeLevel).length;
+  // § 15 Abs. 2: no result of a repeated year's first attempt counts, so a Jahrgang keeps the
+  // Halbjahre of the last school year the student was in it.
+  const attempts = new Map(
+    input.halbjahre.map(({ gradeLevel, schoolYear }) => [gradeLevel, schoolYear]),
+  );
 
-    const before = input.halbjahre
-      .slice(0, index)
-      .filter((other) => other.gradeLevel === each.gradeLevel).length;
-
-    return before >= 2 * Math.floor((same - 1) / 2);
-  });
+  const kept = input.halbjahre.filter(
+    ({ gradeLevel, schoolYear }) => attempts.get(gradeLevel) === schoolYear,
+  );
 
   // Subjects of one kind are one Fach, as a school's courses of one subject under two codes are.
   const keyOf = (subject: string): string => input.kinds.get(subject) ?? subject;

@@ -110,6 +110,25 @@ describe("AbsenceBook.terms", () => {
       { id: "2025-2", courseIds: [] },
     ]);
   });
+
+  it("keeps a term's absences when the device holds no course choice for it any more", () => {
+    const books = AbsenceBook.terms({
+      terms: [
+        term("2025-1", "2025-08-01", "2026-01-31"),
+        term("2025-2", "2026-02-01", "2026-07-31"),
+      ],
+      enrollments: [],
+      courses: new Map(),
+      ofAge: false,
+      codes: new Map(),
+      school: {},
+      absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
+    });
+
+    expect(books.map(({ id, courseIds, counted }) => ({ id, courseIds, counted }))).toEqual([
+      { id: "2025-2", courseIds: [], counted: { absences: 1, days: 1, lessons: 1, open: 1 } },
+    ]);
+  });
 });
 
 it("names the teachers by course after the parent, with the code of two that share a subject", () => {

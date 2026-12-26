@@ -24,14 +24,16 @@ export type Pulled = readonly [space: string, table: string, id: string, data: o
 
 /**
  * `accountId` signed in on a public computer, so its engine keeps its data in memory, offline, with
- * the notebook `nb-lena` and `rows` pulled.
+ * the notebook `nb-lena` and `rows` pulled. `initialValues` go to the registry, as for a phone's own
+ * services.
  */
 export const offline = Effect.fnUntraced(function* (
   accountId: string,
   rows: ReadonlyArray<Pulled>,
+  initialValues: NonNullable<Parameters<typeof AtomRegistry.make>[0]>["initialValues"] = [],
 ) {
   // As long as the app's own registry keeps the atoms of a screen that closed.
-  const registry = AtomRegistry.make({ defaultIdleTTL: 400 });
+  const registry = AtomRegistry.make({ defaultIdleTTL: 400, initialValues });
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
 
   const result = <A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
@@ -81,6 +83,16 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  /** {@link waiting} once there are `count`, for a write that reads before it. */
+  const waitingAfter = (count: number) =>
+    AtomRegistry.toStreamResult(registry, SyncQuery.family(runtime, SyncClient.pending)()).pipe(
+      Stream.map((commands) => commands.map((each) => each.name)),
+      Stream.filter((names) => names.length >= count),
+      Stream.runHead,
+      Effect.raceFirst(TestClock.withLive(Effect.as(Effect.sleep("5 seconds"), Option.none()))),
+      Effect.map(Option.getOrElse((): ReadonlyArray<string> => [])),
+    );
+
   /**
    * The refused changes the cards show, once there are `count`: each one's name and its reason's
    * tag. None after a second without them.
@@ -108,6 +120,7 @@ export const offline = Effect.fnUntraced(function* (
     registry,
     result,
     waiting,
+    waitingAfter,
     refused: Effect.suspend(() => refusedAfter(1)),
     refusedAfter,
     pressAndClose,

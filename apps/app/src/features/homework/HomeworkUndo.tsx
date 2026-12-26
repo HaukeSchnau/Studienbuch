@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Arrive } from "@stu/ui/Arrive";
+import type { Pages } from "@stu/ui/Pages";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -15,12 +16,18 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { floatingBottom } from "../../ui/HeroScreen.tsx";
 import { HomeworkState } from "./HomeworkState.ts";
 
+export interface HomeworkUndoProps {
+  readonly accountId: string;
+  /** Where the list is the first of two pages, it stands in that page's middle, where the row returns. */
+  readonly arrangement?: Pages.Arrangement;
+}
+
 /**
  * "Rückgängig" above the tab bar while the last homework marked done can be opened again
  * (`HomeworkState.undoable`). Place it after the screen's scroll view. While it has the keyboard focus
  * it stays, and a press hands the focus to the box of the homework it brings back.
  */
-export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
+export function HomeworkUndo({ accountId, arrangement = "One" }: HomeworkUndoProps) {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const haptic = useHaptics();
@@ -48,7 +55,12 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
     <View
       accessibilityLiveRegion="polite"
       pointerEvents="box-none"
-      style={[styles.place, { bottom: floatingBottom(insets.bottom) }]}
+      style={[
+        styles.place,
+        arrangement === "One" ? styles.end : styles.middle,
+        // Only a page that ends where the window does has the tab bar over it.
+        { bottom: arrangement === "Below" ? Tokens.space.lg : floatingBottom(insets.bottom) },
+      ]}
     >
       {Option.isNone(shown) ? null : (
         <Arrive key={shown.value.id} duration={320}>
@@ -74,7 +86,9 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
 }
 
 const styles = StyleSheet.create({
-  place: { position: "absolute", right: Tokens.layout.margin },
+  place: { position: "absolute" },
+  end: { right: Tokens.layout.margin },
+  middle: { left: 0, right: 0, alignItems: "center" },
   undo: {
     minHeight: Tokens.layout.minTarget,
     justifyContent: "center",

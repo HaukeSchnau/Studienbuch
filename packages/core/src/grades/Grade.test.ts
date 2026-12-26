@@ -136,6 +136,70 @@ describe("grade.record", () => {
     }),
   );
 
+  // On the device that enters it, and replayed there on the answer another device gave meanwhile.
+  it.effect(
+    "takes last term's course in a term without a choice, and keeps it when the choice drops it",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = {
+          ...recorded,
+          termId: Fixture.nextTerm,
+          date: date("2027-02-10"),
+        };
+
+        const open = yield* school();
+        yield* Fixture.offerSummer(open);
+
+        const notTaken = yield* Effect.flip(
+          Fixture.run(open, Grade.record, { ...inSummer, courseId: Fixture.mathG }),
+        );
+
+        const answered = yield* school();
+        yield* Fixture.offerSummer(answered);
+        yield* Fixture.enroll(answered, [Fixture.german, Fixture.mathG], Fixture.nextTerm);
+
+        // The year is over and its Kurswahlen are deleted, so only the winter's copy is left.
+        const over = yield* Fixture.make;
+        yield* graded(over, {});
+        yield* Fixture.offerSummer(over);
+        yield* over.seed(notebook, CourseHistory.Row, Sync.idIn(CourseHistory.Row, notebook), {
+          enrollments: [{ termId: term, gradeLevel: 11, courseIds: [Fixture.mathE] }],
+        });
+
+        yield* Fixture.run(open, Grade.record, inSummer);
+        yield* Fixture.run(answered, Grade.record, inSummer);
+        yield* Fixture.run(over, Grade.record, inSummer);
+
+        expect(stored(over)).toEqual(stored(open));
+        expect(notTaken).toBeInstanceOf(Grade.CourseNotChosen);
+        expect(stored(open)).toMatchObject({ courseId: "demo-ma-e", value: 12, scale: "Points" });
+        expect(stored(answered)).toEqual(stored(open));
+      }),
+  );
+
+  // The answer from another device put Lena in Jahrgang 10, where 2 points would read as the mark 2.
+  it.effect(
+    "keeps the scale of the Jahrgang the student had a course in that the answer drops",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = { ...recorded, termId: Fixture.nextTerm, date: date("2027-02-10") };
+
+        for (const value of [2, 12]) {
+          const answered = yield* school(11);
+          yield* Fixture.offerSummer(answered);
+          yield* Fixture.write(answered, Enrollment.Row, notebook, [
+            [
+              Fixture.nextTerm,
+              { termId: Fixture.nextTerm, gradeLevel: 10, courseIds: [Fixture.german] },
+            ],
+          ]);
+          yield* Fixture.run(answered, Grade.record, { ...inSummer, value });
+
+          expect(stored(answered)).toMatchObject({ value, scale: "Points" });
+        }
+      }),
+  );
+
   // D84: Klausuren take whole points, Mitarbeit and Zwischenstand halves; Sek I has whole marks.
   const scales: ReadonlyArray<{
     readonly rule: string;

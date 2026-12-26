@@ -187,17 +187,23 @@ export const Row = Data.taggedEnum<RowDefinition>();
 /**
  * The day's `blocks` in order, with a free period at each start of the `week`'s published lessons
  * (halves of double periods too) that the day leaves empty between its first and last lesson, up
- * to the next start. A long lunch break starts no lesson, so it is never a free period.
+ * to the next start. A long lunch break starts no lesson, so it is never a free period, and neither
+ * is any gap of a day in `lacking` (`Plan`).
  */
 export const day = <A extends Timed>(
   lessons: ReadonlyArray<A>,
   week: ReadonlyArray<Timed>,
+  lacking?: CivilTime.DateRange,
 ): ReadonlyArray<Row<A>> => {
   const sorted = Arr.sort(lessons, byTime);
   const first = sorted[0];
   const last = sorted.at(-1);
 
   if (first === undefined || last === undefined) return [];
+
+  if (lacking !== undefined && CivilTime.contains(lacking, first.date)) {
+    return sorted.map((lesson) => Row.Lesson({ lesson }));
+  }
 
   const starts = Arr.sort(Arr.dedupe(week.map((lesson) => lesson.start)), Order.Number);
 
@@ -261,13 +267,18 @@ export interface Plan<A extends Timed> {
   readonly closures: ReadonlyArray<Pick<Closure.Row, "name" | "dates">>;
   /** `ImportStatus.coveredUntil`, absent while the school has no Stand. */
   readonly coveredUntil: CivilTime.PlainDate | undefined;
+  /**
+   * The Halbjahr in which one of the student's courses is missing (`TermChange`), or something for their
+   * Jahrgang. A gap there may be its lesson, so it is no free period, and no day is called free.
+   */
+  readonly lacking?: CivilTime.DateRange | undefined;
 }
 
 // A closure can't last longer than this, so the search for a school day ends.
 const searchDays = 400;
 
 /** The closure that holds `date`, with the first and the last day of its range. */
-const closureOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
+const closureOn = (plan: Pick<Plan<Timed>, "closures">, date: CivilTime.PlainDate) =>
   Arr.findFirst(plan.closures, (closure) =>
     Arr.findFirst(closure.dates, (range) => CivilTime.contains(range, date)).pipe(
       Option.map((range) => ({ name: closure.name, since: range.start, until: range.end })),
@@ -278,6 +289,25 @@ const closureOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
 const isSchoolDay = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   Option.isNone(closureOn(plan, date)) &&
   (CivilTime.dayOfWeek(date) <= 5 || plan.lessons.some((lesson) => sameDate(lesson.date, date)));
+
+/** The first `count` school days of `range`, Monday to Friday outside closures, or fewer if it ends. */
+export const schoolDays = (
+  plan: Pick<Plan<Timed>, "closures">,
+  { start, end }: CivilTime.DateRange,
+  count: number,
+): ReadonlyArray<CivilTime.PlainDate> => {
+  const days: Array<CivilTime.PlainDate> = [];
+
+  for (
+    let day = start;
+    days.length < count && CivilTime.order(day, end) <= 0;
+    day = CivilTime.addDays(day, 1)
+  ) {
+    if (CivilTime.dayOfWeek(day) <= 5 && Option.isNone(closureOn(plan, day))) days.push(day);
+  }
+
+  return days;
+};
 
 /**
  * The days without school around `date`, as a student sees them: its closure and those that adjoin
@@ -447,7 +477,7 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
     }).pipe(Option.getOrElse(() => date));
 
   const dayOf = (date: CivilTime.PlainDate): Shown<A> =>
-    Shown.Day({ date, rows: day(on(date), published(plan, mondayOf(date))) });
+    Shown.Day({ date, rows: day(on(date), published(plan, mondayOf(date)), plan.lacking) });
 
   const closure = holidaysOn(plan, now.date);
 
@@ -567,6 +597,8 @@ export interface Week<A> {
   }>;
   /** The lessons that take place, halves of double periods apart, for `day`. */
   readonly published: ReadonlyArray<A>;
+  /** `Plan.lacking`, which {@link day} needs too. */
+  readonly lacking?: CivilTime.DateRange | undefined;
 }
 
 /**
@@ -659,6 +691,7 @@ export const week = <A extends Timed>(
             starts: Arr.sort(Arr.dedupe(drawn.map((lesson) => lesson.start)), Order.Number),
           }),
     published: taking,
+    lacking: plan.lacking,
   };
 };
 

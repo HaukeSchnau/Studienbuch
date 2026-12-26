@@ -32,7 +32,10 @@ export function useDateCalendar() {
  * and then shows the day picked there. The sheet places the calendar.
  */
 export function DateChips({ label, choices, picked, calendar }: DateChipsProps) {
-  const shown = picked === undefined ? "Datum" : DateText.short(picked, picked);
+  const shown =
+    picked === undefined
+      ? "Datum"
+      : `${DateText.shortWeekday(picked)}\u00A0${DateText.dayMonth(picked, picked)}`;
 
   return (
     <View style={chipRow}>

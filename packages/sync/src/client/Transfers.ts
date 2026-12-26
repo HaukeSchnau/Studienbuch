@@ -28,8 +28,12 @@ export interface Device {
   readonly quiet: Effect.Effect<void>;
   /** The server took a blob, so the command that waited for it can go. */
   readonly uploaded: (hash: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
-  readonly quotaFull: (hash: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
-  /** A blob is in the cache now, or known to be missing. */
+  /** The server takes the blob neither now nor later, so its command is refused. */
+  readonly refused: (
+    hash: string,
+    why: "quota-full" | "not-allowed",
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+  /** A blob is in the cache now, known to be missing, or no longer known to be. */
   readonly arrived: Effect.Effect<void>;
 }
 
@@ -41,7 +45,7 @@ interface Upload {
 
 type Next = Data.TaggedEnum<{
   Upload: Upload;
-  Download: { readonly hash: string };
+  Download: { readonly hash: string; readonly version: number };
   Nothing: {};
 }>;
 
@@ -53,8 +57,11 @@ export const make = Effect.fnUntraced(function* (device: Device) {
   /** Something may have to move: a round ended, a command brought a blob, a screen opened one. */
   const wakeups = yield* Queue.sliding<void>(1);
   const asked = new Set<string>();
-  /** Blobs the server had none of on this connection. A restore of the server drops them all. */
-  const missing = new Set<string>();
+  /**
+   * Blobs the server had none of on this connection, by the version of the row that named them. A
+   * restore of the server drops them all.
+   */
+  const missing = new Map<string, number>();
   /** How often each blob went up, so a server that keeps losing one doesn't get it in a loop. */
   const sent = new Map<string, number>();
 
@@ -63,14 +70,27 @@ export const make = Effect.fnUntraced(function* (device: Device) {
 
     if (Option.isSome(upload)) return Next.Upload(upload.value);
 
-    const hash = (yield* BlobCache.wanted).find(
-      (each) => !missing.has(each) && (device.downloads === "all" || asked.has(each)),
+    const wanted = yield* BlobCache.wanted;
+    const old = [...missing].filter(([hash, version]) => wanted.get(hash) !== version);
+
+    // The server had none for a moment: another device deleted the entry and then took it back.
+    for (const [hash] of old) missing.delete(hash);
+
+    if (old.length > 0) yield* device.arrived;
+
+    const found = [...wanted].find(
+      ([hash]) => !missing.has(hash) && (device.downloads === "all" || asked.has(hash)),
     );
 
-    return hash === undefined ? Next.Nothing() : Next.Download({ hash });
+    return found === undefined
+      ? Next.Nothing()
+      : Next.Download({ hash: found[0], version: found[1] });
   });
 
-  const download = Effect.fnUntraced(function* (remote: Ports.BlobRemote, hash: string) {
+  const download = Effect.fnUntraced(function* (
+    remote: Ports.BlobRemote,
+    { hash, version }: { readonly hash: string; readonly version: number },
+  ) {
     yield* device.quiet;
     const ct = yield* remote.download(hash);
 
@@ -79,7 +99,7 @@ export const make = Effect.fnUntraced(function* (device: Device) {
       yield* BlobCache.keep({ hash, ct: ct.value }, "downloaded");
     } else {
       yield* Effect.logWarning("The server has no blob a row names");
-      missing.add(hash);
+      missing.set(hash, version);
     }
 
     asked.delete(hash);
@@ -100,10 +120,12 @@ export const make = Effect.fnUntraced(function* (device: Device) {
       Effect.andThen(device.uploaded(hash)),
       Effect.catchTags({
         "Transport.TransferFailed": (error) => {
-          if (error.reason === "quota-full") return device.quotaFull(hash);
+          if (error.reason === "unreachable") return Effect.fail(error);
 
           // The command goes without its blob, and the server refuses it for its space.
-          return error.reason === "not-member" ? device.uploaded(hash) : Effect.fail(error);
+          return error.reason === "not-member"
+            ? device.uploaded(hash)
+            : device.refused(hash, error.reason);
         },
       }),
     );
@@ -126,7 +148,7 @@ export const make = Effect.fnUntraced(function* (device: Device) {
           next,
           Next.$match({
             Upload: (blob) => Effect.as(upload(remote, blob), true),
-            Download: ({ hash }) => Effect.as(download(remote, hash), true),
+            Download: (blob) => Effect.as(download(remote, blob), true),
             Nothing: () => Effect.succeed(false),
           }),
         ),

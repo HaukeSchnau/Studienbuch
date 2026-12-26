@@ -58,3 +58,12 @@ export const add = async (page: Page, entry: Entry): Promise<string> => {
 /** The entry's rows on the overview, which shows every open homework. */
 export const rows = (page: Page, entry: Entry) =>
   page.getByRole("button", { name: new RegExp(`^${entry.course}: ${entry.title}, `) });
+
+/** Changes the description from the homework's own page, and saves it. */
+export const describe = async (page: Page, description: string) => {
+  await page.getByRole("button", { name: "Bearbeiten" }).click();
+  const form = page.getByRole("dialog", { name: "Hausaufgabe bearbeiten" });
+  await form.getByRole("textbox", { name: "Mehr dazu" }).fill(description);
+  await form.getByRole("button", { name: "Speichern" }).click();
+  await expect(form).toBeHidden();
+};

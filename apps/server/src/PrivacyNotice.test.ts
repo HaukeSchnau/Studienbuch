@@ -64,6 +64,7 @@ const periods = [
   `bis zu ${Deletion.endedDays} Tage mit Bezug zum Konto`,
   `und danach ${KeyStore.keptDays} Tage, längstens`,
   `Datensicherungen bewahren wir bis zu ${SchoolExit.lasting.backups} Tage auf`,
+  `die verschlüsselte Bilddatei spätestens ${SchoolExit.lasting.photos} Tage danach`,
   `bleibt darin bis zu ${SchoolExit.lasting.backups} Tage länger`,
   `Absturzberichte bewahren wir bis zu ${SchoolExit.lasting.logs} Tage auf`,
 ];

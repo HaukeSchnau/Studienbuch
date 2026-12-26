@@ -150,6 +150,31 @@ describe("DayLine", () => {
     ]);
   });
 
+  // Its lesson may be the day's only one, or the one after the last.
+  it("never calls a day free or over while a course of it may be missing", () => {
+    const lacking = { start: date("2026-12-01"), end: date("2027-01-31") };
+
+    const words = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) => {
+      const { rest, alone } = dayAt(lessons, day, time, { lacking });
+
+      return [read(rest), alone];
+    };
+
+    expect([
+      words([german, fridays], "2026-12-17", "10:00"),
+      words([german, fridays], wednesday, "10:00"),
+      words([{ ...german, ...off }], wednesday, "7:20"),
+      words([], wednesday, "7:20"),
+      words([german], "2026-12-19", "10:00"),
+    ]).toEqual([
+      ["17. Dezember | Donnerstag | Morgen um 8:00 Mathematik, Raum A101", undefined],
+      ["16. Dezember | Mittwoch | Freitag um 8:00 Mathematik, Raum A101", undefined],
+      ["16. Dezember | Mittwoch | ", undefined],
+      [expect.stringContaining("16. Dezember | Mittwoch | "), "bag"],
+      [expect.stringContaining("Wochenende!"), "sun"],
+    ]);
+  });
+
   it("shows the next school day once today is over or has no lessons, and says whose lessons they are", () => {
     const next = [fridays, lesson("2026-12-21", "de", "8:00-9:30")];
 

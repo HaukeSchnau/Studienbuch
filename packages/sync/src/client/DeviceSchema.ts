@@ -226,6 +226,7 @@ export const decodeView = <Fields extends Sync.Fields>(
 export const keys = {
   outbox: "sync_outbox",
   refusals: "sync_rejected_command",
+  replaced: "sync_replaced",
   spaces: "sync_space",
   rejoin: "sync_rejoin",
   blobs: "sync_blob",

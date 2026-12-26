@@ -8,9 +8,10 @@ import { Vector } from "@stu/ui/Vector";
 import { StyleSheet, View } from "react-native";
 
 import { HolidayArt } from "./HolidayArt.ts";
+import { HolidayTrees } from "./HolidayTrees.ts";
 import type { WeekItem } from "./WeekItem.ts";
 
-const box = { width: 340, height: 600 };
+const box = HolidayTrees.drawing;
 
 /** A path from its commands and coordinates, each `x` and `y` in turn. */
 type Path = ReadonlyArray<readonly [command: string, ...coordinates: ReadonlyArray<number>]>;
@@ -33,8 +34,8 @@ const hills: Readonly<Record<"back" | "front", Path>> = {
   ],
 };
 
-/** A fir with its foot at `x`, `y`, 38 units tall at `size` 1. */
-const fir = (x: number, y: number, size: number): Path => {
+/** A fir, 38 units tall at `size` 1. */
+const fir = ({ x, y, size }: HolidayTrees.Fir): Path => {
   const at = (...points: ReadonlyArray<number>) =>
     points.map((value, index) => (index % 2 === 0 ? x : y) + value * size);
 
@@ -43,12 +44,10 @@ const fir = (x: number, y: number, size: number): Path => {
     ["L", ...at(11, -12, -11, -12)],
     ["Z"],
     ["M", ...at(0, -24)],
-    ["L", ...at(15, 4, -15, 4)],
+    ["L", ...at(HolidayTrees.reach, 4, -HolidayTrees.reach, 4)],
     ["Z"],
   ];
 };
-
-const firs = [fir(40, 430, 1.5), fir(74, 424, 1), fir(286, 420, 1.7), fir(322, 424, 1.1)].flat();
 
 /** Snowflakes over the sky, always in the same places: their middle and radius. */
 const flakes = Array.from({ length: 26 }, (_, index) => ({
@@ -60,17 +59,17 @@ const flakes = Array.from({ length: 26 }, (_, index) => ({
 /** `x` in the picture's `tile`th repetition, every other one mirrored, so the hills run on. */
 const across = (x: number, tile: number) => tile * box.width + (tile % 2 === 0 ? x : box.width - x);
 
+const written = (path: Path) =>
+  path.map(([command, ...values]) => command + values.join(" ")).join("");
+
 const repeated = (path: Path, tiles: number) =>
   Array.from({ length: tiles }, (_, tile) =>
-    path
-      .map(
-        ([command, ...values]) =>
-          command +
-          values
-            .map((value, index) => String(index % 2 === 0 ? across(value, tile) : value))
-            .join(" "),
-      )
-      .join(""),
+    written(
+      path.map(([command, ...values]) => [
+        command,
+        ...values.map((value, index) => (index % 2 === 0 ? across(value, tile) : value)),
+      ]),
+    ),
   ).join("");
 
 const snowfall = (tiles: number) =>
@@ -122,19 +121,19 @@ export function HolidayPicture({
 
   const until = TextWidth.fit({ texts: [closure.until] }, "700", { size: size * share, room });
 
-  // A picture wider than it is tall repeats its hills instead of growing them behind the title.
-  const tiles = Math.max(1, Math.round((width * box.height) / (height * box.width)));
+  const tiles = HolidayTrees.tilesOf(width, height);
+  const firs = { d: written(HolidayTrees.of(width, height, art).flatMap(fir)), fill: color.fir };
 
   const scene = HolidayArt.isWinter(closure.art)
     ? [
         { d: repeated(hills.back, tiles), fill: color.snowFar },
-        { d: repeated(firs, tiles), fill: color.fir },
+        firs,
         { d: repeated(hills.front, tiles), fill: color.snow },
         { d: snowfall(tiles), fill: color.snow },
       ]
     : [
         { d: repeated(hills.back, tiles), fill: color.meadowFar },
-        { d: repeated(firs, tiles), fill: color.fir },
+        firs,
         { d: repeated(hills.front, tiles), fill: color.meadow },
       ];
 
