@@ -7,12 +7,16 @@ import { describe, expect, layer } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { SyncClient } from "../client/SyncClient.ts";
-import type { Attachments } from "../definition/Attachments.ts";
+import { Attachments } from "../definition/Attachments.ts";
+import { Restore } from "../definition/Restore.ts";
 import { Blobs } from "../server/Blobs.ts";
 import { Listener } from "../server/Listener.ts";
+import { SyncWriter } from "../server/SyncWriter.ts";
 import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Planner } from "./Planner.ts";
 import { Recorder } from "./Recorder.ts";
@@ -82,20 +86,19 @@ const phones = Effect.gen(function* () {
       ({ _tag }) => _tag,
     );
 
-  // The course the notes are for comes with the first pull.
-  yield* settles(
-    a.sql(
+  /** How many courses the school offers, as the phone knows. */
+  const offered = (phone: World.Device) =>
+    phone.sql(
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         Effect.map(
-          Effect.orDie(sql`
-            select 1 from sync_row_view where tbl = ${Planner.Offer.name} and id = 'course-de'
-          `),
+          Effect.orDie(sql`select 1 from sync_row_view where tbl = ${Planner.Offer.name}`),
           (rows) => rows.length,
         ),
       ),
-    ),
-    1,
-  );
+    );
+
+  // The courses the notes are for come with the first pull.
+  yield* settles(offered(a), World.offered.length);
   yield* on(a, (sync) =>
     sync.mutate(Planner.choose, { notebook, school: World.school, courses: ["course-de"] }),
   );
@@ -104,7 +107,7 @@ const phones = Effect.gen(function* () {
   );
   yield* settles(both, ["one 0", "one 0"]);
 
-  return { world, a, b, settles, on, note, settled, both, refused, file };
+  return { world, a, b, settles, on, note, settled, both, refused, file, offered };
 });
 
 const later = Layer.fresh(TestClock.layer());
@@ -129,6 +132,48 @@ const after = (note: Seen, step: Step): ReadonlyArray<Seen> => {
   const next = note === undefined ? note : steps[step](note);
 
   return Equal.equals(note, next) ? [] : [next];
+};
+
+const turns = [0, 1, 2] as const;
+
+type Turn = (typeof turns)[number];
+
+/** What one phone does to a note. b gives one that is gone back with its title. */
+const moves = [
+  { by: "b", does: "title" },
+  { by: "b", does: "photo" },
+  { by: "b", does: "delete" },
+  { by: "a", does: "title" },
+  { by: "a", does: "photo" },
+  { by: "a", does: "delete" },
+  // The question stood before a last reconnected, and the answer comes after.
+  { by: "a", does: "asked delete" },
+] as const;
+
+/** After which steps the phone that is offline reconnects for a moment. */
+const patterns: ReadonlyArray<{ readonly when: string; readonly syncs: ReadonlyArray<Turn> }> = [
+  { when: "only at the end", syncs: [] },
+  { when: "after the first step", syncs: [0] },
+  { when: "after the second step", syncs: [1] },
+  { when: "after each step", syncs: [0, 1] },
+];
+
+const starts = patterns.flatMap((pattern) => [
+  { ...pattern, starts: "b" },
+  { ...pattern, starts: "a" },
+]);
+
+const decodeRows = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ id: Schema.String, data: Schema.fromJsonString(Restore.Stored) })),
+);
+
+/** What a note holds, its title and its photos by blob, or one text alone. */
+const valuesOf = (row: Restore.Stored | undefined, part: Restore.Part = []) => {
+  if (row === undefined) return new Set<string>();
+  const { title } = row;
+  const photos = part.length === 0 ? Attachments.hashesOf(JSON.stringify(row)) : [];
+
+  return new Set([...(Predicate.isString(title) ? [title] : []), ...photos]);
 };
 
 describe("Photos", () => {
@@ -649,6 +694,244 @@ describe("Photos", () => {
           expect(notes.map(({ id: noteId, taken }) => [taken, again.get(noteId)])).toEqual(
             notes.map(({ taken, last }) => [taken, last]),
           );
+        }).pipe(Effect.scoped, Effect.provide(later)),
+    );
+
+    // Every order of three steps, each on a note of its own. b is online, and a reconnects after the
+    // steps named and at the end.
+    it.effect.each(starts)(
+      "nothing a phone wrote vanishes without a card or a student who saw it: $starts starts, synced $when",
+      ({ starts: starter, syncs }) =>
+        Effect.gen(function* () {
+          const { world, a, b, settles, on, refused, offered } = yield* phones;
+
+          const photo = Effect.fnUntraced(function* (turn: Turn) {
+            return {
+              a: yield* world.photograph(`a${turn}`),
+              b: yield* world.photograph(`b${turn}`),
+            };
+          });
+
+          const photos = [yield* photo(0), yield* photo(1), yield* photo(2)] as const;
+
+          // A question no change could overtake yet is a plain delete.
+          const movesAt = (turn: Turn) =>
+            moves.filter(
+              ({ does: what }) => what !== "asked delete" || syncs.some((sync) => sync < turn),
+            );
+
+          const taken = movesAt(0)
+            .filter(({ by }) => by === starter)
+            .flatMap((first) =>
+              movesAt(1).flatMap((second) =>
+                movesAt(2).map((third) => [first, second, third] as const),
+              ),
+            );
+
+          // A course holds three notes, so the school offers as many as it takes.
+          const many = Array.from(
+            { length: Math.ceil(taken.length / Planner.limit) },
+            (_, index) => `course-${index}`,
+          );
+
+          yield* world.server(
+            Effect.flatMap(SyncWriter.Service, (writer) =>
+              writer.reconcile(
+                World.school,
+                Planner.Offer,
+                [...World.offered, ...many].map((course) => ({
+                  id: course,
+                  row: { name: course },
+                })),
+              ),
+            ).pipe(Effect.orDie),
+          );
+          yield* settles(offered(a), World.offered.length + many.length);
+          yield* on(a, (sync) =>
+            sync.mutate(Planner.choose, { notebook, school: World.school, courses: many }),
+          );
+
+          const runs = taken.map((order, index) => ({
+            order,
+            id: Planner.NoteId.make(`ordered-${index}`),
+            course: many[Math.floor(index / Planner.limit)] ?? "",
+            /** What a student saw on the note as they took it away. */
+            known: new Set<string>(),
+            written: new Set<string>(),
+          }));
+
+          const args = (run: (typeof runs)[number]) => ({ notebook, id: run.id });
+
+          const rows = (phone: World.Device, only?: string) =>
+            phone.sql(
+              Effect.gen(function* () {
+                const sql = yield* SqlClient.SqlClient;
+
+                const all = yield* decodeRows(
+                  yield* sql`
+                    select id, data from sync_row_view where tbl = ${Planner.Note.name}
+                      and id = coalesce(${only ?? null}, id)
+                  `,
+                );
+
+                return new Map(all.map(({ id: noteId, data }) => [noteId, data]));
+              }).pipe(Effect.orDie),
+            );
+
+          const row = (phone: World.Device, noteId: string) =>
+            Effect.map(rows(phone, noteId), (all) => all.get(noteId));
+
+          const cards = (phone: World.Device) => Effect.orDie(phone.sql(SyncClient.replaced.run()));
+
+          for (const run of runs) {
+            yield* on(a, (sync) =>
+              sync.mutate(Planner.add, { ...args(run), course: run.course, title: "one" }),
+            );
+          }
+
+          const alike = Effect.all([rows(a), rows(b), a.idle, b.idle], { concurrency: 1 }).pipe(
+            Effect.map(
+              ([here, there, ...idle]) => idle.every(Boolean) && Equal.equals(here, there),
+            ),
+          );
+
+          yield* settles(alike, true);
+          yield* a.faults.setOffline(true);
+          /** The notes as a showed them before it last reconnected, when a question still stands. */
+          let asked = yield* rows(a);
+
+          /** Runs `act` for the student of `phone`, who saw `shown`, or what the phone holds. */
+          const does = Effect.fnUntraced(function* (
+            phone: World.Device,
+            run: (typeof runs)[number],
+            act: Effect.Effect<unknown>,
+            shown?: Restore.Stored,
+          ) {
+            const before = shown ?? (yield* row(phone, run.id));
+            yield* act;
+            const after = valuesOf(yield* row(phone, run.id));
+
+            for (const value of valuesOf(before)) if (!after.has(value)) run.known.add(value);
+          });
+
+          const step = Effect.fnUntraced(function* (run: (typeof runs)[number], turn: Turn) {
+            const { by, does: what } = run.order[turn];
+            const phone = by === "a" ? a : b;
+            const isThere = (yield* row(phone, run.id)) !== undefined;
+            const title = `${by}${turn}`;
+            const { sealed, ref } = photos[turn][by];
+
+            if (what === "title" && isThere) {
+              run.written.add(title);
+              yield* does(
+                phone,
+                run,
+                on(phone, (sync) => sync.mutate(Planner.rename, { ...args(run), title })),
+              );
+            } else if (what === "title" && by === "b") {
+              run.written.add(title);
+              yield* on(phone, (sync) =>
+                sync.mutate(Planner.add, { ...args(run), course: run.course, title }),
+              );
+            } else if (what === "photo" && isThere) {
+              run.written.add(ref.blob);
+              yield* on(phone, (sync) =>
+                sync.mutate(Planner.attach, { ...args(run), photo: ref }, { blobs: [sealed] }),
+              );
+            } else if (what === "delete" && isThere) {
+              yield* does(
+                phone,
+                run,
+                on(phone, (sync) => sync.mutate(Planner.remove, args(run))),
+              );
+            } else if (what === "asked delete" && isThere && asked.has(run.id)) {
+              const seen = asked.get(run.id);
+              yield* does(
+                phone,
+                run,
+                on(phone, (sync) => sync.mutate(Planner.remove, args(run), { seen })),
+                seen,
+              );
+            }
+          });
+
+          const reconnect = Effect.gen(function* () {
+            yield* a.faults.setOffline(false);
+            yield* settles(alike, true);
+          });
+
+          /** What neither the note, a card, a refusal nor a student who saw it accounts for. */
+          const vanished = Effect.gen(function* () {
+            const there = yield* rows(a);
+            const kept = [...(yield* cards(a)), ...(yield* cards(b))];
+
+            const refusals = [...(yield* refused(a)), ...(yield* refused(b))].map((each) =>
+              JSON.stringify(each.args),
+            );
+
+            return runs.flatMap((run) => {
+              const held = new Set([
+                ...valuesOf(there.get(run.id)),
+                ...run.known,
+                ...kept.flatMap((card) =>
+                  card.id === run.id ? [...valuesOf(card.row, card.part)] : [],
+                ),
+              ]);
+
+              const lost = [...run.written].filter(
+                (value) =>
+                  !held.has(value) &&
+                  !refusals.some((each) => each.includes(run.id) && each.includes(value)),
+              );
+
+              return lost.length === 0
+                ? []
+                : [[run.order.map((each) => `${each.by} ${each.does}`), lost]];
+            });
+          });
+
+          for (const turn of turns) {
+            // b's changes are on the server before a's.
+            for (const by of ["b", "a"]) {
+              for (const run of runs) if (run.order[turn].by === by) yield* step(run, turn);
+            }
+
+            if (!syncs.includes(turn)) continue;
+            asked = yield* rows(a);
+            yield* reconnect;
+            yield* a.faults.setOffline(true);
+          }
+
+          yield* reconnect;
+          expect(yield* vanished).toEqual([]);
+
+          // The student of a then takes back all there is, oldest first.
+          for (const card of yield* cards(a)) {
+            const run = runs.find((each) => each.id === card.id);
+
+            if (run === undefined) continue;
+            yield* does(
+              a,
+              run,
+              on(a, (sync) => sync.restore(card)),
+            );
+          }
+
+          yield* settles(alike, true);
+          expect(yield* vanished).toEqual([]);
+
+          // A photo leaves nothing to decide: it goes back onto the note, whoever brought that back.
+          const there = yield* rows(a);
+
+          const left = (yield* cards(a)).flatMap((card) => {
+            const back = valuesOf(there.get(card.id));
+
+            return [...valuesOf(card.row, card.part)].filter(
+              (value) => value !== card.row["title"] && !back.has(value),
+            );
+          });
+
+          expect(left).toEqual([]);
         }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
