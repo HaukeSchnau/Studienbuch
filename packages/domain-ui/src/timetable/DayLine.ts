@@ -220,7 +220,7 @@ export const place = (stops: ReadonlyArray<Stop>, time: number) => {
 };
 
 /** When the student has to be there. */
-const startOf = ({ from, start }: Lesson) => from ?? start;
+export const startOf = ({ from, start }: Pick<Lesson, "from" | "start">) => from ?? start;
 
 /** What a break says: until when, and what comes then. */
 const pause = (next: Lesson): Words => ({
