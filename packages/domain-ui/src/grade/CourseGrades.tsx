@@ -18,14 +18,15 @@ import { GradeText } from "./GradeText.ts";
 export interface CourseFiguresProps {
   readonly standing: Standing.Result;
   readonly parts: Standing.Parts;
-  readonly today: CivilTime.PlainDate;
+  /** The school year the page names, whose dates go without it. */
+  readonly year: CivilTime.DateRange;
 }
 
 /**
  * The course's Stand, its Klausuren's mean and its oral grade as numbers on the canvas (D147), and when
  * grades came after an entered Stand, how many and the estimate with them (D84).
  */
-export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
+export function CourseFigures({ standing, parts, year }: CourseFiguresProps) {
   const { color } = Theme.useTheme();
   const stand = GradeText.stand(standing);
 
@@ -37,7 +38,7 @@ export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
           {
             label:
               standing._tag === "Entered"
-                ? `${GradeText.title({ kind: "Overall", endOfTerm: standing.grade.endOfTerm })} vom ${DateText.dayMonth(standing.grade.date, today)}`
+                ? `${GradeText.title({ kind: "Overall", endOfTerm: standing.grade.endOfTerm })} vom\u00A0${DateText.dayMonthIn(standing.grade.date, year)}`
                 : "Stand",
             value: stand,
             tone: "accent",
@@ -90,13 +91,14 @@ export interface GradeLine {
 export interface GradeListProps {
   /** Newest first. */
   readonly grades: ReadonlyArray<GradeLine>;
-  readonly today: CivilTime.PlainDate;
+  /** The school year the page names, whose dates go without it. */
+  readonly year: CivilTime.DateRange;
   /** Opens a grade to correct or delete it; absent where grades can't be changed. */
   readonly onOpen?: ((id: string) => void) | undefined;
 }
 
 /** Every grade of the course in the term as a plain row, newest first, each with its kind. */
-export function GradeList({ grades, today, onOpen }: GradeListProps) {
+export function GradeList({ grades, year, onOpen }: GradeListProps) {
   const { color } = Theme.useTheme();
 
   return grades.length === 0 ? (
@@ -106,7 +108,7 @@ export function GradeList({ grades, today, onOpen }: GradeListProps) {
   ) : (
     <View>
       {grades.map((grade, index) => (
-        <GradeRow key={grade.id} grade={grade} today={today} divided={index > 0} onOpen={onOpen} />
+        <GradeRow key={grade.id} grade={grade} year={year} divided={index > 0} onOpen={onOpen} />
       ))}
     </View>
   );
@@ -114,12 +116,12 @@ export function GradeList({ grades, today, onOpen }: GradeListProps) {
 
 function GradeRow({
   grade,
-  today,
+  year,
   divided,
   onOpen,
 }: {
   readonly grade: GradeLine;
-  readonly today: CivilTime.PlainDate;
+  readonly year: CivilTime.DateRange;
   readonly divided: boolean;
   readonly onOpen: ((id: string) => void) | undefined;
 }) {
@@ -132,7 +134,7 @@ function GradeRow({
   const value = GradeText.value(grade.value);
 
   const details = [
-    DateText.short(grade.date, today),
+    DateText.shortIn(grade.date, year),
     ...(grade.counts ? ["zählt"] : []),
     ...(grade.waiting ? ["wartet auf Verbindung"] : []),
   ];
@@ -233,7 +235,13 @@ function Exams({
       </Heading>
       {exams.map((exam, index) => {
         const when = DateText.medium(exam.date);
-        const what = `${ExamLine.name(exam)} · ${DateText.range(exam.start, exam.end)}`;
+        const name = ExamLine.name(exam);
+
+        // The title already says "Klausur".
+        const what = [
+          ...(ExamLine.short(name) === "Klausur" ? [] : [name]),
+          DateText.range(exam.start, exam.end),
+        ].join(" · ");
 
         const until = Option.filter(next, (each) => each.id === exam.id).pipe(
           Option.map((each) => ExamLine.until(each.date, today)),

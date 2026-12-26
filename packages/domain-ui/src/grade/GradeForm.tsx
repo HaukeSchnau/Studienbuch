@@ -9,6 +9,7 @@ import { StandOut } from "@stu/ui/StandOut";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useAnnounce } from "@stu/ui/useAnnounce";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import { WritingField } from "@stu/ui/WritingField";
 import type { ReactNode } from "react";
@@ -93,6 +94,11 @@ export function GradeForm({
   children,
 }: GradeFormProps) {
   const whole = values.value === null ? null : Math.floor(values.value);
+
+  // A half point or another day may change the tick, which the focus is nowhere near.
+  useAnnounce(
+    values.kind === "Overall" ? GradeText.title({ ...values, kind: values.kind }) : undefined,
+  );
 
   // A half the new kind or mark doesn't take goes, so the value stays one the sheet can save.
   const keepOnScale = (kind: GradeRules.Kind, endOfTerm: boolean): Change =>

@@ -158,7 +158,7 @@ function AccountCourse({
                 <CourseFigures
                   standing={course.value.standing}
                   parts={course.value.parts}
-                  today={today}
+                  year={term.value.year}
                 />
                 {large ||
                 course.value.entries.every(({ otherScale }) => otherScale !== undefined) ? null : (
@@ -174,7 +174,7 @@ function AccountCourse({
           })}
           <GradeList
             grades={course.value.entries}
-            today={today}
+            year={term.value.year}
             onOpen={
               Option.isSome(scale)
                 ? (id) => router.push(GradesRoutes.edit(courseId, id))

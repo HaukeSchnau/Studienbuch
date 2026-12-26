@@ -82,7 +82,7 @@ const listed = (items: ReadonlyArray<string>) =>
 export const sameDay = (
   scale: GradeRules.Graded,
   date: CivilTime.PlainDate,
-  today: CivilTime.PlainDate,
+  year: CivilTime.DateRange,
   grades: ReadonlyArray<{ readonly value: number; readonly note: string | undefined }>,
 ) => {
   const named = grades.map(({ value: entered, note }) => {
@@ -94,7 +94,7 @@ export const sameDay = (
   const one = grades.length === 1 && (scale === "Marks" || grades[0]?.value === 1);
   const what = scale === "Points" ? "" : one ? "die Note " : "die Noten ";
 
-  return `Am ${DateText.dayMonth(date, today)} ${one ? "steht" : "stehen"} schon ${what}${listed(named)}.`;
+  return `Am ${DateText.dayMonthIn(date, year)} ${one ? "steht" : "stehen"} schon ${what}${listed(named)}.`;
 };
 
 /** A course's Stand as its row and tile show it: the `Overall` as entered, or the estimate. */

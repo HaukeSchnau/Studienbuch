@@ -13,7 +13,7 @@ import { GradeText } from "./GradeText.ts";
 
 export interface GradeDialProps {
   readonly scale: Graded;
-  /** The value entered so far, or `null`, which shows the number the dial rests on, pale. */
+  /** The value entered so far, or `null`, which shows the number the dial rests on, faint. */
   readonly value: number | null;
   /** Whether the grade may be a half, which "+½" adds (D84). */
   readonly halves: boolean;
@@ -97,7 +97,11 @@ function Value({
 
   const shown = value ?? rests[scale];
 
-  const mark = scale === "Points" ? Option.getOrUndefined(GradeText.mark(shown)) : undefined;
+  // The empty line keeps the place of the mark that comes with a number.
+  const mark =
+    value === null
+      ? " "
+      : Option.getOrUndefined(Option.map(GradeText.mark(value), (each) => `Note ${each}`));
 
   return (
     <View
@@ -112,8 +116,9 @@ function Value({
           styles.digits,
           narrow ? styles.narrow : null,
           large ? styles.loose : null,
-          // Under 4.5:1, which only a number this large may be.
-          { color: value === null ? color.fieldEdge : color.ink },
+          // As faint as the numbers at the dial's ends, or it would look chosen.
+          { color: value === null ? color.inkSoft : color.ink },
+          value === null ? styles.faint : null,
         ]}
       >
         {GradeText.value(shown)}
@@ -122,13 +127,9 @@ function Value({
         <Text variant="headline" weight="bold" style={{ color: color.inkSoft }}>
           {scale === "Marks" ? "Note" : shown === 1 ? "Punkt" : "Punkte"}
         </Text>
-        {mark === undefined ? null : (
-          <Text
-            variant="headline"
-            weight="heavy"
-            style={value === null ? { color: color.inkSoft } : null}
-          >
-            {`Note ${mark}`}
+        {scale === "Marks" || mark === undefined ? null : (
+          <Text variant="headline" weight="heavy">
+            {mark}
           </Text>
         )}
       </View>
@@ -149,6 +150,7 @@ const styles = StyleSheet.create({
   },
   // At large text the words stand under the number.
   stacked: { flexDirection: "column", gap: 0 },
+  faint: { opacity: 0.25 },
   centred: { alignItems: "center" },
   beside: { marginRight: halfWidth + Tokens.space.sm },
   digits: { fontSize: 92, lineHeight: 112, letterSpacing: -4, fontVariant: ["tabular-nums"] },

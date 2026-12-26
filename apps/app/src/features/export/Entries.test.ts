@@ -74,6 +74,7 @@ const source: Entries.Source = {
     enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-0"] }],
     offerings: [],
+    closures: [],
     lastRead: Option.none(),
     courses: new Map([
       ["ma-1", subject("ma-1", "Mathematik", "MA")],

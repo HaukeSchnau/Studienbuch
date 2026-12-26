@@ -85,8 +85,14 @@ function One({ figure, small }: { readonly figure: Figure; readonly small: boole
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", columnGap: Tokens.space.xl + Tokens.space.sm },
-  spread: { justifyContent: "space-between", columnGap: Tokens.space.md },
-  stacked: { flexWrap: "wrap", justifyContent: "flex-start", rowGap: Tokens.space.md },
+  // Closer, three labels side by side read as one sentence.
+  spread: { justifyContent: "space-between", columnGap: Tokens.space.xl },
+  stacked: {
+    flexWrap: "wrap",
+    justifyContent: "flex-start",
+    columnGap: Tokens.space.md,
+    rowGap: Tokens.space.md,
+  },
   keeps: { flexShrink: 0 },
   shrinks: { flexShrink: 1 },
   number: { fontSize: 46, lineHeight: 58, letterSpacing: -1.4, fontVariant: ["tabular-nums"] },

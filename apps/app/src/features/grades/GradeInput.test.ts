@@ -69,10 +69,10 @@ describe("GradeInput.values", () => {
     ["keeps what fits", { kind: "Oral", value: 10.5 }, "Points", 10.5],
     ["makes a half whole for a Klausur", { kind: "Written", value: 10.5 }, "Points", 10],
     [
-      "makes a half whole for a Zeugnisnote",
+      "keeps a half over the Zeugnis's mark",
       { kind: "Overall", value: 9.5, endOfTerm: true },
       "Points",
-      9,
+      9.5,
     ],
     ["drops points off the marks", { kind: "Written", value: 12 }, "Marks", null],
     ["drops points that would read as a mark", { value: 5, scale: "Points" }, "Marks", null],
@@ -112,6 +112,16 @@ describe("GradeInput.values", () => {
 
       expect(shown.endOfTerm).toBe(endOfTerm);
     });
+  });
+
+  // November, unticked by hand, with and without a "+½" tapped by mistake.
+  it.each([
+    [9, true],
+    [9.5, false],
+  ])("a student's own mark stands at %s: %s", (value, endOfTerm) => {
+    const touched = { kind: "Overall", value, scale: "Points", endOfTerm: true } as const;
+
+    expect(GradeInput.values(undefined, touched, context)).toMatchObject({ value, endOfTerm });
   });
 
   it("drops a half another device's change of the kind no longer takes, and saves nothing for it", () => {
@@ -213,25 +223,6 @@ describe("GradeInput.sameDay", () => {
       kind: "Oral",
       ...changes,
       replaces,
-    });
-  });
-
-  it("a half makes the Zeugnis's grade a Zwischenstand, and without it the day decides again", () => {
-    const said = { kind: "Overall", endOfTerm: true } as const;
-
-    const halved = GradeInput.change(
-      said,
-      { value: 9.5 },
-      { ...mark, ...said, note: "" },
-      undefined,
-    );
-
-    expect(halved).toEqual({ kind: "Overall", value: 9.5 });
-    expect(
-      GradeInput.change(said, { value: 9 }, { ...mark, ...said, note: "" }, undefined),
-    ).toEqual({
-      ...said,
-      value: 9,
     });
   });
 

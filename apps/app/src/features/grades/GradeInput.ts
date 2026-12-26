@@ -96,7 +96,7 @@ export const values = (
     readonly scale: Graded;
     readonly days: Pickable.Days;
     readonly firstDay: CivilTime.PlainDate;
-    /** The term's last day. */
+    /** The term's last school day (`Gradebook.TermBook.lastSchoolDay`). */
     readonly end: CivilTime.PlainDate;
   },
 ): Values => {
@@ -117,13 +117,13 @@ export const values = (
       : (current?.date ?? firstDay);
 
   const entered = picks ? value : held.value;
+  const isWhole = entered === null || Number.isInteger(entered);
 
-  const endOfTerm =
-    touched.endOfTerm ??
-    ((entered === null || Number.isInteger(entered)) &&
-      (current?.kind === "Overall"
-        ? current.endOfTerm
-        : CivilTime.daysUntil(date, end) <= zeugnisDays));
+  const placed =
+    current?.kind === "Overall" ? current.endOfTerm : CivilTime.daysUntil(date, end) <= zeugnisDays;
+
+  // A half the student picks wins over their own mark, which comes back once the half goes.
+  const endOfTerm = picks && !isWhole ? false : (touched.endOfTerm ?? (isWhole && placed));
 
   return { ...held, date, endOfTerm, value: fitted(scale, { ...held, endOfTerm, value: entered }) };
 };
@@ -151,8 +151,7 @@ export const sameDay = <Entry extends Current & { readonly otherScale: Graded | 
 /**
  * The draft with `changes`. An edit keeps the text it began from. The choice to replace belongs to the
  * day and kind `shown`: once those change, the student chooses anew, and keeping both is the default
- * again. Tapping the same ones changes nothing. A half makes an `Overall` a Zwischenstand, also one the
- * student had called the Zeugnis's (`values`).
+ * again. Tapping the same ones changes nothing.
  */
 export const change = (
   touched: Draft,
@@ -167,11 +166,8 @@ export const change = (
     date !== null &&
     Grade.alike({ kind, date, endOfTerm }, { kind, date, endOfTerm, ...changes });
 
-  const kept = stays ? touched : Struct.omit(touched, ["replaces"]);
-  const halved = changes.value !== undefined && !Number.isInteger(changes.value);
-
   return DraftBase.touch(
-    halved && kept.endOfTerm === true ? Struct.omit(kept, ["endOfTerm"]) : kept,
+    stays ? touched : Struct.omit(touched, ["replaces"]),
     changes,
     texts(current),
   );

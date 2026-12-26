@@ -1,6 +1,7 @@
 import { Press } from "@stu/ui/Press";
 import type { Standing } from "@stu/core";
 import { type CivilTime, DateText, type GradeRules } from "@stu/core";
+import { Heading } from "@stu/ui/Heading";
 import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -38,11 +39,13 @@ export interface CourseRowsProps {
   readonly scale: Option.Option<Graded>;
   readonly courses: ReadonlyArray<CourseLine>;
   readonly today: CivilTime.PlainDate;
+  /** The school year the page names, whose dates go without it. */
+  readonly year: CivilTime.DateRange;
   readonly onOpen: (courseId: string) => void;
 }
 
 /** The term's courses as plain rows on the canvas, the best Stand first, each with its Stand. */
-export function CourseRows({ scale, courses, today, onOpen }: CourseRowsProps) {
+export function CourseRows({ scale, courses, today, year, onOpen }: CourseRowsProps) {
   return (
     <View>
       {Arr.sort(courses, Ranking.bestFirst(scale)).map((course, index) => (
@@ -50,6 +53,7 @@ export function CourseRows({ scale, courses, today, onOpen }: CourseRowsProps) {
           key={course.id}
           course={course}
           today={today}
+          year={year}
           divided={index > 0}
           onOpen={onOpen}
         />
@@ -61,11 +65,13 @@ export function CourseRows({ scale, courses, today, onOpen }: CourseRowsProps) {
 function CourseRow({
   course,
   today,
+  year,
   divided,
   onOpen,
 }: {
   readonly course: CourseLine;
   readonly today: CivilTime.PlainDate;
+  readonly year: CivilTime.DateRange;
   readonly divided: boolean;
   readonly onOpen: (courseId: string) => void;
 }) {
@@ -77,7 +83,7 @@ function CourseRow({
     ...Option.toArray(
       Option.map(
         ExamLine.next(course.exams, today),
-        (next) => `${ExamLine.name(next)} ${DateText.short(next.date, today)}`,
+        (next) => `${ExamLine.name(next)} ${DateText.shortIn(next.date, year)}`,
       ),
     ),
     ...(course.grades === 0 ? ["noch keine Noten"] : []),
@@ -108,9 +114,9 @@ function CourseRow({
         lead={<Subject mark={course.mark} size={40} />}
         trail={<StandNumber stand={stand} />}
       >
-        <Text variant="headline" weight="heavy">
+        <Heading variant="headline" weight="heavy">
           {course.subject}
-        </Text>
+        </Heading>
         {detail.length === 0 ? null : (
           <Text variant="subhead" weight="bold" style={[styles.detail, { color: color.inkSoft }]}>
             {detail.join(" · ")}

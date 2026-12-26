@@ -243,7 +243,13 @@ function TermGrades({
           ) : null}
         </View>
       ) : null}
-      <CourseRows scale={scale} courses={term.courses} today={today} onOpen={onOpen} />
+      <CourseRows
+        scale={scale}
+        courses={term.courses}
+        today={today}
+        year={term.year}
+        onOpen={onOpen}
+      />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           ≈ heißt geschätzt: aus Klausuren und mündlichen Noten, bis du die Zeugnisnote einträgst.

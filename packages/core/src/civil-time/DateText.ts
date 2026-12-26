@@ -6,7 +6,7 @@
  */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { School } from "../school/School.ts";
-import type { CivilTime } from "./CivilTime.ts";
+import { CivilTime } from "./CivilTime.ts";
 
 export * as DateText from "./DateText.ts";
 
@@ -57,6 +57,14 @@ export const numeric = (date: CivilTime.PlainDate) =>
 /** "Mo, 9.11.", on one line. */
 export const short = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
   `${shortWeekday(date)},\u00A0${dayMonth(date, today)}`;
+
+/** "9.11." on a page that names its school `year`, or "9.11.2027" for a date outside it. */
+export const dayMonthIn = (date: CivilTime.PlainDate, year: CivilTime.DateRange) =>
+  CivilTime.contains(year, date) ? dayMonth(date, date) : dayMonthYear(date);
+
+/** "Mo, 9.11.", on one line, with the year as {@link dayMonthIn} has it. */
+export const shortIn = (date: CivilTime.PlainDate, year: CivilTime.DateRange) =>
+  `${shortWeekday(date)},\u00A0${dayMonthIn(date, year)}`;
 
 /** A time of day as {@link CivilTime.TimeOfDay} counts it, such as "8:00". Seconds drop. */
 export const time = (millis: number) => {
