@@ -156,11 +156,16 @@ function Fact({
   readonly quiet: boolean;
 }) {
   const { color } = Theme.useTheme();
+  const large = useLargeText();
 
   if (named === undefined) return null;
 
   return (
-    <View accessible accessibilityLabel={`${label}: ${Spoken.named(named)}`} style={styles.fact}>
+    <View
+      accessible
+      accessibilityLabel={`${label}: ${Spoken.named(named)}`}
+      style={[styles.fact, large ? null : styles.beside]}
+    >
       <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
         {label}
       </Text>
@@ -209,7 +214,8 @@ const styles = StyleSheet.create({
     transform: [{ rotate: "-1.5deg" }],
   },
   facts: { flexDirection: "row", flexWrap: "wrap", columnGap: Tokens.space.xl },
-  fact: { flexGrow: 1, flexBasis: 130, marginVertical: Tokens.space.sm },
+  fact: { marginVertical: Tokens.space.sm },
+  beside: { flexGrow: 1, flexBasis: 130 },
   // Its smaller letters then stand on the same line as the new value's.
   was: { marginBottom: Tokens.space.xxs },
   values: {
