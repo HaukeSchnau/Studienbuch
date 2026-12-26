@@ -16,6 +16,8 @@ export function ChosenGround() {
 const styles = StyleSheet.create({
   ground: {
     position: "absolute",
+    // Else it covers the row's focus ring, which a browser draws before what stands in it like this.
+    zIndex: -1,
     top: -1,
     bottom: -1,
     left: -Tokens.space.md,
