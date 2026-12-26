@@ -814,6 +814,8 @@ export const leave = Effect.fn("Account.leave")(function* (email: string, public
  */
 export interface OfferedCard extends NotebookKeys.CardIn {
   readonly accountId: string;
+  /** The session the card came with. It is stored after the card was handed over (`keep`). */
+  readonly token: Redacted.Redacted;
 }
 
 /**
@@ -833,11 +835,13 @@ export interface Offer {
  */
 const keepWithCard = Effect.fn("Account.keepWithCard")(function* (
   signedIn: AuthApi.SignedIn,
-  card: OfferedCard,
+  cardIn: NotebookKeys.CardIn,
   chosen: boolean,
   offer: Offer,
 ) {
-  const secrets = Keychain.accountSecrets(card.accountId);
+  const { accountId, token } = signedIn;
+  const card: OfferedCard = { ...cardIn, accountId, token };
+  const secrets = Keychain.accountSecrets(accountId);
 
   const hold = (publicComputer: boolean) =>
     Effect.andThen(
@@ -905,7 +909,7 @@ export const signUpWithCard = Effect.fn("Account.signUpWithCard")(function* (
 
   yield* keepWithCard(
     signedIn,
-    { accountId: signedIn.accountId, code, endsAtSaved: false, unsaved: true },
+    { code, endsAtSaved: false, unsaved: true },
     publicComputer,
     offer,
   ).pipe(Effect.onError(() => endUnkept(signedIn)));
@@ -1062,7 +1066,7 @@ export const signUpWithPasskey = Effect.fn("Account.signUpWithPasskey")(function
   // A passkey stays on this device, so this is never a public computer (`Account.addPasskey`).
   yield* keepWithCard(
     made.signedIn,
-    { accountId: made.signedIn.accountId, code: made.code, endsAtSaved: true, unsaved: true },
+    { code: made.code, endsAtSaved: true, unsaved: true },
     false,
     offer,
   );
@@ -1092,7 +1096,7 @@ export const signInWithCard = Effect.fn("Account.signInWithCard")(function* (
 
   yield* keepWithCard(
     signedIn,
-    { accountId: signedIn.accountId, code, endsAtSaved: false, unsaved: false },
+    { code, endsAtSaved: false, unsaved: false },
     publicComputer,
     offer,
   ).pipe(Effect.onError(() => endUnkept(signedIn)));

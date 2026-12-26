@@ -142,6 +142,23 @@ const cardOffers = offers(Offered.card);
 const passkeyOffers = offers(Offered.prf);
 
 /**
+ * Waits for the session of the sign-in that handed the card over, which is stored right after
+ * (`Account.keep`): a key call before that goes out with the one that ended. Answers false when it
+ * doesn't come, as a sign-in that couldn't keep its session takes the card back.
+ */
+const sessionStored = ({ token }: Account.OfferedCard) =>
+  Ports.Session.pipe(
+    Effect.flatMap((session) =>
+      session.changes.pipe(
+        Stream.filter((now) => SessionStore.sameToken(now, Option.some(token))),
+        Stream.runHead,
+      ),
+    ),
+    Effect.timeoutOption("5 seconds"),
+    Effect.map((found) => Option.isSome(Option.flatten(found))),
+  );
+
+/**
  * Where this device stands with the notebook's key, through `NotebookKeys.settle`: reading it starts
  * a new account's key and puts a pending Notfallkarte to work. A card or a PRF output a sign-in or
  * sign-up left (`Offered`) joins first. A step the network stopped runs again once the account's
@@ -154,7 +171,9 @@ export const status = Atom.family((accountId: string) =>
       get(passkeyOffers);
       get(cardOffers);
       const passkey = mine(get.once(Offered.prf));
-      const card = mine(get.once(Offered.card));
+      const offered = mine(get.once(Offered.card));
+      const stored = Option.isSome(offered) && (yield* sessionStored(offered.value));
+      const card = stored ? offered : Option.none();
 
       const settled = Option.isSome(card)
         ? yield* NotebookKeys.takeCard(card.value)

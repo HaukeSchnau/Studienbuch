@@ -11,6 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -28,6 +29,9 @@ import { NotebookKeys } from "./NotebookKeys.ts";
 import { Offered } from "./Offered.ts";
 
 const accountId = "lena";
+
+/** The session of a sign-in that hands a card over. */
+const newSession = Redacted.make("new");
 
 const offline: SyncClient.Status = {
   connection: "offline",
@@ -91,8 +95,8 @@ const device = (
       Layer.mergeAll(
         Layer.succeed(Ports.Session)({
           accountId,
-          token: Effect.succeedNone,
-          changes: Stream.empty,
+          token: Effect.succeedSome(newSession),
+          changes: Stream.make(Option.some(newSession)),
           ended: () => Effect.void,
         }),
         Device.layer({ name: "test" }),
@@ -127,6 +131,7 @@ const card = (registry: AtomRegistry.AtomRegistry) =>
     Offered.card,
     Option.some({
       accountId,
+      token: newSession,
       code: Redacted.make(new Uint8Array(16).fill(7)),
       endsAtSaved: false,
       unsaved: false,
@@ -191,64 +196,74 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
-// `Account.keep` hands the card over before it stores the session, so the first try may still ask with
-// the one that ended. Another card has the device's place, so this one was gone after that try.
-it.effect("a card that signed in beside another one is tried until the server answers", () =>
-  Effect.gen(function* () {
-    let answers = false;
-    let asked = 0;
+// `Account.keep` hands the card over before it stores the session. A key call in between went out with
+// the one that ended, and nobody asked again: another card had the device's place, so this one was
+// gone, or the notebook stayed closed until the connection changed.
+it.effect(
+  "a card that signed in beside another one opens nothing before its session is stored",
+  () =>
+    Effect.gen(function* () {
+      const session = yield* SubscriptionRef.make(Option.some(Redacted.make("ended")));
+      const answers = { refused: 0, seals: 0 };
 
-    const server = Layer.effect(KeyServer.Service)(
-      Effect.map(KeyServer.Service, (inner) =>
-        KeyServer.Service.of({
-          ...inner,
-          state: Effect.suspend(() => (answers ? inner.state : Keys.SignedOut.make())),
-          fetchSeals: (method) => {
-            asked += 1;
+      const signsIn = Layer.succeed(Ports.Session)({
+        accountId,
+        token: SubscriptionRef.get(session),
+        changes: SubscriptionRef.changes(session),
+        ended: () => Effect.void,
+      });
 
-            return inner.fetchSeals(method);
-          },
-        }),
-      ),
-    ).pipe(Layer.provideMerge(locked));
+      const server = Layer.effect(KeyServer.Service)(
+        Effect.map(KeyServer.Service, (inner) =>
+          KeyServer.Service.of({
+            ...inner,
+            state: Effect.flatMap(SubscriptionRef.get(session), (token) => {
+              if (SessionStore.sameToken(token, Option.some(newSession))) return inner.state;
+              answers.refused += 1;
 
-    const registry = AtomRegistry.make({
-      initialValues: [
-        [KeysState.runtime(accountId).layer, server],
-        [AccountState.current, signedIn, { skipInitialRun: true }],
-      ],
-    });
+              return Keys.SignedOut.make();
+            }),
+            fetchSeals: (method) => {
+              answers.seals += 1;
 
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    const code = Redacted.make(new Uint8Array(16).fill(8));
-    yield* AtomRegistry.getResult(
-      registry,
-      KeysState.runtime(accountId).atom(
-        NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true }),
-      ),
-    );
+              return inner.fetchSeals(method);
+            },
+          }),
+        ),
+      );
 
-    card(registry);
-    const status = KeysState.status(accountId);
-    registry.mount(status);
+      const registry = AtomRegistry.make({
+        initialValues: [
+          [
+            KeysState.runtime(accountId).layer,
+            Layer.merge(server, signsIn).pipe(Layer.provideMerge(locked)),
+          ],
+          [AccountState.current, signedIn, { skipInitialRun: true }],
+        ],
+      });
 
-    const settled = Effect.map(
-      AtomRegistry.getResult(registry, status, { suspendOnWaiting: true }),
-      ({ _tag }) => ({ status: _tag, asked, offered: Option.isSome(registry.get(Offered.card)) }),
-    );
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const code = Redacted.make(new Uint8Array(16).fill(8));
+      yield* AtomRegistry.getResult(
+        registry,
+        KeysState.runtime(accountId).atom(
+          NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true }),
+        ),
+      );
 
-    const signingIn = yield* settled;
-    answers = true;
-    registry.refresh(status);
+      card(registry);
+      const status = KeysState.status(accountId);
+      registry.mount(status);
+      // Long enough for a key call that doesn't wait.
+      yield* Effect.repeat(Effect.yieldNow, { times: 50 });
+      yield* SubscriptionRef.set(session, Option.some(newSession));
+      const { _tag } = yield* AtomRegistry.getResult(registry, status, { suspendOnWaiting: true });
 
-    assert.deepStrictEqual(
-      { signingIn, signedIn: yield* settled },
-      {
-        signingIn: { status: "Unanswered", asked: 0, offered: true },
-        signedIn: { status: "Locked", asked: 1, offered: false },
-      },
-    );
-  }).pipe(Effect.scoped),
+      assert.deepStrictEqual(
+        { status: _tag, ...answers, offered: Option.isSome(registry.get(Offered.card)) },
+        { status: "Locked", refused: 0, seals: 1, offered: false },
+      );
+    }).pipe(Effect.scoped),
 );
 
 // Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
