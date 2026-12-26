@@ -112,6 +112,7 @@ export interface CourseBook extends CourseLine {
 /** One term the student took courses in. */
 export interface TermBook {
   readonly id: string;
+  readonly schoolYearId: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
   readonly gradeLevel: number;
@@ -386,6 +387,7 @@ const book = (
 
   return {
     id: term.id,
+    schoolYearId: term.row.schoolYearId,
     name: term.row.name,
     dates: term.row.dates,
     gradeLevel: enrollment.gradeLevel,
@@ -424,6 +426,7 @@ export const abitur = (
         Abitur.project({
           halbjahre: qualifying.map((book) => ({
             name: book.name,
+            schoolYear: book.schoolYearId,
             gradeLevel: book.gradeLevel,
             chosen: [
               ...book.courses.flatMap((course) => (course.chosen ? [subjectOf(course)] : [])),
