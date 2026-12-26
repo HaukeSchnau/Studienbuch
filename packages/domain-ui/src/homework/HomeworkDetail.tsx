@@ -1,13 +1,15 @@
 import { BoxDrawing } from "@stu/ui/TickBox";
 import { Checkable } from "@stu/ui/Checkable";
-import { Drop } from "@stu/ui/Drop";
+import { Drop, type Way } from "@stu/ui/Drop";
 import { Hop } from "@stu/ui/Hop";
+import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Push } from "@stu/ui/Push";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { keepFocusFor } from "@stu/ui/useKeptFocus";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import type { ReactNode } from "react";
@@ -34,12 +36,24 @@ export interface HomeworkDetailProps {
   readonly onMark: (done: boolean) => void;
   readonly onFeel: Feel;
   readonly onDelete: () => void;
-  /** It was deleted: the sheet falls off the page. */
-  readonly falls: boolean;
-  /** The sheet has fallen. */
+  /** It was deleted and the sheet falls off the page, or it is done and flies off for the next. */
+  readonly leaves: Way | undefined;
+  /** The sheet is out of sight. */
   readonly onGone: () => void;
   /** Its photos, between the text and the box. */
   readonly children?: ReactNode;
+  /** What a sheet beside its list has on itself, as the page has no bar for it. */
+  readonly beside?: Beside | undefined;
+}
+
+export interface Beside {
+  readonly onEdit: () => void;
+  /** "Löschen" stands on the sheet, as below a page of half a window's height there is no room. */
+  readonly low: boolean;
+  /** Points the sheet is high at least, to fill its page. */
+  readonly height: number;
+  /** The student just chose it, so its title takes the focus. */
+  readonly focuses: boolean;
 }
 
 /**
@@ -52,17 +66,39 @@ export function HomeworkDetail({
   onMark,
   onFeel,
   onDelete,
-  falls,
+  leaves,
   onGone,
   children,
+  beside,
 }: HomeworkDetailProps) {
   const { box, mark, layer } = useMarking({ detail, onMark, onFeel });
   const { lean, onLayout } = useLean();
+  const { color } = Theme.useTheme();
+  const gone = leaves !== undefined;
+  const low = beside?.low === true;
+
+  const remove = (on: "blue" | "paper") => (
+    <Press
+      accessibilityRole="button"
+      accessibilityLabel="Hausaufgabe löschen"
+      disabled={gone}
+      onPress={onDelete}
+      style={[styles.delete, on === "blue" ? styles.below : null, gone ? styles.gone : null]}
+    >
+      <Text
+        variant="body"
+        weight="heavy"
+        style={[styles.deleteWord, on === "paper" ? { color: color.paperInk } : null]}
+      >
+        Löschen
+      </Text>
+    </Press>
+  );
 
   return (
     <View>
       <LaidDown>
-        <Drop falls={falls} onGone={onGone}>
+        <Drop falls={gone} way={leaves} onGone={onGone}>
           <View onLayout={onLayout}>
             <Push
               disabled={detail.done}
@@ -72,46 +108,45 @@ export function HomeworkDetail({
               onSwipe={() => mark(true)}
             >
               <HomeworkSheet
-                head={<Head detail={detail} />}
+                head={<Head detail={detail} onEdit={gone ? undefined : beside?.onEdit} />}
                 lean={lean}
                 // Without a text, fewer lines stay empty.
-                height={detail.description === undefined ? 340 : undefined}
+                height={beside?.height ?? (detail.description === undefined ? 340 : undefined)}
               >
-                <Words detail={detail} />
+                <Words detail={detail} focuses={beside?.focuses === true} />
                 {children}
                 <View style={styles.rest} />
-                <DoneBox
-                  box={box}
-                  done={detail.done}
-                  onPress={() => {
-                    // The page closes once it is done, and its row in the list takes the focus over.
-                    keepFocusFor(detail.id);
-                    mark(!detail.done);
-                  }}
-                />
+                <View style={low ? styles.foot : null}>
+                  <DoneBox
+                    box={box}
+                    done={detail.done}
+                    onPress={() => {
+                      // The page closes once it is done, and its row in the list takes the focus over.
+                      keepFocusFor(detail.id);
+                      mark(!detail.done);
+                    }}
+                  />
+                  {low ? remove("paper") : null}
+                </View>
               </HomeworkSheet>
             </Push>
           </View>
         </Drop>
       </LaidDown>
-      <Press
-        accessibilityRole="button"
-        accessibilityLabel="Hausaufgabe löschen"
-        disabled={falls}
-        onPress={onDelete}
-        style={[styles.delete, falls ? styles.gone : null]}
-      >
-        <Text variant="body" weight="heavy" style={styles.deleteWord}>
-          Löschen
-        </Text>
-      </Press>
+      {low ? null : remove("blue")}
       {layer}
     </View>
   );
 }
 
 /** The sticker, and beside it the subject and the date. */
-function Head({ detail }: { readonly detail: HomeworkItem.Detail }) {
+function Head({
+  detail,
+  onEdit,
+}: {
+  readonly detail: HomeworkItem.Detail;
+  readonly onEdit: (() => void) | undefined;
+}) {
   const { color, subject } = Theme.useTheme();
   const large = useLargeFont();
   // What was just ticked keeps its words.
@@ -119,15 +154,16 @@ function Head({ detail }: { readonly detail: HomeworkItem.Detail }) {
   const finished = detail.done && !changed;
 
   const late = detail.late && !finished;
-  const sticker = large ? 0 : art + Tokens.space.md - Tokens.space.xs;
+  const pencil = onEdit === undefined ? 0 : Tokens.layout.minTarget;
+  const taken = pencil + (large ? 0 : art + Tokens.space.md - Tokens.space.xs);
   const due = finished ? detail.due : detail.dueDate;
 
-  return (
+  const facts = (
     <View
       accessible
       role="img"
       aria-label={`${detail.subject}, ${finished || detail.late ? "" : "Abgabe: "}${due}`}
-      style={large ? null : styles.head}
+      style={[large ? null : styles.head, onEdit === undefined ? null : styles.words]}
     >
       <View style={styles.sticker}>
         <Hop hops={changed && detail.done}>
@@ -142,7 +178,7 @@ function Head({ detail }: { readonly detail: HomeworkItem.Detail }) {
         <SheetText
           size={19}
           height={25}
-          beside={sticker}
+          beside={taken}
           heavy
           color={subject[detail.mark.slot].text}
         >
@@ -154,7 +190,7 @@ function Head({ detail }: { readonly detail: HomeworkItem.Detail }) {
             <SheetText
               size={17}
               height={24}
-              beside={sticker + (late ? dot + Tokens.space.sm : 0)}
+              beside={taken + (late ? dot + Tokens.space.sm : 0)}
               color={color.paperSoft}
             >
               {due}
@@ -164,16 +200,42 @@ function Head({ detail }: { readonly detail: HomeworkItem.Detail }) {
       </View>
     </View>
   );
+
+  return onEdit === undefined ? (
+    facts
+  ) : (
+    <View style={styles.edited}>
+      {facts}
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel="Bearbeiten"
+        onPress={onEdit}
+        style={styles.pencil}
+      >
+        <Icon name="edit" color={color.paperInk} size={26} />
+      </Press>
+    </View>
+  );
 }
 
-function Words({ detail }: { readonly detail: HomeworkItem.Detail }) {
+function Words({
+  detail,
+  focuses,
+}: {
+  readonly detail: HomeworkItem.Detail;
+  readonly focuses: boolean;
+}) {
   const { color, subject } = Theme.useTheme();
+
+  const title = (
+    <SheetTitle struck={detail.done} pen={subject[detail.mark.slot].text}>
+      {detail.title}
+    </SheetTitle>
+  );
 
   return (
     <>
-      <SheetTitle struck={detail.done} pen={subject[detail.mark.slot].text}>
-        {detail.title}
-      </SheetTitle>
+      {focuses ? <Focused name={detail.title}>{title}</Focused> : title}
       {detail.waiting ? (
         <View style={styles.waiting}>
           <StatusSticker status="waiting" size={22} />
@@ -188,6 +250,17 @@ function Words({ detail }: { readonly detail: HomeworkItem.Detail }) {
         <SheetText color={color.paperInk}>{detail.description}</SheetText>
       )}
     </>
+  );
+}
+
+/** A title that takes the focus as it appears, so a screen reader and Tab go on from it. */
+function Focused({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+  const focus = useFocusOnMount();
+
+  return (
+    <View ref={focus} accessible accessibilityRole="header" accessibilityLabel={name} tabIndex={-1}>
+      {children}
+    </View>
   );
 }
 
@@ -255,11 +328,28 @@ const styles = StyleSheet.create({
     paddingRight: Tokens.space.lg,
     marginLeft: -Tokens.space.xs,
   },
+  edited: { flexDirection: "row", alignItems: "flex-start" },
+  // Its glyph stands on the sheet's margin.
+  pencil: {
+    width: Tokens.layout.minTarget,
+    height: Tokens.layout.minTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -Tokens.space.sm,
+    marginRight: -Tokens.space.md,
+    borderRadius: Tokens.radius.pill,
+    cursor: "pointer",
+  },
+  foot: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  below: { alignSelf: "center", marginTop: Tokens.space.md },
   delete: {
-    alignSelf: "center",
     justifyContent: "center",
     minHeight: Tokens.layout.minTarget,
-    marginTop: Tokens.space.md,
     paddingHorizontal: Tokens.space.lg,
     borderRadius: Tokens.radius.pill,
     cursor: "pointer",

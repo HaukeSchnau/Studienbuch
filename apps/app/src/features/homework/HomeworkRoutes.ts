@@ -25,3 +25,10 @@ export const chooseCourses = {
 export const detail = (id: string) => `/hausaufgaben/${id}` as const;
 
 export const edit = (id: string) => `/hausaufgaben/${id}/bearbeiten` as const;
+
+/** The list's `ansicht` param while the sheet beside it was touched last. */
+export const sheetView = "aufgabe";
+
+/** The list with a homework's sheet beside it, where two pages fit. */
+export const beside = (id: string) =>
+  ({ pathname: list, params: { aufgabe: id, ansicht: sheetView } }) as const;

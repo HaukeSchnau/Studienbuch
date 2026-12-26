@@ -2,10 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { BlueNote } from "@stu/domain-ui/homework/BlueNote";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
+import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
 import { HomeworkTitle } from "@stu/domain-ui/homework/HomeworkTitle";
 import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
 import { Frame } from "@stu/ui/Frame";
 import { PageBar } from "@stu/ui/PageBar";
+import type { Pages } from "@stu/ui/Pages";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
@@ -18,18 +20,22 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
+import { SecondPage, TwoPages, usePages } from "../../ui/TwoPages.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
 import { HomeworkUndo } from "./HomeworkUndo.tsx";
+import { useChosen } from "./useChosen.ts";
+import { useHomeworkSheet } from "./useHomeworkSheet.tsx";
 import { useSeen } from "./useSeen.ts";
 import { useToggle } from "./useToggle.ts";
 
 /**
  * "Hausaufgaben", the Übersicht's blue panel as a whole page: every homework by when it is due, and
- * what is done below, whose box opens it again.
+ * what is done below, whose box opens it again. Where two pages fit, the chosen one's sheet lies beside
+ * or below it.
  */
 export function HomeworkListScreen() {
   const { color } = Theme.useTheme();
@@ -39,25 +45,117 @@ export function HomeworkListScreen() {
     onSome: (accountId) => (
       <View style={[styles.screen, { backgroundColor: color.panel }]}>
         <TopStatusBar style="light" />
-        <AccountList accountId={accountId} />
-        <HomeworkUndo accountId={accountId} />
+        <AccountHomework accountId={accountId} />
       </View>
     ),
   });
 }
 
-function AccountList({ accountId }: { readonly accountId: string }) {
+function AccountHomework({ accountId }: { readonly accountId: string }) {
   const status = useAtomValue(HomeworkState.screen(accountId));
 
-  return Option.isNone(status) ? null : <Page accountId={accountId} screen={status.value} />;
+  return Option.isNone(status) ? null : <Homework accountId={accountId} screen={status.value} />;
 }
 
-function Page({
+/** The list, and where two pages fit the chosen homework's sheet with it. */
+function Homework({
   accountId,
   screen,
 }: {
   readonly accountId: string;
   readonly screen: HomeworkState.Screen;
+}) {
+  const { color } = Theme.useTheme();
+  const homework = HomeworkState.known(screen);
+  const chosen = useChosen(homework, screen.today);
+  const pages = usePages();
+  const arrangement = homework === undefined || homework.length === 0 ? "One" : pages;
+  const both = arrangement !== "One" && chosen.chosen !== undefined;
+
+  return (
+    <TwoPages
+      arrangement={both ? arrangement : "One"}
+      ground={color.panel}
+      onTouch={chosen.touch}
+      first={
+        <View style={styles.screen}>
+          <Page
+            accountId={accountId}
+            screen={screen}
+            beside={both ? { ...chosen, low: arrangement === "Below" } : undefined}
+          />
+          <HomeworkUndo accountId={accountId} />
+        </View>
+      }
+      second={
+        chosen.chosen === undefined ? null : (
+          <Beside
+            key={chosen.chosen}
+            accountId={accountId}
+            id={chosen.chosen}
+            screen={screen}
+            chosen={chosen}
+            arrangement={arrangement}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** The chosen homework's sheet on the second page. */
+function Beside({
+  accountId,
+  id,
+  screen,
+  chosen,
+  arrangement,
+}: {
+  readonly accountId: string;
+  readonly id: string;
+  readonly screen: HomeworkState.Screen;
+  readonly chosen: Chosen;
+  readonly arrangement: Pages.Arrangement;
+}) {
+  const { color } = Theme.useTheme();
+  const low = arrangement === "Below";
+  const page = Frame.useFrame();
+
+  const { sheet, dialog } = useHomeworkSheet({
+    accountId,
+    id,
+    screen,
+    back: chosen.goOn,
+    beside: {
+      flies: chosen.next === undefined ? undefined : low ? "down" : "right",
+      low,
+      // As high as the page leaves it, with "Löschen" and the tab bar below.
+      height: Math.min(520, Math.max(320, page.height - (low ? 150 : 260))),
+      focuses: chosen.focuses,
+    },
+  });
+
+  return (
+    <>
+      <SecondPage arrangement={arrangement} ground={color.panel}>
+        <View style={[styles.sheet, low ? null : styles.lower]}>{sheet}</View>
+      </SecondPage>
+      {dialog}
+    </>
+  );
+}
+
+type Chosen = ReturnType<typeof useChosen>;
+
+function Page({
+  accountId,
+  screen,
+  beside,
+}: {
+  readonly accountId: string;
+  readonly screen: HomeworkState.Screen;
+  /** The sheet that lies beside or below the list. */
+  readonly beside: (Pick<Chosen, "chosen" | "choose"> & { readonly low: boolean }) | undefined;
 }) {
   const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
@@ -79,7 +177,12 @@ function Page({
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
 
-  const onOpen = useStableCallback((id: string) => router.push(HomeworkRoutes.detail(id)));
+  const onOpen = useStableCallback((id: string) => {
+    if (beside === undefined) router.push(HomeworkRoutes.detail(id));
+    else beside.choose(id);
+  });
+
+  const low = beside?.low === true;
 
   return (
     <>
@@ -95,6 +198,8 @@ function Page({
             <View style={styles.bar}>
               <PageBar
                 color={white}
+                title={low ? "Hausaufgaben" : undefined}
+                titleColor={white}
                 onBack={() => Navigate.back(router, "/")}
                 action={
                   readable
@@ -107,13 +212,15 @@ function Page({
                 }
               />
             </View>
-            <HomeworkTitle
-              variant="screen"
-              size={32}
-              room={Math.min(width, Tokens.layout.contentMaxWidth) - 2 * Tokens.layout.margin}
-              accessibilityRole="header"
-              style={styles.title}
-            />
+            {low ? null : (
+              <HomeworkTitle
+                variant="screen"
+                size={32}
+                room={Math.min(width, Tokens.layout.contentMaxWidth) - 2 * Tokens.layout.margin}
+                accessibilityRole="header"
+                style={styles.title}
+              />
+            )}
             <View style={styles.notes}>
               <OfflineChip offline={offline} />
               {Option.match(reading, {
@@ -141,6 +248,11 @@ function Page({
               onTick={onTick}
               onPass={onPass}
               onOpen={onOpen}
+              chosen={
+                beside === undefined || line._tag !== "Row"
+                  ? undefined
+                  : line.source.id === beside.chosen
+              }
             />
           </View>
         )}
@@ -162,5 +274,9 @@ const styles = StyleSheet.create({
   column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
   bar: { paddingHorizontal: Tokens.layout.margin },
   title: { paddingHorizontal: Tokens.layout.margin },
+  // On the line of the list's title, as below the bar of its own page.
+  lower: { marginTop: Tokens.space.lg },
+  // As wide as on its own page.
+  sheet: { width: "100%", maxWidth: sheetWidth, alignSelf: "center" },
   notes: { gap: Tokens.space.lg, paddingHorizontal: Tokens.layout.margin },
 });

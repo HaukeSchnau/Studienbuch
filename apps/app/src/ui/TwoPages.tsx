@@ -21,10 +21,12 @@ export interface TwoPagesProps {
    * only one fits, as on a phone that closes.
    */
   readonly onTouch: (page: "First" | "Second") => void;
+  /** The pages' ground, such as homework's blue. The canvas unless said. */
+  readonly ground?: string | undefined;
 }
 
 /** One page, or two at once, each with the frame it stands in (new look, round eight). */
-export function TwoPages({ arrangement, first, second, onTouch }: TwoPagesProps) {
+export function TwoPages({ arrangement, first, second, onTouch, ground }: TwoPagesProps) {
   const frame = Frame.useFrame();
   const halves = arrangement === "One" ? undefined : Pages.split(frame, arrangement);
   const beside = arrangement === "Beside";
@@ -46,7 +48,7 @@ export function TwoPages({ arrangement, first, second, onTouch }: TwoPagesProps)
         beside ? styles.beside : null,
         halves === undefined
           ? null
-          : { paddingLeft: left, paddingRight: right, backgroundColor: color.canvas },
+          : { paddingLeft: left, paddingRight: right, backgroundColor: ground ?? color.canvas },
       ]}
     >
       <View
@@ -104,16 +106,18 @@ export function usePlaces(
 /** The second page's own scroll view. It has no title: the first page has the way back and names both. */
 export function SecondPage({
   arrangement,
+  ground,
   children,
-}: Pick<TwoPagesProps, "arrangement"> & { readonly children: ReactNode }) {
+}: Pick<TwoPagesProps, "arrangement" | "ground"> & { readonly children: ReactNode }) {
   const { color } = Theme.useTheme();
   const { top: statusBar } = useSafeAreaInsets();
+  const backgroundColor = ground ?? color.canvas;
   // Beside the first it starts on the line of that page's bar. Below it nothing covers its top.
   const beside = useHeroTop(Tokens.space.lg);
   const top = arrangement === "Beside" ? beside : Tokens.space.md;
 
   return (
-    <View style={[styles.rest, { backgroundColor: color.canvas }]}>
+    <View style={[styles.rest, { backgroundColor }]}>
       {/* A second press on the tab scrolls the first page alone. */}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -122,7 +126,7 @@ export function SecondPage({
         {children}
       </ScrollView>
       {arrangement === "Beside" && Platform.OS !== "web" ? (
-        <View style={[styles.statusStrip, { height: statusBar, backgroundColor: color.canvas }]} />
+        <View style={[styles.statusStrip, { height: statusBar, backgroundColor }]} />
       ) : null}
     </View>
   );

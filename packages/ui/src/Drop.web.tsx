@@ -3,19 +3,35 @@ import { StyleSheet, View } from "react-native";
 import type { DropProps } from "./Drop.tsx";
 import { falling, useDrop } from "./useDrop.ts";
 
+export type { Way } from "./Drop.tsx";
+
 /** Drop.tsx on the web, as a CSS animation through React Native for the web. */
-export function Drop({ children, style, ...drops }: DropProps) {
+export function Drop({ children, style, way = "falls", ...drops }: DropProps) {
   const seen = useDrop(drops);
 
   return (
-    <View pointerEvents={drops.falls ? "none" : "auto"} style={[style, seen ? styles.drop : null]}>
+    <View
+      pointerEvents={drops.falls ? "none" : "auto"}
+      style={[style, seen ? [styles.goes, styles[way]] : null]}
+    >
       {children}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  drop: {
+  goes: {
+    animationDuration: `${String(falling)}ms`,
+    animationTimingFunction: "ease-in",
+    animationFillMode: "forwards",
+  },
+  right: {
+    animationKeyframes: [{ "100%": { transform: "translate(620px, 60px) rotate(16deg)" } }],
+  },
+  down: {
+    animationKeyframes: [{ "100%": { transform: "translate(60px, 620px) rotate(12deg)" } }],
+  },
+  falls: {
     animationKeyframes: [
       {
         "0%": { opacity: 1, transform: "none" },
@@ -25,8 +41,5 @@ const styles = StyleSheet.create({
         "100%": { opacity: 0, transform: "translate(460px, 320px) rotate(38deg)" },
       },
     ],
-    animationDuration: `${String(falling)}ms`,
-    animationTimingFunction: "ease-in",
-    animationFillMode: "forwards",
   },
 });

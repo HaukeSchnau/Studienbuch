@@ -35,6 +35,8 @@ export interface TickRowProps {
   readonly onPass: (past: boolean) => void;
   /** Opens the homework's page. Absent where there is none, as on the landing page. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** Its sheet lies beside the list. `undefined` where no sheet does. */
+  readonly chosen?: boolean | undefined;
 }
 
 /**
@@ -51,6 +53,7 @@ export function TickRow({
   onTick,
   onPass,
   onOpen,
+  chosen,
 }: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
@@ -133,6 +136,10 @@ export function TickRow({
       style={{ backgroundColor: color.panel }}
     >
       <View ref={row} style={[styles.row, large ? styles.lines : null]}>
+        {/* Darker than the page, so the white words read better on it, not worse. */}
+        {chosen === true ? (
+          <View style={[styles.chosen, { backgroundColor: color.panelBand }]} />
+        ) : null}
         <View style={large ? styles.lead : styles.tall}>
           <TickBox
             checked={item.done}
@@ -151,6 +158,9 @@ export function TickRow({
           <Press
             accessibilityRole="button"
             accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}${HomeworkPhoto.spoken(photos)}`}
+            // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+            aria-pressed={chosen}
+            accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
             onPress={() => onOpen(item.id)}
             style={[styles.open, styles.press, large ? styles.stacked : null]}
           >
@@ -183,6 +193,14 @@ const styles = StyleSheet.create({
     minHeight: 66,
     paddingLeft: start,
     paddingRight: Tokens.layout.margin,
+  },
+  chosen: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: Tokens.space.sm,
+    right: Tokens.space.sm,
+    borderRadius: Tokens.radius.lesson,
   },
   // At large text the sticker stands beside the box, and the words take the whole width below.
   lines: {
