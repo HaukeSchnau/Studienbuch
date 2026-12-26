@@ -498,6 +498,65 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
+    // Two rules meet: a locked device keeps its card, and a word ends with the sign-in it was given in.
+    it.effect.each([
+      { account: "yola", signsIn: "after the session ended", late: true },
+      { account: "yves", signsIn: "to confirm another step", late: true },
+      { account: "yuna", signsIn: "not at all", late: false },
+    ] as const)(
+      "a locked device kept opens the notebook, whether or not it counts, where the student signed in $signsIn",
+      ({ account, signsIn, late }) =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student(account);
+          const phone = yield* onAndOff(account, 1);
+          yield* phone.offline(true);
+          const code = (yield* RecoveryCode.generate).bytes;
+          const slip = { text: RecoveryCode.text(code) };
+          yield* phone.run(NotebookKeys.takeCard({ code, endsAtSaved: true, unsaved: true }));
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          // Another device makes the notebook's first key, and no card counts yet.
+          yield* started(account, yield* signedIn(account, 0));
+          yield* phone.offline(false);
+
+          if (signsIn !== "not at all") {
+            const next = yield* KeyStoreTesting.signedIn(account, 2);
+            yield* signsIn === "after the session ended"
+              ? phone.signInAgain(next)
+              : phone.confirm(next);
+          }
+
+          const look = Effect.gen(function* () {
+            const held = yield* phone.run(NotebookKeys.pendingCard);
+
+            return {
+              held: Option.isSome(held),
+              late: Option.exists(held, (card) => card.late),
+              counts: yield* phone.run(
+                NotebookKeys.summary.pipe(
+                  Effect.map(NotebookKeys.holdsCard),
+                  Effect.catchIf(isProblem, ({ reason }) => Effect.succeed(reason)),
+                ),
+              ),
+            };
+          });
+
+          yield* phone.run(NotebookKeys.settle);
+          const locked = yield* look;
+          yield* phone.run(withPasskey(account));
+          yield* phone.settled;
+          const open = yield* look;
+          const opens = (yield* opensElsewhere(account, 3, slip)).said;
+          yield* phone.run(outcome(NotebookKeysTesting.cardSaved));
+
+          expect({ locked, open, opens, pressed: yield* look }).toEqual({
+            locked: { held: true, late, counts: "locked" },
+            open: { held: late, late, counts: !late },
+            opens: "done",
+            pressed: { held: false, late: false, counts: true },
+          });
+        }),
+    );
+
     it.effect("a locked device kept is a dead one once the server says so", () =>
       Effect.gen(function* () {
         yield* AppServerTesting.student("wera");
