@@ -13,7 +13,6 @@ const revoke = (url: string) =>
  * of the file.
  */
 export const download = Option.some<HandOver.HandOver>({
-  tellsOutcome: false,
   give: Effect.fnUntraced(function* (file) {
     const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.type }));
     const link = document.createElement("a");

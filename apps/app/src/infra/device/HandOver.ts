@@ -20,13 +20,16 @@ export class Refused extends Schema.TaggedError<Refused, { readonly brand: uniqu
 /** How a platform hands a file to the student. */
 export interface HandOver {
   readonly give: (file: File) => Effect.Effect<void, Refused>;
-  /** Whether `give` says that the student got the file. A browser never does. */
-  readonly tellsOutcome: boolean;
+  /**
+   * How long to wait for `give`, which then says that the student got the file. It may still say so
+   * later. Absent in a browser, which never does.
+   */
+  readonly tellsWithin?: Duration.Duration;
 }
 
 /**
- * How long the hand-over waits for the print sheet to close, which iOS might never say. The sheet holds
- * the whole file by then, so what waits for it, such as "Abmelden", may go on.
+ * iOS says it only as the print sheet closes, and might never. The sheet holds the whole file by then, so
+ * what waits for it, such as "Abmelden", may go on.
  */
 const patience = Duration.minutes(1);
 
@@ -34,13 +37,14 @@ const patience = Duration.minutes(1);
  * Hands a file over through the system's print view, which `print` opens. That can fail, as on an
  * Android phone without the memory for a PDF with many photos.
  */
-export const printed = (print: (file: File) => Promise<void>): HandOver => ({
-  tellsOutcome: true,
+export const printed = (
+  print: (file: File) => Promise<void>,
+  tellsWithin = patience,
+): HandOver => ({
+  tellsWithin,
   give: (file) =>
     Effect.tryPromise(() => print(file)).pipe(
       Effect.tapError((error) => Effect.logWarning("The print sheet didn't open", error)),
       Effect.mapError(() => Refused.make()),
-      Effect.timeoutOption(patience),
-      Effect.asVoid,
     ),
 });

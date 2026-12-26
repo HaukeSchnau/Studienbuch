@@ -5,8 +5,10 @@ import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -545,30 +547,52 @@ it.effect("the app lock stands before the step, and opens on it", () =>
   }).pipe(Effect.scoped),
 );
 
+/**
+ * Takes the account's database, which allows one user at a time, once it is this one's turn. `noted`: it
+ * held the note of a save that has begun by then.
+ */
+const holdDatabase = Effect.fn("Test.holdDatabase")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  accountId: string,
+) {
+  const held = yield* Deferred.make<boolean>();
+  const release = yield* Deferred.make<void>();
+
+  registry.mount(
+    Atom.runtime(AccountEngine.app(accountId)).atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const notes = yield* sql`
+              select id from effect_key_value_store where id = 'entries-unfinished'
+            `;
+
+            yield* Deferred.succeed(held, notes.length > 0);
+            yield* Deferred.await(release);
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const noted = yield* Deferred.await(held);
+
+  return { noted, release: Deferred.succeed(release, undefined) };
+});
+
 // With many photos the file takes a moment, and "Weiter" deletes what it is made from.
 it.effect('"Weiter" waits for a file being made', () =>
   Effect.gen(function* () {
     const accountId = "last-step-saving";
     const { registry } = yield* AccountEngineTesting.offline(accountId, []);
-    const busy = yield* Deferred.make<void>();
+    const view = yield* step(registry, accountId);
+    const next = view.getByRole("button", { name: "Weiter" });
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
 
     // The file reads the account's database, which something else holds for the whole test.
-    registry.mount(
-      Atom.runtime(AccountEngine.app(accountId)).atom(
-        Effect.flatMap(SqlClient.SqlClient, (sql) =>
-          sql.withTransaction(Effect.andThen(Deferred.succeed(busy, undefined), Effect.never)),
-        ),
-      ),
-    );
-
-    yield* Deferred.await(busy);
-    registry.mount(EntriesState.save(accountId));
+    yield* holdDatabase(registry, accountId);
     registry.set(EntriesState.save(accountId), "with-photos");
-    const view = yield* step(registry, accountId);
-
-    yield* Effect.promise(() =>
-      expect.element(view.getByRole("button", { name: "Weiter" })).toBeDisabled(),
-    );
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
   }).pipe(Effect.scoped),
 );
 
@@ -730,59 +754,147 @@ it.effect('a save that failed says so, goes without the photos, and has "Weiter"
   }).pipe(Effect.scoped),
 );
 
+const notSaved = /^Deine Einträge wurden gerade nicht gesichert/u;
+
+/** This tab's own device at its school's end, whose platform hands files over with `print`. */
+const heldWith = Effect.fn("Test.heldWith")(function* (
+  accountId: string,
+  print: HandOver.HandOver,
+) {
+  const registry = AtomRegistry.make({
+    initialValues: [[PdfFile.handOver, Option.some(print)]],
+  });
+
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  // The account's database stays open while no screen shows.
+  registry.mount(Atom.runtime(AccountEngine.device));
+  yield* heldHere(registry, accountId);
+
+  yield* here(
+    registry,
+    Effect.flatMap(
+      engineOf(accountId),
+      (engine) => Context.get(engine, SqlClient.SqlClient)`
+        update base_row set data = json_set(data, '$.attachments', json(${json([elsewhere])}))
+        where tbl = 'Homework'
+      `,
+    ),
+  );
+
+  return registry;
+});
+
 // With very many photos Android ends the app rather than failing, and nobody is left to say so.
 it.effect("a save the app never finished counts as failed once it runs again", () =>
   Effect.gen(function* () {
     const accountId = "last-step-unfinished";
-    const opening = yield* Deferred.make<void>();
 
-    const print = HandOver.printed(() => {
-      Deferred.doneUnsafe(opening, Effect.void);
-
-      return new Promise<void>(() => {});
-    });
-
-    const registry = AtomRegistry.make({
-      initialValues: [[PdfFile.handOver, Option.some(print)]],
-    });
-
-    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-    // The account's database stays open while no screen shows.
-    registry.mount(Atom.runtime(AccountEngine.device));
-    yield* heldHere(registry, accountId);
-
-    yield* here(
-      registry,
-      Effect.flatMap(
-        engineOf(accountId),
-        (engine) => Context.get(engine, SqlClient.SqlClient)`
-          update base_row set data = json_set(data, '$.attachments', json(${json([elsewhere])}))
-          where tbl = 'Homework'
-        `,
-      ),
+    const registry = yield* heldWith(
+      accountId,
+      HandOver.printed(() => Promise.resolve()),
     );
+
+    const save = EntriesState.save(accountId);
 
     yield* Effect.gen(function* () {
       const view = yield* step(registry, accountId);
-      yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
-      yield* Deferred.await(opening);
+      const button = view.getByRole("button", { name: "Einträge sichern" });
+      yield* Effect.promise(() => expect.element(button).toBeEnabled());
+
+      // The database lets in one after the other: this, what the save notes first, and the next one,
+      // which keeps the photos from it.
+      const before = yield* holdDatabase(registry, accountId);
+      yield* Effect.promise(() => button.click());
+      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(true));
+      const photos = yield* Effect.forkScoped(holdDatabase(registry, accountId));
+      yield* before.release;
+      const held = yield* Fiber.join(photos);
+
+      expect([before.noted, held.noted]).toEqual([false, true]);
+      // The app ends here, with all it had in memory.
+      yield* Effect.addFinalizer(() => held.release);
     }).pipe(Effect.scoped);
-
-    // The app ends here, with all it had in memory.
-    const save = EntriesState.save(accountId);
-    yield* Effect.promise(() => expect.poll(() => registry.getNodes().has(save)).toBe(false));
-
-    const view = yield* step(registry, accountId);
 
     yield* Effect.promise(() =>
       expect
-        .element(view.getByText(/^Deine Einträge wurden gerade nicht gesichert/u))
-        .toBeVisible(),
+        .poll(() =>
+          [save, EntriesState.failed(accountId)].some((each) => registry.getNodes().has(each)),
+        )
+        .toBe(false),
     );
+
+    const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
 
     yield* Effect.promise(() =>
       expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
     );
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("heading", { name: "Einträge löschen?" })).toBeVisible(),
+    );
+  }).pipe(Effect.scoped),
+);
+
+// iOS says what became of the file only as its print sheet closes, and might never.
+it.effect("a print view that says nothing yet is no success, and no failure to tell of", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-silent";
+    const closes = Promise.withResolvers<void>();
+
+    const registry = yield* heldWith(
+      accountId,
+      HandOver.printed(() => closes.promise, Duration.millis(100)),
+    );
+
+    const view = yield* step(registry, accountId);
+    const next = view.getByRole("button", { name: "Weiter" });
+    const question = view.getByRole("heading", { name: "Einträge löschen?" });
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).not.toBeInTheDocument());
+
+    yield* Effect.promise(() => next.click());
+    yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Abbrechen" }).click());
+
+    closes.resolve();
+
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => AsyncResult.value(registry.get(EntriesState.failed(accountId))))
+        .toEqual(Option.some(Option.none())),
+    );
+    yield* Effect.promise(() => next.click());
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
+  }).pipe(Effect.scoped),
+);
+
+it.effect('"Weiter" asks where the device can\'t read whether the last save failed', () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-unreadable";
+
+    const registry = yield* heldWith(
+      accountId,
+      HandOver.printed(() => Promise.resolve()),
+    );
+
+    yield* here(
+      registry,
+      Effect.flatMap(engineOf(accountId), (engine) => {
+        const sql = Context.get(engine, SqlClient.SqlClient);
+
+        return Effect.andThen(
+          sql`drop table if exists effect_key_value_store`,
+          sql`create table effect_key_value_store (id text primary key)`,
+        );
+      }),
+    );
+
+    const view = yield* step(registry, accountId);
     yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
 
     yield* Effect.promise(() =>

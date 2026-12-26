@@ -35,7 +35,11 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const problem = useAtomValue(AccountState.deletionProblem);
 
   const next = async () => {
-    if (failed.pipe(AsyncResult.value, Option.flatten, Option.isSome)) {
+    // A device that can't read its note can't tell, and this can't be taken back.
+    if (
+      AsyncResult.isFailure(failed) ||
+      failed.pipe(AsyncResult.value, Option.flatten, Option.isSome)
+    ) {
       const answer = await confirm.ask({
         title: "Einträge löschen?",
         paragraphs: [
@@ -79,7 +83,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
             icon="document"
             label="Einträge sichern"
             block
-            busy={press._tag === "Loading"}
+            busy={press._tag === "Loading" || leaving.waiting}
             onPress={() => {
               if (press._tag !== "Loading") press.run();
             }}
@@ -89,7 +93,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
               {EntriesState.reloads}
             </Text>
           ) : null}
-          <EntriesNotes accountId={accountId} last />
+          <EntriesNotes accountId={accountId} last tooLate={leaving.waiting} />
           <Button
             kind="secondary"
             label="Weiter"

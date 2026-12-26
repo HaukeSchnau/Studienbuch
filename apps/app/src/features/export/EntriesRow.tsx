@@ -72,7 +72,7 @@ export function EntriesRow({
         pending={!ready}
         {...(ready ? { onPress: press.run } : { disabled: true as const })}
       />
-      <EntriesNotes accountId={accountId} />
+      <EntriesNotes accountId={accountId} tooLate={tooLate} />
     </>
   );
 }

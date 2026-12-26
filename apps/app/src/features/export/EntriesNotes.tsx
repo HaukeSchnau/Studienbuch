@@ -24,12 +24,22 @@ import { EntriesState } from "./EntriesState.ts";
 export function EntriesNotes({
   accountId,
   last = false,
+  tooLate = false,
 }: {
   readonly accountId: string;
   readonly last?: boolean;
+  /** The entries are being deleted, which would cut off a file begun now. */
+  readonly tooLate?: boolean;
 }) {
   const [saving, save] = useAtom(EntriesState.save(accountId));
-  const failed = Option.flatten(AsyncResult.value(useAtomValue(EntriesState.failed(accountId))));
+
+  // Nothing to say while the print sheet may still be open over this.
+  const failed = useAtomValue(EntriesState.failed(accountId)).pipe(
+    AsyncResult.value,
+    Option.flatten,
+    Option.filter(({ silent }) => !silent),
+  );
+
   // The button may stand at the screen's foot, and the note below it.
   const shown = useShown(Option.isSome(failed), arrives);
 
@@ -49,6 +59,7 @@ export function EntriesNotes({
                 small
                 kind="note"
                 label="Ohne Fotos sichern"
+                disabled={tooLate}
                 onPress={() => save("without-photos")}
               />
             </View>

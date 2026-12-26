@@ -176,6 +176,12 @@ const unfinished = Atom.family((accountId: string) =>
   }),
 );
 
+/**
+ * The platform hasn't said within its time what became of the last file, as while iOS's print sheet
+ * stays open. Memory only: after a restart nothing will say it any more.
+ */
+const silent = Atom.family((_accountId: string) => Atom.make(false));
+
 /** "Einträge sichern": the PDF of what the device holds, handed over (`HandOver`). */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn((which: "with-photos" | "without-photos", get) =>
@@ -186,10 +192,12 @@ export const save = Atom.family((accountId: string) =>
       if (Option.isNone(found) || Option.isNone(platform)) return;
 
       const held = found.value;
-      const { give, tellsOutcome } = platform.value;
+      const { give, tellsWithin } = platform.value;
       const refs = Entries.photosOf(held);
 
-      // A device that can't keep a note still gets the file.
+      const quiet = (now: boolean) => Effect.sync(() => get.registry.set(silent(accountId), now));
+
+      // A device too full to keep a note still gets the file, its only way to save anything.
       const note = (begun: boolean) =>
         Effect.ignore(
           unfinished(accountId).put(get.registry, { begun, photos: begun && refs.length > 0 }),
@@ -220,13 +228,22 @@ export const save = Atom.family((accountId: string) =>
 
         // The iPhone's Safari takes the page away with the file. A phone says whether the student got
         // it, and nothing is noted about a file nobody has.
-        yield* tellsOutcome
-          ? Effect.andThen(give(file), settled)
-          : Effect.andThen(settled, give(file));
+        if (tellsWithin === undefined) return yield* Effect.andThen(settled, give(file));
+
+        const answered = yield* give(file).pipe(
+          Effect.andThen(settled),
+          Effect.ensuring(quiet(false)),
+          AccountEngine.inEngineScope,
+          Effect.timeoutOption(tellsWithin),
+        );
+
+        if (Option.isNone(answered)) yield* quiet(true);
       });
 
       // Before the file: for want of memory Android may end the app, and nobody could note it then.
-      if (tellsOutcome) yield* note(true);
+      yield* quiet(false);
+
+      if (tellsWithin !== undefined) yield* note(true);
 
       yield* make.pipe(
         Effect.tapCause((cause) =>
@@ -238,15 +255,17 @@ export const save = Atom.family((accountId: string) =>
 );
 
 /**
- * Whether the last file never reached the student, until the next press, also after the app ended
- * while it made the file. Unknown until the device has read its note.
+ * Whether the last file never reached the student, as far as the device knows, until the next press.
+ * Also after the app ended while it made the file. `silent`: the platform may still say that it did.
+ * Unknown until the device has read its note.
  */
 export const failed = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const { waiting } = get(save(accountId));
+    const quiet = get(silent(accountId));
 
     return AsyncResult.map(get(unfinished(accountId)), ({ begun, photos }) =>
-      begun && !waiting ? Option.some({ photos }) : Option.none(),
+      begun && !waiting ? Option.some({ photos, silent: quiet }) : Option.none(),
     );
   }),
 );
