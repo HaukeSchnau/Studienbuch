@@ -1,6 +1,7 @@
 /**
- * How much of the window the notices above the screens take (`Banner`). All of them share a third, so
- * whatever they say and however large the text is, the page below and its tabs stay usable.
+ * How much of the window the notices above the screens take (`Banner`). All of them share a third, and
+ * more only where a small phone's large text wraps the ways out. So the page below and its tabs stay
+ * usable, whatever the notices say.
  */
 export * as NoticeRoom from "./NoticeRoom.ts";
 
@@ -31,7 +32,10 @@ export interface Frame {
 /** All notices' share of a window this high. */
 export const all = (height: number) => height / 3;
 
-/** Whether the way out stands below the text. In a low window, side by side leaves the page more. */
+/**
+ * Whether the way out stands below the text. Beside large text it would leave the words no width. Else,
+ * in a low window, side by side leaves the page more.
+ */
 export const isStacked = (text: string, { height, large }: Frame) =>
   large || (height >= Tokens.layout.leastHeight && text.length > twoLines);
 
@@ -46,15 +50,13 @@ const linesBeside = (wayOut: number, text: string, frame: Frame) => {
 };
 
 /** Whether the first lines of a notice find no place under those above, so it waits until they are gone. */
-export const waits = (text: string, frame: Frame) => {
-  const oneRow = Math.max(Tokens.layout.minTarget, Tokens.type.headline.line * scaleOf(frame));
-
-  return frame.above > 0 && linesBeside(oneRow, text, frame) < fewest;
-};
+export const waits = (text: string, frame: Frame) =>
+  frame.above > 0 && linesBeside(Tokens.layout.minTarget, text, frame) < fewest;
 
 /**
  * How tall the text may be above a way out of the height `wayOut`. The last line is cut in half, which
- * shows that the text goes on.
+ * shows that the text goes on. Android's large lines are lower than this counts, and its scroll bar
+ * shows it there.
  */
 export const textHeight = (text: string, wayOut: number, frame: Frame) =>
   lineOf(frame) * (Math.max(fewest, Math.round(linesBeside(wayOut, text, frame) - 0.5)) + 0.5);

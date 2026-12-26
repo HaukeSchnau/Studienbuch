@@ -40,6 +40,17 @@ describe("NoticeRoom", () => {
     assert.isAtMost(share, most);
   });
 
+  it("a small phone at the largest text shows two lines and a half", () => {
+    const line = Tokens.type.subhead.line * NoticeRoom.mostScale;
+
+    assert.strictEqual(NoticeRoom.textHeight(long, row, largest), 2.5 * line);
+  });
+
+  it("the way out of a short notice stands beside it, and below it at large text", () => {
+    assert.isFalse(NoticeRoom.isStacked("Kurz gesagt.", small));
+    assert.isTrue(NoticeRoom.isStacked("Kurz gesagt.", largest));
+  });
+
   it.each([
     { name: "the first notice never waits", frame: largest, waits: false },
     {

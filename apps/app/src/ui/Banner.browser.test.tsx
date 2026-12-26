@@ -7,6 +7,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { Kept } from "../features/device-status/Kept.ts";
+import { NotebookKeys } from "../features/keys/NotebookKeys.ts";
 import { render } from "../infra/testing/render.tsx";
 import { Banner } from "./Banner.tsx";
 
@@ -34,6 +35,11 @@ const signedOut = {
 const longest = {
   text: Kept.onTheOtherDevice(Option.none(), "private window"),
   action: <Link label="Hilfe holen" onPress={() => undefined} />,
+};
+
+const short = {
+  text: NotebookKeys.unconfirmedCard,
+  action: <Link label="Kurz bestätigen" onPress={() => undefined} />,
 };
 
 const twoWays = {
@@ -73,6 +79,13 @@ it.each([
     notice: signedOut,
     way: "Anmelden",
   },
+  {
+    where: "a small phone at large text",
+    width: 160,
+    height: 284,
+    notice: short,
+    way: "Kurz bestätigen",
+  },
   { where: "a phone at large text", width: 196, height: 426, notice: longest, way: "Hilfe holen" },
   { where: "a phone held sideways", width: 667, height: 375, notice: longest, way: "Hilfe holen" },
   { where: "a browser at 400 %", width: 320, height: 256, notice: longest, way: "Hilfe holen" },
@@ -84,7 +97,7 @@ it.each([
     way: "Später",
   },
 ])(
-  "on $where a long notice leaves its way out and the tabs in reach",
+  'on $where the way out "$way" and the tabs are in reach',
   async ({ width, height, notice, way }) => {
     await using view = await show(
       width,
