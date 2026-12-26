@@ -61,6 +61,7 @@
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
     },
+    "./HeaderPill": "./src/HeaderPill.tsx",
     "./Heading": "./src/Heading.tsx",
     "./HeadingPress": {
       "react-native": "./src/HeadingPress.tsx",

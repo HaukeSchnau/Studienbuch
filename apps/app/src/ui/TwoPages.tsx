@@ -8,6 +8,8 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { Scroller } from "./HeroScreen.tsx";
+import { MenuLine } from "./MenuLine.tsx";
+import { CornerTaken, useMenuLine } from "./useMenuLine.ts";
 
 export interface TwoPagesProps {
   /** `Pages.usePages`, or "One" while there is no second page. */
@@ -30,6 +32,11 @@ export interface TwoPagesProps {
   readonly sheet?: boolean;
   /** The second page takes the first one's place too, on any window (`OnSecondPage.useWhole`). */
   readonly whole?: boolean;
+  /**
+   * The first page's one thing to do, at the right of iPadOS's menu, where the second page lies. The
+   * first page has it too, and shows it itself everywhere else.
+   */
+  readonly corner?: ReactNode;
 }
 
 /** One page, or two at once, each with the frame it stands in (new look, round eight). */
@@ -41,6 +48,7 @@ export function TwoPages({
   ground,
   sheet = false,
   whole = false,
+  corner,
 }: TwoPagesProps) {
   const frame = Frame.useFrame();
   const halves = arrangement === "One" ? undefined : Pages.split(frame, arrangement);
@@ -48,6 +56,8 @@ export function TwoPages({
   const { color } = Theme.useTheme();
   // `PageFrame` took them off the frame, such as the rail of iPhone Duo.
   const { left, right } = useSafeAreaInsets();
+  const line = useMenuLine();
+  const cornered = beside && !whole && corner !== undefined && line !== undefined;
 
   /** Phones send a touch, browsers a pointer, and the keyboard a focus. */
   const touched = (page: "First" | "Second") => {
@@ -78,7 +88,9 @@ export function TwoPages({
                 : { height: halves.first.height }
         }
       >
-        <Frame.Provider value={halves?.first ?? frame}>{first}</Frame.Provider>
+        <Frame.Provider value={halves?.first ?? frame}>
+          <CornerTaken value={cornered}>{first}</CornerTaken>
+        </Frame.Provider>
       </View>
       {halves === undefined && !whole ? null : (
         <View
@@ -90,6 +102,7 @@ export function TwoPages({
           </Frame.Provider>
         </View>
       )}
+      {cornered ? <MenuLine line={line} right={corner} /> : null}
     </View>
   );
 }

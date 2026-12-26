@@ -187,6 +187,10 @@ export const lastCourses = (
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
   DateText.span(monday, CivilTime.addDays(monday, days - 1));
 
+/** The heading beside iPadOS's menu: "16.–20. Nov." */
+export const short = (monday: CivilTime.PlainDate, days: number): string =>
+  DateText.shortSpan(monday, CivilTime.addDays(monday, days - 1));
+
 /**
  * "A" as "A-Woche"; a longer label as the school writes it. A word joiner keeps its line from breaking
  * after the hyphen, because Nunito has no non-breaking one.
