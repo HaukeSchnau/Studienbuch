@@ -384,10 +384,18 @@ describe("DayLine", () => {
     ]);
   });
 
-  it("names the exam of two lessons at once, and no time where an exam starts before its lesson", () => {
+  it("names the exam of two lessons at once, and the start of one that begins before its lesson", () => {
     const beside = lesson(wednesday, "ma", "8:00-9:30");
     const klausur = { ...beside, exam: { ...beside, kind: "Klausur" } };
     const early = { ...biology, exam: { ...biology, start: at("11:00"), kind: "Klausur" } };
+    const over = { exam: { ...beside, end: at("11:20"), kind: "Klausur" } };
+
+    /** What the wave says with the finger on the exam's sticker. */
+    const sticker = (day: string, time: string) =>
+      dayAt([german, early], day, time)
+        .parts.filter(({ stop }) => stop === 1)
+        .map(({ words }) => read(words));
+
     const january = lesson("2027-01-11", "de", "8:00-9:30");
     const second = lesson("2027-01-11", "ma", "8:00-9:30");
 
@@ -415,13 +423,29 @@ describe("DayLine", () => {
       on([german, early], wednesday, "9:40"),
       on([german, early], wednesday, "11:10"),
       on([german, early, lesson(friday, "sp", "9:50-11:20")], wednesday, "10:24"),
+      on([early], wednesday, "9:40"),
+      // One exam over two lessons runs once.
+      on(
+        [
+          { ...beside, ...over },
+          { ...maths, exam: { ...over.exam } },
+        ],
+        wednesday,
+        "8:10",
+      ),
+      ...sticker(wednesday, "9:40"),
+      ...sticker("2026-12-15", "15:00"),
     ]).toEqual([
       "Los geht’s um 8:00 | Guten Morgen | Mit Mathematik, Klausur",
       expect.stringContaining("Morgen um 8:00 Mathematik, Klausur"),
       "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
-      "Pause | Durchatmen | Dann Biologie, Klausur",
+      "Pause bis 11:00 | Durchatmen | Dann Biologie, Klausur",
       "Klausur, noch 120 Minuten | Biologie | Winter, Raum NW1",
-      " | Freistunde | Dann Biologie, Klausur",
+      "Bis 11:00 | Freistunde | Dann Biologie, Klausur",
+      "Los geht’s um 11:00 | Guten Morgen | Mit Biologie, Klausur",
+      "Klausur, noch 80 Minuten | Mathematik | Brandt, Raum A101",
+      "Um 11:00, Klausur | Biologie | Winter, Raum NW1",
+      "Morgen um 11:00, Klausur | Biologie | Winter, Raum NW1",
     ]);
   });
 
