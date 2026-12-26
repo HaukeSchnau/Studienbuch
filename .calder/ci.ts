@@ -733,9 +733,14 @@ const stack = {
 
 /**
  * The stack as previews deploy and as their stages go. A preview runs its pull request's own code, so its
- * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`).
+ * token opens srv-2's grant for previews and nothing of beta's (fleet `hosts/srv-2/services.nix`), and its
+ * env file only the previews' own state store (deploy/platform/state.ts).
  */
-const previewStack = { ...stack, secrets: { FLEET_TOKEN_FILE: "preview-placement-token" } };
+const previewStack = {
+  ...stack,
+  env: "preview-state",
+  secrets: { FLEET_TOKEN_FILE: "preview-placement-token" },
+};
 
 const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
 const readiness = (outputs: { readonly readiness: string }) => outputs.readiness;
@@ -759,12 +764,11 @@ const reconcilePreviews = Task.make("reconcile-previews", {
     "set -euo pipefail",
     "cd deploy",
     "export DO_NOT_TRACK=1",
-    'listing=$(node_modules/.bin/alchemy state list Studienbuch --env-file "$ALCHEMY_ENV_FILE")',
-    // A listing without beta read the wrong store, so it can't tell which stages are left over.
-    `grep -qx 'Studienbuch/beta/' <<<"$listing" || { echo "No beta stage in the listing:" >&2; echo "$listing" >&2; exit 1; }`,
+    // All of it, since `state list Studienbuch` fails while no preview runs and the store has no such stack.
+    'listing=$(node_modules/.bin/alchemy state list --recursive --env-file "$ALCHEMY_ENV_FILE")',
     // A stage that fails keeps its state, and the step fails once every other stage had its turn.
     "failed=0",
-    `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/$|\\1|p' <<<"$listing"); do`,
+    `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/.*|\\1|p' <<<"$listing" | sort -u); do`,
     `  if ! state=$(node --input-type=module -e 'const response = await fetch("https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/" + process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1); } console.log((await response.json()).state);' "\${stage#pr-}"); then`,
     '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
     "    failed=1",

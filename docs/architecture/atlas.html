@@ -1461,7 +1461,7 @@ const INFO = {
 
   calder: { t: "Calder", k: "infra", d: ["Hauke's CI and deploy system. It runs <code>.calder/ci.ts</code>: checks, the bundle, the flake checks, then the preview or beta deploy, and after beta the store builds.", "It runs on srv-2 and builds the x86_64 bundle on the tower or dev-hauke, the aarch64 checks elsewhere. It reuses results that <code>calder check</code> already produced."], f: [".calder/ci.ts", ".calder/flake.ts"], a: [7, 10] },
 
-  alstate: { t: "Alchemy state", k: "infra", d: ["Alchemy keeps what each stage created (the Fleet service, the DNS record, generated secrets such as the auth secret of a preview) in a Cloudflare worker called <code>alchemy-state-store-fleet</code>."], f: ["deploy/alchemy.run.ts"], a: [6] },
+  alstate: { t: "Alchemy state", k: "infra", d: ["Alchemy keeps what each stage created (the Fleet service, the DNS record, generated secrets such as the auth secret of a preview) in a Cloudflare worker: beta's in the fleet's <code>alchemy-state-store-fleet</code>, the previews' in <code>alchemy-state-studienbuch-previews</code>, which holds nothing else."], f: ["deploy/alchemy.run.ts", "deploy/platform/state.ts"], a: [6] },
 
   native: { t: "iOS and Android app", k: "plain", d: ["The Expo app as a store build. It keeps one SQLCipher database per account, its secrets in the keychain, and talks to the server named in <code>EXPO_PUBLIC_API_URL</code>.", "New JavaScript reaches it as an over-the-air update from that same server, signed by main's CI (ADR 0041), and with the next store build."], f: ["apps/app/app.config.ts", "apps/app/src/infra/api/ServerOrigin.ts"], a: [13, 15] },
 
