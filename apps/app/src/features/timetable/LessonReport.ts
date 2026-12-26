@@ -22,5 +22,5 @@ export const mail = (
       onNone: () => "",
       onSome: (label) => ` (${label})`,
     })}`,
-    `Tag: ${DateText.weekday(lesson.date)}, ${CivilTime.format(lesson.date)}, ${DateText.time(lesson.start)}–${DateText.time(lesson.end)}`,
+    `Tag: ${DateText.weekday(lesson.date)}, ${CivilTime.format(lesson.date)}, ${DateText.range(lesson.start, lesson.end)}`,
   ]);

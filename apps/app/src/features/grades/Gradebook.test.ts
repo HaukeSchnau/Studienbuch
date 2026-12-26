@@ -73,6 +73,7 @@ const exam = (id: string, courseId: string, on: string, start: number) => ({
 const source: Gradebook.Source = {
   settings: { state: "DE-NI", firstGradedLevel: 8 },
   terms: [summer, winter],
+  closures: [],
   enrollments: [{ termId: winter.id, gradeLevel: 11, courseIds: ["ma-1", "de-1"] }],
   kept: [],
   carried: [],
@@ -196,6 +197,23 @@ describe("Gradebook.terms", () => {
 
     // Without the state's rules no Stand shows that a grade could count in.
     expect(marked([older, latest], { state: "DE-BY" })).toEqual([]);
+  });
+
+  it("spans a term's school year over both its halves", () => {
+    const [first] = booksOf({ ...source, terms: [q2, summer, winter] });
+
+    expect(first?.year).toEqual({ start: winter.row.dates.start, end: summer.row.dates.end });
+  });
+
+  // The Zeugnis comes before the Ferien, not on 31 July.
+  it.each([
+    ["the Ferien it ends in", "2027-01-20", "2027-02-10", "2027-01-19"],
+    ["none after it", "2027-02-01", "2027-02-10", "2027-01-31"],
+  ])("ends a term's school days by %s", (_, start, end, last) => {
+    const closures = [{ dates: [{ start: date(start), end: date(end) }] }];
+    const [first] = booksOf({ ...source, closures });
+
+    expect(first?.lastSchoolDay).toEqual(date(last));
   });
 
   it("gives each chosen course its exams in the term, in order of time", () => {

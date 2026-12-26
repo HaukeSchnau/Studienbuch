@@ -1,6 +1,5 @@
-import { Icon } from "@stu/ui/Icon";
+import { Drawing } from "@stu/ui/Drawing";
 import { memoByValue } from "@stu/ui/memo-by-value";
-import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Press } from "@stu/ui/Press";
 import { Stretch } from "@stu/ui/Stretch";
 import { Text } from "@stu/ui/Text";
@@ -11,6 +10,7 @@ import { useRefocus } from "@stu/ui/useRefocus";
 import type { ComponentRef, Ref } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { DayArt } from "./DayArt.ts";
 import { HolidayPicture } from "./HolidayPicture.tsx";
 import { WeekCell, type WeekCellProps } from "./WeekCell.tsx";
 import type { WeekItem } from "./WeekItem.ts";
@@ -407,7 +407,7 @@ function Without({
   readonly height: number;
   readonly scale: number;
 }) {
-  const { color, subject } = Theme.useTheme();
+  const { color } = Theme.useTheme();
 
   if (span.kind === "closure") {
     return <HolidayPicture closure={span} width={width} height={height} scale={scale} />;
@@ -418,11 +418,7 @@ function Without({
 
   return (
     <View accessible style={[styles.without, { height, borderColor: color.fieldEdge }]}>
-      {upright ? null : (
-        <MarkerBlob tint={subject.green.tint} seed={1} size={64}>
-          <Icon name="calendar" color={subject.green.text} size={32} />
-        </MarkerBlob>
-      )}
+      {upright ? null : <Drawing xml={DayArt.calendar} size={40} />}
       <Text
         variant="footnote"
         allowFontScaling={false}

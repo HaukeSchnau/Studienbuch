@@ -1,5 +1,6 @@
 import {
   type CivilTime,
+  Closure,
   Course,
   CourseHistory,
   CourseOffering,
@@ -66,6 +67,7 @@ const decode = {
   course: DeviceSchema.decodeView(Course.Row),
   subject: DeviceSchema.decodeView(Subject.Row),
   term: DeviceSchema.decodeView(Term.Row),
+  closure: DeviceSchema.decodeView(Closure.Row),
   offering: DeviceSchema.decodeView(CourseOffering.Row),
   status: DeviceSchema.decodeView(ImportStatus.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
@@ -137,6 +139,10 @@ const read = Effect.gen(function* () {
     (row) => ({ id: row.id, row: Struct.omit(row, ["space", "id"]) }),
   );
 
+  const closures = inSchool(
+    yield* Effect.flatMap(db.select().from(Device.Closure), decode.closure),
+  );
+
   const enrollments = (yield* Effect.flatMap(
     db.select().from(Device.Enrollment),
     decode.enrollment,
@@ -172,6 +178,7 @@ const read = Effect.gen(function* () {
     notebook: Notebook.Id.make(notebook.id),
     settings: school ?? {},
     terms,
+    closures,
     enrollments,
     kept,
     carried: Enrollment.carried(CourseHistory.taken(enrollments, kept), terms, offerings),
@@ -212,6 +219,7 @@ const query = SyncQuery.read({
     Course.Row,
     Subject.Row,
     Term.Row,
+    Closure.Row,
     CourseOffering.Row,
     ImportStatus.Row,
     Enrollment.Row,
@@ -303,6 +311,8 @@ export type Save = Data.TaggedEnum<{
     readonly courseId: string;
     readonly termId: string;
     readonly valid: GradeInput.Valid;
+    /** The scale the sheet showed. */
+    readonly scale: GradeRules.Graded;
     /** The grades of the same day and kind that the student chose to replace. */
     readonly replaces: ReadonlyArray<string>;
     /** The draft as it was at the press. */
@@ -357,13 +367,14 @@ export const save = Atom.family((accountId: string) =>
         const saved = yield* save._tag === "Create"
           ? sync
               .mutateOrFile(
-                Grade.add,
+                Grade.enter,
                 {
                   notebook: save.notebook,
                   id: Grade.Id.make(save.id),
                   courseId: Course.Id.make(save.courseId),
                   termId: Term.Id.make(save.termId),
                   ...save.valid,
+                  scale: save.scale,
                   enteredAt: yield* DateTime.now,
                   replaces: save.replaces.map((id) => Grade.Id.make(id)),
                 },

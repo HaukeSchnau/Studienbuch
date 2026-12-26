@@ -264,7 +264,7 @@ describe("AbsenceInput.offer and decode", () => {
     expect(sheet("2026-11-16 2026-11-17")).toMatchObject({
       missable: ["Deutsch 1 picked", "Kunst 1 picked", "Mathematik 1 picked"],
       // Several days say which one it was on.
-      exams: ["Klausur, Di, 17. November, true"],
+      exams: ["Klausur, Di,\u00A017.\u00A0November, true"],
     });
     expect(sheet("2026-11-16").missable).toEqual(["Mathematik 2 recorded", "Deutsch 1 picked"]);
   });

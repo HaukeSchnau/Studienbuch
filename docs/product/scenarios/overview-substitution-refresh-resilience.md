@@ -19,14 +19,14 @@ device's clock, the same place says that the clock is behind and the day may be 
 Given a demo student whose school's last import read was at 07:40 today
 When the student opens the Übersicht offline at 10:00
 Then today's lessons show with their times and changes
-And "Stand: heute, 07:40" shows with "Neuere Vertretungen siehst du erst, wenn du wieder online bist."
+And "Stand: heute, 7:40" shows with "Neuere Vertretungen siehst du erst, wenn du wieder online bist."
 
 ## Evidence contract
 
 | Outcome                                | Executable evidence                                                                      |
 | -------------------------------------- | ---------------------------------------------------------------------------------------- |
 | The local schedule stays               | Today's lessons show with their times, subjects and changes                              |
-| An old Stand is named                  | The line under the day reads "Stand: heute, 07:40"                                       |
+| An old Stand is named                  | The line under the day reads "Stand: heute, 7:40"                                        |
 | Offline, the hint says when it updates | "Neuere Vertretungen siehst du erst, wenn du wieder online bist." and the "Offline" chip |
 | Online, the hint says what may be off  | Online with the same Stand: "Neuere Vertretungen fehlen vielleicht."                     |
 | A fresh Stand stays quiet              | With a read under an hour old, or at night after the evening's last read, none shows     |

@@ -3,9 +3,9 @@ import { expect, it, vi } from "@effect/vitest";
 import { Button } from "@stu/ui/Button";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { page, userEvent, type Locator } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
-import { fakeTimers } from "../infra/testing/fake-timers.ts";
+import { fakeTimers, press as open } from "../infra/testing/fake-timers.ts";
 import { render } from "../infra/testing/render.tsx";
 import { type Answer, useConfirm } from "./useConfirm.tsx";
 
@@ -58,10 +58,6 @@ it("closes an open question as cancel once it can't be asked any more", async ()
   await expect.element(page.getByText("Vokabeln lernen")).not.toBeInTheDocument();
   await expect.poll(() => answers).toEqual(["cancel"]);
 });
-
-/** Presses without a real click, because waiting for the browser would move the held clock. */
-const open = (ask: Locator) =>
-  ask.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
 // A double click opens the question and may land on its "Löschen", and a child may go on hammering.
 it("takes the destructive answer only once nobody pressed for half a second", async () => {

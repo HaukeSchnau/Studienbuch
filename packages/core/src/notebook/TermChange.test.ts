@@ -53,6 +53,10 @@ const offered = (termId: string, ...courses: ReadonlyArray<string>) =>
     groupKey: id,
   }));
 
+/** A group of the summer that everybody takes one of the courses from. */
+const compulsory = (groupKey: string, ...courses: ReadonlyArray<string>) =>
+  offered("summer", ...courses).map((each) => ({ ...each, groupKey, choiceRequired: true }));
+
 /** The weekday each course has its lesson on. */
 const weekday = new Map([
   ["bi", 1],
@@ -455,6 +459,44 @@ describe("TermChange.on", () => {
         ],
       },
       said: "choose, with projekt",
+    },
+    // "Stimmt so" and the app's own save would skip it, and the course step wouldn't.
+    {
+      name: "lets the student choose from a compulsory group that is new",
+      changes: { offerings: [...january.offerings, ...compulsory("nt", "sf", "wn")] },
+      said: "choose, with bi de ku ma",
+    },
+    {
+      name: "and also when one of the courses is missing",
+      changes: {
+        offerings: [
+          ...offered("winter", ...last),
+          ...offered("summer", ...last, "ma-a"),
+          ...compulsory("nt", "sf", "wn"),
+        ],
+        plan: {
+          ...january.plan,
+          lessons: january.plan.lessons.filter(({ courseId }) => courseId !== "ma"),
+        },
+      },
+      said: "choose, with bi de ku",
+    },
+    {
+      name: "asks nothing about one the last courses answer, or that the slip offers",
+      changes: {
+        offerings: [
+          ...offered("winter", ...last),
+          ...offered("summer", "bi", "de"),
+          ...compulsory("ku-wn", "ku", "wn"),
+          ...compulsory("ma", "ma-a", "ma-b"),
+        ],
+      },
+      said: "bi de ku, missing ma > ma-a > ma-b",
+    },
+    {
+      name: "nor about one with a single course, which joins by itself",
+      changes: { offerings: [...january.offerings, ...compulsory("sf", "sf")] },
+      said: "same bi de ku ma sf",
     },
     {
       name: "asks nothing before the new Halbjahr has courses on offer",

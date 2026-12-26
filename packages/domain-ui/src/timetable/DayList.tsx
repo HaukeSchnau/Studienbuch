@@ -59,7 +59,7 @@ export function DayList({
               <Heading variant="title2" weight="black" style={{ color: color.inkSoft }}>
                 Freistunde
               </Heading>
-              <Line text={timesOf(item.time)} color={color.inkSoft} />
+              <Line text={item.time} color={color.inkSoft} />
             </View>
           </View>
         ) : (
@@ -89,9 +89,6 @@ const sticker = 56;
 
 /** Whether a word needs the row's whole width, from double size on, so the sticker goes above it. */
 const useStacked = () => useWindowDimensions().fontScale >= 2;
-
-/** "8:00 bis 9:30" for "08:00–09:30". */
-const timesOf = (time: string) => time.replace("–", " bis ").replaceAll(/\b0(?=\d:)/gu, "");
 
 function Lesson({
   lesson,
@@ -139,7 +136,7 @@ function Lesson({
           {lesson.subject}
         </Heading>
         <Line
-          text={remaining === undefined ? timesOf(lesson.time) : remaining.replace("Noch", "noch")}
+          text={remaining === undefined ? lesson.time : remaining.replace("Noch", "noch")}
           color={ink}
         />
         {off === undefined ? null : <Line text={off} color={color.danger} />}

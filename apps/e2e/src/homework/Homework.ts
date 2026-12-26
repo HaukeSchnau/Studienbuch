@@ -34,7 +34,7 @@ export const drop = async (form: Locator) => {
 export const pickDue = async (form: Locator): Promise<string> => {
   await form.getByRole("button", { name: /Datum wählen$/ }).click();
   await form.getByRole("button", { name: "Nächster Monat" }).click();
-  const day = form.getByRole("button", { name: /, 15\. / });
+  const day = form.getByRole("button", { name: /, 15\.\s/ });
   const due = (await day.getAttribute("aria-label")) ?? "";
   await day.click();
 

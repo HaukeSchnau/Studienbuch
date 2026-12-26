@@ -149,7 +149,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       title={name}
     >
       <View style={styles.grades}>
-        <CourseFigures standing={standing} parts={parts} today={Demo.date} />
+        <CourseFigures standing={standing} parts={parts} year={Demo.term.dates} />
         <GradeCurve
           scale="Points"
           grades={grades}
@@ -157,7 +157,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
           slot={mark.slot}
           width={phone - 2 * Tokens.layout.margin}
         />
-        <GradeList grades={grades} today={Demo.date} />
+        <GradeList grades={grades} year={Demo.term.dates} />
       </View>
     </PhonePage>
   );

@@ -1,3 +1,4 @@
+import { DateText } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Perch } from "@stu/ui/Perch";
@@ -8,6 +9,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Rider } from "@stu/ui/Trail";
 import type { Crowd } from "@stu/ui/wave";
+import * as Arr from "effect/Array";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -15,7 +17,8 @@ import { LessonSticker } from "../subject/LessonSticker.tsx";
 import { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
-import { DayLine } from "./DayLine.ts";
+import type { DayLine } from "./DayLine.ts";
+import { DayNames } from "./DayNames.ts";
 import { Spoken } from "./Spoken.ts";
 import { Struck } from "./Struck.tsx";
 
@@ -68,7 +71,13 @@ export const heightOf = (labels: ReadonlyArray<Label>, look: Look, scale: number
 };
 
 /** What stands under a stop: on a crowded day its name and time, else its room and changes too. */
-export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: Look): Label => {
+const labelOf = (
+  stop: DayLine.Stop,
+  name: TextWidth.Fitted,
+  slot: number,
+  scale: number,
+  look: Look,
+): Label => {
   const room = slot - 2;
   const sizes = looks[look];
 
@@ -83,12 +92,9 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
     }),
   });
 
-  const name = (texts: readonly [string, ...ReadonlyArray<string>]) =>
-    TextWidth.fit({ texts }, "800", { size: sizes.name * scale, room });
-
   // A time is never shortened. On the most crowded days it gets as small as its slot: fitted at twice
   // the size, because `fit` abbreviates what would go below 11.
-  const clock = TextWidth.fit({ texts: [DayLine.clock(stop.start)] }, "700", {
+  const clock = TextWidth.fit({ texts: [DateText.time(stop.start)] }, "700", {
     size: 2 * sizes.line * scale,
     room: 2 * slot,
   });
@@ -96,17 +102,14 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
   const time: LabelLine = { kind: "plain", text: clock.text, size: clock.size / 2 };
 
   if (stop.kind === "free") {
-    return { name: name(["Frei"]), lines: [time], changed: false, exam: false };
+    return { name, lines: [time], changed: false, exam: false };
   }
 
   const { teacher, room: place, off, note, exam } = stop;
-  // "Engl." says more than "EN" while there is room for it.
-  const { letters } = stop.mark;
-  const named = name(room < 36 && letters !== "" ? [stop.short, letters] : [stop.short]);
 
   if (look === "close") {
     return {
-      name: named,
+      name,
       lines: [time],
       changed: off === undefined && note !== undefined,
       exam: exam !== undefined,
@@ -122,13 +125,8 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
       ? []
       : [line("note", note, AgendaItem.shortChange(note))];
 
-  // The whole name while it stays about as large as its neighbours', else the short one.
-  const fitted = TextWidth.fitting([stop.subject], "900", { size: sizes.name * scale, room });
-  const whole = fitted !== undefined && fitted.size >= 14 * scale ? fitted : undefined;
-
-  // A wide page has room for the whole name, and for the time and the room on one line, unless the day
-  // is full.
-  const both = `${DayLine.clock(stop.start)}, ${place?.now ?? ""}`;
+  // A wide page has room for the time and the room on one line, unless the day is full.
+  const both = `${DateText.time(stop.start)}, ${place?.now ?? ""}`;
 
   const fits =
     TextWidth.fitting([both], "700", { size: sizes.line * scale, room })?.size ===
@@ -136,7 +134,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
 
   if (look === "wide" && off === undefined && place !== undefined && place.now !== "" && fits) {
     return {
-      name: whole ?? named,
+      name,
       changed: false,
       exam: false,
       lines: [
@@ -150,7 +148,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
   }
 
   return {
-    name: look === "wide" ? (whole ?? named) : named,
+    name,
     changed: false,
     exam: false,
     lines: [
@@ -167,6 +165,26 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
         : [line("off", off)]),
     ],
   };
+};
+
+/** A day's `stops`, each with its label in a slot `slot` points wide. */
+export const labelled = (
+  stops: ReadonlyArray<DayLine.Stop>,
+  slot: number,
+  scale: number,
+  look: Look,
+): ReadonlyArray<{ readonly stop: DayLine.Stop; readonly label: Label }> => {
+  const names = DayNames.of(stops, {
+    size: looks[look].name,
+    room: slot - 2,
+    scale,
+    wide: look === "wide",
+  });
+
+  return Arr.zipWith(stops, names, (stop, name) => ({
+    stop,
+    label: labelOf(stop, name, slot, scale, look),
+  }));
 };
 
 /** A lesson on the wave: its sticker on the line and its label under it, one button to its sheet. */
@@ -286,7 +304,7 @@ export function DayStop({
   return stop.kind === "free" ? (
     <View
       accessible
-      accessibilityLabel={`Freistunde, ${DayLine.clock(stop.start)} bis ${DayLine.clock(stop.end)}`}
+      accessibilityLabel={`Freistunde, ${DateText.range(stop.start, stop.end)}`}
       style={place}
     >
       {content}

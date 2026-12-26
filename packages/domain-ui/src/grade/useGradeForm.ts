@@ -11,7 +11,7 @@ const firstMissing = ({ kind, value }: Values): Missing | undefined =>
 
 const words = (missing: Missing, scale: Graded) =>
   missing === "kind"
-    ? "Wähl noch: Klausur, Mündlich oder Gesamtnote."
+    ? "Wähl noch: Klausur, Mündlich oder Zeugnis."
     : scale === "Points"
       ? "Dreh noch auf deine Punkte."
       : "Dreh noch auf deine Note.";

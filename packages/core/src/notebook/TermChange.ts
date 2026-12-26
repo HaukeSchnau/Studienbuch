@@ -52,7 +52,7 @@ export type Change = Data.TaggedEnum<{
   Same: Asked;
   /** Some don't: one or two, or any number of confirmed ones the student can choose another for. */
   Named: Asked & { readonly missing: Arr.NonEmptyReadonlyArray<Missing> };
-  /** More don't, or none goes on: the student chooses again, once the Halbjahr begins. */
+  /** More don't, none goes on, or a compulsory group is new: the course step asks from the first day. */
   Choose: Asked;
 }>;
 
@@ -149,6 +149,28 @@ const fateOf = (
   return reaches(plan, since, dates, isReplaced ? twoWeeks : fourWeeks) ? "Gone" : "Unknown";
 };
 
+/** The letters of a course's subject, by which two courses are of one. Project days have none. */
+const lettersOf = ({ courses, subjects }: Held, courseId: string) =>
+  Option.map(
+    Option.fromNullishOr(subjects.get(courses.get(courseId)?.subjectId ?? "")),
+    Subject.letters,
+  );
+
+/**
+ * Whether the new Halbjahr has a compulsory group that `row` doesn't answer and the student hasn't met: none
+ * of its courses is of a subject they had. One they had says itself whether it goes on ({@link fateOf}).
+ */
+const asksAnew = (held: Held, row: Enrollment.Row, last: ReadonlyArray<Course.Id>): boolean => {
+  const open = Enrollment.unanswered(held.offerings, row, new Set(row.courseIds));
+  const had = new Set(last.flatMap((id) => Option.toArray(lettersOf(held, id))));
+
+  return Enrollment.groups(held.offerings, row).some(
+    ({ key, courseIds }) =>
+      open.includes(key) &&
+      !courseIds.some((id) => Option.exists(lettersOf(held, id), (letters) => had.has(letters))),
+  );
+};
+
 /**
  * Of the `judged` courses, those that don't go on in the term of `row`, whose courses it holds, and
  * whether the plan can tell of all the others. `last` are the courses of the Halbjahr before.
@@ -161,25 +183,19 @@ const missingIn = (
   hasAnswered: boolean,
   today: CivilTime.PlainDate,
 ) => {
-  const { offerings, courses, subjects } = held;
-
-  const lettersOf = (courseId: string) =>
-    Option.map(
-      Option.fromNullishOr(subjects.get(courses.get(courseId)?.subjectId ?? "")),
-      Subject.letters,
-    );
+  const { offerings } = held;
 
   const isNew = (offering: CourseOffering.Row) =>
     offering.termId === row.termId &&
     !offerings.some((each) => each.termId !== row.termId && each.courseId === offering.courseId);
 
   const fates = judged.flatMap((courseId) => {
-    const letters = lettersOf(courseId);
+    const letters = lettersOf(held, courseId);
 
     // A class's project days have no subject. They were for one Halbjahr, so nobody misses them.
     if (Option.isNone(letters)) return [];
 
-    const isOfSubject = (id: Course.Id) => Option.contains(lettersOf(id), letters.value);
+    const isOfSubject = (id: Course.Id) => Option.contains(lettersOf(held, id), letters.value);
 
     // The student has taken another course of it instead.
     if (row.courseIds.some((id) => id !== courseId && !last.includes(id) && isOfSubject(id))) {
@@ -271,9 +287,14 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
 
   const goOn = without(row.value, missing);
 
-  // Project days have no subject. A school may use one id for those of both Halbjahre.
-  const isTaught = (id: Course.Id) => held.subjects.has(held.courses.get(id)?.subjectId ?? "");
+  // A school may use one id for the project days of both Halbjahre.
+  const isTaught = (id: Course.Id) => Option.isSome(lettersOf(held, id));
   const goesOn = goOn.courseIds.some((id) => last.courseIds.includes(id) && isTaught(id));
+
+  // Only the course step offers it. An answer on the slip, or none at all, would pass it by.
+  if (Option.isNone(answer) && asksAnew(held, row.value, last.courseIds)) {
+    return Change.Choose({ termId, row: goOn });
+  }
 
   return Arr.match(missing, {
     onEmpty: () =>

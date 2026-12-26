@@ -282,7 +282,7 @@ function Rail({
   }
 
   const written = (time: number) => {
-    const text = DateText.time(time).replace(/^0/u, "");
+    const text = DateText.time(time);
 
     const fitted = TextWidth.fit({ texts: [text] }, "700", { size: size * scale, room: rail - 6 });
 
