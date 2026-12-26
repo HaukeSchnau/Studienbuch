@@ -177,12 +177,20 @@ const simulationSoak = Task.make("simulation-soak", {
   ].join("\n")}`,
 });
 
+const garageTests = [
+  "src/infra/blobs/S3Bucket.test.ts",
+  "src/restore/DeletionStore.test.ts",
+  "src/sync/BlobRoutes.test.ts",
+];
+
 /**
  * The Node test suites, grouped as the test steps group them, with the clock 60 days ahead, every
  * night: a test that reads the real clock fails here two months before it fails every pull request,
  * as ImportRun.test.ts would have from 01.02.2027 (clock sweep, 11.12.). libfaketime moves the clock
  * of `node` processes only: under a clock ahead of the real one, PostgreSQL's `lock_timeout` never
- * fires. The browser tests stay out, because Chromium fails under libfaketime even 10 minutes off.
+ * fires. The browser tests stay out, because Chromium fails under libfaketime even 10 minutes off,
+ * and so do the tests on a real Garage, which doesn't start under libfaketime and otherwise dates its
+ * objects by the real clock. By name, so that a new test isn't left out by accident.
  * The log ends with the failing tests, which the run's excerpt shows and the failing step's alert links to.
  */
 const testClockAhead = Task.make("test-clock-ahead", {
@@ -205,7 +213,7 @@ const testClockAhead = Task.make("test-clock-ahead", {
     "}",
     "suite test . --project root",
     "suite test-app apps/app --project node",
-    "suite test-server apps/server",
+    `suite test-server apps/server ${garageTests.map((file) => `--exclude ${file}`).join(" ")}`,
     "suite test-app-server apps/e2e",
     "suite test-sync packages/sync",
     '[ "${#failed[@]}" -eq 0 ] && exit 0',

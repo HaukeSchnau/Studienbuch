@@ -563,6 +563,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
 
     it.effect("a second reset starts the day again, and the passkey still ends it at once", () =>
       Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
         const phone = yield* withPhone("pia", ["own"]);
 
         /** Signs in after a reset: how the phone stands, and for how many hours it would wait. */
@@ -584,7 +585,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
 
         // Entered here, as the server mails an address one code a minute.
         yield* changePassword("pia-5");
-        yield* resetEarlier("pia", 23);
+
+        // By the clock that `signsIn` measures with and that dates a real reset.
+        const earlier = DateTime.subtract(yield* DateTime.now, { hours: 23 });
+        yield* sql`
+          update auth_user set "passwordResetAt" = ${DateTime.toDateUtc(earlier)} where id = 'pia'
+        `;
+
         const first = yield* signsIn("first");
         yield* resetPassword("pia");
         const second = yield* signsIn("second");

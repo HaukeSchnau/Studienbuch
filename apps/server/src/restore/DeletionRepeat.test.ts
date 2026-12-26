@@ -491,12 +491,14 @@ describe.skipIf(Postgres18.socket === null)("DeletionRepeat on PostgreSQL 18", (
           expect(yield* outcome(RestoreCommand.requireOpen)).toBe("done");
           expect(yield* everyone).toContain("deletes at im-wald");
 
+          // By the clock that dated the deletions, as the repeat compares the two.
+          const later = DateTime.toDateUtc(yield* DateTime.now);
           yield* sql`
-            update auth_user set email = 'later@example.org', "updatedAt" = now()
+            update auth_user set email = 'later@example.org', "updatedAt" = ${later}
             where id = 'new-address'
           `;
           yield* sql`
-            update school_access set admitted_at = now()
+            update school_access set admitted_at = ${later}
             where account_id = 'rejoins' and school_id = ${see}
           `;
           bucket.down = () => false;
