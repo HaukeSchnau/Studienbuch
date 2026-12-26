@@ -75,7 +75,13 @@ it("folding keeps the text, each view's place and the page touched last", async 
   const place = () => list().scrollTop;
   const box = () => list().getBoundingClientRect();
 
-  await note.fill("Seite 42");
+  await expect.element(note).toBeVisible();
+
+  const field = note.element();
+
+  assert.instanceOf(field, HTMLInputElement);
+  // Not typed: Firefox scrolls to a field once more after typing, on a busy machine after the next line.
+  field.value = "Seite 42";
   list().scrollTop = 900;
   await expect.poll(place).toBe(900);
 
