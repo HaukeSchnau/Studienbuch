@@ -271,12 +271,15 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
 
   const goOn = without(row.value, missing);
 
+  // Project days have no subject. A school may use one id for those of both Halbjahre.
+  const isTaught = (id: Course.Id) => held.subjects.has(held.courses.get(id)?.subjectId ?? "");
+  const goesOn = goOn.courseIds.some((id) => last.courseIds.includes(id) && isTaught(id));
+
   return Arr.match(missing, {
     onEmpty: () =>
       Option.isSome(answer) || !isSure ? Change.None() : Change.Same({ termId, row: goOn }),
     onNonEmpty: (some) =>
-      Option.isNone(answer) &&
-      (some.length > named || !goOn.courseIds.some((id) => last.courseIds.includes(id)))
+      Option.isNone(answer) && (some.length > named || !goesOn)
         ? Change.Choose({ termId, row: goOn })
         : Change.Named({ termId, row: goOn, missing: some }),
   });

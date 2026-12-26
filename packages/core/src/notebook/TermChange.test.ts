@@ -444,6 +444,19 @@ describe("TermChange.on", () => {
       said: "choose, with ",
     },
     {
+      // A school may use one id for the project days of both Halbjahre.
+      name: "lets the student choose too when only the project days go on",
+      changes: {
+        enrollments: [chosen("winter", "ku", "ma", "projekt")],
+        courses: new Map([...january.courses, ["projekt", { subjectId: undefined }]]),
+        offerings: [
+          ...offered("winter", "ku", "ma", "projekt"),
+          ...offered("summer", "ma-a", "ku-a", "projekt"),
+        ],
+      },
+      said: "choose, with projekt",
+    },
+    {
       name: "asks nothing before the new Halbjahr has courses on offer",
       changes: { offerings: offered("winter", ...last) },
       said: "nothing",
