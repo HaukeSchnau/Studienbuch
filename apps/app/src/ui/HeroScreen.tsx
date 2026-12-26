@@ -263,15 +263,20 @@ export function HeroScreen({
 }
 
 function Columns({ main, children }: { readonly main: ReactNode; readonly children: ReactNode }) {
-  const { first, second } = Pages.split(Frame.useFrame(), "Beside");
+  const frame = Frame.useFrame();
+  const { fontScale } = useWindowDimensions();
+  const { first } = Pages.split(frame, "Beside");
   const { left, right } = useSafeAreaInsets();
+  const width = Math.max(first.width, headed * Math.max(1, fontScale));
 
   return (
     <View style={[styles.columns, { marginLeft: left, marginRight: right }]}>
-      <Frame.Provider value={first}>
-        <View style={[styles.main, { width: first.width - beside }]}>{main}</View>
+      <Frame.Provider value={{ width, height: frame.height }}>
+        <View style={[styles.main, { width: width - Tokens.layout.wideMargin - gap / 2 }]}>
+          {main}
+        </View>
       </Frame.Provider>
-      <Frame.Provider value={second}>
+      <Frame.Provider value={{ width: frame.width - width, height: frame.height }}>
         <View style={styles.side}>{children}</View>
       </Frame.Provider>
     </View>
@@ -369,8 +374,14 @@ export const floatingBottom = (inset: number) =>
 const datesRoom = (width: number) =>
   width - Tokens.layout.margin - Tokens.space.xs - 2 * 44 - Tokens.space.sm;
 
-/** Left and right of the first column together. */
-const beside = Tokens.space.xxl;
+/** Between the two columns, with the window's middle in it. */
+const gap = Tokens.space.xxl;
+
+/**
+ * The first column at least, so "Hausaufgaben" and "12 offen" stand on one line. Only beside a rail and in
+ * a window just wide enough does that move the gap off the window's middle.
+ */
+const headed = 400;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
@@ -385,12 +396,13 @@ const styles = StyleSheet.create({
     paddingBottom: Tokens.space.xxl,
   },
   main: {
-    marginLeft: beside / 2,
-    marginRight: beside / 2,
+    // On the line of the day's words above it.
+    marginLeft: Tokens.layout.wideMargin,
+    marginRight: gap / 2,
     borderRadius: Tokens.radius.panel,
     overflow: "hidden",
   },
-  side: { flex: 1, paddingLeft: beside / 2, paddingRight: Tokens.layout.margin },
+  side: { flex: 1, paddingLeft: gap / 2, paddingRight: Tokens.layout.wideMargin },
   end: { height: Tokens.space.xxl },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
