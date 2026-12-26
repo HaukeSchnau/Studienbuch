@@ -6,8 +6,9 @@
  */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { School } from "../school/School.ts";
-import { SchoolYear } from "../school/SchoolYear.ts";
-import { CivilTime } from "./CivilTime.ts";
+import { SchoolCalendar } from "../school/SchoolCalendar.ts";
+import { CivilDate } from "./CivilDate.ts";
+import type { CivilTime } from "./CivilTime.ts";
 
 export * as DateText from "./DateText.ts";
 
@@ -47,7 +48,7 @@ export const dayMonthYear = (date: CivilTime.PlainDate) =>
 
 /** Whether `date` needs no year: it lies in `today`'s year, or in the same school year. */
 const isNear = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  date.year === today.year || CivilTime.contains(SchoolYear.around(today).row.dates, date);
+  date.year === today.year || SchoolCalendar.startYear(date) === SchoolCalendar.startYear(today);
 
 /** "9.11.", or "9.11.2027" outside `today`'s year and school year. */
 export const dayMonth = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
@@ -65,7 +66,7 @@ export const short = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
 
 /** "9.11." on a page that names its school `year`, or "9.11.2027" for a date outside it. */
 export const dayMonthIn = (date: CivilTime.PlainDate, year: CivilTime.DateRange) =>
-  CivilTime.contains(year, date) ? dayMonth(date, date) : dayMonthYear(date);
+  CivilDate.contains(year, date) ? dayMonth(date, date) : dayMonthYear(date);
 
 /** "Mo, 9.11.", on one line, with the year as {@link dayMonthIn} has it. */
 export const shortIn = (date: CivilTime.PlainDate, year: CivilTime.DateRange) =>

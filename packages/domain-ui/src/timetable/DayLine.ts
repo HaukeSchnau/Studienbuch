@@ -3,7 +3,7 @@
  * is on it, and the words above it, for now and for each part of the day the finger can reach. The
  * same day as a list is `AgendaItem.agenda`.
  */
-import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
+import { CivilDate, type CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
@@ -312,7 +312,7 @@ const left = (running: ReadonlyArray<Lesson>, now: CivilTime.Moment) => {
 
 /** A school day in `Timetable.Plan`'s `lacking`: a missing course may meet on it. */
 const mayLack = ({ lacking }: Timetable.Plan<AgendaItem.Source>, date: CivilTime.PlainDate) =>
-  lacking !== undefined && CivilTime.contains(lacking, date) && CivilTime.dayOfWeek(date) <= 5;
+  lacking !== undefined && CivilDate.contains(lacking, date) && CivilDate.dayOfWeek(date) <= 5;
 
 /** The day by its name alone, where nothing says whether it is free or over. */
 const nameOnly = (date: CivilTime.PlainDate, line: Words["line"]): Words => ({
@@ -430,10 +430,10 @@ const outside = (
     return nameOnly(date, line);
   }
 
-  const weekday = CivilTime.dayOfWeek(date);
+  const weekday = CivilDate.dayOfWeek(date);
 
   const tomorrow =
-    next._tag === "Day" && CivilTime.order(next.date, CivilTime.addDays(date, 1)) === 0;
+    next._tag === "Day" && CivilDate.order(next.date, CivilDate.addDays(date, 1)) === 0;
 
   const weekend = weekday > 5 || (weekday === 5 && !tomorrow);
 
@@ -529,7 +529,7 @@ const stopsOf = (
         id: `free-${String(start)}`,
         start,
         end,
-        over: CivilTime.order(date, now.date) === 0 && end <= now.time,
+        over: CivilDate.order(date, now.date) === 0 && end <= now.time,
       }),
     }),
   );
@@ -601,7 +601,7 @@ const holidays = (
   // Christmas Eve and New Year's Eve stand on the wave where they are still ahead.
   const between = winter
     ? Array.from({ length: Math.max(0, count - 1) }, (_, index) => index + 1).flatMap((after) => {
-        const date = CivilTime.addDays(today, after);
+        const date = CivilDate.addDays(today, after);
 
         return key(date) === "12-24" || key(date) === "12-31"
           ? [{ after, name: named.get(key(date)) ?? "", date, sign: winterSign(date) }]
@@ -640,7 +640,7 @@ const holidays = (
   };
 
   const words = (after: number): Words => {
-    const date = CivilTime.addDays(today, after);
+    const date = CivilDate.addDays(today, after);
     const left = count - after;
 
     if (left === 0) {
@@ -709,7 +709,7 @@ export const day = (
   Timetable.Shown.$match(shown, {
     Day: ({ date, rows }) => {
       const stops = stopsOf(rows, date, names, now, homework);
-      const today = CivilTime.order(date, now.date) === 0;
+      const today = CivilDate.order(date, now.date) === 0;
       const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
       const evening = Timetable.shown(plan, { date, time: midnight });
 
@@ -756,12 +756,12 @@ export const day = (
     Unpublished: ({ date }) => {
       const line = ahead(plan, shown, names, now);
 
-      return CivilTime.order(date, now.date) === 0
+      return CivilDate.order(date, now.date) === 0
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
         : quiet(outside(plan, now, shown, line), now.date);
     },
     Closed: (closed) =>
-      CivilTime.order(closed.since, closed.until) === 0
+      CivilDate.order(closed.since, closed.until) === 0
         ? freeDay(closed, now.date)
         : holidays(closed, names, now),
     None: () => unknown(now.date),

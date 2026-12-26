@@ -1,6 +1,7 @@
 import {
   type Absence,
-  CivilTime,
+  CivilDate,
+  type CivilTime,
   type Course,
   DateText,
   type Room,
@@ -23,7 +24,6 @@ import * as Brand from "effect/Brand";
 import * as Data from "effect/Data";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { useReducer } from "react";
 
 import { Signatures } from "./Signatures.ts";
@@ -36,10 +36,7 @@ export const student = "Lena";
 export const clock = "10:31";
 export const morningClock = "7:32";
 
-/** A day, as rows write it. `School.now` would make the page load the cryptography, 22 kB of it. */
-const day = Schema.decodeSync(CivilTime.PlainDate);
-
-export const date = day("2026-10-28");
+export const date = CivilDate.on(2026, 10, 28);
 
 // `Course.Id.make`, `Absence.Parent` and their like would load the rows of those modules too.
 const courseId = Brand.nominal<Course.Id>();
@@ -52,7 +49,7 @@ const Signer = Data.taggedEnum<Absence.Signer>();
 /** The Halbjahr whose grades the page shows. */
 export const term = {
   name: "1. Halbjahr 2026/27",
-  dates: { start: day("2026-08-13"), end: day("2027-01-31") },
+  dates: { start: CivilDate.on(2026, 8, 13), end: CivilDate.on(2027, 1, 31) },
 };
 
 const written = (id: string, value: number, note: string, date: CivilTime.PlainDate) =>
@@ -91,20 +88,20 @@ const course = (name: string, shortName: string, grades: ReadonlyArray<Grade>) =
   };
 };
 
-const essay = written("de-1", 13, "Erörterung", day("2026-10-08"));
+const essay = written("de-1", 13, "Erörterung", CivilDate.on(2026, 10, 8));
 
 export const courses = {
   de: course("Deutsch", "DE", [
-    oral("de-4", 12, day("2026-10-26")),
+    oral("de-4", 12, CivilDate.on(2026, 10, 26)),
     essay,
-    written("de-2", 10, "Lyrik", day("2026-09-24")),
-    oral("de-3", 11, day("2026-09-03")),
+    written("de-2", 10, "Lyrik", CivilDate.on(2026, 9, 24)),
+    oral("de-3", 11, CivilDate.on(2026, 9, 3)),
   ]),
   ma: course("Mathematik", "MA", [
-    oral("ma-4", 10, day("2026-10-09")),
-    written("ma-1", 9, "Funktionen", day("2026-10-02")),
-    written("ma-2", 12, "Stochastik", day("2026-09-18")),
-    oral("ma-3", 11, day("2026-09-04")),
+    oral("ma-4", 10, CivilDate.on(2026, 10, 9)),
+    written("ma-1", 9, "Funktionen", CivilDate.on(2026, 10, 2)),
+    written("ma-2", 12, "Stochastik", CivilDate.on(2026, 9, 18)),
+    oral("ma-3", 11, CivilDate.on(2026, 9, 4)),
   ]),
 };
 
@@ -122,7 +119,7 @@ const task = (
   title,
   course: shortName,
   subject: Option.some({ name, shortName }),
-  dueOn: CivilTime.addDays(date, days),
+  dueOn: CivilDate.addDays(date, days),
   doneOn: undefined,
   waiting: false,
 });
@@ -185,7 +182,7 @@ interface Missed {
 
 /** An absence as the app's slip, which the first `signed` of its hands have signed. */
 const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed: number): Slip => ({
-  id: CivilTime.format(on),
+  id: CivilDate.format(on),
   days: { start: on, end: on },
   reason,
   lessons,
@@ -198,7 +195,7 @@ const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed:
           status: "Signed",
           due: false,
           drawn: {
-            id: signatureId(`${CivilTime.format(on)}-${hand.name}`),
+            id: signatureId(`${CivilDate.format(on)}-${hand.name}`),
             strokes: strokesOf(strokes),
             signedOn,
           },
@@ -211,10 +208,10 @@ const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed:
 });
 
 /** The day it was all signed. */
-const signedOn = day("2026-10-02");
+const signedOn = CivilDate.on(2026, 10, 2);
 
 const doctor: Missed = {
-  on: day("2026-09-28"),
+  on: CivilDate.on(2026, 9, 28),
   reason: "Arzttermin",
   lessons: 1,
   courses: ["Mathe"],
@@ -223,7 +220,7 @@ const doctor: Missed = {
 };
 
 const sick: Missed = {
-  on: day("2026-09-30"),
+  on: CivilDate.on(2026, 9, 30),
   reason: "krank",
   lessons: 2,
   courses: ["Deutsch"],
@@ -232,7 +229,7 @@ const sick: Missed = {
 };
 
 const stillSick: Missed = {
-  on: day("2026-10-01"),
+  on: CivilDate.on(2026, 10, 1),
   reason: "krank",
   lessons: 4,
   courses: ["Deutsch", "Spanisch"],
@@ -250,7 +247,7 @@ const signedByAll = (missed: Missed) => slip(missed, missed.hands.length);
 export const absences = [signedByAll(doctor), signedByAll(sick), signedByAll(stillSick)] as const;
 
 const yesterday: Missed = {
-  on: day("2026-10-27"),
+  on: CivilDate.on(2026, 10, 27),
   reason: "krank",
   lessons: 2,
   courses: ["Bio"],
@@ -401,7 +398,7 @@ const lesson = (
 };
 
 const later = (id: LessonId, subject: Subject, period: number, days: number) =>
-  lesson(id, subject, period, { id: `${id}-next`, date: CivilTime.addDays(date, days) });
+  lesson(id, subject, period, { id: `${id}-next`, date: CivilDate.addDays(date, days) });
 
 // The week's other lessons would give Wednesday a free period after Englisch, which the wave leaves
 // out for room. The later ones are what the evening and the sheets look

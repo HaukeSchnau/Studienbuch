@@ -7,6 +7,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
+import { SignatureBox } from "./SignatureBox.ts";
 
 export * as Signature from "./Signature.ts";
 
@@ -15,8 +16,7 @@ export interface Point {
   readonly y: number;
 }
 
-/** The box every signature is drawn on, as wide for its height as the pad on a phone. */
-export const box = { width: 1000, height: 350 } as const;
+export const box = SignatureBox.box;
 
 /** The most characters of {@link Strokes}. A row with many signatures gives each less room. */
 export const maxLength = 6144;

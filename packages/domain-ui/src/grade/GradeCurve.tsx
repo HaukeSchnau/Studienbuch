@@ -1,4 +1,4 @@
-import { CivilTime, DateText } from "@stu/core";
+import { CivilDate, type CivilTime, DateText } from "@stu/core";
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Glide } from "@stu/ui/Glide";
@@ -59,11 +59,11 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
     placed.map(({ value }) => value),
   );
 
-  const days = Math.max(1, CivilTime.daysUntil(dates.start, dates.end));
+  const days = Math.max(1, CivilDate.daysUntil(dates.start, dates.end));
 
   const across = (date: CivilTime.PlainDate) =>
     Spread.place(
-      Math.min(1, Math.max(0, CivilTime.daysUntil(dates.start, date) / days)),
+      Math.min(1, Math.max(0, CivilDate.daysUntil(dates.start, date) / days)),
       width - numbers,
       size,
     ) + numbers;
@@ -102,7 +102,7 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
       ))}
       {months(dates).map((first) => (
         <Text
-          key={CivilTime.format(first)}
+          key={CivilDate.format(first)}
           variant="footnote"
           weight="bold"
           maxFontSizeMultiplier={1.3}
@@ -186,8 +186,8 @@ const smooth = (points: ReadonlyArray<Spread.Point>) =>
 /** The first of every second month that begins in the Halbjahr. */
 const months = ({ start, end }: CivilTime.DateRange) =>
   Array.from({ length: 12 }, (_, index) =>
-    CivilTime.addMonths(CivilTime.addDays(start, 1 - start.day), index + 1),
-  ).filter((first, index) => index % 2 === 0 && CivilTime.order(first, end) < 0);
+    CivilDate.addMonths(CivilDate.addDays(start, 1 - start.day), index + 1),
+  ).filter((first, index) => index % 2 === 0 && CivilDate.order(first, end) < 0);
 
 const size = 38;
 
