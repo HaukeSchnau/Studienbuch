@@ -23,7 +23,6 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useHeld } from "../../ui/useHeld.ts";
-import { useOpened } from "../../ui/useOpened.ts";
 import { useKept } from "../../ui/useKept.ts";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
@@ -268,10 +267,10 @@ function Entry({
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
-  const listed = useOpened(course.entries);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  // Several grades with their topics make a tall sentence, which would cover the dial.
-  const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
+  // Several grades or a long topic make a tall sentence, which would cover the dial.
+  const isTall = sameDay.value.length > 1 || (sameDay.value[0]?.note ?? "").length > 40;
+  const pinned = useRoomToPin(isTall ? "Tall" : "Short");
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -306,7 +305,7 @@ function Entry({
             termId: term.id,
             valid,
             scale,
-            replaces: replacing ? GradeInput.seen(sameDay.value, listed) : [],
+            replaces: replacing ? sameDay.value : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
