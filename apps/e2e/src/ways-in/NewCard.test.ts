@@ -331,9 +331,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
       }),
     );
 
-    // "Kurz bestätigen" on the way to the press took the code of an older slip, and the new card was
-    // gone from the device without a word, while the older one counted.
-    it.effect("stays the one the page is about when the student signs in with an older one", () =>
+    // "Kurz bestätigen" on the way to the press took the code of the older slip. The new card was gone
+    // without a word, and then it stayed and retired the older one without a word at the press.
+    it.effect("is the one to throw away also when the student typed the older one here", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* AppServerTesting.student("ilva");
@@ -342,24 +342,81 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const older = yield* phone.run(NotebookKeys.replaceCard);
         const newer = yield* phone.run(NotebookKeys.replaceCard);
         yield* signsInWith(phone, yield* KeyStoreTesting.signedIn("ilva", 0), older);
-        const shows = yield* cardStep(phone);
-        yield* phone.run(NotebookKeys.cardSaved(newer.text));
 
         expect({
-          shows,
+          says: yield* cardStep(phone),
           newer: yield* opensElsewhere("ilva", 2, newer),
           older: yield* opensElsewhere("ilva", 1, older),
-        }).toEqual({ shows: "the code", newer: opened, older: closed });
+        }).toEqual({ says: "replaced", newer: closed, older: opened });
       }),
+    );
+
+    // The login of a card that never reached the notebook still signs in, so the server stages the next
+    // card. A press confirmed it all the same, and the first slip was no way in any more.
+    it.effect.each([
+      { account: "ivo", made: "in the first start" },
+      { account: "ines", made: "without a connection" },
+    ])(
+      "that takes over a sign-in is typed back, also where no other card opens the notebook, made $made",
+      ({ account, made }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* AppServerTesting.student(account);
+
+          const first = Redacted.value(
+            yield* NotebookKeys.cardLogin((yield* RecoveryCode.generate).bytes),
+          );
+
+          yield* sql.withTransaction(CardLogins.add(account, yield* CardLogins.digest(first)));
+          const phone = yield* started(account, yield* onAndOff(account, 5));
+          const code = (yield* RecoveryCode.generate).bytes;
+          yield* phone.offline(made === "without a connection");
+
+          if (made === "without a connection") {
+            yield* phone.run(NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true }));
+          } else yield* phone.run(NotebookKeys.firstCard);
+
+          const slip = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          yield* phone.offline(false);
+          yield* phone.run(NotebookKeys.settle);
+
+          const signIn = Effect.gen(function* () {
+            const login = Redacted.value(yield* phone.run(NotebookKeys.cardLogin(slip.code)));
+
+            return {
+              first: Option.isSome(yield* CardLogins.owner(first)),
+              new: Option.isSome(yield* CardLogins.owner(login)),
+            };
+          });
+
+          const pressed = yield* signIn;
+          const { readBack } = yield* phone.run(LateCard.again);
+          yield* phone.run(slip.text.pipe(Redacted.value, NotebookKeys.confirmCard, outcome));
+
+          expect({
+            pressed,
+            readBack,
+            typed: yield* signIn,
+            counts: yield* countsCard(phone),
+            opens: yield* opensElsewhere(account, 2, slip),
+          }).toEqual({
+            pressed: { first: true, new: false },
+            readBack: true,
+            typed: { first: false, new: true },
+            counts: true,
+            opens: opened,
+          });
+        }),
     );
 
     // The device forgot the card that waited, whose slip the student has, and said nothing.
     it.effect.each([
-      { account: "nele", other: "is newer", says: "replaced", waiting: closed },
-      { account: "ossi", other: "was confirmed only offline", says: "the code", waiting: opened },
+      { account: "nele", other: "is newer" },
+      { account: "ossi", other: "was confirmed only offline" },
     ] as const)(
       "isn't forgotten when the student signs in with one that $other",
-      ({ account, other, says, waiting }) =>
+      ({ account, other }) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* AppServerTesting.student(account);
@@ -393,7 +450,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
             says: yield* cardStep(phone),
             waiting: yield* opensElsewhere(account, 60, cards.waits),
             typed: yield* opensElsewhere(account, 61, cards.typed),
-          }).toEqual({ says, waiting, typed: opened });
+          }).toEqual({ says: "replaced", waiting: closed, typed: opened });
         }),
     );
 
@@ -1215,9 +1272,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
 
         const tablet = yield* signedIn("vito", 0, {
           network: (body) =>
-            MutableRef.get(holds) && body.includes("Keys.addWrapper")
-              ? "loses the call"
-              : "delivers",
+            MutableRef.get(holds) && body.includes("Keys.newCard") ? "loses the call" : "delivers",
         });
 
         const code = yield* tablet.run(NotebookKeys.typedCard(Redacted.value(card.text)));
