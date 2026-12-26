@@ -61,8 +61,8 @@ export function EntriesRow({
     return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  const ready =
-    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+  const usable = !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing);
+  const ready = usable && press._tag === "Save";
 
   return (
     <>
@@ -72,7 +72,7 @@ export function EntriesRow({
         pending={!ready}
         {...(ready ? { onPress: press.run } : { disabled: true as const })}
       />
-      <EntriesNotes accountId={accountId} tooLate={tooLate} />
+      <EntriesNotes accountId={accountId} disabled={!usable} />
     </>
   );
 }

@@ -24,12 +24,12 @@ import { EntriesState } from "./EntriesState.ts";
 export function EntriesNotes({
   accountId,
   last = false,
-  tooLate = false,
+  disabled = false,
 }: {
   readonly accountId: string;
   readonly last?: boolean;
-  /** The entries are being deleted, which would cut off a file begun now. */
-  readonly tooLate?: boolean;
+  /** No file can be made now, as while the entries are being deleted. */
+  readonly disabled?: boolean;
 }) {
   const [saving, save] = useAtom(EntriesState.save(accountId));
   const failed = Option.flatten(AsyncResult.value(useAtomValue(EntriesState.failed(accountId))));
@@ -52,7 +52,7 @@ export function EntriesNotes({
                 small
                 kind="note"
                 label="Ohne Fotos sichern"
-                disabled={tooLate}
+                disabled={disabled}
                 onPress={() => save("without-photos")}
               />
             </View>

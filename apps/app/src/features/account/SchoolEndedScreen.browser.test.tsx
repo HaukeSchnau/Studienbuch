@@ -786,54 +786,110 @@ const heldWith = Effect.fn("Test.heldWith")(function* (
   return registry;
 });
 
-// With very many photos Android ends the app rather than failing, and nobody is left to say so.
-it.effect("a save the app never finished counts as failed once it runs again", () =>
+/** Hands files over to `files`, as a phone does or as a browser, which never says what became of them. */
+const handing = (platform: "phone" | "browser", files: Array<HandOver.File>): HandOver.HandOver => {
+  const give = (file: HandOver.File) =>
+    Effect.sync(() => {
+      files.push(file);
+    });
+
+  return platform === "phone" ? { give, tellsWithin: Duration.seconds(5) } : { give };
+};
+
+/** Once no screen shows, the app has nothing in memory. */
+const forgotten = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
+  Effect.promise(() =>
+    expect
+      .poll(() =>
+        [EntriesState.save(accountId), EntriesState.failed(accountId)].some((each) =>
+          registry.getNodes().has(each),
+        ),
+      )
+      .toBe(false),
+  );
+
+// With very many photos Android ends the app rather than failing, a browser's tab may be loaded anew,
+// and nobody is left to say so.
+it.effect.each(["phone", "browser"] as const)(
+  "a save the app never finished on a %s leaves its question, and can be made up for",
+  (platform) =>
+    Effect.gen(function* () {
+      const accountId = `last-step-unfinished-${platform}`;
+      const files: Array<HandOver.File> = [];
+      const registry = yield* heldWith(accountId, handing(platform, files));
+
+      yield* Effect.gen(function* () {
+        const view = yield* step(registry, accountId);
+        const button = view.getByRole("button", { name: "Einträge sichern" });
+        yield* Effect.promise(() => expect.element(button).toBeEnabled());
+
+        // The database lets in one after the other: this, what the save notes first, and the next
+        // one, which keeps the photos from it.
+        const before = yield* holdDatabase(registry, accountId);
+        yield* Effect.promise(() => button.click());
+
+        yield* Effect.promise(() =>
+          expect.poll(() => registry.get(EntriesState.save(accountId)).waiting).toBe(true),
+        );
+
+        const photos = yield* Effect.forkScoped(holdDatabase(registry, accountId));
+        yield* before.release;
+        const held = yield* Fiber.join(photos);
+        expect([before.noted, held.noted]).toEqual([false, true]);
+        // The app ends here, with all it had in memory.
+        yield* Effect.addFinalizer(() => held.release);
+      }).pipe(Effect.scoped);
+
+      yield* forgotten(registry, accountId);
+      expect(files).toEqual([]);
+
+      const view = yield* step(registry, accountId);
+      const next = view.getByRole("button", { name: "Weiter" });
+      yield* Effect.promise(() => next.click());
+      yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
+      yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeInTheDocument());
+
+      yield* Effect.promise(() =>
+        expect
+          .element(view.getByRole("button", { name: "Ohne Fotos sichern", includeHidden: true }))
+          .toBeInTheDocument(),
+      );
+
+      yield* Effect.promise(() =>
+        view.getByRole("button", { name: "Noch einmal sichern" }).click(),
+      );
+      yield* Effect.promise(() => expect.poll(() => files.length).toBe(1));
+
+      yield* Effect.promise(() =>
+        expect.element(view.getByText(maybeSaved)).not.toBeInTheDocument(),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a save whose screen closes before the device noted it is noted all the same", () =>
   Effect.gen(function* () {
-    const accountId = "last-step-unfinished";
+    const accountId = "last-step-closed";
+    const registry = yield* heldWith(accountId, handing("phone", []));
 
-    const registry = yield* heldWith(
-      accountId,
-      HandOver.printed(() => Promise.resolve()),
-    );
-
-    const save = EntriesState.save(accountId);
-
-    yield* Effect.gen(function* () {
+    const before = yield* Effect.gen(function* () {
       const view = yield* step(registry, accountId);
       const button = view.getByRole("button", { name: "Einträge sichern" });
       yield* Effect.promise(() => expect.element(button).toBeEnabled());
-
-      // The database lets in one after the other: this, what the save notes first, and the next one,
-      // which keeps the photos from it.
-      const before = yield* holdDatabase(registry, accountId);
+      const held = yield* holdDatabase(registry, accountId);
       yield* Effect.promise(() => button.click());
-      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(true));
-      const photos = yield* Effect.forkScoped(holdDatabase(registry, accountId));
-      yield* before.release;
-      const held = yield* Fiber.join(photos);
 
-      expect([before.noted, held.noted]).toEqual([false, true]);
-      // The app ends here, with all it had in memory.
-      yield* Effect.addFinalizer(() => held.release);
+      yield* Effect.promise(() =>
+        expect.poll(() => registry.get(EntriesState.save(accountId)).waiting).toBe(true),
+      );
+
+      return held;
     }).pipe(Effect.scoped);
 
-    yield* Effect.promise(() =>
-      expect
-        .poll(() =>
-          [save, EntriesState.failed(accountId)].some((each) => registry.getNodes().has(each)),
-        )
-        .toBe(false),
-    );
+    yield* forgotten(registry, accountId);
+    yield* before.release;
 
     const view = yield* step(registry, accountId);
     yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
-
-    yield* Effect.promise(() =>
-      expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
-    );
-    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
-
-    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
   }).pipe(Effect.scoped),
 );
 
@@ -919,6 +975,7 @@ it.effect('"Weiter" asks where the device can\'t read whether the last save fail
     );
 
     const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
     yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
 
     yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());

@@ -43,13 +43,10 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const next = async () => {
     const last = failed.pipe(AsyncResult.value, Option.flatten);
 
-    // A device that can't read its note can't tell, and this can't be taken back.
-    if (AsyncResult.isFailure(failed) || Option.isSome(last)) {
-      const known = Option.exists(last, (each) => each.known);
-
+    if (Option.isSome(last)) {
       const answer = await confirm.ask({
         title: "Einträge löschen?",
-        paragraphs: [`${known ? didNotWork : mayNotHaveWorked} ${gone}`],
+        paragraphs: [`${last.value.known ? didNotWork : mayNotHaveWorked} ${gone}`],
         instead: "Noch einmal sichern",
         proceed: "Löschen",
       });
@@ -99,7 +96,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
               {EntriesState.reloads}
             </Text>
           ) : null}
-          <EntriesNotes accountId={accountId} last tooLate={leaving.waiting} />
+          <EntriesNotes accountId={accountId} last disabled={leaving.waiting} />
           <Button
             kind="secondary"
             label="Weiter"

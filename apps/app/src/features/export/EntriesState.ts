@@ -14,6 +14,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
@@ -193,7 +194,16 @@ const newest = MutableRef.make(0);
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn((which: "with-photos" | "without-photos", get) =>
     Effect.gen(function* () {
-      const found = yield* get.result(source(accountId));
+      // Right after a start the device has read the entries before it knows the time at the school.
+      const found = yield* get
+        .streamResult(source(accountId))
+        .pipe(
+          Stream.filter(Option.isSome),
+          Stream.runHead,
+          Effect.map(Option.flatten),
+          Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.succeedNone }),
+        );
+
       const platform = get.registry.get(PdfFile.handOver);
 
       if (Option.isNone(found) || Option.isNone(platform)) return;
@@ -208,7 +218,10 @@ export const save = Atom.family((accountId: string) =>
 
       // A device too full to keep a note still gets the file, its only way to save anything.
       const note = (now: Unfinished) =>
-        Effect.ignore(unfinished(accountId).put(get.registry, now)).pipe(ifNewest);
+        Effect.ignore(unfinished(accountId).put(get.registry, now)).pipe(
+          ifNewest,
+          AccountEngine.inEngineScope,
+        );
 
       const orRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.tapCause(effect, (cause) =>
@@ -218,8 +231,9 @@ export const save = Atom.family((accountId: string) =>
           ),
         );
 
-      // Before the file: for want of memory Android may end the app, and nobody could note it then.
-      if (tellsWithin !== undefined) yield* note(begun);
+      // Before the file: Android may end the app for want of memory, and a browser's tab may go. Nobody
+      // could note it then.
+      yield* note(begun);
 
       const { file, lacks } = yield* Effect.gen(function* () {
         const read =
@@ -277,7 +291,14 @@ export const failed = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const { waiting } = get(save(accountId));
 
-    return AsyncResult.map(get(unfinished(accountId)), ({ begun, refused, photos }) =>
+    const note = get(unfinished(accountId));
+
+    // A note it can't read may be one.
+    if (AsyncResult.isFailure(note)) {
+      return AsyncResult.success(Option.some({ photos: false, known: false }));
+    }
+
+    return AsyncResult.map(note, ({ begun, refused, photos }) =>
       begun && !waiting ? Option.some({ photos, known: refused }) : Option.none(),
     );
   }),
