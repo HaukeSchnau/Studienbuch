@@ -268,9 +268,11 @@ function Entry({
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  // Several grades or a long topic make a tall sentence, which would cover the dial.
-  const isTall = sameDay.value.length > 1 || (sameDay.value[0]?.note ?? "").length > 40;
-  const pinned = useRoomToPin(isTall ? "Tall" : "Short");
+  // Several grades with their topics make a tall sentence, which would cover the dial. One topic of
+  // up to 80 letters makes three or four lines.
+  const topic = sameDay.value[0]?.note ?? "";
+  const foot = sameDay.value.length > 1 ? "Tall" : topic.length > 80 ? "Long" : "Short";
+  const pinned = useRoomToPin(foot);
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
