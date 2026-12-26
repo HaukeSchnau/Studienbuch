@@ -4,7 +4,10 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useSlide } from "@stu/ui/useSlide";
+import { useWidth } from "@stu/ui/useWidth";
 import { StyleSheet, View } from "react-native";
+
+import { DayFit } from "../calendar/DayFit.ts";
 
 export interface WeekStripProps {
   /** Monday to Friday of the week that holds the first day. */
@@ -19,6 +22,8 @@ export interface WeekStripProps {
 /** A school week as one strip, to tap a day of or to drag across several. */
 export function WeekStrip({ week, days, open, onDays }: WeekStripProps) {
   const { color } = Theme.useTheme();
+  const { width, view } = useWidth();
+  const column = width / week.length;
 
   const slide = useSlide(week.length, (reached, from) => {
     const [first, last] = [Math.min(reached, from), Math.max(reached, from)];
@@ -30,52 +35,63 @@ export function WeekStrip({ week, days, open, onDays }: WeekStripProps) {
   });
 
   return (
-    <View
-      ref={slide.ref}
-      onLayout={slide.onLayout}
-      {...slide.handlers}
-      role="group"
-      aria-label="Tage"
-      style={[styles.strip, { backgroundColor: color.sheetField }]}
-    >
-      {week.map((day) => {
-        const on = CivilTime.contains(days, day);
-        const can = CivilTime.contains(open, day);
-        const starts = CivilTime.order(day, days.start) === 0;
-        const ends = CivilTime.order(day, days.end) === 0;
+    <View {...view}>
+      <View
+        ref={slide.ref}
+        onLayout={slide.onLayout}
+        {...slide.handlers}
+        role="group"
+        aria-label="Tage"
+        style={[styles.strip, { backgroundColor: color.sheetField }]}
+      >
+        {week.map((day) => {
+          const on = CivilTime.contains(days, day);
+          const can = CivilTime.contains(open, day);
+          const starts = CivilTime.order(day, days.start) === 0;
+          const ends = CivilTime.order(day, days.end) === 0;
 
-        return (
-          <Press
-            key={day.day}
-            gives="cell"
-            accessibilityRole="button"
-            accessibilityLabel={DateText.long(day)}
-            // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
-            aria-pressed={on}
-            accessibilityState={{ selected: on }}
-            disabled={!can}
-            onPress={() => onDays({ start: day, end: day })}
-            style={[
-              styles.day,
-              on ? { backgroundColor: color.chosen } : null,
-              on && starts ? styles.first : null,
-              on && ends ? styles.last : null,
-              can ? null : styles.closed,
-            ]}
-          >
-            <Text
-              variant="footnote"
-              weight="bold"
-              style={{ color: on ? "#FFFFFF" : color.inkSoft }}
+          return (
+            <Press
+              key={day.day}
+              gives="cell"
+              accessibilityRole="button"
+              accessibilityLabel={DateText.long(day)}
+              // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+              aria-pressed={on}
+              accessibilityState={{ selected: on }}
+              disabled={!can}
+              onPress={() => onDays({ start: day, end: day })}
+              style={[
+                styles.day,
+                on ? { backgroundColor: color.chosen } : null,
+                on && starts ? styles.first : null,
+                on && ends ? styles.last : null,
+                can ? null : styles.closed,
+              ]}
             >
-              {DateText.shortWeekday(day)}
-            </Text>
-            <Text variant="title2" weight="black" style={{ color: on ? "#FFFFFF" : color.ink }}>
-              {day.day}
-            </Text>
-          </Press>
-        );
-      })}
+              <Text
+                variant="footnote"
+                weight="bold"
+                maxFontSizeMultiplier={DayFit.growth(week.map(DateText.shortWeekday), "700", {
+                  size: Tokens.type.footnote.size,
+                  column,
+                })}
+                style={{ color: on ? "#FFFFFF" : color.inkSoft }}
+              >
+                {DateText.shortWeekday(day)}
+              </Text>
+              <Text
+                variant="title2"
+                weight="black"
+                maxFontSizeMultiplier={DayFit.numbers(Tokens.type.title2.size, column)}
+                style={{ color: on ? "#FFFFFF" : color.ink }}
+              >
+                {day.day}
+              </Text>
+            </Press>
+          );
+        })}
+      </View>
     </View>
   );
 }
