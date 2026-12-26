@@ -667,14 +667,17 @@ const moveDraft = Effect.fnUntraced(
 interface Removal {
   readonly notebook: Notebook.Id;
   readonly id: string;
+  /** The homework as it was on screen when the student was asked. */
+  readonly seen: Pick<Stored, "title" | "description" | "photos">;
 }
 
 /**
- * Deletes a homework on this device at once; the engine sends it later. One that works lets the
- * homework's refused tick go, which could only fail again.
+ * Deletes a homework on this device at once; the engine sends it later, and keeps what came in after
+ * the question on a card. One that works lets the homework's refused tick go, which could only fail
+ * again.
  */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Removal>()(({ notebook, id }, get) => {
+  runtime(accountId).fn<Removal>()(({ notebook, id, seen }, get) => {
     get.set(lastDone(accountId), Option.none());
 
     return Effect.gen(function* () {
@@ -683,7 +686,15 @@ export const remove = Atom.family((accountId: string) =>
       const deleted = yield* sync.mutateOrFile(
         Homework.delete,
         { notebook, id: Homework.Id.make(id) },
-        { open: noForm, entry: id },
+        {
+          open: noForm,
+          entry: id,
+          seen: {
+            title: seen.title,
+            description: seen.description ?? null,
+            attachments: seen.photos,
+          },
+        },
       );
 
       if (Option.isSome(deleted)) yield* sync.dismiss(Refused.tickOf(id));

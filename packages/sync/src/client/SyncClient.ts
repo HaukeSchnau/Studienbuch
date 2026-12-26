@@ -105,6 +105,7 @@ interface Bound<out E> {
   readonly spaces: ReadonlyArray<string>;
   readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
   readonly blobs: ReadonlyArray<SealedBlob.Sealed>;
+  readonly seen: Restore.Stored | undefined;
 }
 
 export interface CallOptions {
@@ -114,6 +115,12 @@ export interface CallOptions {
    * `Attachments.Ref`, and the mutator puts it into its row, or the call dies.
    */
   readonly blobs?: ReadonlyArray<SealedBlob.Sealed>;
+  /**
+   * What the student saw of the entry when they were asked whether to delete it, as the row stores
+   * it: what its table keeps, and its files. What came in before their answer goes on a card, like
+   * what a replay takes away. Left out, the entry counts as seen the way the command finds it.
+   */
+  readonly seen?: Restore.Stored | undefined;
 }
 
 /** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
@@ -136,6 +143,7 @@ export const call = <
         spaces: mutator.spaces(decoded),
         run: mutator.run(decoded),
         blobs: options?.blobs ?? [],
+        seen: options?.seen,
       })),
     ),
     Effect.mapError(() =>
@@ -145,7 +153,7 @@ export const call = <
 });
 
 /** What `mutateOrFile` asks about a change the student made. */
-export interface Filing {
+export interface Filing extends Pick<CallOptions, "seen"> {
   /**
    * Whether the form the change came from is still open and can show `refused` itself. Asked once
    * the device refused the change, which may be after the form has gone.
@@ -158,6 +166,14 @@ export interface Filing {
    */
   readonly entry?: string | undefined;
 }
+
+/** A row as `table` stores it, for `CallOptions.seen`. */
+export const stored = <T extends Sync.Any>(table: T, row: Sync.Row<T>) =>
+  Schema.encodeEffect(table.codec)(row).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Restore.Stored)),
+    // The screen drew the row from the device, which decoded it by the same codec.
+    Effect.orDie,
+  );
 
 /** The refusal `mutateOrFile` filed for `mutator` about `entry`, to dismiss. */
 export const filed = (mutator: Sync.AnyMutator, entry: string) =>
@@ -695,7 +711,7 @@ export const make = Effect.fnUntraced(function* (
 
       if (entry.mode === "Mutate") {
         return command.blobs.length === 0
-          ? { ...entry, writes: null, saw: null }
+          ? { ...entry, writes: null, saw: null, lost: null }
           : yield* Effect.die(`${mutator.name} writes readable rows, which hold no blobs`);
       }
 
@@ -734,9 +750,14 @@ export const make = Effect.fnUntraced(function* (
       // What the student sees may be newer than what comes back (`Outbox.restore`).
       const saw = command.spaces.some((space) => spaces.get(space)?.restored === true)
         ? null
-        : yield* Replaced.saw(definition, rows);
+        : yield* Replaced.saw(definition, rows, command.seen);
 
-      return { ...entry, writes, saw };
+      const lost =
+        saw === null || command.seen === undefined
+          ? []
+          : yield* Replaced.lost(definition, saw, [], rows);
+
+      return { ...entry, writes, saw, lost: lost.length === 0 ? null : lost };
     });
 
     const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
@@ -756,7 +777,6 @@ export const make = Effect.fnUntraced(function* (
       failure: null,
       sealed: null,
       refused: null,
-      lost: null,
     }));
 
     const { clientId, first } = yield* Outbox.append(entries);
@@ -1325,7 +1345,8 @@ export const make = Effect.fnUntraced(function* (
     E extends { readonly _tag: string },
     Writes extends ReadonlyArray<Sync.Any>,
   >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, filing: Filing) {
-    const answers = yield* queueOrFile([yield* bound(call(mutator, args))], filing);
+    const command = yield* bound(call(mutator, args, { seen: filing.seen }));
+    const answers = yield* queueOrFile([command], filing);
 
     return Option.flatten(Arr.head(answers));
   });
@@ -1376,7 +1397,10 @@ export const make = Effect.fnUntraced(function* (
         );
 
         // The device kept its blobs with the refusal, and an upload that failed starts over.
-        const queued = yield* queue([{ mutator, version, args, ...invocation, blobs: [] }]);
+        const queued = yield* queue([
+          { mutator, version, args, ...invocation, blobs: [], seen: undefined },
+        ]);
+
         // The entry may hold other kept values again, as those of one that came back whole.
         const pruned = yield* Replaced.prune(definition, yield* Clock.currentTimeMillis);
 

@@ -67,7 +67,7 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
 
   const isHeld = useStableCallback(() => homework !== undefined);
 
-  const askToDelete = async (shown: HomeworkItem.Detail) => {
+  const askToDelete = async (shown: HomeworkItem.Detail, seen: HomeworkState.Stored) => {
     exit.stay();
 
     const answer = await confirm.ask(deleteQuestion);
@@ -78,7 +78,7 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
     onFeel("firm");
     exit.fall(shown);
     lying.keep();
-    remove({ notebook: notebook.value, id });
+    remove({ notebook: notebook.value, id, seen });
   };
 
   const onMark = (done: boolean) => {
@@ -121,7 +121,9 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
       detail={detail}
       onMark={onMark}
       onFeel={onFeel}
-      onDelete={() => void askToDelete(detail)}
+      onDelete={() => {
+        if (homework !== undefined) void askToDelete(detail, homework);
+      }}
       leaves={exit.leaves}
       onGone={exit.onGone}
       beside={
