@@ -1942,15 +1942,19 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
 
   if (before === "confirmed") return "counts" as const;
 
-  const held = before === "none" ? yield* sendNewCard(code, keys) : before;
-
   // The student said that they have it when the server couldn't hear them, and another card counts by
-  // now. That one may be the newer slip, so this one only waits beside it.
+  // now. That one may be the newer slip, so this one only waits beside it. Their word ends before the
+  // card goes out: after a lost answer the next step finds the card waiting, as if just made.
   const beside =
-    held === "added" &&
+    !unsaved &&
+    before === "none" &&
     state.wrappers.some((each) => each.confirmed && each.statement.kind === Wrapper.kindByte.code);
 
-  if (unsaved || held === "staged" || beside) return "waits" as const;
+  if (beside && (yield* holds(code))) yield* endWord;
+
+  const held = before === "none" ? yield* sendNewCard(code, keys) : before;
+
+  if (unsaved || beside || held === "staged") return "waits" as const;
 
   const server = yield* KeyServer.Service;
 
