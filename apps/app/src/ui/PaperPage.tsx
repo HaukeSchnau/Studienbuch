@@ -79,9 +79,7 @@ export function PaperPage({
           {children}
         </Column>
       </ScrollView>
-      {Platform.OS === "web" ? null : (
-        <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
-      )}
+      <StatusStrip />
       {line === undefined ? null : (
         <MenuLine
           line={line}
@@ -134,7 +132,18 @@ export function FieldPage({
       ) : (
         <View style={[styles.page, styles.content, { paddingTop: top }]}>{column}</View>
       )}
+      <StatusStrip />
     </View>
+  );
+}
+
+/** Keeps the words that scroll by from running under the phone's clock. */
+function StatusStrip() {
+  const { color } = Theme.useTheme();
+  const { top } = useSafeAreaInsets();
+
+  return Platform.OS === "web" ? null : (
+    <View style={[styles.statusStrip, { height: top, backgroundColor: color.canvas }]} />
   );
 }
 
