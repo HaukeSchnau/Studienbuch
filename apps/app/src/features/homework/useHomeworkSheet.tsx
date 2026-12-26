@@ -32,7 +32,7 @@ export interface HomeworkSheetInput extends Pick<SheetExit, "back"> {
   readonly screen: HomeworkState.Screen;
   /** The list stands beside the sheet, which then has its pencil on itself. */
   readonly beside?:
-    | (NonNullable<SheetExit["beside"]> & Pick<Beside, "low" | "height" | "focuses">)
+    | (NonNullable<SheetExit["beside"]> & Pick<Beside, "height" | "focuses">)
     | undefined;
 }
 
@@ -129,7 +129,6 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
           ? undefined
           : {
               onEdit: () => router.push(HomeworkRoutes.editBeside(id)),
-              low: beside.low,
               height: beside.height,
               focuses: beside.focuses,
             }

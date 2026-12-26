@@ -48,8 +48,6 @@ export interface HomeworkDetailProps {
 
 export interface Beside {
   readonly onEdit: () => void;
-  /** "Löschen" stands on the sheet, as below a page of half a window's height there is no room. */
-  readonly low: boolean;
   /** Points the sheet is high at least, to fill its page. */
   readonly height: number;
   /** The student just chose it, so its title takes the focus. */
@@ -73,27 +71,7 @@ export function HomeworkDetail({
 }: HomeworkDetailProps) {
   const { box, mark, layer } = useMarking({ detail, onMark, onFeel });
   const { lean, onLayout } = useLean();
-  const { color } = Theme.useTheme();
   const gone = leaves !== undefined;
-  const low = beside?.low === true;
-
-  const remove = (on: "blue" | "paper") => (
-    <Press
-      accessibilityRole="button"
-      accessibilityLabel="Hausaufgabe löschen"
-      disabled={gone}
-      onPress={onDelete}
-      style={[styles.delete, on === "blue" ? styles.below : null, gone ? styles.gone : null]}
-    >
-      <Text
-        variant="body"
-        weight="heavy"
-        style={[styles.deleteWord, on === "paper" ? { color: color.paperInk } : null]}
-      >
-        Löschen
-      </Text>
-    </Press>
-  );
 
   return (
     <View>
@@ -116,24 +94,31 @@ export function HomeworkDetail({
                 <Words detail={detail} focuses={beside?.focuses} />
                 {children}
                 <View style={styles.rest} />
-                <View style={low ? styles.foot : null}>
-                  <DoneBox
-                    box={box}
-                    done={detail.done}
-                    onPress={() => {
-                      // The page closes once it is done, and its row in the list takes the focus over.
-                      keepFocusFor(detail.id);
-                      mark(!detail.done);
-                    }}
-                  />
-                  {low ? remove("paper") : null}
-                </View>
+                <DoneBox
+                  box={box}
+                  done={detail.done}
+                  onPress={() => {
+                    // The page closes once it is done, and its row in the list takes the focus over.
+                    keepFocusFor(detail.id);
+                    mark(!detail.done);
+                  }}
+                />
               </HomeworkSheet>
             </Push>
           </View>
         </Drop>
       </LaidDown>
-      {low ? null : remove("blue")}
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel="Hausaufgabe löschen"
+        disabled={gone}
+        onPress={onDelete}
+        style={[styles.delete, gone ? styles.gone : null]}
+      >
+        <Text variant="body" weight="heavy" style={styles.deleteWord}>
+          Löschen
+        </Text>
+      </Press>
       {layer}
     </View>
   );
@@ -346,14 +331,9 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.pill,
     cursor: "pointer",
   },
-  foot: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  below: { alignSelf: "center", marginTop: Tokens.space.md },
   delete: {
+    alignSelf: "center",
+    marginTop: Tokens.space.md,
     justifyContent: "center",
     minHeight: Tokens.layout.minTarget,
     paddingHorizontal: Tokens.space.lg,

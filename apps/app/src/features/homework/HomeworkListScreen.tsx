@@ -84,7 +84,7 @@ function Homework({
             screen={screen}
             beside={both ? { ...chosen, low: arrangement === "Below" } : undefined}
           />
-          <HomeworkUndo accountId={accountId} />
+          <HomeworkUndo accountId={accountId} arrangement={both ? arrangement : "One"} />
         </View>
       }
       second={
@@ -128,9 +128,8 @@ function Beside({
     back: chosen.goOn,
     beside: {
       flies: chosen.next === undefined ? undefined : low ? "down" : "right",
-      low,
       // As high as the page leaves it, with "Löschen" and the tab bar below.
-      height: Math.min(520, Math.max(320, page.height - (low ? 150 : 260))),
+      height: Math.min(520, Math.max(270, page.height - (low ? 205 : 260))),
       focuses: chosen.focuses,
     },
   });
@@ -138,7 +137,7 @@ function Beside({
   return (
     <>
       <SecondPage arrangement={arrangement} ground={color.panel}>
-        <View style={[styles.sheet, low ? null : styles.lower]}>{sheet}</View>
+        <View style={[styles.sheet, low ? styles.apart : styles.lower]}>{sheet}</View>
       </SecondPage>
       {dialog}
     </>
@@ -276,6 +275,8 @@ const styles = StyleSheet.create({
   title: { paddingHorizontal: Tokens.layout.margin },
   // On the line of the list's title, as below the bar of its own page.
   lower: { marginTop: Tokens.space.lg },
+  // Its turned corner stays clear of the list's last row above it.
+  apart: { marginTop: Tokens.space.xl },
   // As wide as on its own page.
   sheet: { width: "100%", maxWidth: sheetWidth, alignSelf: "center" },
   notes: { gap: Tokens.space.lg, paddingHorizontal: Tokens.layout.margin },
