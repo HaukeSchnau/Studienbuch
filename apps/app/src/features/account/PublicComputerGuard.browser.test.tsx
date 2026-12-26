@@ -151,13 +151,11 @@ it.effect("keeps a public computer's tab and its unsent change, and says why", (
         refused: Option.map(refused, (reason) => reason.includes("1 Änderung")),
         owner: (locks.held ?? []).filter((lock) => lock.name === `studienbuch:${device}`).length,
         waiting: (locks.pending ?? []).length,
-        parked: sessionStorage.getItem(`studienbuch:${device}:parked`) !== null,
       },
       {
         refused: Option.some(true),
         owner: 1,
         waiting: 0,
-        parked: false,
       },
     );
   }).pipe(Effect.scoped),
