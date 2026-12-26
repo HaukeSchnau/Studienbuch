@@ -214,7 +214,7 @@ const read = Effect.gen(function* () {
     db
       .select()
       .from(Device.Homework)
-      .where(eq(Device.Homework.space, notebook.id))
+      .where(eq(Device.Homework.space, notebook.space))
       .orderBy(Device.Homework.id),
     decode.homework,
   )).map((row) => {

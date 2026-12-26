@@ -12,7 +12,7 @@ export * as Notebook from "./Notebook.ts";
 export const Space = Sync.spaceKind("notebook", { encryption: "sealed", roles: ["owner"] });
 
 /** The notebook space's id, which the server assigns. */
-export const Id = Ids.Id.pipe(Schema.brand("NotebookId"));
+export const Id = Ids.SpaceId.pipe(Schema.brand("NotebookId"));
 
 export type Id = typeof Id.Type;
 
