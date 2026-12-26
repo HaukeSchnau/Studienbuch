@@ -10,7 +10,7 @@ import {
   Term,
   Timetable,
 } from "@stu/core";
-import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Attachments, Tx } from "@stu/sync";
@@ -74,6 +74,8 @@ export interface Stored extends HomeworkItem.Source {
 export interface Reading {
   readonly notebook: Notebook.Id;
   readonly homework: ReadonlyArray<Stored>;
+  /** The notebook held homework on this device before, also if it is all deleted by now. */
+  readonly ever: boolean;
   /** The notebook's refused changes, oldest first, apart from the course choice. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
   /** The versions this device replaced unseen, oldest first. */
@@ -177,6 +179,22 @@ const mark = Effect.gen(function* () {
     : ({ clientId: meta.client_id, last: meta.last_mutation_id } satisfies Mark);
 });
 
+/**
+ * Whether the device ever held homework. A deleted one leaves no row, so the device remembers the first.
+ * A device that signs in after all of it was deleted can't know.
+ */
+const remembered = Effect.fn("HomeworkState.remembered")(function* (some: boolean) {
+  const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, Schema.Boolean);
+
+  const known = yield* Effect.orElseSucceed(store.get(everKey), () => Option.none<boolean>());
+
+  if (some && Option.isNone(known)) yield* Effect.ignore(store.set(everKey, true));
+
+  return some || Option.isSome(known);
+}, Effect.provide(KeyValueStore.layerSql()));
+
+const everKey = "homework-ever";
+
 /** The device holds a handful of rows per table here, so each is read whole and picked in memory. */
 const read = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -245,6 +263,7 @@ const read = Effect.gen(function* () {
     holds: yield* mark,
     notebook: Notebook.Id.make(notebook.id),
     homework,
+    ever: yield* remembered(homework.length > 0),
     refusals,
     replaced,
     replacedAnywhere,
@@ -715,6 +734,9 @@ export interface Screen extends DeviceStatus.Status {
  */
 export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
   readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
+
+/** Whether the student has entered homework before, also one that is deleted by now. */
+export const ever = ({ reading }: Screen): boolean => Option.exists(reading, (held) => held.ever);
 
 /**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused

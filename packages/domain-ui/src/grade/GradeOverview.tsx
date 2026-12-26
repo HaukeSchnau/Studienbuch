@@ -3,6 +3,8 @@ import { Press } from "@stu/ui/Press";
 import type { Standing } from "@stu/core";
 import { type CivilTime, DateText, type GradeRules } from "@stu/core";
 import { Heading } from "@stu/ui/Heading";
+import { Lands } from "@stu/ui/Lands";
+import type { Place } from "@stu/ui/useLands";
 import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -43,6 +45,12 @@ export interface CourseRowsProps {
   /** The school year the page names, whose dates go without it. */
   readonly year: CivilTime.DateRange;
   readonly onOpen: (courseId: string) => void;
+  /** Where the stickers fly in from as the Halbjahr gets its first grade (`useStickerPlaces`). */
+  readonly landing?: {
+    readonly of: (courseId: string) => Place | undefined;
+    /** Whether the student sees the page, rather than a sheet over it. */
+    readonly visible: boolean;
+  };
   /** The course that stands beside the list. `undefined` where there is none. */
   readonly chosen?: string | undefined;
 }
@@ -54,7 +62,15 @@ export const inOrder = <A extends CourseLine>(
 ): ReadonlyArray<A> => Arr.sort(courses, Ranking.bestFirst(scale));
 
 /** The term's courses as plain rows on the canvas, the best Stand first, each with its Stand. */
-export function CourseRows({ scale, courses, today, year, onOpen, chosen }: CourseRowsProps) {
+export function CourseRows({
+  scale,
+  courses,
+  today,
+  year,
+  onOpen,
+  landing,
+  chosen,
+}: CourseRowsProps) {
   return (
     <View>
       {inOrder(scale, courses).map((course, index) => (
@@ -65,6 +81,9 @@ export function CourseRows({ scale, courses, today, year, onOpen, chosen }: Cour
           year={year}
           divided={index > 0}
           onOpen={onOpen}
+          // The others stay where they are: only the one with the grade is the student's.
+          from={course.grades === 0 ? undefined : landing?.of(course.id)}
+          visible={landing?.visible ?? true}
           chosen={chosen === undefined ? undefined : course.id === chosen}
         />
       ))}
@@ -78,6 +97,8 @@ function CourseRow({
   year,
   divided,
   onOpen,
+  from,
+  visible,
   chosen,
 }: {
   readonly course: CourseLine;
@@ -85,6 +106,8 @@ function CourseRow({
   readonly year: CivilTime.DateRange;
   readonly divided: boolean;
   readonly onOpen: (courseId: string) => void;
+  readonly from: Place | undefined;
+  readonly visible: boolean;
   readonly chosen: boolean | undefined;
 }) {
   const { color } = Theme.useTheme();
@@ -121,13 +144,23 @@ function CourseRow({
       style={({ pressed }) => [
         styles.row,
         divided ? { borderTopWidth: 1, borderColor: color.rule } : null,
+        // Its sticker crosses the rows below.
+        from === undefined ? null : styles.over,
         pressed ? styles.pressed : null,
       ]}
     >
       {chosen === true ? <ChosenGround /> : null}
       <StackingRow
         fitsNarrow
-        lead={<Subject mark={course.mark} size={40} />}
+        lead={
+          from === undefined ? (
+            <Subject mark={course.mark} size={40} />
+          ) : (
+            <Lands from={from} visible={visible} delay={closes}>
+              <Subject mark={course.mark} size={40} />
+            </Lands>
+          )
+        }
         trail={<StandNumber stand={stand} />}
       >
         <Heading variant="headline" weight="heavy">
@@ -165,6 +198,9 @@ function StandNumber({ stand }: { readonly stand: Option.Option<GradeText.Stand>
   );
 }
 
+/** The sheet over the page needs so long to clear it, in ms. */
+export const closes = 220;
+
 const styles = StyleSheet.create({
   row: {
     justifyContent: "center",
@@ -172,6 +208,7 @@ const styles = StyleSheet.create({
     paddingVertical: Tokens.space.sm,
     cursor: "pointer",
   },
+  over: { zIndex: 1 },
   pressed: { opacity: 0.7 },
   detail: { fontSize: 14, lineHeight: 19 },
   stand: { flexDirection: "row", alignItems: "baseline", gap: Tokens.space.xxs },

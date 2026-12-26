@@ -19,7 +19,7 @@ export type Line = Data.TaggedEnum<{
   Row: { readonly group: HomeworkItem.Group; readonly source: HomeworkItem.Source };
   /** The last open one was done while the list was on screen. `mine`: by a tap on this list. */
   AllDone: { readonly mine: boolean };
-  /** Nothing was open when the list appeared. `ever`: the student has entered homework before. */
+  /** Nothing was open when the list appeared. `ever`: `State`'s. */
   NothingOpen: { readonly ever: boolean };
 }>;
 
@@ -54,6 +54,8 @@ export interface State {
   /** The homework whose box was tapped on this list. */
   readonly mine: ReadonlySet<string>;
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
+  /** The student has entered homework before, also one that is deleted by now. */
+  readonly ever: boolean;
   readonly today: CivilTime.PlainDate | undefined;
 }
 
@@ -63,6 +65,7 @@ export const initial = (scope: Scope, seen: Seen): State => ({
   shown: [],
   mine: new Set(),
   homework: undefined,
+  ever: false,
   today: undefined,
 });
 
@@ -70,12 +73,14 @@ export const initial = (scope: Scope, seen: Seen): State => ({
  * The homework as it is now and who looks at it, for the first time or after a change. `undefined`
  * forgets all of it, as when the notebook locks. With a screen reader on, ticked rows are gone at
  * once when the student leaves or comes back: nobody stands on them, and timers may stop meanwhile.
+ * `ever` is what the device remembers beside `homework`.
  */
 export const read = (
   state: State,
   homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
   seen = state.seen,
+  ever = false,
 ): State => {
   if (homework === undefined) return initial(state.scope, seen);
 
@@ -84,7 +89,17 @@ export const read = (
       ? state.shown.filter(({ key, line }) => key === keyOf(line))
       : state.shown;
 
-  return lay({ ...state, homework, today, seen, shown }, state.homework === undefined);
+  return lay(
+    {
+      ...state,
+      homework,
+      ever: state.ever || ever || homework.length > 0,
+      today,
+      seen,
+      shown,
+    },
+    state.homework === undefined,
+  );
 };
 
 /**
@@ -97,6 +112,7 @@ export const follow = (
   homework: ReadonlyArray<HomeworkItem.Source> | undefined,
   today: CivilTime.PlainDate,
   seen: Seen,
+  ever = false,
 ): State => {
   const waits =
     !seen.visible && !seen.reader && homework !== undefined && state.homework !== undefined;
@@ -108,7 +124,7 @@ export const follow = (
     (next === undefined || day === state.today) &&
     Equal.equals(seen, state.seen)
     ? state
-    : read(state, next, day, seen);
+    : read(state, next, day, seen, waits ? state.ever : ever);
 };
 
 /**
@@ -210,7 +226,7 @@ const lay = (state: State, first: boolean, left?: string): State => {
 
 /** What stands where nothing is open. Once the list saw the last one done, it stays said. */
 const empty = (
-  { shown, mine }: State,
+  { shown, mine, ever }: State,
   now: ReadonlyMap<string, HomeworkItem.Source>,
   left: string | undefined,
 ): Line => {
@@ -222,7 +238,7 @@ const empty = (
 
   return id !== undefined && now.get(id)?.doneOn !== undefined
     ? Line.AllDone({ mine: mine.has(id) })
-    : Line.NothingOpen({ ever: now.size > 0 });
+    : Line.NothingOpen({ ever });
 };
 
 /**

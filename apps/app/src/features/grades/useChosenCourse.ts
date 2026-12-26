@@ -24,12 +24,16 @@ export const meant = <A extends Known>(
   );
 };
 
-/** The course that stands beside the list: the one the student chose (`meant`), else the list's first. */
+/**
+ * The course that stands beside the list: the one the student chose (`meant`), else the list's first where
+ * the list `offers` one.
+ */
 export function useChosenCourse(
   /** In the list's order. */
   courses: ReadonlyArray<Gradebook.CourseBook>,
   books: ReadonlyArray<Gradebook.TermBook>,
   termId: string | undefined,
+  offers: boolean,
 ) {
   const { kurs } = useLocalSearchParams<{ kurs?: string }>();
 
@@ -39,7 +43,7 @@ export function useChosenCourse(
     kurs,
   );
 
-  const chosen = (asked ?? courses[0])?.id;
+  const chosen = (asked ?? (offers ? courses[0] : undefined))?.id;
 
   const second = useSecond({
     param: GradesRoutes.param,

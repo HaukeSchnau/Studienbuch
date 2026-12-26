@@ -76,6 +76,7 @@
       "react-native": "./src/Lightbox.tsx",
       "default": "./src/Lightbox.web.tsx"
     },
+    "./Lands": "./src/Lands.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
     "./Note": "./src/Note.tsx",
@@ -188,6 +189,7 @@
       "react-native": "./src/useKeptFocus.ts",
       "default": "./src/useKeptFocus.web.ts"
     },
+    "./useLands": "./src/useLands.ts",
     "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",

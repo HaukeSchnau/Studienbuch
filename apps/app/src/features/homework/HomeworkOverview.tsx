@@ -32,6 +32,7 @@ export function HomeworkOverview({
   return (
     <HomeworkPanel
       homework={HomeworkState.known(status.value)}
+      ever={HomeworkState.ever(status.value)}
       today={today}
       evening={evening}
       locked={locked}

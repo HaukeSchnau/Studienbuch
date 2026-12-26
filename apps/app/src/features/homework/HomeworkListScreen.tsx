@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { BlueNote } from "@stu/domain-ui/homework/BlueNote";
+import { FirstHomework } from "@stu/domain-ui/homework/FirstHomework";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
@@ -168,12 +169,15 @@ function Page({
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: HomeworkState.known(screen),
+    ever: HomeworkState.ever(screen),
     today,
     scope: "all",
     onToggle,
     onFeel,
     seen,
   });
+
+  const isFirst = lines.some(({ line }) => line._tag === "NothingOpen" && !line.ever);
 
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
 
@@ -193,8 +197,9 @@ function Page({
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingTop: top }]}
+        ListHeaderComponentStyle={isFirst ? styles.grow : undefined}
         ListHeaderComponent={
-          <View style={styles.column}>
+          <View style={[styles.column, isFirst ? styles.grow : null]}>
             <View style={styles.bar}>
               <PageBar
                 color={white}
@@ -232,9 +237,20 @@ function Page({
             {locked ? (
               <BlueNote title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
             ) : null}
+            {isFirst ? (
+              <FirstHomework
+                points={
+                  readable &&
+                  Option.exists(
+                    reading,
+                    ({ refusals, replaced }) => refusals.length + replaced.length === 0,
+                  )
+                }
+              />
+            ) : null}
           </View>
         }
-        data={lines}
+        data={isFirst ? [] : lines}
         keyExtractor={({ key }) => key}
         renderItem={({ item: { key, line, motion } }) => (
           <View style={styles.column}>
@@ -271,6 +287,7 @@ const white = "#FFFFFF";
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: Tokens.space.xxxl + Tokens.space.xxxl },
+  grow: { flexGrow: 1 },
   column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
   bar: { paddingHorizontal: Tokens.layout.margin },
   title: { paddingHorizontal: Tokens.layout.margin },

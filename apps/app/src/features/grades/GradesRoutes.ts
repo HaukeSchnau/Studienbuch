@@ -36,6 +36,10 @@ export const beside = (courseId: string, termId: string | undefined) => ({
 export const add = (courseId: string, termId: string) =>
   ({ pathname: "/noten/[courseId]/neu", params: { courseId, halbjahr: termId } }) as const;
 
+/** The same sheet before a course is picked, from a Halbjahr without a grade. */
+export const addAny = (termId: string) =>
+  ({ pathname: "/noten/neu", params: { halbjahr: termId } }) as const;
+
 /** The sheet that enters the Abitur exam result of a subject. */
 export const exam = (subjectId: string) =>
   ({ pathname: "/noten/pruefung/[subjectId]", params: { subjectId } }) as const;

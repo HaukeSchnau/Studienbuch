@@ -202,6 +202,10 @@ const read = Effect.gen(function* () {
             subjectId: course.subjectId,
             kind: Option.flatMap(subject, Subject.kindOf),
             ...SubjectMark.named(course.name, subject),
+            short: Option.match(subject, {
+              onNone: () => course.name,
+              onSome: SubjectMark.short,
+            }),
           },
         ];
       }),

@@ -40,12 +40,12 @@ import { GradesState } from "./GradesState.ts";
 
 /**
  * The sheet that enters a grade of a course in a term, and with an id the same sheet filled in to
- * correct or delete it. What the student picks stays in a draft until it is saved or "Abbrechen"
- * drops it, so a sheet closed by mistake opens again as it was.
+ * correct or delete it. Without a course, the student picks one in the sheet. What they pick stays in a
+ * draft until it is saved or "Abbrechen" drops it, so a sheet closed by mistake opens again as it was.
  */
 export function GradeSheetScreen() {
   const { courseId, id, halbjahr } = useLocalSearchParams<{
-    courseId: string;
+    courseId?: string;
     id?: string;
     halbjahr?: string;
   }>();
@@ -65,7 +65,7 @@ function AccountSheet({
   termId,
 }: {
   readonly accountId: string;
-  readonly courseId: string;
+  readonly courseId: string | undefined;
   readonly id: string | undefined;
   readonly termId: string | undefined;
 }) {
@@ -96,11 +96,18 @@ function AccountSheet({
 
   const opened = useKept(
     Option.flatMap(status, ({ today }) =>
-      Option.flatMap(reading, (held) => open(held, today, { courseId, id, termId: sheetTerm })),
+      Option.flatMap(reading, (held) =>
+        open(held, today, {
+          courseId: courseId ?? Option.getOrUndefined(AsyncResult.value(draft))?.course,
+          picks: courseId === undefined,
+          id,
+          termId: sheetTerm,
+        }),
+      ),
     ),
   );
 
-  // The sheet ends on the course's page, also when it was opened by its address.
+  // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
     // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
     // the closing sheet save again.
@@ -110,7 +117,9 @@ function AccountSheet({
     Navigate.back(
       router,
       // The term of a grade this sheet just deleted is only in what it kept.
-      GradesRoutes.course(courseId, sheetTerm ?? Option.getOrUndefined(opened.value)?.term.id),
+      courseId === undefined
+        ? GradesRoutes.tab
+        : GradesRoutes.course(courseId, sheetTerm ?? Option.getOrUndefined(opened.value)?.term.id),
     );
   };
 
@@ -173,7 +182,9 @@ function AccountSheet({
 interface Opened {
   readonly notebook: GradesState.Reading["notebook"];
   readonly term: Gradebook.TermBook;
-  readonly course: Gradebook.CourseBook;
+  /** None until the student picks one, where the sheet `picks`. */
+  readonly course: Gradebook.CourseBook | undefined;
+  readonly picks: boolean;
   readonly scale: Graded;
   /** The grade to correct, or none for a new one. */
   readonly current: Gradebook.Stored | undefined;
@@ -188,28 +199,34 @@ const open = (
   today: CivilTime.PlainDate,
   {
     courseId,
+    picks,
     id,
     termId,
   }: {
-    readonly courseId: string;
+    readonly courseId: string | undefined;
+    readonly picks: boolean;
     readonly id: string | undefined;
     readonly termId: string | undefined;
   },
 ): Option.Option<Opened> =>
   Option.gen(function* () {
     const term = yield* Term.shown(Gradebook.terms(reading, today), today, termId);
-    const course = yield* Option.fromNullishOr(term.courses.find((each) => each.id === courseId));
-    const current = course.entries.find((each) => each.id === id);
+    const found = term.courses.find((each) => each.id === courseId);
+    // One that was picked may have left the course choice since.
+    const course = picks && found?.chosen !== true ? undefined : found;
+    const current = course?.entries.find((each) => each.id === id);
 
     // A dropped course's grades stay editable.
-    if (id === undefined ? !course.chosen : current === undefined) return yield* Option.none();
+    if (!picks && (id === undefined ? course?.chosen !== true : current === undefined)) {
+      return yield* Option.none();
+    }
 
     // A grade on another scale than the term's is corrected on its own.
     const scale = yield* Option.orElse(Option.fromNullishOr(current?.otherScale), () =>
       Gradebook.scale(term),
     );
 
-    return { notebook: reading.notebook, term, course, scale, current };
+    return { notebook: reading.notebook, term, course, picks, scale, current };
   });
 
 /** The sheet's form, once the notebook, the course and the scale are there. */
@@ -217,6 +234,7 @@ function Entry({
   notebook,
   term,
   course,
+  picks,
   scale,
   current,
   accountId,
@@ -266,7 +284,7 @@ function Entry({
   });
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
-  const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
+  const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course?.entries ?? []) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
   // Several grades with their topics make a tall sentence, which would cover the dial.
   const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
@@ -289,7 +307,7 @@ function Entry({
     setDraft(next);
   };
 
-  const submit = async (valid: GradeInput.Valid) => {
+  const submit = async (courseId: string, valid: GradeInput.Valid) => {
     send(touched);
     sameDay.hold();
 
@@ -300,7 +318,7 @@ function Entry({
         ? GradesState.Save.Create({
             notebook,
             id: crypto.randomUUID(),
-            courseId: course.id,
+            courseId,
             termId: term.id,
             valid,
             scale,
@@ -331,14 +349,18 @@ function Entry({
   };
 
   const { form, missing, press } = useGradeForm({
+    hasCourse: course !== undefined,
     values,
     scale,
     onFeel: haptic,
     // A second press while the first save runs would save the grade again under a new id. The button
     // stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!busy() && !done) {
-        Option.map(GradeInput.decode(values, scale, days), (valid) => void submit(valid));
+      if (!busy() && !done && course !== undefined) {
+        Option.map(
+          GradeInput.decode(values, scale, days),
+          (valid) => void submit(course.id, valid),
+        );
       }
     },
   });
@@ -388,7 +410,8 @@ function Entry({
     <Sheet
       label={label}
       heading={{
-        heading: isNew ? `Note in ${course.subject}` : "Note bearbeiten",
+        heading:
+          course === undefined || picks ? label : isNew ? `Note in ${course.subject}` : label,
         about: CivilTime.contains(term.dates, today) ? undefined : term.name,
         leave: !isNew
           ? { label: "Abbrechen", onPress: drop }
@@ -407,6 +430,18 @@ function Entry({
       }
     >
       <GradeForm
+        courses={
+          picks
+            ? {
+                choices: term.courses.filter(({ chosen }) => chosen),
+                chosen: course?.id ?? null,
+                onChoose: (id) => {
+                  haptic("tick");
+                  change(GradeInput.pick(touched, id));
+                },
+              }
+            : undefined
+        }
         scale={scale}
         values={values}
         onChange={(changes) => {

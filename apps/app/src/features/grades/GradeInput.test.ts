@@ -226,6 +226,13 @@ describe("GradeInput.sameDay", () => {
     });
   });
 
+  it("another course drops the choice to replace, and keeps what was picked", () => {
+    const touched = { kind: "Oral", value: 9, course: "de", replaces: ["a"] } as const;
+
+    expect(GradeInput.pick(touched, "de")).toBe(touched);
+    expect(GradeInput.pick(touched, "ma")).toEqual({ kind: "Oral", value: 9, course: "ma" });
+  });
+
   it("a correction keeps the topic it began from", () => {
     const current = { ...mark, note: "alt" };
 

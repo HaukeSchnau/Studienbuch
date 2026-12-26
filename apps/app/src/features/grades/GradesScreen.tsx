@@ -5,11 +5,13 @@ import {
   AbiturSection,
   type AbiturSectionProps,
 } from "@stu/domain-ui/grade/AbiturSection";
+import { FirstGrades } from "@stu/domain-ui/grade/FirstGrades";
 import { Figures } from "@stu/domain-ui/grade/Figures";
 import { GradeArt } from "@stu/domain-ui/grade/GradeArt";
 import { CourseRows, inOrder } from "@stu/domain-ui/grade/GradeOverview";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { Subject, SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
+import { useStickerPlaces } from "@stu/domain-ui/grade/useStickerPlaces";
 import { Frame } from "@stu/ui/Frame";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
@@ -27,6 +29,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
+import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { SecondHead, type SecondHeadProps } from "../../ui/SecondHead.tsx";
 import { StickerLine } from "../../ui/StickerLine.tsx";
@@ -137,6 +140,12 @@ function Grades({
 
   const shown = picked.pipe(Option.orElse(() => term));
 
+  // Without any grade the Halbjahr shows its first page, whole, until the student turns to a course.
+  const isFirst = Option.exists(
+    term,
+    (each) => Option.isSome(Gradebook.scale(each)) && Gradebook.isUngraded(each),
+  );
+
   // What says why there is no course takes the whole page.
   const courses =
     !screen.readable || Option.isSome(picked)
@@ -147,7 +156,7 @@ function Grades({
         });
 
   const termId = Option.getOrUndefined(term)?.id;
-  const { chosen, focuses, choose, touch } = useChosenCourse(courses, books, termId);
+  const { chosen, focuses, choose, touch } = useChosenCourse(courses, books, termId, !isFirst);
   const arrangement = chosen === undefined ? "One" : pages;
   const both = arrangement !== "One";
   const low = arrangement === "Below";
@@ -170,7 +179,17 @@ function Grades({
         choices={choices}
         terms={Option.match(reading, { onNone: () => [], onSome: (held) => held.terms })}
         shown={Option.getOrUndefined(shown)?.id}
-        onChange={(id) => router.setParams({ halbjahr: id })}
+        onChange={(id) => {
+          const next = books.find((book) => book.id === id);
+
+          // An empty curve beside a Halbjahr's first page would say it twice.
+          router.setParams({
+            halbjahr: id,
+            ...(next !== undefined && Gradebook.isUngraded(next)
+              ? { [GradesRoutes.param]: undefined, ansicht: undefined }
+              : null),
+          });
+        }}
       />
     ) : null;
 
@@ -210,10 +229,20 @@ function Grades({
                 chosen={both ? chosen : undefined}
                 abitur={abitur}
                 today={today}
+                first={
+                  isFirst ? { ever: books.some((book) => !Gradebook.isUngraded(book)) } : undefined
+                }
                 onOpen={(courseId) => {
-                  if (both) choose(courseId);
+                  if (pages !== "One") choose(courseId);
                   else router.push(GradesRoutes.course(courseId, term.value.id));
                 }}
+                onEnter={(courseId) =>
+                  router.push(
+                    courseId === undefined
+                      ? GradesRoutes.addAny(term.value.id)
+                      : GradesRoutes.add(courseId, term.value.id),
+                  )
+                }
                 onChange={() => enter(term.value.id, term.value.gradeLevel)}
               />
             ),
@@ -356,7 +385,9 @@ function TermGrades({
   chosen,
   abitur,
   today,
+  first,
   onOpen,
+  onEnter,
   onChange,
 }: {
   readonly term: Gradebook.TermBook;
@@ -368,7 +399,11 @@ function TermGrades({
   readonly chosen: string | undefined;
   readonly abitur: Option.Option<AbiturSectionProps>;
   readonly today: CivilTime.PlainDate;
+  /** The Halbjahr has no grade yet. `ever`: another one has. */
+  readonly first: { readonly ever: boolean } | undefined;
   readonly onOpen: (courseId: string) => void;
+  /** The sheet for a grade of the course, or of one still to pick. */
+  readonly onEnter: (courseId: string | undefined) => void;
   /** "Kurse ändern", for a term whose courses the student entered (`Gradebook.TermBook.editable`). */
   readonly onChange: () => void;
 }) {
@@ -376,6 +411,8 @@ function TermGrades({
   // On a page of its own that is wide and low, as on a phone held sideways in the browser.
   const { width } = Frame.useFrame();
   const wide = chosen === undefined && width >= Tokens.layout.widePage;
+  const visible = useInFront();
+  const places = useStickerPlaces(term.id);
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
   const projected = Option.filter(abitur, () => term.examSubjects);
@@ -387,6 +424,38 @@ function TermGrades({
     onNone: () => null,
     onSome: (each) => <AbiturSection key="abitur" {...each} />,
   });
+
+  const change = term.editable ? (
+    <Link variant="callout" label="Kurse ändern" onPress={onChange} />
+  ) : null;
+
+  if (first !== undefined) {
+    const marks = Option.exists(projected, ({ projection }) => projection._tag === "Unmarked");
+
+    return (
+      <>
+        <FirstGrades
+          first={!first.ever}
+          courses={term.courses}
+          onEnter={() => {
+            places.remember();
+            onEnter(undefined);
+          }}
+          onCourse={(courseId) => {
+            places.remember();
+
+            // Only a course's page has its Prüfungsfach.
+            if (term.examSubjects) onOpen(courseId);
+            else onEnter(courseId);
+          }}
+          hold={places.hold}
+          action={change}
+        />
+        {/* Before any grade it would only list what is missing. */}
+        {first.ever || marks ? section : null}
+      </>
+    );
+  }
 
   const figures = (
     <Figures
@@ -418,9 +487,7 @@ function TermGrades({
           <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
             Kurse
           </Text>
-          {term.editable ? (
-            <Link variant="callout" label="Kurse ändern" onPress={onChange} />
-          ) : null}
+          {change}
         </View>
       ) : null}
       <CourseRows
@@ -430,6 +497,7 @@ function TermGrades({
         year={term.year}
         onOpen={onOpen}
         chosen={chosen}
+        landing={{ of: places.of, visible }}
       />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
