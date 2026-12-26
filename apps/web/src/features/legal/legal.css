@@ -9,7 +9,6 @@
 
 /* Only where the margin beside the column keeps it off the text. */
 .legal-blob {
-  --drift: 26s;
   display: none;
   top: 2rem;
   right: -8rem;
@@ -89,6 +88,39 @@
 
 .legal-prose li::marker {
   color: var(--color-hero-edge);
+}
+
+.legal-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.legal-prose caption {
+  padding-bottom: 8px;
+  text-align: left;
+}
+
+.legal-prose :is(th, td) {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-hairline);
+  vertical-align: top;
+}
+
+.legal-prose :is(th, td):first-child {
+  width: 50%;
+  padding-right: 16px;
+}
+
+.legal-prose th {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.legal-prose thead th {
+  border-bottom-color: var(--color-hero-edge);
+  color: var(--color-accent);
 }
 
 /* A translation that follows the original on the same page, set apart as a document of its own. */

@@ -1,8 +1,25 @@
+import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
-import { Text as NativeText, StyleSheet, type TextProps as NativeTextProps } from "react-native";
+import { createContext, use } from "react";
+import {
+  Text as NativeText,
+  Platform,
+  StyleSheet,
+  type TextProps as NativeTextProps,
+  useWindowDimensions,
+} from "react-native";
 
+import { Syllables } from "./Syllables.ts";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
+import { useSyllables } from "./useSyllables.ts";
+
+declare module "react-native" {
+  // The browser's own hyphenation, which React Native for the web passes on.
+  interface TextStyle {
+    readonly hyphens?: "manual";
+  }
+}
 
 export type Variant = keyof typeof Tokens.type;
 
@@ -24,30 +41,67 @@ export interface TextProps extends NativeTextProps {
 }
 
 /**
- * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
- * style, so a large title grows less than body text; Android scales `sp` the same way by itself.
- * Android hyphenates a word too long for its line, as "Mathematik" at large text, where it would
- * otherwise break it at any letter.
+ * From this text size on, "Do, 24. Dezember" may be wider than a phone's line, which would then break it
+ * at any letter. So words joined by a no-break space part again.
  */
-export function Text({ variant = "body", weight, style, ...props }: TextProps) {
+const loosens = 1.5;
+
+/**
+ * How far the text inside grows at most, for a part of the screen that has to leave room for the rest.
+ * A token's own limit still counts where it is lower.
+ */
+export const MostScale = createContext(Number.POSITIVE_INFINITY);
+
+/**
+ * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
+ * style, as Android scales `sp` by itself. A long word breaks at a syllable, by the platform or by
+ * useSyllables, but never an address, nor a code with `android_hyphenationFrequency="none"`.
+ */
+export function Text({
+  variant = "body",
+  weight,
+  style,
+  android_hyphenationFrequency = "normal",
+  children,
+  ...others
+}: TextProps) {
   const { color } = Theme.useTheme();
+  const { fontScale } = useWindowDimensions();
+
+  const props = {
+    ...others,
+    children:
+      Predicate.isString(children) && fontScale >= loosens
+        ? children.replaceAll("\u00A0", " ")
+        : children,
+  };
+
+  const syllables = useSyllables(props);
+  const breaks = android_hyphenationFrequency !== "none";
+  // Firefox hyphenates an address too, where the phones leave it alone. Soft hyphens still count.
+  const own = Platform.OS === "web" && (!breaks || Syllables.haveAddress(props.children));
   const token: (typeof Tokens.type)[Variant] = Tokens.type[variant];
+  const most = Math.min(use(MostScale), "maxScale" in token ? token.maxScale : Infinity);
 
   return (
     <NativeText
       dynamicTypeRamp={token.ios}
-      android_hyphenationFrequency="normal"
-      maxFontSizeMultiplier={"maxScale" in token ? token.maxScale : undefined}
+      android_hyphenationFrequency={android_hyphenationFrequency}
+      maxFontSizeMultiplier={Number.isFinite(most) ? most : undefined}
       style={[
         styles[variant],
         { color: color.ink },
         weight === undefined ? null : { fontWeight: weights[weight] },
+        own ? unbroken : null,
         style,
       ]}
       {...props}
+      {...(breaks ? syllables : null)}
     />
   );
 }
+
+const unbroken = { hyphens: "manual" } as const;
 
 const styles = StyleSheet.create(
   Record.map(Tokens.type, (token) => ({

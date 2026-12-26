@@ -523,7 +523,8 @@ describe.skipIf(Postgres18.socket === null)("SchoolExport on PostgreSQL 18", () 
 
           const lenaHere = (yield* Access.admit(lena, school, Option.none())).notebook;
           const cardHere = (yield* Access.admit(card, school, Option.none())).notebook;
-          const lenaElsewhere = (yield* Access.admit(lena, other, Option.none())).notebook;
+          const lenaElsewhere = Notebook.Id.make(`${lena}-elsewhere`);
+          yield* SchoolTesting.alsoAt(lena, other, lenaElsewhere);
 
           const enrollment = (term: string) => ({
             termId: term,

@@ -28,6 +28,11 @@ export const user = pgTable("auth_user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("emailVerified").notNull().default(false),
   image: text("image"),
+  /**
+   * When "Passwort vergessen?" last set the account's password (`FreshSignIn.newPasswordUntil`). Here
+   * and not beside the password, which goes with the address.
+   */
+  passwordResetAt: timestamp("passwordResetAt", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -43,6 +48,8 @@ export const session = pgTable(
     updatedAt: updatedAt(),
     ipAddress: text("ipAddress"),
     userAgent: text("userAgent"),
+    /** How it signed in (`Auth.options`), which `FreshSignIn.isFresh` asks. */
+    way: text("way"),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -71,6 +78,8 @@ export const account = pgTable(
     refreshTokenExpiresAt: timestamp("refreshTokenExpiresAt", { withTimezone: true }),
     scope: text("scope"),
     password: text("password"),
+    /** Whether somebody signed in or opened the notebook with this login's card (`CardLogins`). */
+    used: boolean("used"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

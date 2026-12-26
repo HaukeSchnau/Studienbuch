@@ -30,8 +30,8 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { Device } from "../../infra/device/Device.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
-import { PendingSignUp } from "../../infra/auth/PendingSignUp.ts";
-import { PendingSignUpTesting } from "../../infra/auth/PendingSignUpTesting.ts";
+import { PendingStep } from "../../infra/auth/PendingStep.ts";
+import { PendingStepTesting } from "../../infra/auth/PendingStepTesting.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { KeychainTesting } from "../../infra/keychain/KeychainTesting.ts";
 import { MemoryKeychain } from "../../infra/keychain/MemoryKeychain.ts";
@@ -59,8 +59,8 @@ const sessionsOn = (keychain: Layer.Layer<Keychain.Store>) =>
     Layer.provide(Layer.mergeAll(keychain, phone, server)),
   );
 
-const storeOn = (keychain: Layer.Layer<Keychain.Store>) =>
-  Layer.merge(sessionsOn(keychain), nothingUnfinished);
+const storeOn = (keychain: Layer.Layer<Keychain.Store>, turns = nothingUnfinished) =>
+  Layer.mergeAll(sessionsOn(keychain), turns, keychain, phone, server);
 
 /** As `Engines.keep` runs them: one turn at a time, which reads the keychain first. */
 const oneTurnAtATime = Layer.effect(Forgetting.Service)(
@@ -74,10 +74,10 @@ const store = storeOn(MemoryKeychain.layer());
 /** One run of the app on a device with these stores, so a test can restart it. */
 const confirmations = (
   keychain: Layer.Layer<Keychain.Store> = MemoryKeychain.layer(),
-  signUps = PendingSignUpTesting.layer,
+  steps = PendingStepTesting.layer,
 ) =>
   Account.confirmations.pipe(
-    Layer.provideMerge(signUps),
+    Layer.provideMerge(steps),
     Layer.provideMerge(Layer.mergeAll(keychain, phone, server)),
   );
 
@@ -99,12 +99,12 @@ const later = reservation("1970-01-01T04:00:00Z");
  */
 const device = Effect.gen(function* () {
   const { keychain, refuse } = yield* KeychainTesting.make;
-  const signUps = Layer.succeedContext(yield* Layer.build(PendingSignUpTesting.layer));
+  const steps = Layer.succeedContext(yield* Layer.build(PendingStepTesting.layer));
 
   return {
     refuse,
     run: <A, E, R>(effect: Effect.Effect<A, E, R>, api: Layer.Layer<AuthApi.Service>) =>
-      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, signUps)])),
+      effect.pipe(Effect.provide([storeOn(keychain), api, confirmations(keychain, steps)])),
   };
 });
 
@@ -251,6 +251,13 @@ describe("Account", () => {
 
         assert.strictEqual(refused.reason, "other-account");
         assert.deepStrictEqual(yield* Ref.get(revoked), ["token-tom"]);
+
+        // Confirming Lena's own account with Tom's password must not tell her to sign hers out.
+        const confirming = yield* Effect.flip(
+          Account.attemptHere(Account.signIn("tom@example.org", "geheim-genug", false)),
+        );
+
+        assert.strictEqual(confirming.reason, "not-this-account");
         assert.deepStrictEqual(
           Option.map(yield* sessions.current, (signed) => signed.accountId),
           Option.some("lena"),
@@ -329,7 +336,7 @@ describe("Account", () => {
           yield* Fiber.join(tom),
           yield* DeviceSessions.Service.use((each) => each.all),
         ] as const;
-      }).pipe(Effect.provide([sessionsOn(MemoryKeychain.layer()), oneTurnAtATime, api]));
+      }).pipe(Effect.provide([storeOn(MemoryKeychain.layer(), oneTurnAtATime), api]));
 
       // Whichever fiber's turn came first won; the other ended its own session only.
       const [winner, loser] = lena._tag === "Success" ? ["lena", "tom"] : ["tom", "lena"];
@@ -1035,6 +1042,42 @@ describe("Account", () => {
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
   );
 
+  // Offline the server heard no word on a card, and the student confirms one within a fresh sign-in.
+  it.effect("asks again for a card's word that the last sign-in left unheard", () =>
+    Effect.gen(function* () {
+      const phone = yield* device;
+      const code = Redacted.make(new Uint8Array(16).fill(8));
+
+      const api = AuthApiTesting.layer({
+        signIn: () => Effect.succeed(signedIn("mia", "mia-2")),
+        signOut: () => Effect.void,
+      });
+
+      const late = yield* phone.run(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore.Service;
+          const secrets = Keychain.accountSecrets("mia");
+          yield* sessions.signedIn({ ...signedIn("mia", "mia-1"), demo: false }, false);
+
+          yield* Effect.provide(
+            NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: false }),
+            secrets,
+          );
+
+          yield* Account.signIn("mia@example.org", "ein-langes-passwort-1", false);
+
+          return Option.map(
+            yield* Effect.provide(NotebookKeys.pendingCard, secrets),
+            (card) => card.late,
+          );
+        }),
+        api,
+      );
+
+      assert.deepStrictEqual(late, Option.some(true));
+    }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
+  );
+
   // Signing back in to an account whose sign-out the device left unfinished: that sign-out
   // finishes before the session and deletes the account's secrets, so the card comes after it.
   it.effect("keeps a typed card past the unfinished sign-out of the same account", () =>
@@ -1345,7 +1388,7 @@ describe("Account", () => {
     Effect.gen(function* () {
       const run = yield* restarts;
       const api = AuthApiTesting.layer({ signUp: () => Effect.void });
-      const stored = PendingSignUp.Store.use((entry) => entry.get);
+      const stored = PendingStep.Store.use((entry) => entry.get("sign-up"));
 
       yield* run(Account.signUp("lena@example.org", "lenas-passwort-123", soon), api);
 
@@ -1867,8 +1910,15 @@ describe("Account", () => {
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
-    const changes = (count: number, refused = 0) =>
-      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+    const some = (length: number) => Array.from({ length }, String);
+
+    const changes = (count: number, refused = 0, replaced = 0, drafts = 0) =>
+      AsyncResult.success({
+        count,
+        refusals: some(refused),
+        replaced: some(replaced),
+        drafts: some(drafts),
+      });
 
     const asks = (
       [
@@ -1876,20 +1926,29 @@ describe("Account", () => {
         [changes(1), kept],
         [changes(0, 1), kept],
         [changes(2, 1), kept],
+        [changes(0, 0, 1), kept],
+        [changes(2, 1, 1), kept],
+        [changes(0, 0, 0, 1), kept],
+        [changes(2, 1, 1, 2), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
         [changes(0), lost],
         [changes(2), lost],
         [changes(2, 1), lost],
+        [changes(0), AsyncResult.success("devices" as const)],
         [changes(0), AsyncResult.success("unknown" as const)],
+        [changes(1, 0, 0, 1), AsyncResult.success("unknown" as const)],
+        [changes(2), AsyncResult.success("code" as const)],
+        [changes(0), AsyncResult.success("card-waits" as const)],
+        [changes(0), AsyncResult.success("login-waits" as const)],
         [changes(0), AsyncResult.initial()],
         [changes(0), failed],
       ] as const
     ).map(([unsent, notebook]) =>
       Option.match(Account.signOutWarning(unsent, notebook), {
         onNone: () => "no",
-        onSome: ({ paragraphs, offerCard }) =>
-          `${String(paragraphs.length)}${offerCard ? " with card" : ""}`,
+        onSome: ({ paragraphs, offer }) =>
+          `${String(paragraphs.length)}${offer === "nothing" ? "" : ` with ${offer}`}`,
       }),
     );
 
@@ -1899,13 +1958,112 @@ describe("Account", () => {
       "1",
       "2",
       "1",
+      "3",
+      "1",
+      "4",
+      "1",
       "1",
       "1 with card",
       "2 with card",
       "3 with card",
+      "1 with card",
+      "1 with entries",
+      "3 with entries",
+      "2 with code",
       "1",
       "1",
-      "1",
+      "1 with entries",
+      "1 with entries",
     ]);
+  });
+
+  it("names the heaviest loss first: the notebook or its card, a draft, then the changes", () => {
+    const here = AsyncResult.success({ count: 1, refusals: ["1"], replaced: ["1"], drafts: ["1"] });
+
+    const firsts = (["lost", "unknown", "code", "card-waits", "login-waits"] as const).map(
+      (notebook) =>
+        Option.match(Account.signOutWarning(here, AsyncResult.success(notebook)), {
+          onNone: () => [],
+          onSome: ({ paragraphs }) =>
+            paragraphs.map((each) => each.split(" ").slice(0, 3).join(" ")),
+        }),
+    );
+
+    const rest = ["Du hast etwas", "1 Änderung ist", "1 Änderung wurde", "1 ersetzte Fassung"];
+    assert.deepStrictEqual(firsts, [
+      ["Dein Notizbuch hängt", ...rest],
+      ["Dieses Gerät kann", ...rest],
+      ["Der Code deiner", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+    ]);
+  });
+
+  // Words approved by the legal thread on 26.12.2026. They name no Notfallkarte: after a restore of the
+  // server, the card of an account it lost opens nothing, and whoever has one signed out reassured.
+  it("a device that can't check says so to everybody, and names a way to keep the entries it has", () => {
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [], drafts: [] });
+    const unknown = AsyncResult.success("unknown" as const);
+
+    const check =
+      "Dieses Gerät kann gerade nicht prüfen, ob du nach dem Abmelden wieder an deine Einträge kommst.";
+
+    const pdf = `${check} Bleib am besten angemeldet, oder sichere sie vorher als PDF. Sonst können sie weg sein.`;
+    const byHand = `${check} Bleib am besten angemeldet, oder schreib sie dir vorher ab. Sonst können sie weg sein.`;
+
+    assert.deepStrictEqual(
+      [
+        Account.signOutWarning(nothing, unknown),
+        // No page opens there, so the question offers none.
+        Account.signOutWarning(nothing, unknown, { behindLock: true }),
+        // It gets no file.
+        Account.signOutWarning(nothing, unknown, { savesFiles: false }),
+        // A check that failed or still runs is no answer either.
+        Account.signOutWarning(nothing, AsyncResult.initial()),
+      ].map(Option.getOrThrow),
+      [
+        { paragraphs: [pdf], offer: "entries" },
+        { paragraphs: [pdf], offer: "nothing" },
+        { paragraphs: [byHand], offer: "nothing" },
+        { paragraphs: [pdf], offer: "entries" },
+      ],
+    );
+  });
+
+  // Words approved by the legal thread. Behind the app lock no page opens, so they say what comes first.
+  it("a card that waits on a locked device says what signing out takes", () => {
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [], drafts: [] });
+
+    const says = (notebook: NotebookKeys.AtSignOut, behindLock: boolean) =>
+      Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), { behindLock }), {
+        onNone: () => "",
+        onSome: ({ paragraphs }) => paragraphs.join(" / "),
+      });
+
+    const waits =
+      "Deine neue Notfallkarte ist noch nicht bestätigt. Meldest du dich jetzt ab, öffnet sie dein Notizbuch nicht.";
+
+    const code =
+      "Der Code deiner Notfallkarte steht noch auf diesem Gerät. Nach dem Abmelden ist er hier weg. Hast du ihn nicht aufgeschrieben, kommst du vielleicht nicht mehr in dein Konto.";
+
+    const login = "Wirf sie aber nicht weg: Mit ihr meldest du dich an.";
+
+    assert.deepStrictEqual(
+      (["code", "card-waits", "login-waits"] as const).map((each) => [
+        says(each, false),
+        says(each, true),
+      ]),
+      [
+        [code, `${code} Entsperre die App, wenn du den Code noch ansehen willst.`],
+        [
+          `${waits} Entsperre vorher dein Notizbuch.`,
+          `${waits} Entsperre vorher die App und dann dein Notizbuch.`,
+        ],
+        [
+          `${waits} Entsperre vorher dein Notizbuch. ${login}`,
+          `${waits} Entsperre vorher die App und dann dein Notizbuch. ${login}`,
+        ],
+      ],
+    );
   });
 });

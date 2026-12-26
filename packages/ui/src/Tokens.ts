@@ -22,12 +22,19 @@ const light = {
   accent: "#097D00",
   onAccent: "#FFFFFF",
   accentTint: "#EEF5ED",
+  // Our own tab bar, the pill behind its chosen glyph, and the paler one behind a chosen name in the
+  // wide web page's sidebar, where the name stands on it.
+  tabBar: "#E6F0E3",
+  tabPill: "#C5E3BE",
+  railPill: "#E0F1DC",
   // Button blue for links and secondary buttons (D50), a shade under legacy's #2A6FC7 so a link
   // reads 4.5:1 on the warning tint of a banner too.
   action: "#2869C0",
   onAction: "#FFFFFF",
   // Legacy accentDesaturated: pale blue panels behind ink.
   actionTint: "#EBF1F9",
+  // What unfolds from a sticker on a card, joined to it: white cards stand on it.
+  unfolded: "#E0EBFB",
   danger: "#A42B33",
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
@@ -42,10 +49,15 @@ const light = {
   // A sheet of paper, such as an absence's slip: its lines, what is written on it, and the green of
   // its stamp and button. It stays light in the dark scheme, as paper on a dark desk.
   paper: "#FFFFFF",
+  // A sheet that needs the student, in the note's yellow.
+  paperNote: "#FFE27A",
   paperRule: "#DCE6F4",
   paperInk: "#203755",
   paperSoft: "#56667C",
   paperAccent: "#097D00",
+  // What unfolds from a sticker on the sheet, as `unfolded` does on a card.
+  paperFold: "#E0EBFB",
+  paperWarning: "#8D5703",
   // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
   // A missed exam has the mark, with white on it.
   examMark: "#C4303A",
@@ -69,6 +81,11 @@ const light = {
   panelBand: "#2A5EA5",
   // The dot of what is due today or late. No yellow reads 4.5:1 on the blue, so no text takes it.
   panelMark: "#FFE27A",
+  // A sheet and the fields to write in on it.
+  sheet: "#FFFFFF",
+  sheetField: "#EEF5ED",
+  // The one chosen of a sheet's choices, with white text.
+  chosen: "#3674C7",
   // Navy on a card: the "Hausaufgabe offen" pill on a lesson.
   homework: "#203755",
   onHomework: "#FFFFFF",
@@ -110,9 +127,13 @@ const dark = {
   accent: "#65C55B",
   onAccent: "#06210A",
   accentTint: "#15291A",
+  tabBar: "#17221C",
+  tabPill: "#2F5237",
+  railPill: "#24402A",
   action: "#77ADF5",
   onAction: "#0B1B33",
   actionTint: "#132238",
+  unfolded: "#22324A",
   danger: "#F2979B",
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
@@ -123,10 +144,13 @@ const dark = {
   noteInk: "#1C1A0E",
   noteFold: "#B89B35",
   paper: "#E3E9F0",
+  paperNote: "#D8BC55",
   paperRule: "#C6D2E2",
   paperInk: "#203755",
   paperSoft: "#4F5E73",
   paperAccent: "#076B00",
+  paperFold: "#C9D9EF",
+  paperWarning: "#7D4C02",
   examMark: "#C4303A",
   schoolDay: "#26392E",
   dayMissed: "#5B9AED",
@@ -140,6 +164,9 @@ const dark = {
   panel: "#1B3A63",
   panelBand: "#2C5690",
   panelMark: "#FFE27A",
+  sheet: "#18221F",
+  sheetField: "#22303A",
+  chosen: "#3674C7",
   homework: "#2A6FC7",
   onHomework: "#FFFFFF",
   sky: "#1C3350",
@@ -165,21 +192,6 @@ export const highContrast = {
   light: { accent: "#066201", inkSoft: "#3E4C5E", action: "#1F5AA8", hairline: "#9AA6B4" },
   dark: { accent: "#8BDE80", inkSoft: "#CBD3DD", action: "#A4C8FA" },
 } as const satisfies Record<Scheme, Partial<Palette>>;
-
-// Android's tab bar: a static scheme, never Material You (D48). Hand-picked
-// approximations of an M3 static scheme from `accent`.
-export const androidChrome = {
-  light: {
-    container: "#EDF2EA",
-    indicator: "#D5E8CD",
-    onIndicator: "#102010",
-  },
-  dark: {
-    container: "#18201A",
-    indicator: "#3B4B37",
-    onIndicator: "#D5E8CD",
-  },
-} as const;
 
 // Course colours, chosen by subject (D49). `fill` carries white labels at 6:1 or more in both schemes;
 // `tint` and `text` are for list rows and badges; `cell` and `onCell` for a lesson in the week that
@@ -314,6 +326,10 @@ export const type = {
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
   // "Moin, Lena!" over the day.
   greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
+  // On the green of the way in: a step's title, and the smallest text that stands there, which white
+  // reaches only 3.2:1 on.
+  step: { size: 33, line: 40, weight: "900", ios: "largeTitle", maxScale: 1.4 },
+  sky: { size: 19, line: 25, weight: "800", ios: "title3", maxScale: 2 },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
@@ -348,12 +364,28 @@ export const layout = {
   wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
+  // What stands over a sheet's upper edge: how large it is, how far in and how far over the edge.
+  sheetHead: { size: 100, left: space.lg + space.xxs, over: space.xl + space.md },
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
+  // The least page that holds two phones' pages side by side (Pages.ts). Pages ask their own frame
+  // (Frame.useFrame).
+  widePage: 642,
+  // Lower than this, as on a phone held sideways, a page has no room to spare.
+  leastHeight: 480,
+  // The least page on which Meine Woche's wide grid writes "Werte und Normen" in full.
+  wideWeek: 647,
+  // The window from which the web has its rail, and sheets lie in its middle.
   wideBreakpoint: 768,
+  // A sheet in the window's middle is this wide at most.
+  dialogWidth: 560,
+  // From here on the web's tabs show their names beside the icons (useArrangement).
+  sidebarBreakpoint: 1100,
+  railWidth: 96,
+  sidebarWidth: 216,
   contentMaxWidth: 720,
   // Meine Woche's grid, whose cells need the room for full names and details (m2-5-week.md).
-  weekMaxWidth: 960,
+  weekMaxWidth: 1180,
   // From this font scale on, rows stack their label above their value (useLargeText).
   largeTextAtFontScale: 1.35,
   // The phone the screens are drawn for, 390 points wide.

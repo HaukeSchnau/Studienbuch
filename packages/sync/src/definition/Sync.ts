@@ -35,10 +35,12 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import { Ids } from "../protocol/Ids.ts";
+import { Attachments } from "./Attachments.ts";
 import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { Restore } from "./Restore.ts";
 
 export * as Sync from "./Sync.ts";
 
@@ -114,7 +116,17 @@ export type Fields = Readonly<Record<string, Portable>>;
 /** A device view already has these columns for a row's identity, so no table may declare them. */
 export const reservedFields = ["space", "id"] as const;
 
-type WithoutReservedFields = { readonly [field in (typeof reservedFields)[number]]?: never };
+/** The option {@link table} takes is the only way to a field of this name. */
+const filesField = Attachments.field;
+
+type WithoutReservedFields = {
+  readonly [field in (typeof reservedFields)[number] | typeof filesField]?: never;
+};
+
+/** A table's fields with its attachments, if it takes any. */
+type WithAttachments<TableFields extends Fields, Files> = Files extends true
+  ? TableFields & { readonly [field in typeof filesField]: typeof Attachments.Files }
+  : TableFields;
 
 /**
  * The roles that may write a table, by space kind name. A table without an entry is written by
@@ -135,10 +147,19 @@ export interface Table<
   readonly class: TableClass;
   /** How an encrypted table makes its ids. A readable table has none. */
   readonly ids: Scheme;
+  /** Whether its rows hold files, in their field `attachments`. */
+  readonly attachments: boolean;
   readonly fields: TableFields;
   /** Fields that `Tx.list` can filter on and the device indexes. */
   readonly indexes: ReadonlyArray<Index>;
   readonly writableBy: WritableBy;
+  /**
+   * The fields whose value stays on the device whose replay took it away unseen (`Replaced`): what
+   * a student wrote or drew, not what one tap sets again.
+   */
+  readonly keeps: ReadonlyArray<string>;
+  /** The same for a field of values by key, of which each stays on its own. */
+  readonly keepsEach: ReadonlyArray<string>;
   /** The row's JSON codec. Both engines store its encoded side as canonical JSON. */
   readonly codec: Schema.Codec<Schema.Struct.Type<TableFields>, unknown>;
   /** The JSON codec of one indexed field, wrapped in an object so optional fields encode too. */
@@ -155,10 +176,17 @@ export type Row<T extends Any> = Schema.Struct.Type<T["fields"]>;
 
 export type IndexOf<T extends Any> = T["indexes"][number];
 
-/** An encrypted table declares its id scheme, and a readable one none. */
-type IdsOption<TableClass extends Class, Scheme> = TableClass extends "encrypted"
-  ? { readonly ids: Scheme & IdScheme }
-  : { readonly ids?: undefined };
+/**
+ * An encrypted table declares its id scheme and may keep fields. A readable one has neither, as the
+ * server runs its commands again.
+ */
+type SealedOptions<TableClass extends Class, Scheme, Field> = TableClass extends "encrypted"
+  ? {
+      readonly ids: Scheme & IdScheme;
+      readonly keeps?: ReadonlyArray<Field>;
+      readonly keepsEach?: ReadonlyArray<Field>;
+    }
+  : { readonly ids?: undefined; readonly keeps?: undefined; readonly keepsEach?: undefined };
 
 /** Table names starting with `_` belong to the engine, such as the key boxes of a sealed space. */
 export const table = <
@@ -167,16 +195,27 @@ export const table = <
   const TableClass extends Class,
   const Index extends keyof TableFields & string = never,
   const Scheme extends IdScheme | undefined = undefined,
+  const Files extends boolean = false,
 >(
   name: Name,
   options: {
     readonly class: TableClass;
     readonly fields: TableFields;
+    /** Whether rows hold files, in a field `attachments` of their own: an encrypted table's only. */
+    readonly attachments?: Files;
     readonly indexes?: ReadonlyArray<Index>;
     readonly writableBy?: WritableBy;
-  } & IdsOption<TableClass, Scheme>,
-): Table<Name, TableFields, Index, TableClass, Scheme> => {
+  } & SealedOptions<TableClass, Scheme, NoInfer<keyof TableFields & string>>,
+): Table<Name, WithAttachments<TableFields, Files>, Index, TableClass, Scheme> => {
   const indexCodecs = new Map<string, IndexCodec>();
+
+  // The conditional type adds the field exactly when `Files` is true.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
+  const fields = (
+    options.attachments === true
+      ? { ...options.fields, [filesField]: Attachments.Files }
+      : options.fields
+  ) as WithAttachments<TableFields, Files>;
 
   return {
     name,
@@ -184,10 +223,13 @@ export const table = <
     // `ids` is absent exactly when `Scheme` is `undefined`.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
     ids: options.ids as Scheme,
-    fields: options.fields,
+    attachments: options.attachments ?? false,
+    fields,
     indexes: options.indexes ?? [],
     writableBy: options.writableBy ?? {},
-    codec: Schema.toCodecJson(Schema.Struct(options.fields)),
+    keeps: options.keeps ?? [],
+    keepsEach: options.keepsEach ?? [],
+    codec: Schema.toCodecJson(Schema.Struct(fields)),
     indexCodec: (index) => {
       const known = indexCodecs.get(index);
 
@@ -547,7 +589,10 @@ export interface Definition {
   readonly byName: {
     readonly spaceKinds: ReadonlyMap<string, SpaceKind>;
     readonly tables: ReadonlyMap<string, Any>;
-    /** By mode first, so a `Mutate` command never finds a mutator whose result is sealed. */
+    /**
+     * By mode first, so a `Mutate` command never finds a mutator whose result is sealed. `Seal`'s
+     * hold the engine's own as well (`Restore`).
+     */
     readonly mutators: { readonly [mode in Mode]: ReadonlyMap<string, AnyMutator> };
   };
   readonly contract: Protocol.Contract;
@@ -573,7 +618,10 @@ export const schema = (options: {
       tables: byName(parts.tables),
       mutators: {
         Mutate: byName(parts.mutators.filter((mutator) => mutator.mode === "Mutate")),
-        Seal: byName(parts.mutators.filter((mutator) => mutator.mode === "Seal")),
+        Seal: byName([
+          ...parts.mutators.filter((mutator) => mutator.mode === "Seal"),
+          ...Restore.mutators(parts.tables),
+        ]),
       },
     },
     contract: {
@@ -636,7 +684,7 @@ export class InvalidDefinition extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("Sync.InvalidDefinition", {
   reason: Schema.Literals([
-    // A table name starting with `_`, or a field named `space` or `id`.
+    // A table name starting with `_`, or a field named `space`, `id` or `attachments`.
     "reserved-name",
     // Two space kinds, tables or mutators with one name.
     "duplicate",
@@ -655,6 +703,8 @@ export class InvalidDefinition extends Schema.TaggedError<
     // An encrypted table without an id scheme or a readable one with one, a derived id from a
     // name that isn't PascalCase or that `Ids.Id` doesn't fit, or two tables under a space's id.
     "ids",
+    // Files on a readable table, whose content the server reads.
+    "attachments",
   ]),
   /** Where, such as `table Homework` or `mutator homework.create`. */
   subject: Schema.String,
@@ -711,6 +761,12 @@ function* problems(definition: Definition): Generator<InvalidDefinition> {
 
     for (const field of reservedFields) {
       if (Object.hasOwn(table.fields, field)) yield problem("reserved-name", `${subject}.${field}`);
+    }
+
+    if (table.attachments && table.class !== "encrypted") yield problem("attachments", subject);
+
+    if (!table.attachments && Object.hasOwn(table.fields, filesField)) {
+      yield problem("reserved-name", `${subject}.${filesField}`);
     }
 
     for (const [name, roles] of Object.entries(table.writableBy)) {

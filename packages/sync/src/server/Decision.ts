@@ -26,9 +26,10 @@ export type Decision = Data.TaggedEnum<{
   Stale: {};
   NoKeyRecord: {};
   KeysBehind: { readonly generation: number };
+  BlobsMissing: { readonly hashes: ReadonlyArray<string> };
 }>;
 
-export const { Applied, Refused, Retry, Stale, NoKeyRecord, KeysBehind } =
+export const { Applied, Refused, Retry, Stale, NoKeyRecord, KeysBehind, BlobsMissing } =
   Data.taggedEnum<Decision>();
 
 const encodeEngine = Schema.encodeEffect(Schema.toCodecJson(Refusal.Engine));

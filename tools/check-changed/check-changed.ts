@@ -320,7 +320,7 @@ for (const [dir, group] of testsByConfig) {
       ...(own ? [] : ["test"]),
       "run",
       "--passWithNoTests",
-      ...(dir === APP ? unstartable.map(({ browser }) => `--project=!browser (${browser})`) : []),
+      ...(dir === APP ? unstartable.map(({ browser }) => `--project=!browser (${browser}*`) : []),
       ...group.map((file) => NodePath.relative(dir, file)),
     ],
     cwd: dir,

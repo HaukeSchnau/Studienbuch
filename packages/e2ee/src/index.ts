@@ -6,6 +6,8 @@ export { E2ee } from "./format/E2ee.ts";
 
 export { RecoveryCode } from "./recovery/RecoveryCode.ts";
 
+export { SealedBlob } from "./blobs/SealedBlob.ts";
+
 export { SealedRow } from "./rows/SealedRow.ts";
 
 export { SpaceKey } from "./space-keys/SpaceKey.ts";

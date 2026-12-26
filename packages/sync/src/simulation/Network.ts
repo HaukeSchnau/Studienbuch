@@ -98,6 +98,8 @@ const smallPages = (connected: Ports.Connected): Ports.Connected => ({
  */
 export const make = Effect.fnUntraced(function* (
   serve: Serve,
+  /** The server's blob routes, as a device's session calls them. */
+  blobs: (device: Device) => Ports.BlobRemote,
   observe: (frame: Frame) => Effect.Effect<void>,
   closed: (device: string, code: number) => Effect.Effect<void> = () => Effect.void,
 ) {
@@ -138,7 +140,7 @@ export const make = Effect.fnUntraced(function* (
         yield* accept(device, ready);
         const link = yield* Deferred.await(ready);
 
-        return smallPages(yield* WebSocketTransport.fromSocket(link.device));
+        return smallPages(yield* WebSocketTransport.fromSocket(link.device, blobs(device)));
       }),
     }),
 
@@ -152,7 +154,8 @@ export const make = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const ready = yield* Deferred.make<Link>();
           yield* accept(device, ready);
-          const side = yield* WebSocketTransport.fromSocket((yield* Deferred.await(ready)).device);
+          const link = yield* Deferred.await(ready);
+          const side = yield* WebSocketTransport.fromSocket(link.device, blobs(device));
 
           yield* Faults.sendAside(side, request, yield* Deferred.make<void>());
         }),

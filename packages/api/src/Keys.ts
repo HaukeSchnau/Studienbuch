@@ -15,7 +15,7 @@ export * as Keys from "./Keys.ts";
 /** How long after a sign-in the session may add a passkey or Notfallkarte wrapper. */
 export const freshSignInMinutes = 10;
 
-/** How many seal fetches an account gets in 24 hours. */
+/** How many seal fetches an account gets in 24 hours, counted since the asking session signed in. */
 export const fetchesPerDay = 20;
 
 /** How many `prf` wrappers one passkey may have, one per distinct PRF output (recovery.md, 4). */
@@ -36,6 +36,11 @@ export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol
    * whose key is listed only under another session sends it again from this one.
    */
   own: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * False for a Notfallkarte the student hasn't confirmed yet (`Keys.confirmCard`): it opens the
+   * notebook, and nobody may call it a way back.
+   */
+  confirmed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 }) {}
 
 /**
@@ -46,8 +51,23 @@ export class Listed extends Schema.Class<Listed, { readonly brand: unique symbol
 export class State extends Schema.Class<State, { readonly brand: unique symbol }>("Keys.State")({
   records: Schema.Array(AccountKey.Record),
   wrappers: Schema.Array(Listed),
+  /**
+   * While a renewal is due, the passkey links that open the notebook until it is through. It seals
+   * to none of them, so a passkey opens the notebook again once it is used after it (`opening`).
+   */
+  untilRenewal: Schema.Array(Listed).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** Whether a passkey that opened the notebook before a renewal wasn't used since (`WaysIn.Passkey`). */
+  droppedLink: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** A removal made the root key due for renewal, which a device that holds it does (`rotate`). */
   renewal: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /**
+   * Until when the due renewal waits for the student, because the asking session signed in with the
+   * password of a reset and a passkey is the only other way into the notebook. The renewal goes
+   * through at once from a sign-in by that passkey.
+   */
+  renewalWaitsUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   /**
    * The new cards that wait for their read-back (`newCard`) under the newest generation, which a
    * renewal seals to as well.
@@ -59,13 +79,25 @@ export class State extends Schema.Class<State, { readonly brand: unique symbol }
    */
   droppedCard: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /**
+   * Until when the account's password makes no fresh sign-in, because a reset set it, so every step
+   * that needs one answers `NotFresh`. A passkey or the card still makes one.
+   */
+  newPasswordUntil: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
+  /**
    * For 35 days after a restore of the server, the last moment its backup holds: what came later is
    * gone there. `null` without such a restore, or where the backup didn't tell.
    */
   restoredTo: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed(null)),
   ),
-}) {}
+}) {
+  /** What opens the notebook now, also the passkey links a due renewal leaves out. */
+  get opening(): ReadonlyArray<Listed> {
+    return [...this.wrappers, ...this.untilRenewal];
+  }
+}
 
 /**
  * Where a renewal's history in one space came from: the key epoch the device read, and the
@@ -94,6 +126,11 @@ export class Rotation extends Schema.Class<Rotation, { readonly brand: unique sy
    * field, and its renewal ends every staging.
    */
   staged: Schema.optionalKey(Schema.Array(Sealed)),
+  /**
+   * New links for the passkey at hand, made under the new key, which no older link gets. The server
+   * takes them from a fresh sign-in only, and `Kept` leaves them out.
+   */
+  links: Schema.optionalKey(Schema.Array(Sealed)),
   /** Each sealed space's basis, which the server checks. The release before sends none. */
   basis: Schema.optionalKey(Schema.Array(Basis)),
 }) {}
@@ -125,8 +162,8 @@ export const Outcome = Schema.Literals(["applied", "stale", "fork", "invalid"]);
 export type Outcome = typeof Outcome.Type;
 
 /**
- * What a re-send came to, and the wrappers it deleted that the renewal didn't keep, beyond the
- * ways in it removed itself: such as one added in the time the restore took back.
+ * What a re-send came to, and the wrappers it deleted that the renewal didn't keep, beyond the card
+ * it removed itself: such as one added in the time the restore took back, and every passkey link.
  */
 export class Resent extends Schema.Class<Resent, { readonly brand: unique symbol }>("Keys.Resent")({
   outcomes: Schema.Array(Outcome),
@@ -198,7 +235,8 @@ export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: uniqu
       "id",
       // The passkey has `wrappersPerPasskey` wrappers already, or the session added its device's.
       "limit",
-      // No new card of this session waits for its read-back (`Keys.confirmCard`).
+      // No new card with this login waits to be confirmed (`Keys.confirmCard`): it never arrived, or
+      // another one was confirmed since.
       "unstaged",
       // A renewal's key box isn't signed by its record, or seals another space's next epoch.
       "box",
@@ -225,7 +263,7 @@ export class NotFresh extends Schema.TaggedError<NotFresh, { readonly brand: uni
   {},
 ) {}
 
-/** The account fetched seals `fetchesPerDay` times in the last 24 hours. */
+/** The account fetched seals `fetchesPerDay` times in 24 hours since this session signed in. */
 export class TooManyAttempts extends Schema.TaggedError<
   TooManyAttempts,
   { readonly brand: unique symbol }
@@ -251,25 +289,30 @@ export const Rpcs = RpcGroup.make(
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
-   * "Notfallkarte erstellen". An email account's new card is `added` at once, as by `addWrapper`.
-   * Where the card signs in, as for an account that signed up without an address, the new one is
-   * `staged`: it signs in nowhere and retires nothing until the student typed it back and `Keys.confirmCard` sent it.
-   * Needs a fresh sign-in and no renewal due either way.
+   * "Notfallkarte erstellen", within a fresh sign-in and with no renewal due. An `added` card opens
+   * the notebook, and counts only from `Keys.confirmCard` on, or at once without `confirms`, as the
+   * app one release back sends it. One that takes over another's sign-in, or `signsIn` from now on,
+   * is `staged` and does nothing until then.
    */
   Rpc.make("Keys.newCard", {
-    payload: { wrapper: Sealed, login: Accounts.Login },
+    payload: {
+      wrapper: Sealed,
+      login: Accounts.Login,
+      confirms: Schema.optional(Schema.Boolean),
+      signsIn: Schema.optional(Schema.Boolean),
+    },
     success: Schema.Literals(["added", "staged"]),
     error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
-   * The read-back of the card this session staged with `login`: it becomes the account's card, the
-   * old one retires, and every other session ends. The same card once more succeeds and changes
-   * nothing, so a device can send it again after a lost answer. The release before also sends the
-   * card as `wrapper`, which the server ignores: a renewal since the staging sealed to the card.
+   * The student has the new card with this `login`: it becomes the account's only one. The first
+   * confirmed wins, and `unstaged` answers the rest. The session that made it needs no fresh sign-in,
+   * any other one does, and a `staged` card takes no other. Retiring a card that signed in ends every
+   * other session. The release before also sends the card as `wrapper`, which the server ignores.
    */
   Rpc.make("Keys.confirmCard", {
     payload: { login: Accounts.Login },
-    error: Schema.Union([SignedOut, Invalid, Stale]),
+    error: Schema.Union([SignedOut, Invalid, Stale, NotFresh]),
   }),
   /**
    * A new device's unlock: the account's passkey wrappers for one credential, or its Notfallkarte

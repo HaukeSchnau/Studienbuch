@@ -1,151 +1,127 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { HomeworkDetail } from "@stu/domain-ui/homework/HomeworkDetail";
-import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
-import { Button } from "@stu/ui/Button";
-import { Text } from "@stu/ui/Text";
+import { useAtomValue } from "@effect/atom-react";
+import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
+import { PageBar } from "@stu/ui/PageBar";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
-import { PanelScreen } from "../../ui/PanelScreen.tsx";
-import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
+import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
-import { OfflineChip } from "../device-status/OfflineChip.tsx";
+import { useBesideList } from "./useChosen.ts";
+import { useHomeworkSheet } from "./useHomeworkSheet.tsx";
 
 /**
- * One homework's page, opened from a card or a row: its whole title and text, done or open, and
- * the ways to edit and delete it. Delete asks first: the system's alert on the phones, our dialog
- * on the web.
+ * One homework's page, opened from a card or a row: the homework as a sheet of paper on the panel's
+ * blue, to mark done, edit or delete. Where two pages fit, it stands beside the list, whose screen has
+ * both.
  */
 export function HomeworkDetailScreen() {
+  const { color } = Theme.useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
 
-  return Option.match(KeysState.useAccountId(), {
-    onNone: () => null,
-    onSome: (accountId) => <AccountDetail accountId={accountId} id={id} />,
-  });
-}
-
-function AccountDetail({ accountId, id }: { readonly accountId: string; readonly id: string }) {
-  const router = useRouter();
-  const { color } = Theme.useTheme();
-  const status = useAtomValue(HomeworkState.screen(accountId));
-  const toggle = useAtomSet(HomeworkState.setDone(accountId));
-  const remove = useAtomSet(HomeworkState.remove(accountId));
-  // No new question while the notebook is locked, and on the web an open one closes.
-  const confirm = useConfirm(Option.exists(status, (current) => current.readable));
-
-  if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.panel }]} />;
-  }
-
-  const { today, locked, readable, offline, reading } = status.value;
-  const back = () => Navigate.back(router, HomeworkRoutes.list);
+  useBesideList(id);
 
   return (
-    <PanelScreen title="Hausaufgaben" onBack={back} status={<OfflineChip offline={offline} />}>
-      {Option.match(reading, {
-        // A locked device may hold no reading yet, as before the notebook row arrived.
-        onNone: () =>
-          locked ? (
-            <Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
-          ) : null,
-        onSome: (value) => {
-          const homework = value.homework.find((each) => each.id === id);
-
-          const askToDelete = async () => {
-            const answer = await confirm.ask(deleteQuestion);
-
-            if (answer !== "proceed") return;
-
-            back();
-            remove({ notebook: value.notebook, id });
-          };
-
-          return (
-            <View style={styles.content}>
-              <HomeworkRefusals
-                accountId={accountId}
-                reading={value}
-                readable={readable}
-                today={today}
-              />
-              {locked ? (
-                <Notice title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
-              ) : !readable ? null : homework === undefined ? (
-                <Notice
-                  title="Diese Hausaufgabe gibt es nicht mehr"
-                  text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-                  action={
-                    <Button
-                      small
-                      kind="action"
-                      label="Alle Hausaufgaben"
-                      onPress={() => router.replace(HomeworkRoutes.list)}
-                    />
-                  }
-                />
-              ) : (
-                <HomeworkDetail
-                  detail={HomeworkItem.detail(homework, today)}
-                  onToggle={(done) =>
-                    toggle({ notebook: value.notebook, id, doneOn: done ? today : undefined })
-                  }
-                  onEdit={() => router.push(HomeworkRoutes.edit(id))}
-                  onDelete={() => void askToDelete()}
-                />
-              )}
-            </View>
-          );
-        },
+    <View style={[styles.screen, { backgroundColor: color.panel }]}>
+      <TopStatusBar style="light" />
+      {Option.match(KeysState.useAccountId(), {
+        onNone: () => null,
+        onSome: (accountId) => <AccountDetail accountId={accountId} id={id} />,
       })}
-      {confirm.dialog}
-    </PanelScreen>
-  );
-}
-
-// It names no homework: the student is on its page, and the phones' system alert, which the app
-// can't close, would otherwise keep its title on screen after the notebook locks.
-const deleteQuestion: Question = {
-  title: "Hausaufgabe löschen?",
-  paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
-  proceed: "Löschen",
-};
-
-function Notice({
-  title,
-  text,
-  action,
-}: {
-  readonly title: string;
-  readonly text: string;
-  readonly action?: ReactNode;
-}) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <View accessibilityLiveRegion="polite" style={styles.notice}>
-      <Text variant="headline" weight="bold" style={styles.center}>
-        {title}
-      </Text>
-      <Text variant="subhead" style={[styles.center, { color: color.inkSoft }]}>
-        {text}
-      </Text>
-      {action}
     </View>
   );
 }
 
+function AccountDetail({ accountId, id }: { readonly accountId: string; readonly id: string }) {
+  const status = useAtomValue(HomeworkState.screen(accountId));
+
+  return Option.isNone(status) ? null : (
+    <Page accountId={accountId} id={id} screen={status.value} />
+  );
+}
+
+function Page({
+  accountId,
+  id,
+  screen,
+}: {
+  readonly accountId: string;
+  readonly id: string;
+  readonly screen: HomeworkState.Screen;
+}) {
+  const { offline, reading } = screen;
+  const { color } = Theme.useTheme();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const top = useHeroTop(Tokens.space.lg);
+  const back = () => Navigate.back(router, HomeworkRoutes.list);
+  const { sheet, dialog, editable } = useHomeworkSheet({ accountId, id, screen, back });
+
+  return (
+    <>
+      <ScrollView
+        style={styles.screen}
+        // On iOS the content then ends above the tab bar, and starts below the status bar.
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, { paddingTop: top }]}
+      >
+        <View style={styles.column}>
+          <View style={styles.bar}>
+            <PageBar
+              color={white}
+              onBack={back}
+              action={
+                !editable
+                  ? undefined
+                  : {
+                      label: "Bearbeiten",
+                      icon: "edit",
+                      onPress: () => router.push(HomeworkRoutes.edit(id)),
+                    }
+              }
+            />
+          </View>
+          <View style={styles.notes}>
+            <OfflineChip offline={offline} />
+            {Option.match(reading, {
+              // A locked device may hold no reading yet, as before the notebook row arrived.
+              onNone: () => null,
+              onSome: (value) => <HomeworkRefusals accountId={accountId} reading={value} />,
+            })}
+          </View>
+          <View style={styles.sheet}>{sheet}</View>
+        </View>
+      </ScrollView>
+      {/* The white sheet scrolls under the status bar, whose words are white. */}
+      <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.panel }]} />
+      {dialog}
+    </>
+  );
+}
+
+// The blue is dark in both schemes, so its text is white.
+const white = "#FFFFFF";
+
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
-  content: { gap: Tokens.space.lg },
-  notice: { alignItems: "center", gap: Tokens.space.sm, paddingVertical: Tokens.space.xl },
-  center: { textAlign: "center" },
+  screen: { flex: 1 },
+  content: { flexGrow: 1, paddingBottom: Tokens.space.xxl, overflow: "hidden" },
+  column: {
+    width: "100%",
+    maxWidth: sheetWidth + 2 * Tokens.layout.margin,
+    alignSelf: "center",
+    paddingHorizontal: Tokens.layout.margin,
+  },
+  bar: { flexDirection: "row" },
+  notes: { gap: Tokens.space.lg },
+  statusStrip: { position: "absolute", top: 0, left: 0, right: 0, pointerEvents: "none" },
+  sheet: { marginTop: Tokens.space.md },
 });

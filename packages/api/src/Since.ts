@@ -59,12 +59,17 @@ export const errors = {
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": { pr: 506, oldClients: "Never sent: they don't call `Dev.admit`." },
   },
   "Dev.admitToDemoSchool": {
     "Dev.Unavailable": "audited",
     "Dev.SignedOut": "audited",
     "Dev.UnknownSchool": "audited",
     "Dev.DemoAccount": "audited",
+    "Dev.OtherSchool": {
+      pr: 506,
+      oldClients: "Never sent: they don't call `Dev.admitToDemoSchool`.",
+    },
   },
   "Dev.lock": {
     "Dev.Unavailable": { pr: 420, oldClients: "Never sent: they don't call `Dev.lock`." },
@@ -133,6 +138,10 @@ export const errors = {
     "Keys.SignedOut": "audited",
     "Keys.Invalid": "audited",
     "Keys.Stale": "audited",
+    "Keys.NotFresh": {
+      pr: 506,
+      oldClients: "Never sent: only a card made with `confirms` gets it, which they don't send.",
+    },
     "Busy.TryAgain": busy,
   },
   "Keys.fetchSeals": {
@@ -165,6 +174,10 @@ export const errors = {
   },
   "Crash.report": {
     "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
+  },
+  "Photos.mine": {
+    "Photos.SignedOut": { pr: 507, oldClients: "Never sent: they don't call `Photos.mine`." },
+    "Busy.TryAgain": { pr: 507, oldClients: "Never sent: they don't call `Photos.mine`." },
   },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",

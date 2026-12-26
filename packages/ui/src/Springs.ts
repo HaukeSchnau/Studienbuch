@@ -34,11 +34,33 @@ export const springs = {
   rowBack: { stiffness: 380, damping: 26 },
   /** Grade stickers move to a new Halbjahr. */
   grade: { stiffness: 190, damping: 15 },
+  /** A dial runs out to the value it rests on. */
+  dial: { stiffness: 240, damping: 26 },
+  /** A photo flies up into the hand, and back to its place. */
+  photoUp: { stiffness: 240, damping: 24 },
+  photoDown: { stiffness: 260, damping: 28 },
+  /** A lifted photo gets larger or smaller, or springs back after a drag. */
+  photoMove: { stiffness: 260, damping: 26 },
   /** What was pressed springs back. */
   release: { stiffness: 420, damping: 19 },
 } as const satisfies Record<string, Spring>;
 
 export type SpringName = keyof typeof springs;
+
+/**
+ * Springs that take more than a second to settle, for what goes its way while the student reads on. Both
+ * platforms step them frame by frame, so `css` doesn't take them.
+ */
+export const slow = {
+  /** The backpack walks one stretch of the way in. */
+  walk: { stiffness: 46, damping: 12 },
+  /** The Notfallkarte turns over. */
+  turn: { stiffness: 120, damping: 14 },
+  /** What hangs on a ring swings out. */
+  swing: { stiffness: 46, damping: 1.5 },
+} as const satisfies Record<string, Spring>;
+
+export type SlowName = keyof typeof slow;
 
 /** How fast a spring calms down and how fast it swings. Each one of the table swings past its target. */
 function rates({ stiffness, damping }: Spring) {

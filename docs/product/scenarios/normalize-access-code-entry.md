@@ -13,7 +13,7 @@ outside the alphabet is dropped. "Weiter" stays off until the code is whole.
 
 ## Example
 
-Given "Willkommen!" with an empty Zugangscode field
+Given "Moin!" with an empty Zugangscode field
 When the student types "abcd efgh ijkl mnop"
 Then the field shows "ABCD-EFGH-1JK1-MN0P"
 And "Weiter" turns on only with the sixteenth character
@@ -29,7 +29,7 @@ And "Weiter" turns on only with the sixteenth character
 
 ## State
 
-Initial state: Signed out on "Willkommen!", online
+Initial state: Signed out on "Moin!", online
 Final state: Unchanged, with the formatted code in the field
 Side effects: None; the code has not been sent
 

@@ -24,19 +24,25 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
+import { Replaced } from "../client/Replaced.ts";
 import { SyncClient } from "../client/SyncClient.ts";
+import { Attachments } from "../definition/Attachments.ts";
+import type { Sync as Definition } from "../definition/Sync.ts";
 import { Faults } from "../lab/Faults.ts";
+import { Blobs } from "../server/Blobs.ts";
 import { Compaction } from "../server/Compaction.ts";
 import type { Listener } from "../server/Listener.ts";
 import { Pokes } from "../server/Pokes.ts";
 import { Spaces } from "../server/Spaces.ts";
 import { SyncEpoch } from "../server/SyncEpoch.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
 import { Model } from "./Model.ts";
 import { Network } from "./Network.ts";
 import { Planner } from "./Planner.ts";
+import { Unseen } from "./Unseen.ts";
 import { World } from "./World.ts";
 
 export * as Simulation from "./Simulation.ts";
@@ -62,7 +68,21 @@ export const Toggle = Schema.TaggedStruct("Toggle", {
   done: Schema.Boolean,
 });
 
+export const Sign = Schema.TaggedStruct("Sign", { device: Device, pick: Pick });
+
 export const Remove = Schema.TaggedStruct("Remove", { device: Device, pick: Pick });
+
+/** Puts a new photo on the device's `pick`th note. */
+export const Attach = Schema.TaggedStruct("Attach", { device: Device, pick: Pick });
+
+/** Takes the first photo off the device's `pick`th note. */
+export const Detach = Schema.TaggedStruct("Detach", { device: Device, pick: Pick });
+
+/** The student takes back the oldest value a replay on the device took away unseen. */
+export const TakeBack = Schema.TaggedStruct("TakeBack", { device: Device });
+
+/** The student lets that value go. */
+export const LetGo = Schema.TaggedStruct("LetGo", { device: Device });
 
 export const Choose = Schema.TaggedStruct("Choose", {
   device: Device,
@@ -197,6 +217,15 @@ export const RestoreEarlier = Schema.TaggedStruct("RestoreEarlier", { device: De
  */
 export const Forget = Schema.TaggedStruct("Forget", {});
 
+/**
+ * One day more than `Blobs.keptDays` passes, and the server's daily cleanup deletes every photo no row
+ * named by then. The nightly backups went on, so the last one is from just before it.
+ */
+export const Collect = Schema.TaggedStruct("Collect", {});
+
+/** The photos' bucket stops answering the server, or answers again. */
+export const Bucket = Schema.TaggedStruct("Bucket", { down: Schema.Boolean });
+
 /** The server's database is copied, as its nightly backup is. The world starts with one. */
 export const ServerBackup = Schema.TaggedStruct("ServerBackup", {});
 
@@ -316,7 +345,12 @@ const noteSteps = [
   Add,
   Rename,
   Toggle,
+  Attach,
+  Detach,
+  Sign,
   Remove,
+  TakeBack,
+  LetGo,
   Name,
   Pin,
   Unpin,
@@ -358,7 +392,7 @@ const readableSteps = [
 ] as const;
 
 /** What happens to the server's database as a whole. */
-const serverSteps = [Forget, ServerBackup, ServerRestore, LoseListen] as const;
+const serverSteps = [Forget, Collect, Bucket, ServerBackup, ServerRestore, LoseListen] as const;
 
 /** One thing that happens. */
 export const Step = Schema.Union([
@@ -420,6 +454,70 @@ const shrink = (workload: typeof Generated.Type): ReadonlyArray<typeof Generated
  * minimum length holds, and the trace shows only the steps left.
  */
 export const arbitrary = Arbitrary.schema(Generated, { shrink });
+
+/** Two notes on both devices of one notebook. */
+const shared: ReadonlyArray<Step> = [
+  Choose.make({ device: "a", courses: ["course-de"] }),
+  Add.make({ device: "a", course: "course-de" }),
+  Add.make({ device: "a", course: "course-de" }),
+  Sync.make({ device: "a" }),
+  Sync.make({ device: "b" }),
+];
+
+/** A change of one of the two notes, by a device the round names. */
+const Change = Schema.Literals(["Rename", "Sign", "Remove", "Toggle", "Attach", "Detach"]);
+
+const pair = Schema.Literals(["a", "b"]);
+
+const Round = Schema.Struct({
+  /** The device that is offline meanwhile, so it runs again what it did. */
+  late: pair,
+  pick: Schema.Literals([0, 1]),
+  theirs: Change,
+  first: Change,
+  second: Schema.NullOr(Change),
+  between: Schema.NullOr(
+    Schema.Union([
+      Schema.TaggedStruct("CrashDuringSync", { device: pair, statement: Statement(40) }),
+      Schema.TaggedStruct("Backup", { device: pair }),
+      Schema.TaggedStruct("Restore", { device: pair }),
+      Schema.TaggedStruct("Sync", { device: pair }),
+    ]),
+  ),
+  decides: Schema.NullOr(Schema.Literals(["TakeBack", "LetGo"])),
+});
+
+const changeBy = (device: typeof pair.Type, pick: number, change: typeof Change.Type): Step =>
+  change === "Toggle" ? Toggle.make({ device, pick, done: true }) : { _tag: change, device, pick };
+
+/** Both change one note while `late` is offline, the other's change comes first, and `late` follows. */
+const stepsOf = (round: typeof Round.Type): ReadonlyArray<Step> => {
+  const { late, pick, decides } = round;
+  const other = late === "a" ? "b" : "a";
+
+  return [
+    Offline.make({ device: late, offline: true }),
+    changeBy(other, pick, round.theirs),
+    changeBy(late, pick, round.first),
+    ...(round.second === null ? [] : [changeBy(late, pick, round.second)]),
+    Sync.make({ device: other }),
+    ...(round.between === null ? [] : [round.between]),
+    Offline.make({ device: late, offline: false }),
+    Sync.make({ device: late }),
+    ...(decides === null ? [] : [{ _tag: decides, device: late } as const]),
+  ];
+};
+
+/** Random rounds of changes to the same two notes, whose conflicts {@link arbitrary} seldom draws. */
+export const contested: Arbitrary.Arbitrary<Workload> = Arbitrary.map(
+  Arbitrary.schema(
+    Schema.Struct({
+      seed: Schema.Int,
+      rounds: Schema.Array(Round).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+    }),
+  ),
+  ({ seed, rounds }) => ({ seed, steps: [...shared, ...rounds.flatMap(stepsOf)] }),
+);
 
 export interface Violation extends Invariants.Violation {
   /**
@@ -488,6 +586,9 @@ const reconcilePasses = 4;
 /** How far `Forget` moves the calendar: one day past the command log's period. */
 const forgetAfter = Duration.days(Compaction.commandDays + 1);
 
+/** How far `Collect` moves the calendar: one day past a photo's period. */
+const collectAfter = Duration.days(Blobs.keptDays + 1);
+
 /** Moves the calendar ahead of the test clock. */
 class Calendar extends Context.Service<
   Calendar,
@@ -524,6 +625,18 @@ const calendar = Layer.effectContext(
 
 /** A fresh note id: random, as encrypted rows' ids are, so the server can't date them. */
 const noteId = Effect.map(World.uuid, (id) => Planner.NoteId.make(`note-${id}`));
+
+/** The photos of a note as the device shows it, in order. */
+const photosOf = Effect.fnUntraced(function* (notebook: string, id: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* Effect.orDie(sql<{ readonly data: string }>`
+    select data from sync_row_view
+    where space = ${notebook} and tbl = ${Planner.Note.name} and id = ${id}
+  `);
+
+  return rows.flatMap(({ data }) => Attachments.hashesOf(data));
+});
 
 /** The id of the device's `pick`th note in id order, if it has any. */
 const picked = (device: World.Device, pick: number) =>
@@ -611,8 +724,17 @@ const encrypted = Planner.schema.tables.flatMap((table) =>
   table.class === "encrypted" ? [table.name] : [],
 );
 
-/** The mutators that only delete, whose replay writes nothing once another device deleted the row. */
-const deletes = new Set([Planner.remove.name, Planner.unpin.name]);
+/**
+ * The mutators whose replay may write nothing: a delete once another device deleted the row, a photo
+ * the note already has, and a signature once another device signed, which `Unseen.vanished` looks for
+ * on a card.
+ */
+const mayWriteNothing: ReadonlySet<string> = new Set([
+  Planner.remove.name,
+  Planner.unpin.name,
+  Planner.sign.name,
+  Planner.attach.name,
+]);
 
 /** Where the membership rule reads a notebook's chosen courses. */
 const choice = { table: Planner.Choice.name, id: Planner.choiceId, kind: Planner.Course.name };
@@ -660,6 +782,7 @@ export const run = (workload: Workload) =>
     );
 
     const model = Model.make(world.seals);
+    const unseen = Unseen.make();
     const trace: Array<string> = [];
     const violations: Array<Violation> = [];
     const hung: Array<Invariants.Violation> = [];
@@ -674,6 +797,10 @@ export const run = (workload: Workload) =>
     /** Copies of the command log entries `Forget` deleted, which the server applied or refused. */
     const forgotten: Array<Invariants.Forgotten> = [];
 
+    /** The refusals each device filed itself and its user hasn't dismissed, by client id. */
+    const filed = new Map<World.DeviceId, ReadonlySet<string>>();
+    /** What each device had filed at each of its backups. */
+    const filedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
     /** What each device's user had dismissed when its last backup was made. */
     const dismissedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
 
@@ -741,6 +868,9 @@ export const run = (workload: Workload) =>
 
       return yield* done;
     });
+
+    /** The objects of the bucket whose bytes were checked for a marker. */
+    const objectsChecked = new Set<string>();
 
     let markers = 0;
     let framesChecked = 0;
@@ -986,6 +1116,11 @@ export const run = (workload: Workload) =>
 
     const noted = new Set<string>();
 
+    /** `Invariants.emptySeal` of each command a device made that may go out without rows. */
+    const emptySeals = new Map<World.DeviceId, Set<string>>(
+      World.deviceIds.map((id) => [id, new Set<string>()]),
+    );
+
     /** Lets the server apply one more command under `key` from `on`. */
     const allowOnce = (on: World.DeviceId, key: string) => {
       const counts = made.get(on) ?? new Map<string, number>();
@@ -1011,6 +1146,10 @@ export const run = (workload: Workload) =>
       if (!noted.has(once)) {
         noted.add(once);
         allowOnce(on.id, key);
+      }
+
+      if (mayWriteNothing.has(command.name)) {
+        emptySeals.get(on.id)?.add(Invariants.emptySeal(command.at));
       }
 
       return { command, key };
@@ -1043,6 +1182,62 @@ export const run = (workload: Workload) =>
       if (Exit.isSuccess(exit)) yield* follow(on, exit.value);
 
       return describe(exit, queued);
+    });
+
+    /**
+     * Runs a change on `on` whose form has gone, and follows it. Unless a crash cut the call short,
+     * a refusal stands filed at `entry` afterwards, and nothing does after a change that worked.
+     */
+    const change = Effect.fnUntraced(function* <
+      Args,
+      E extends { readonly _tag: string },
+      Writes extends ReadonlyArray<Definition.Any>,
+    >(
+      on: World.Device,
+      mutator: Definition.Mutator<string, Args, E, Writes>,
+      args: Args,
+      entry: string,
+    ) {
+      const exit = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) =>
+          sync.mutateOrFile(mutator, args, { open: () => false, entry }),
+        ),
+      );
+
+      if (Exit.isFailure(exit)) return describe(exit, () => "");
+      const { clientId } = SyncClient.filed(mutator, entry);
+      const others = [...(filed.get(on.id) ?? [])].filter((each) => each !== clientId);
+      filed.set(on.id, new Set(Option.isNone(exit.value) ? [...others, clientId] : others));
+
+      if (Option.isNone(exit.value)) return `filed ${clientId}`;
+      yield* follow(on, exit.value.value);
+
+      return queued(exit.value.value);
+    });
+
+    /** The values the device keeps for its student. */
+    const cards = (on: World.Device) => on.sql(SyncClient.replaced.run()).pipe(Effect.orDie);
+
+    /** The note as `on` shows it, and as the server last sent it. */
+    const noteOn = (on: World.Device, id: string) =>
+      on.sql(Invariants.shownAndPulled(on.notebook, Planner.Note.name, id));
+
+    /** `change` of note `id` that may take a text or signature away. */
+    const changeNote = Effect.fnUntraced(function* (
+      on: World.Device,
+      id: string,
+      act: { readonly on: Unseen.Field | "all"; readonly signs?: string },
+      run: Effect.Effect<string, never, Scope.Scope>,
+    ) {
+      const before = yield* noteOn(on, id);
+      const done = yield* run;
+
+      if (done.startsWith("queued")) {
+        const after = yield* noteOn(on, id);
+        unseen.acted(on.id, { note: id, ...act }, before.shown, after);
+      }
+
+      return done;
     });
 
     const lastMutationId = (on: World.Device) =>
@@ -1217,11 +1412,23 @@ export const run = (workload: Workload) =>
         : `${outcome}, then crashed`;
     });
 
+    const backUp = Effect.andThen(
+      world.backupServer,
+      Effect.sync(() => {
+        forgottenAtBackup = [...forgotten];
+        newerAtBackup = new Map(newer);
+      }),
+    );
+
+    const bucketDown = (down: boolean) =>
+      Effect.map(world.server(MemoryBucket.Service), (bucket) => void (bucket.down = down));
+
     const apply = Effect.fnUntraced(function* (step: Step) {
       switch (step._tag) {
         case "Add":
         case "Rename":
         case "Toggle":
+        case "Sign":
         case "Remove": {
           const on = yield* device(step.device);
           const notebook = on.notebook;
@@ -1229,8 +1436,11 @@ export const run = (workload: Workload) =>
           if (step._tag === "Add") {
             const id = yield* noteId;
 
-            return yield* mutate(on, (sync) =>
-              sync.mutate(Planner.add, { notebook, id, course: step.course, title: marker() }),
+            return yield* change(
+              on,
+              Planner.add,
+              { notebook, id, course: step.course, title: marker() },
+              id,
             );
           }
 
@@ -1238,20 +1448,129 @@ export const run = (workload: Workload) =>
 
           if (id === undefined) return "no note";
 
-          return yield* mutate(on, (sync) =>
-            step._tag === "Rename"
-              ? sync.mutate(Planner.rename, { notebook, id, title: marker() })
-              : step._tag === "Toggle"
-                ? sync.mutate(Planner.toggle, { notebook, id, done: step.done ? marker() : null })
-                : sync.mutate(Planner.remove, { notebook, id }),
+          switch (step._tag) {
+            case "Rename":
+              return yield* changeNote(
+                on,
+                id,
+                { on: "title" },
+                change(on, Planner.rename, { notebook, id, title: marker() }, id),
+              );
+            case "Toggle":
+              return yield* change(
+                on,
+                Planner.toggle,
+                { notebook, id, done: step.done ? marker() : null },
+                id,
+              );
+            case "Sign": {
+              const signed = marker();
+
+              return yield* changeNote(
+                on,
+                id,
+                { on: "signed", signs: signed },
+                change(on, Planner.sign, { notebook, id, signed }, id),
+              );
+            }
+
+            case "Remove":
+              return yield* changeNote(
+                on,
+                id,
+                { on: "all" },
+                change(on, Planner.remove, { notebook, id }, id),
+              );
+          }
+        }
+
+        case "TakeBack": {
+          const on = yield* device(step.device);
+          const [oldest] = yield* cards(on);
+
+          if (oldest === undefined) return "nothing to take back";
+          const field = oldest.part[0] === "signed" ? "signed" : "title";
+
+          const done = yield* changeNote(
+            on,
+            oldest.id,
+            { on: oldest.part.length === 0 ? "all" : field },
+            Effect.gen(function* () {
+              const exit = yield* on.engine(
+                Effect.flatMap(SyncClient.Service, (sync) => sync.restore(oldest)),
+              );
+
+              if (Exit.isFailure(exit) || Option.isNone(exit.value)) {
+                return describe(exit, () => "gone already");
+              }
+
+              yield* follow(on, exit.value.value);
+
+              return queued(exit.value.value);
+            }),
           );
+
+          if (done.startsWith("queued")) unseen.takenBack(on.id, oldest);
+
+          return done;
+        }
+
+        case "LetGo": {
+          const on = yield* device(step.device);
+          const [oldest] = yield* cards(on);
+
+          if (oldest === undefined) return "nothing to let go";
+
+          const exit = yield* on.engine(
+            Effect.flatMap(SyncClient.Service, (sync) => sync.forget(oldest)),
+          );
+
+          if (Exit.isSuccess(exit)) unseen.decided(on.id, [oldest]);
+
+          return describe(exit, () => `let go ${oldest.id}`);
+        }
+
+        case "Attach":
+        case "Detach": {
+          const on = yield* device(step.device);
+          const notebook = on.notebook;
+          const id = yield* picked(on, step.pick);
+
+          if (id === undefined) return "no note";
+
+          if (step._tag === "Attach") {
+            const { sealed, ref } = yield* world.photograph(marker());
+
+            return yield* changeNote(
+              on,
+              id,
+              { on: Unseen.photo(ref.blob) },
+              mutate(on, (sync) =>
+                sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
+              ),
+            );
+          }
+
+          const [blob] = yield* on.sql(photosOf(notebook, id));
+
+          return blob === undefined
+            ? "no photo"
+            : yield* changeNote(
+                on,
+                id,
+                { on: Unseen.photo(blob) },
+                mutate(on, (sync) => sync.mutate(Planner.detach, { notebook, id, blob })),
+              );
         }
 
         case "Name": {
           const on = yield* device(step.device);
 
-          return yield* mutate(on, (sync) =>
-            sync.mutate(Planner.name, { notebook: on.notebook, name: marker() }),
+          return yield* change(
+            on,
+            Planner.name,
+            { notebook: on.notebook, name: marker() },
+            on.notebook,
           );
         }
 
@@ -1260,19 +1579,25 @@ export const run = (workload: Workload) =>
           const on = yield* device(step.device);
           const notebook = on.notebook;
 
-          return yield* mutate(on, (sync) =>
-            step._tag === "Pin"
-              ? sync.mutate(Planner.pin, { notebook, course: step.course, label: marker() })
-              : sync.mutate(Planner.unpin, { notebook, course: step.course }),
-          );
+          return yield* step._tag === "Pin"
+            ? change(
+                on,
+                Planner.pin,
+                { notebook, course: step.course, label: marker() },
+                step.course,
+              )
+            : change(on, Planner.unpin, { notebook, course: step.course }, step.course);
         }
 
         case "Misplace": {
           const on = yield* device(step.device);
           const course = World.offered[0];
 
-          return yield* mutate(on, (sync) =>
-            sync.mutate(Planner.misplace, { notebook: on.notebook, course, label: marker() }),
+          return yield* change(
+            on,
+            Planner.misplace,
+            { notebook: on.notebook, course, label: marker() },
+            course,
           );
         }
 
@@ -1439,6 +1764,12 @@ export const run = (workload: Workload) =>
           yield* world.sessions.endOnPush(step.device);
 
           return "armed";
+        }
+
+        case "Bucket": {
+          yield* bucketDown(step.down);
+
+          return step.down ? "stopped answering" : "answers";
         }
 
         case "LoseListen": {
@@ -1644,6 +1975,8 @@ export const run = (workload: Workload) =>
                 on.id,
                 new Set([...earlier, `${oldest.clientId} ${oldest.mutationId}`]),
               );
+              const kept = [...(filed.get(on.id) ?? [])].filter((id) => id !== oldest.clientId);
+              filed.set(on.id, new Set(kept));
 
               return `dismissed #${oldest.mutationId}`;
             }),
@@ -1660,6 +1993,11 @@ export const run = (workload: Workload) =>
             ...(dismissedAtBackup.get(on.id) ?? []),
             dismissed.get(on.id) ?? new Set(),
           ]);
+          filedAtBackup.set(on.id, [
+            ...(filedAtBackup.get(on.id) ?? []),
+            filed.get(on.id) ?? new Set(),
+          ]);
+          unseen.backup(on.id);
 
           return "backed up";
         }
@@ -1671,7 +2009,10 @@ export const run = (workload: Workload) =>
 
           if (!(yield* on.restore(earlier))) return "no backup";
           dismissed.set(on.id, dismissedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
+          filed.set(on.id, filedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
           yield* world.quiet;
+          yield* world.server(model.refresh(forgotten));
+          unseen.restored(on.id, earlier, model);
           const restored = yield* clientOf(on);
           const held = yield* world.server(Invariants.lastMutationId(restored.id));
 
@@ -1723,6 +2064,8 @@ export const run = (workload: Workload) =>
         case "Forget": {
           // A push stamped before the jump and committed after the copy below would go uncopied.
           yield* advance(Duration.zero);
+
+          for (const each of devices) unseen.decided(each.id, yield* cards(each));
           yield* (yield* Calendar).skip(forgetAfter);
           const before = yield* world.server(Invariants.entries);
 
@@ -1761,10 +2104,38 @@ export const run = (workload: Workload) =>
           return [`forgot ${counts.commands} commands`, ...waiting].join(", ");
         }
 
+        case "Collect": {
+          yield* advance(Duration.zero);
+
+          yield* (yield* Calendar).skip(collectAfter);
+          const oldest = (yield* Clock.currentTimeMillis) - Replaced.keepFor;
+
+          for (const each of devices) {
+            const gone = (yield* cards(each)).filter(({ at }) => at < oldest);
+            unseen.decided(each.id, gone);
+          }
+
+          yield* backUp;
+
+          return yield* world.server(Effect.flatMap(DateTime.now, Blobs.collect)).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => "no bucket",
+                onSome: ({ adopted, deleted }) => `deleted ${deleted} photos, adopted ${adopted}`,
+              }),
+            ),
+            Effect.catchTags({
+              "BlobStore.BucketUnavailable": (error) =>
+                Effect.flatMap(world.server(MemoryBucket.Service), ({ down }) =>
+                  down ? Effect.succeed("the bucket doesn't answer") : Effect.die(error),
+                ),
+            }),
+            Effect.orDie,
+          );
+        }
+
         case "ServerBackup": {
-          yield* world.backupServer;
-          forgottenAtBackup = [...forgotten];
-          newerAtBackup = new Map(newer);
+          yield* backUp;
 
           return "backed up the server";
         }
@@ -1773,6 +2144,7 @@ export const run = (workload: Workload) =>
           // The server stops after the work it was given, as a restarting server does.
           yield* advance(Duration.zero);
           yield* world.restoreServer;
+          unseen.serverRestored();
           pulledFrom = world.frames().length;
           forgotten.splice(0, forgotten.length, ...forgottenAtBackup);
           newer.clear();
@@ -1915,8 +2287,27 @@ export const run = (workload: Workload) =>
         found.push(...Invariants.opened(`device ${on}`, read, model.explains));
       }
 
+      for (const each of world.devices.values()) {
+        found.push(...unseen.falseCards(each.id, yield* cards(each), model));
+
+        if ((yield* each.sql(Outbox.waiting).pipe(Effect.orDie)) === 0) {
+          unseen.settled(each.id, model);
+        }
+      }
+
       for (const leak of yield* world.server(Leaks.sealedRows).pipe(Effect.orDie)) {
         found.push({ invariant: "plaintext", place: leak.place, detail: leak.excerpt });
+      }
+
+      const { objects } = yield* world.server(MemoryBucket.Service);
+
+      for (const [hash, { ct }] of objects) {
+        if (objectsChecked.has(hash)) continue;
+        objectsChecked.add(hash);
+
+        if (Leaks.inBytes(ct)) {
+          found.push({ invariant: "plaintext", place: "bucket", detail: `in the object ${hash}` });
+        }
       }
 
       const frames = world.frames();
@@ -2038,11 +2429,17 @@ export const run = (workload: Workload) =>
         const state = yield* syncing(each, Duration.zero);
         const refused = yield* each.sql(SyncClient.refusals.run()).pipe(Effect.orDie);
         const shown = refused.map((refusal) => `#${refusal.mutationId} ${refusal.reason._tag}`);
+        const kept = (yield* cards(each)).map((card) => card.part.join(".") || "the note");
         const why = yield* keepsSealed(each);
 
-        trace.push(
-          `${label} ${each.id} ${state}${shown.length === 0 ? "" : `, refused ${shown.join(", ")}`}${Option.isSome(why) ? `, ${why.value}` : ""}`,
-        );
+        const notes = [
+          state,
+          ...(shown.length === 0 ? [] : [`refused ${shown.join(", ")}`]),
+          ...(kept.length === 0 ? [] : [`keeps ${kept.join(" and ")}`]),
+          ...Option.toArray(why),
+        ];
+
+        trace.push(`${label} ${each.id} ${notes.join(", ")}`);
       }
     });
 
@@ -2079,6 +2476,23 @@ export const run = (workload: Workload) =>
         const state = yield* each.sql(Invariants.settledState);
         const log = yield* world.server(Invariants.serverLog(state.meta.clientId, forgotten));
 
+        // Neither a pull, a new client id nor a restore of the server touches what a device filed.
+        const stands = (yield* refusedBy(each))
+          .map(({ clientId }) => clientId)
+          .filter((clientId) => clientId.startsWith("local:"))
+          .sort()
+          .join(", ");
+
+        const expected = [...(filed.get(each.id) ?? [])].sort().join(", ");
+
+        if (stands !== expected) {
+          found.push({
+            invariant: "filed",
+            place,
+            detail: `shows [${stands}], filed [${expected}]`,
+          });
+        }
+
         const own = `${state.meta.clientId} `;
 
         const dismissedHere = new Set(
@@ -2094,9 +2508,28 @@ export const run = (workload: Workload) =>
             : [],
         );
 
-        found.push(...Invariants.nothingLost(place, state, log, dismissedHere, deletes, keeps));
+        found.push(
+          ...Invariants.nothingLost(
+            place,
+            state,
+            log,
+            dismissedHere,
+            mayWriteNothing,
+            emptySeals.get(each.id) ?? new Set(),
+            keeps,
+          ),
+        );
 
         const mine = clientIds.get(each.id) ?? new Set<string>();
+
+        // Until a device settles, what its commands took away isn't filed yet.
+        if (keeps.size === 0) {
+          const refusals = (yield* refusedBy(each)).map((refusal) => JSON.stringify(refusal.args));
+
+          found.push(
+            ...unseen.vanished(each.id, mine, yield* cards(each), refusals.join("\n"), model),
+          );
+        }
 
         found.push(
           ...(yield* world.server(
@@ -2138,6 +2571,23 @@ export const run = (workload: Workload) =>
 
         if (refused.has(each.id)) continue;
 
+        const files = yield* each.sql(Invariants.deviceFiles);
+        const developed = new Map<string, string>();
+
+        for (const { hash, key, ct } of files) {
+          if (ct !== null) developed.set(hash, yield* world.develop(key, ct));
+        }
+
+        found.push(
+          ...Invariants.photos(
+            place,
+            files,
+            yield* world.server(Invariants.serverFiles(each.account)),
+            developed,
+            world.photos,
+          ),
+        );
+
         found.push(
           ...Invariants.sealedConverged(
             place,
@@ -2175,6 +2625,7 @@ export const run = (workload: Workload) =>
     for (const each of devices) {
       trace.push(`start ${each.id} ${yield* syncing(each)}`);
       yield* each.backup;
+      unseen.backup(each.id);
       noteClient(each.id, yield* clientOf(each));
     }
 
@@ -2197,6 +2648,8 @@ export const run = (workload: Workload) =>
 
     for (const [index, step] of workload.steps.entries()) {
       if (isPadding(step)) continue;
+      // A command is known by the time it was made, so no two steps share one (`emptyDeletes`).
+      yield* (yield* Calendar).skip(Duration.millis(1));
       const done = yield* apply(step);
       trace.push(`${index} ${yield* Effect.orDie(encodeStep(step))} ${done}`);
       yield* traceEvents;
@@ -2205,6 +2658,8 @@ export const run = (workload: Workload) =>
 
       if (violations.length > 0) return result();
     }
+
+    yield* bucketDown(false);
 
     // Every device back online at full speed, signed in and holding the newest key, however late.
     // What is armed stays armed, but a session no longer ends: nobody would sign in again.

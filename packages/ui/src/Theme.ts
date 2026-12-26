@@ -1,4 +1,5 @@
 import * as Record from "effect/Record";
+import { createContext, use } from "react";
 import { Platform, useColorScheme } from "react-native";
 
 import { Tokens } from "./Tokens.ts";
@@ -78,12 +79,30 @@ const scheme = (name: Tokens.Scheme) =>
   declarations("elevation", Tokens.elevation[name]) +
   declarations("subject", subjectVariables(name));
 
+/** The attribute of an element on the web whose content keeps the light colours (OnPaper.web.tsx). */
+export const paper = { theme: "paper" } as const;
+
+const onPaper = '[data-theme="paper"]';
+
+// The sheet itself is a little darker in the dark, so its own colours come from the scheme around it.
+const isOfSheet = (name: string) => name.startsWith("paper");
+
+const lightOnPaper =
+  declarations(
+    "color",
+    Record.filter(Tokens.color.light, (_, name) => !isOfSheet(name)),
+  ) +
+  declarations("elevation", Tokens.elevation.light) +
+  declarations("subject", subjectVariables("light"));
+
 /** The CSS custom properties behind `useTheme()` on the web. Render it in the document's `<head>`. */
 export const css = [
   `:root{color-scheme:light dark;--font-family:${webFontStack};${scheme("light")}}`,
   `@media (prefers-color-scheme:dark){:root{${scheme("dark")}}}`,
   `@media (prefers-color-scheme:light) and (prefers-contrast:more){:root{${declarations("color", Tokens.highContrast.light)}}}`,
   `@media (prefers-color-scheme:dark) and (prefers-contrast:more){:root{${declarations("color", Tokens.highContrast.dark)}}}`,
+  `${onPaper}{color-scheme:light;${lightOnPaper}}`,
+  `@media (prefers-contrast:more){${onPaper}{${declarations("color", Tokens.highContrast.light)}}}`,
 ].join("\n");
 
 const references: Values = {
@@ -99,7 +118,22 @@ const schemes: Record.ReadonlyRecord<Tokens.Scheme, Values> = {
   dark: { color: Tokens.color.dark, elevation: Tokens.elevation.dark, subject: subjects.dark },
 };
 
-const useScheme = (): Values => schemes[useColorScheme() === "dark" ? "dark" : "light"];
+const paperInTheDark: Values = {
+  ...schemes.light,
+  color: Record.map(Tokens.color.light, (value, name) =>
+    isOfSheet(name) ? Tokens.color.dark[name] : value,
+  ),
+};
+
+/** Whether what is drawn here lies on paper, which stays light in the dark, on the phones. */
+export const OnPaper = createContext(false);
+
+const useScheme = (): Values => {
+  const dark = useColorScheme() === "dark";
+  const paper = use(OnPaper);
+
+  return !dark ? schemes.light : paper ? paperInTheDark : schemes.dark;
+};
 
 /** Colours, subject colours and elevations for styles that depend on the colour scheme. */
 export const useTheme: () => Values =

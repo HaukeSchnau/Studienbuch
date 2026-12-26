@@ -4,7 +4,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 
 export interface ChangeNoteProps {
-  /** "Vertretung", or on the lesson's sheet "Vertretung: Voss statt Brandt". */
+  /** "Vertretung" */
   readonly text: string;
   /** Where the note sits and how far it is turned. */
   readonly style?: StyleProp<ViewStyle>;

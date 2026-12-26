@@ -2,11 +2,12 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Demo } from "@stu/api/Demo";
 import { System } from "@stu/api/System";
 import { Button } from "@stu/ui/Button";
+import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { ServerInfo } from "../diagnostics/ServerInfo.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
@@ -21,21 +22,31 @@ import { AccountState } from "./AccountState.ts";
  */
 export function PersonaShortcuts({ withChoice = false }: { readonly withChoice?: boolean }) {
   const info = useAtomValue(ServerInfo.info);
-  const { color } = Theme.useTheme();
 
   if (!AsyncResult.isSuccess(info) || !System.isDevelopmentOrPreview(info.value.environment)) {
     return null;
   }
 
   return (
-    <View style={[styles.box, { borderColor: color.hairline }]}>
+    <Paper style={styles.box}>
+      <Shortcuts withChoice={withChoice} />
+    </Paper>
+  );
+}
+
+/** On the paper, whose light colours only what lies on it gets. */
+function Shortcuts({ withChoice }: { readonly withChoice: boolean }) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <>
       <Text
         variant="footnote"
         style={[styles.tag, { backgroundColor: color.warningTint, color: color.warning }]}
       >
         Nur zum Testen
       </Text>
-      {withChoice ? <PublicComputerChoice /> : null}
+      {withChoice ? <PublicComputerChoice onWhite /> : null}
       {Demo.Persona.literals.map((persona) => (
         <PersonaButton key={persona} persona={persona} />
       ))}
@@ -43,7 +54,7 @@ export function PersonaShortcuts({ withChoice = false }: { readonly withChoice?:
         Ohne Passwort, mit den Daten der Demo-Schule. Das gibt es nur auf Entwicklungs- und
         Vorschauservern.
       </Text>
-    </View>
+    </>
   );
 }
 
@@ -70,12 +81,10 @@ function PersonaButton({ persona }: { readonly persona: Demo.Persona }) {
 
 const styles = StyleSheet.create({
   box: {
-    marginTop: Tokens.space.xl,
-    padding: Tokens.space.lg,
+    // Out of sight until the content scrolls.
+    marginTop: Tokens.space.xxxl,
+    marginBottom: Tokens.space.xl,
     gap: Tokens.space.md,
-    borderWidth: StyleSheet.hairlineWidth * 2,
-    borderStyle: "dashed",
-    borderRadius: Tokens.radius.field,
   },
   tag: {
     alignSelf: "flex-start",

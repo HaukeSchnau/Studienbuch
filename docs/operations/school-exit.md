@@ -169,8 +169,9 @@ both files deleted once the school confirms receipt.
       reads.
    3. Each account, one at a time:
       - An account at no other school is deleted as "Konto löschen" deletes it. Its devices that
-        are still signed in at the deletion learn it when they next connect within 13 months. They
-        first offer the entries as a PDF and wipe themselves after "Weiter".
+        are still signed in at the deletion, or that an operator signed out for that account in the 90
+        days before, learn it when they next connect within 13 months. They first offer the entries as
+        a PDF and wipe themselves after "Weiter". Devices that can't save them wipe themselves at once.
       - An account kept at another school loses its access, its memberships and its notebook at
         this school, and its uses of this school's codes no longer name it. Its devices drop them
         at their next sync, those online at once. Its command log keeps no readable arguments for
@@ -193,7 +194,11 @@ both files deleted once the school confirms receipt.
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
+3. Before you create the letter, look into the incident folders on srv-2
+   (`ssh srv-2 sudo -n ls -R /root/incidents/`). If a folder holds data of this school, such as a
+   log extract with ids of its accounts, tell the Urbs legal thread first. The letter says that
+   such extracts stay until the incident closes.
+4. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard
    output and the record, with who deleted it and when, on standard error. `school exit show
    --school igs-lilienthal > letter.txt` keeps only the letter. `school exit delete` without
    `--confirm` now says when the school was deleted.
@@ -233,25 +238,37 @@ records of deletions on instruction only when the school has any.
 Copies outside the database run out on fixed clocks, which the Löschbestätigung lists:
 
 - Traces within 8 days (ClickHouse drops a day up to 4 hours late), logs within 10. Both hold ids,
-  tags and counts.
+  tags and counts. Only log extracts that a security incident needs stay longer, in
+  `/root/incidents/`, until [the incident closes](incident-response.md#closing-an-incident).
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
+- Encrypted photos at Scaleway within 35 days: the daily cleanup deletes them after 32 (`Blobs.keptDays`).
+- The list of deletions, within 35 days: the school's id with its AVV's day, and the random id of each
+  account ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). The letter names it once the list has been written.
+  **No school ends before beta's list runs:** without its keys the entries would wait in the database,
+  and the letter says that no table names the school.
 - Hashes of the ended sessions' tokens, with the reason and the time and no id of an account or the
   school, within 13 months, so that a device that comes back learns why (ADR 0031).
 - The mail provider's logs of earlier account mails, on its own retention (M5.20).
-- Copies on students' devices: devices still signed in at the deletion remove them when they
-  next connect and the student has seen the last step, and the rest are not in Urbs's possession.
+- Copies on students' devices: devices still signed in at the deletion, or signed out by an operator
+  for that account in the 90 days before, remove them when they next connect within 13 months and the
+  student has seen the last step. A public computer, a removed device and a device that never opened
+  the notebook skip that step. The rest are not in Urbs's possession.
 
 **Roll beta back no further than this release for 90 days after a deletion.** An older release
 logs a kept student's queued Kurswahl for the school, which the server refuses, with its readable
 arguments, and the Löschbestätigung says no entry keeps them.
 
 **A restore within 35 days brings the school back, and the letter promises to delete it again**
-("Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut."). Until the list of
-ended schools exists (M5.17 PR 4, which waits on Hauke's decision D122), nothing does that by
-itself. So after every restore, for each school deleted in the 35 days before the restore, record
-the exit again and run the deletion again, before you reopen and before the next backup runs:
+("Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut."). `prepare` does that
+before the server opens, also for a deletion that the backup caught halfway
+([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). It takes the exit's record from the backup and makes none up: if the
+backup is from before the instruction, the filed letter is the only proof. If the AVV has another day
+in the backup, `prepare` stops and names the school ([restore.md](restore.md#when-deletions-werent-repeated)).
+
+Only when the list of deletions can't be read, do it by hand, for each school deleted in the 35 days
+before the restore, before you reopen and before the next backup runs:
 
 ```sh
 school exit record --school igs-lilienthal --choice delete --instructed-on <the day> \
@@ -261,8 +278,10 @@ school exit delete --school igs-lilienthal --by <your name> --confirm
 
 Use the original days, with `--earlier` if the original record had it. A dump from before the
 instruction day holds no exit at all, and a dump from the window holds the old one, which
-`record` replaces. `--choice delete` stands for an export the school already has. If a backup
-ran before the deletion did, it holds the school past the backup date the first letter named:
-send the school the new letter `show` prints, and file it beside the first. If Hauke says
-yes to D122, PR 4 makes `prepare` do this at every start for 35 days after a deletion, and this
-step goes.
+`record` replaces. `--choice delete` stands for an export the school already has.
+
+Either way: if a nightly backup ran after the restore and before the deletion was repeated, it holds
+the school past the backup date the first letter named. Then send the school the new letter `show`
+prints, and file it beside the first. Take its counts from the first letter if they differ, since the
+backup may have held less. If the backup was from before the exit's record, `show` prints none: then
+ask the Urbs legal thread for the new letter.

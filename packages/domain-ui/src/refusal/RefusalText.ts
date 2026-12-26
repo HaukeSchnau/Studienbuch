@@ -14,13 +14,21 @@ export const fallback = "Der Server hat die Änderung abgelehnt.";
 /** Under the sentence once "Nochmal versuchen" was refused again. */
 export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
 
+/** Over the changes that could only fail with the card's own, such as a signature on its absence. */
+export const hanging = "Damit wurde auch nicht übernommen:";
+
+/** For a change whose entry was missing when it ran and is on the device now. */
+export const entryIsBack = "Der Eintrag dazu fehlte noch. Jetzt ist er da, versuch es noch einmal.";
+
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
+  "Homework.TooManyPhotos":
+    "An dieser Hausaufgabe hängen schon vier Fotos. Vielleicht hast du auf einem anderen Gerät eins hinzugefügt.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
-  "Grade.OffScale": "Diese Note gibt es in diesem Halbjahr nicht.",
+  "Grade.OffScale": "Diesen Wert gibt es in diesem Halbjahr nicht.",
   "Grade.NotFound": "Diese Note wurde auf einem anderen Gerät gelöscht.",
   "Absence.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
@@ -39,15 +47,15 @@ const sentences = {
   "Enrollment.InvalidId":
     "Diese Kurswahl nennt etwas, das es an deiner Schule nicht gibt. Aktualisiere die App.",
   "CourseHistory.TermOpen":
-    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil & Kurse bearbeiten“.",
+    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil und Kurse“.",
   "CourseHistory.KurswahlHeld":
     "Für dieses Halbjahr gilt deine Kurswahl. Vielleicht hast du sie auf einem anderen Gerät getroffen.",
   "CourseHistory.NoCourses": "Wähl mindestens einen Kurs.",
-  "Sync.NotMember": "Diese Änderung gehört in ein Notizbuch, in dem du nicht Mitglied bist.",
+  "Sync.NotMember": "Dein Konto hat auf dieses Notizbuch keinen Zugriff mehr.",
   "Sync.NotAllowed": "Hier darfst du nichts ändern.",
   "Sync.Locked": "Dieser Eintrag ist bestätigt und lässt sich nicht mehr ändern.",
   "Sync.BadEnvelope": "Die Änderung kam beschädigt beim Server an. Versuch es noch einmal.",
-  "Sync.TooLarge": "Die Änderung ist zu groß. Kürz den Text und versuch es noch einmal.",
+  "Sync.TooLarge": "Die Änderung ist zu groß. Kürz den Text oder zeichne einfacher.",
   "Sync.UnknownMutator": "Diese Änderung kennt der Server nicht mehr. Aktualisiere die App.",
   "Sync.InvalidArgs": "Der Server konnte die Änderung nicht lesen. Aktualisiere die App.",
   // The device refuses this itself: the row came from a newer app, or its key is locked here.
@@ -59,6 +67,13 @@ const sentences = {
   // The device decides this itself for an old change whose record the server deleted after 90 days.
   "SyncClient.OutcomeUnknown":
     "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
+  // The server took no upload of a photo, so the device refuses its command itself.
+  "SyncClient.BlobQuotaFull":
+    "Dein Speicherplatz für Fotos ist voll. Lösch Fotos, die du nicht mehr brauchst. Ihr Platz wird nach etwa fünf Wochen frei.",
+  "SyncClient.BlobNotAllowed": "Für dein Konto sind Fotos gerade nicht freigeschaltet.",
+  // The device lacks the photo of its own command, which is a bug.
+  "SyncClient.BlobLost":
+    "Das Foto ist nicht mehr auf diesem Gerät. Das ist ein Fehler in der App. Mach das Foto noch einmal.",
   // After the device wiped itself; the server never sends it yet.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde aus deinem Konto entfernt. Seine Daten wurden gelöscht.",

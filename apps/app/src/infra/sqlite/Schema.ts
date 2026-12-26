@@ -1,6 +1,6 @@
 import { Studienbuch } from "@stu/core";
 import { DeviceSchema } from "@stu/sync/client";
-import { primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 // The device's tables and views, one named export each. drizzle-kit reads the tables with the
 // engine's own (`drizzle.config.ts`) to generate the migrations; the views it skips, since each
@@ -45,6 +45,22 @@ export const homework_local_refusal = sqliteTable(
   "homework_local_refusal",
   { kind: text().notNull(), homework: text().notNull(), refusal: text().notNull() },
   (table) => [primaryKey({ columns: [table.kind, table.homework] })],
+);
+
+/**
+ * The photos chosen in the sheet for a homework that isn't entered yet (`HomeworkPhotos`), sealed as
+ * they go out later: the draft's key, the blob's hash, its `Attachments.Ref` as JSON and the
+ * ciphertext. The device's own, as above.
+ */
+export const homework_draft_photo = sqliteTable(
+  "homework_draft_photo",
+  {
+    draft: text().notNull(),
+    hash: text().notNull(),
+    ref: text().notNull(),
+    ct: blob({ mode: "buffer" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.draft, table.hash] })],
 );
 
 export * as Schema from "./Schema.ts";

@@ -89,6 +89,24 @@ export const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   return bytes;
 };
 
+/** `bytes`, a 0x80 marker, then zeros up to `length`, which has room for the marker. */
+export const pad = (bytes: Uint8Array, length: number): Uint8Array => {
+  const padded = new Uint8Array(length);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+
+  return padded;
+};
+
+/** What `pad` padded, or `undefined` without its marker. */
+export const unpad = (padded: Uint8Array): Uint8Array | undefined => {
+  let end = padded.length - 1;
+
+  while (end >= 0 && padded[end] === 0) end -= 1;
+
+  return padded[end] === 0x80 ? padded.subarray(0, end) : undefined;
+};
+
 /** Compares in time that depends only on the lengths, so a MAC check leaks no matching prefix. */
 export const equal = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false;

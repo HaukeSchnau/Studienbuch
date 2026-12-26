@@ -10,11 +10,15 @@ import { CourseScreen, TodayScreen } from "./Screens.tsx";
 
 /**
  * The August composition: the notebook and headline on the left, and two phones of different sizes
- * tilted apart. A lesson opens its course inside the Übersicht phone, whose controls the other phone
- * never covers.
+ * tilted apart. The Übersicht's wave can be dragged, and a lesson on it opens its course inside the
+ * phone. The other phone never covers it.
  */
 export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
   const screen = demo.todayScreen;
+
+  const absence = Demo.unsigned(demo.signed).excused
+    ? "keine offene Fehlzeit"
+    : "die Fehlzeit von gestern";
 
   const open = (id: string) => {
     if (Demo.isCourse(id)) dispatch({ kind: "open", course: id });
@@ -53,14 +57,14 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
               className="phone-today"
               label={
                 screen === "today"
-                  ? "Die Übersicht der App: der heutige Tag mit Vertretung und Entfall, darunter die Fehlzeiten."
+                  ? `Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter ${absence} und drei Hausaufgaben.`
                   : `Die Kursseite ${Demo.courses[screen].name}, aus der Übersicht geöffnet.`
               }
               tab="today"
               wave={screen === "today"}
             >
               {screen === "today" ? (
-                <TodayScreen onOpen={open} />
+                <TodayScreen signed={demo.signed} onOpen={open} />
               ) : (
                 <CourseScreen course={screen} onBack={() => dispatch({ kind: "back" })} />
               )}
@@ -68,12 +72,13 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
             <PhoneFrame
               className="phone-course"
               label="Die Kursseite Deutsch mit den Noten."
+              still
               tab="grades"
             >
               <CourseScreen course="de" />
             </PhoneFrame>
             <p aria-hidden className="hero-hint">
-              Probier's aus: Tipp auf eine Stunde
+              Probier's aus: Zieh über die Welle
               <svg className="hero-hint-arrow" viewBox="0 0 34 46">
                 <path d="M30 4C8 10 4 28 14 42M14 42 4 34M14 42 20 30" />
               </svg>

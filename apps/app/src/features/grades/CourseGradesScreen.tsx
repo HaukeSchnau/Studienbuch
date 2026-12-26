@@ -7,6 +7,7 @@ import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { Button } from "@stu/ui/Button";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -21,13 +22,14 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
+import { GradeRefused } from "./GradeRefused.ts";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 
 /**
- * A course's grades in one term, one level below Noten (D83): its Stand, its Mitarbeit and its
- * Klausuren's mean on top, then every grade newest first, and "Note eintragen". A grade opens the
+ * A course's grades in one term, one level below Noten (D83): its Stand, its Klausuren's mean
+ * and its oral grade on top, then every grade newest first, and "Note eintragen". A grade opens the
  * sheet to correct or delete it.
  */
 export function CourseGradesScreen() {
@@ -64,7 +66,12 @@ function AccountCourse({
   }
 
   const { today, offline, reading } = status.value;
-  const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const books = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.terms(held, today),
+  });
+
   const term = Term.shown(books, today, termId);
 
   const course = Option.flatMap(term, (each) =>
@@ -89,6 +96,22 @@ function AccountCourse({
   const enterable = Option.filter(
     term,
     () => Option.isSome(scale) && Option.exists(course, ({ chosen }) => chosen),
+  );
+
+  // The note on a refused grade already says why the course isn't here.
+  const said = Option.exists(reading, ({ refusals }) =>
+    refusals.some((each) => GradeRefused.isOfCourse(each, courseId)),
+  );
+
+  const allGrades = (
+    <View style={styles.action}>
+      <Button
+        small
+        kind="action"
+        label="Alle Noten"
+        onPress={() => router.replace(GradesRoutes.tab)}
+      />
+    </View>
   );
 
   return (
@@ -122,20 +145,15 @@ function AccountCourse({
       {status.value.locked ? (
         <Notice {...locked("Deine Noten")} />
       ) : !status.value.readable ? null : Option.isNone(term) || Option.isNone(course) ? (
-        <Notice
-          title="Diesen Kurs gibt es hier nicht"
-          text="Er ist nicht in deiner Kurswahl für dieses Halbjahr."
-          action={
-            <View style={styles.action}>
-              <Button
-                small
-                kind="action"
-                label="Alle Noten"
-                onPress={() => router.replace(GradesRoutes.tab)}
-              />
-            </View>
-          }
-        />
+        said ? (
+          allGrades
+        ) : (
+          <Notice
+            title="Diesen Kurs gibt es hier nicht"
+            text="Er ist nicht in deiner Kurswahl für dieses Halbjahr."
+            action={allGrades}
+          />
+        )
       ) : (
         <View style={styles.content}>
           {Option.match(scale, {
@@ -145,7 +163,7 @@ function AccountCourse({
                 <CourseFigures
                   standing={course.value.standing}
                   parts={course.value.parts}
-                  today={today}
+                  year={term.value.year}
                 />
                 {large ||
                 course.value.entries.every(({ otherScale }) => otherScale !== undefined) ? null : (
@@ -161,7 +179,7 @@ function AccountCourse({
           })}
           <GradeList
             grades={course.value.entries}
-            today={today}
+            year={term.value.year}
             onOpen={
               Option.isSome(scale)
                 ? (id) => router.push(GradesRoutes.edit(courseId, id))
@@ -176,9 +194,14 @@ function AccountCourse({
             onSome: ({ notebook, subjectId, current }) => (
               <View style={styles.examSubject}>
                 {ExamSubjectChoice === PillChoice ? null : (
-                  <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+                  <Heading
+                    variant="title3"
+                    weight="black"
+                    accessibilityRole="header"
+                    aria-level={2}
+                  >
                     Prüfungsfach
-                  </Text>
+                  </Heading>
                 )}
                 <ExamSubjectChoice
                   label="Prüfungsfach"

@@ -1,14 +1,20 @@
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
+import { Note } from "@stu/ui/Note";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { RefusalText } from "./RefusalText.ts";
+
+export interface Hanging {
+  readonly change: string;
+  readonly kept?: string | undefined;
+  readonly picture?: ReactNode;
+}
 
 export interface RefusalCardProps {
   /** What the change was, such as "Abgehakt: Vocabulary Unit 4 lernen". */
@@ -19,81 +25,125 @@ export interface RefusalCardProps {
   readonly onRetry?: (() => void) | undefined;
   /** A retry was refused again, so `reason` is that retry's. */
   readonly retryFailed?: boolean | undefined;
-  /** Text the student typed that the change can't bring back, shown so they can copy it. */
+  /** The entry it was refused for want of is on the device now, so `reason` no longer holds. */
+  readonly entryIsBack?: boolean | undefined;
+  /** Text the student typed that `change` leaves out, shown so they can copy it. */
   readonly kept?: string | undefined;
-  readonly onDismiss: () => void;
-  /** False while the card's screen is behind another one, which reads the same refusal out. */
+  /** The photo the change brought, small enough to stand beside the words. */
+  readonly picture?: ReactNode;
+  /** The changes that could only fail with this one. The buttons act on them too. */
+  readonly hanging?: ReadonlyArray<Hanging> | undefined;
+  /** Lets the change go. Absent, like `onRetry`, while another decision has to come first. */
+  readonly onDismiss?: (() => void) | undefined;
+  /** False while the note's screen is behind another one, which reads the same refusal out. */
   readonly announce: boolean;
 }
 
 /**
- * A change that was refused. Its effect has already left the screen, so this card keeps it, with
- * the reason, until the student tries again or lets it go (sync.md, "Refusals stay visible").
+ * A change that was refused, on a yellow note. Its effect has already left the screen, so the note
+ * keeps it, with the reason, until the student tries again or lets it go (sync.md, "Refusals stay
+ * visible"). Everything on it keeps one left edge.
  */
 export function RefusalCard({
   change,
   reason,
   onRetry,
   retryFailed = false,
+  entryIsBack = false,
   kept,
+  picture,
+  hanging = [],
   onDismiss,
   announce,
 }: RefusalCardProps) {
   const { color } = Theme.useTheme();
-  const sentence = RefusalText.sentence(reason);
+  const ink = { color: color.noteInk };
+  const sentence = entryIsBack ? RefusalText.entryIsBack : RefusalText.sentence(reason);
   const again = retryFailed ? ` ${RefusalText.retryFailed}` : "";
+
+  const also =
+    hanging.length === 0
+      ? ""
+      : ` ${RefusalText.hanging} ${hanging.map((each) => each.change).join(", ")}.`;
 
   return (
     <Alert
-      announcement={`${RefusalText.title}. ${change}. ${sentence}${again}`}
+      announcement={`${RefusalText.title}. ${change}. ${sentence}${again}${also}`}
       announce={announce}
     >
-      <Card padded style={styles.card}>
-        <View style={[styles.bar, { backgroundColor: color.danger }]} />
-        <View style={styles.title}>
-          <Icon name="alertCircle" color={color.danger} size={22} />
-          <Text variant="headline" weight="bold" style={{ color: color.danger }}>
-            {RefusalText.title}
-          </Text>
-        </View>
-        <View style={styles.text}>
-          <Text variant="callout" weight="semibold">
-            {change}
-          </Text>
-          <Text variant="callout" style={{ color: color.inkSoft }}>
-            {sentence}
-          </Text>
-          {retryFailed ? (
-            <Text variant="callout" weight="semibold" style={{ color: color.danger }}>
-              {RefusalText.retryFailed}
+      <Note style={styles.note}>
+        <View style={picture === undefined ? null : styles.beside}>
+          {picture}
+          <View style={[styles.text, picture === undefined ? null : styles.words]}>
+            <Text variant="headline" weight="heavy" style={ink}>
+              {RefusalText.title}
             </Text>
-          ) : null}
+            <Text variant="callout" weight="bold" style={ink}>
+              {change}
+            </Text>
+            <Text variant="callout" style={ink}>
+              {sentence}
+            </Text>
+            {retryFailed ? (
+              <Text variant="callout" weight="bold" style={ink}>
+                {RefusalText.retryFailed}
+              </Text>
+            ) : null}
+            <Kept text={kept} />
+          </View>
         </View>
-        {kept === undefined ? null : (
-          <Text
-            variant="callout"
-            selectable
-            style={[styles.kept, { borderColor: color.hairline, backgroundColor: color.canvas }]}
-          >
-            {kept}
-          </Text>
+        {hanging.length === 0 ? null : (
+          <View style={styles.text}>
+            <Text variant="callout" style={ink}>
+              {RefusalText.hanging}
+            </Text>
+            {hanging.map((each, index) => (
+              // oxlint-disable-next-line react/no-array-index-key -- the lines have no id and never move
+              <View key={index}>
+                <Text variant="callout" weight="bold" style={ink}>
+                  {each.change}
+                </Text>
+                <Kept text={each.kept} />
+                {each.picture}
+              </View>
+            ))}
+          </View>
         )}
-        <View style={styles.actions}>
-          {onRetry === undefined ? null : (
-            <Button small kind="outline" icon="retry" label="Nochmal versuchen" onPress={onRetry} />
-          )}
-          <Link label="Verwerfen" onPress={onDismiss} />
-        </View>
-      </Card>
+        {onRetry === undefined && onDismiss === undefined ? null : (
+          <View style={styles.actions}>
+            {onRetry === undefined ? null : (
+              <Button small kind="note" label="Nochmal versuchen" onPress={onRetry} />
+            )}
+            {onDismiss === undefined ? null : (
+              <Link variant="subhead" tone="noteInk" label="Verwerfen" onPress={onDismiss} />
+            )}
+          </View>
+        )}
+      </Note>
     </Alert>
   );
 }
 
+function Kept({ text }: { readonly text: string | undefined }) {
+  const { color } = Theme.useTheme();
+
+  return text === undefined ? null : (
+    <Text variant="callout" selectable style={{ color: color.noteInk }}>
+      {`„${text}“`}
+    </Text>
+  );
+}
+
 const styles = StyleSheet.create({
-  card: { gap: Tokens.space.md },
-  bar: { position: "absolute", left: 0, top: 0, bottom: 0, width: 4 },
-  title: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
+  note: { gap: Tokens.space.sm },
   text: { gap: Tokens.space.xxs },
-  kept: { borderWidth: 1, borderRadius: Tokens.radius.cell, padding: Tokens.space.sm },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: Tokens.space.md },
+  beside: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.lg },
+  // At the largest text the words go below the photo.
+  words: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },
+  actions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: Tokens.space.lg,
+  },
 });

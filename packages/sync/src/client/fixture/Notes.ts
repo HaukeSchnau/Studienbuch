@@ -5,6 +5,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Attachments } from "../../definition/Attachments.ts";
 import { Sync } from "../../definition/Sync.ts";
 import { Tx } from "../../transaction/Tx.ts";
 
@@ -24,9 +25,14 @@ export const School = Sync.spaceKind("school", {
 export const Note = Sync.table("Note", {
   class: "encrypted",
   ids: "random",
-  fields: { title: Schema.String, done: Schema.optional(Schema.Boolean) },
+  fields: {
+    title: Schema.String,
+    done: Schema.optional(Schema.Boolean),
+    signed: Schema.optional(Schema.String),
+  },
   indexes: ["title"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["title", "signed"],
 });
 
 /**
@@ -40,10 +46,21 @@ export const Pin = Sync.table("Pin", {
   writableBy: { notebook: ["owner"] },
 });
 
+/** A worksheet, which is a photo. */
+export const Sheet = Sync.table("Sheet", {
+  class: "encrypted",
+  ids: "random",
+  fields: { title: Schema.String },
+  attachments: true,
+  writableBy: { notebook: ["owner"] },
+});
+
 /** The fixture's random ids are short names such as `n1`, which the brands alone tell apart. */
 export const NoteId = Schema.String.pipe(Schema.brand("NoteId"));
 
 export const PinId = Schema.String.pipe(Schema.brand("PinId"));
+
+export const SheetId = Schema.String.pipe(Schema.brand("SheetId"));
 
 export const Choice = Sync.table("Choice", {
   class: "readable",
@@ -85,6 +102,21 @@ export const create = Sync.mutator("note.create", {
   }),
 });
 
+export const photograph = Sync.mutator("sheet.photograph", {
+  version: 1,
+  args: Schema.Struct({
+    notebook: Schema.String,
+    id: SheetId,
+    title: Schema.String,
+    photo: Attachments.Ref,
+  }),
+  writes: [Sheet],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.photograph")(function* ({ notebook, id, title, photo }) {
+    yield* (yield* Tx.Service).insert(Sheet, notebook, id, { title, attachments: [photo] });
+  }),
+});
+
 export const rename = Sync.mutator("note.rename", {
   version: 1,
   args: Schema.Struct({ ...NoteArgs.fields, title: Schema.String }),
@@ -95,6 +127,21 @@ export const rename = Sync.mutator("note.rename", {
   }),
 });
 
+/** Signs a note. A signature that is there stays, as `absence.sign` keeps one that counts. */
+export const sign = Sync.mutator("note.sign", {
+  version: 1,
+  args: Schema.Struct({ ...NoteArgs.fields, signed: Schema.String }),
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.sign")(function* (args) {
+    const tx = yield* Tx.Service;
+    const note = yield* tx.get(Note, args.notebook, args.id);
+
+    if (note._tag === "Some" && note.value.signed !== undefined) return;
+    yield* tx.patch(Note, args.notebook, args.id, { signed: args.signed });
+  }),
+});
+
 export const remove = Sync.mutator("note.remove", {
   version: 1,
   args: NoteArgs,
@@ -102,6 +149,21 @@ export const remove = Sync.mutator("note.remove", {
   spaces: (args) => [args.notebook],
   run: Effect.fn("Notes.remove")(function* (args) {
     yield* (yield* Tx.Service).remove(Note, args.notebook, args.id);
+  }),
+});
+
+/** Deletes every note but one, so a replay deletes a note another device wrote meanwhile. */
+export const keepOnly = Sync.mutator("note.keepOnly", {
+  version: 1,
+  args: NoteArgs,
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Notes.keepOnly")(function* (args) {
+    const tx = yield* Tx.Service;
+
+    for (const { id } of yield* tx.list(Note, args.notebook)) {
+      if (id !== args.id) yield* tx.remove(Note, args.notebook, id);
+    }
   }),
 });
 
@@ -181,6 +243,18 @@ export const createMany = Sync.mutator("note.createMany", {
 export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School],
-  tables: [Note, Pin, Choice, Course],
-  mutators: [create, rename, remove, pin, choose, chooseByNote, comment, createMany],
+  tables: [Note, Pin, Sheet, Choice, Course],
+  mutators: [
+    create,
+    photograph,
+    rename,
+    sign,
+    remove,
+    keepOnly,
+    pin,
+    choose,
+    chooseByNote,
+    comment,
+    createMany,
+  ],
 });

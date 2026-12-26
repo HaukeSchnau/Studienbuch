@@ -16,6 +16,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KeyStore } from "./KeyStore.ts";
 import { Receipts } from "./Receipts.ts";
 
 export * as KeyStoreTesting from "./KeyStoreTesting.ts";
@@ -157,7 +158,8 @@ export const passkey = (id: string, credentialId: string, fill: number, keys: Ac
 /**
  * What a device that holds `keys` and nothing else sends to renew them: the next generation, every
  * listed wrapper and `staged` card endorsed again and sealed to, and for each notebook a box at the
- * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`.
+ * epoch after `epoch`, 0 by default, with a new key and the one of `epoch`. `links` are the passkeys
+ * at hand there, by the id of each new link, which the app one release back sends none of.
  */
 export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
   keys: AccountKey.Keys,
@@ -169,6 +171,11 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
     readonly epoch?: number;
   }>,
   staged: ReadonlyArray<Wrapper.Statement> = [],
+  links: ReadonlyArray<{
+    readonly id: string;
+    readonly credentialId: string;
+    readonly fill: number;
+  }> = [],
 ) {
   const next = yield* AccountKey.generate(keys.accountId, keys.generation + 1);
   const nextRecord = yield* AccountKey.record(next, { keys, record });
@@ -204,15 +211,18 @@ export const renewal = Effect.fn("KeyStoreTesting.renewal")(function* (
     { concurrency: 1 },
   );
 
+  const renewed = { record: nextRecord, wrappers, boxes, staged: yield* sealTo(staged) };
+
+  const made = yield* Effect.forEach(
+    links,
+    ({ id, credentialId, fill }) => passkey(id, credentialId, fill, next),
+    { concurrency: 1 },
+  );
+
   return {
     next,
     record: nextRecord,
-    rotation: Keys.Rotation.make({
-      record: nextRecord,
-      wrappers,
-      boxes,
-      staged: yield* sealTo(staged),
-    }),
+    rotation: Keys.Rotation.make(links.length === 0 ? renewed : { ...renewed, links: made }),
   };
 });
 
@@ -267,3 +277,76 @@ export const signedIn = (account: string, minutes: number) =>
       id,
     );
   });
+
+/** A session of the account that signs in now, on the device `name`, by `way` (`auth_session.way`). */
+export const signsIn = (account: string, name: string, way: "password" | "passkey" = "password") =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) => {
+    const id = `${account}-${name}`;
+
+    return Effect.as(
+      sql`
+        insert into auth_session (id, "expiresAt", token, "userId", way)
+        values (${id}, now() + interval '90 days', ${id}, ${account}, ${way})
+      `,
+      id,
+    );
+  });
+
+/** `KeyStore.fetchSeals` for a new device, which signs in for it and out again. */
+export const fetchSeals = (account: string, method: Keys.Method) =>
+  Effect.acquireUseRelease(
+    signsIn(account, "fetching"),
+    (session) => KeyStore.fetchSeals(account, session, method),
+    (session) =>
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`delete from auth_session where id = ${session}`,
+      ).pipe(Effect.orDie),
+  );
+
+/** The ids of the account's sessions. */
+export const sessions = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly id: string }>`
+      select id from auth_session where "userId" = ${account} order by id
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ id }) => id)));
+
+/**
+ * Where each of the account's cards stands, by the code `fill` makes: it `counts` once confirmed,
+ * only `opens` the notebook until then, or is `gone`. `dead` counts the cards the server calls
+ * confirmed that none of the codes opens.
+ */
+export const cardsOf = Effect.fnUntraced(function* (account: string, fills: ReadonlyArray<number>) {
+  const seals = yield* fetchSeals(account, Keys.RecoveryCode.make({}));
+  const { wrappers } = yield* KeyStore.state(account, Option.none());
+  const confirmed = new Set<string>();
+
+  for (const { statement, confirmed: counts } of wrappers) {
+    if (statement.kind === Wrapper.kindByte.code && counts) confirmed.add(statement.id);
+  }
+
+  const opened = new Set<string>();
+
+  const cards = yield* Effect.forEach(
+    fills,
+    Effect.fnUntraced(function* (fill) {
+      for (const { statement, seal } of seals.wrappers) {
+        const key = yield* Effect.option(
+          Wrapper.recover("code", secret(fill, 16), account, statement, seal, seals.records),
+        );
+
+        if (Option.isNone(key)) continue;
+        opened.add(statement.id);
+
+        return confirmed.has(statement.id) ? ("counts" as const) : ("opens" as const);
+      }
+
+      return "gone" as const;
+    }),
+    { concurrency: 1 },
+  );
+
+  return { cards, dead: [...confirmed].filter((id) => !opened.has(id)).length };
+});

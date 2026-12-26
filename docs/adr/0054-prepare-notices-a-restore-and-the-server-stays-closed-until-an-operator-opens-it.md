@@ -22,6 +22,6 @@ A server that runs while its database is replaced keeps answering, because only 
 
 A false alarm would make every device fetch everything again and hold key renewals for 35 days. So a database that a release before this one started gets its mark without counting as restored. The cost: a backup made before this release looks the same, and needs the rewrite by hand that [restore.md](../operations/restore.md) names, until the last such backup is gone after 31 days. A database that holds an epoch but no recorded start counts as restored, because backups from before 12.12.2026 look like that. A dev instance or preview that nobody prepared since then closes too, once, and `console restore open --confirm` opens it.
 
-What `prepare` can't notice is an old copy of PostgreSQL's data files, because nothing inside the database differs. We restore from the nightly dumps. The planned list of deletions, kept outside the database, will show that case too.
+Nothing inside the database shows an old copy of PostgreSQL's data files. The list of deletions outside it does ([ADR 0059](0059-a-deletion-survives-a-restore.md)), as long as it can be read. We restore from the nightly dumps.
 
 The alternative was a step in the runbook that rewrites the epoch. It costs nothing to build and fails on the day someone forgets it, which is the day after an outage.

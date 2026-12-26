@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Invariants } from "./Invariants.ts";
 import { Leaks } from "./Leaks.ts";
+import { Planner } from "./Planner.ts";
 
 export * as Model from "./Model.ts";
 
@@ -146,6 +147,16 @@ export interface Ciphertext {
 const sealedAt = (row: Ciphertext) =>
   `${row.space} ${row.id} ${row.envelope ?? ""} ${hash(row.ct)}`;
 
+/** A note as one write the server took left it. */
+export interface Write {
+  readonly seq: number;
+  readonly space: string;
+  readonly id: string;
+  readonly client: string | null;
+  /** Its JSON, `null` for a delete. */
+  readonly note: string | null;
+}
+
 /** The sealed rows one run's server stored, and what each holds. */
 export const make = (kept: Seals) => {
   const read = new Set<number>();
@@ -153,6 +164,7 @@ export const make = (kept: Seals) => {
   const opened = new Map<string, Option.Option<string>>();
   /** What the writes the server took at each version of a row hold, by `at`. */
   const contents = new Map<string, Set<string>>();
+  const notes: Array<Write> = [];
 
   /** What `ct` holds, opened with the key a device sealed it under. */
   const open = Effect.fnUntraced(function* (row: Stored, ct: Uint8Array) {
@@ -275,7 +287,10 @@ export const make = (kept: Seals) => {
         });
       }
 
-      if (row.ct !== null) {
+      const { seq, space, id, client } = row;
+
+      if (row.ct === null) notes.push({ seq, space, id, client, note: null });
+      else {
         const where = sealedAt({ ...row, ct: row.ct });
 
         if (!opened.has(where)) {
@@ -290,6 +305,9 @@ export const make = (kept: Seals) => {
         if (Option.isSome(holds)) {
           const key = at(row.space, row.id, row.version);
           contents.set(key, new Set([...(contents.get(key) ?? []), holds.value]));
+          const note = Invariants.contentIn(Planner.Note.name, holds.value);
+
+          if (note !== undefined) notes.push({ seq, space, id, client, note });
         }
       }
 
@@ -301,6 +319,8 @@ export const make = (kept: Seals) => {
 
   return {
     refresh,
+    /** Every write of a note `refresh` read, and every delete, in the order the server took them. */
+    writes: (): ReadonlyArray<Write> => [...notes].sort((a, b) => a.seq - b.seq),
     /** Whether a write the server took at `version` of the row held `shown`. */
     explains: (space: string, id: string, version: number, shown: string) =>
       contents.get(at(space, id, version))?.has(shown) === true,

@@ -64,9 +64,10 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
 };
 
 /**
- * This Halbjahr's chosen courses, in counts: those with no lesson from `today` on, which a student
- * sees as a subject that is gone, and those that show several groups' lessons because the import
- * can't tell which group a student is in (`CourseFiling`), with the notebooks that chose them.
+ * The courses students take this Halbjahr, in counts: those with no lesson from `today` on, which a
+ * student sees as a subject that is gone, and those that show several groups' lessons because the
+ * import can't tell which group a student is in (`CourseFiling`), with the notebooks that chose them.
+ * A notebook without this Halbjahr's Kurswahl counts with its last one, whose ended courses are gone.
  */
 export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* (
   school: School.Id,
@@ -85,13 +86,20 @@ export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* 
       select r.space_id, r.tbl, r.id, r.data from sync_row r join space s on s.id = r.space_id
       where (s.id = ${school} or s.parent_id = ${school}) and r.data is not null
     ), term as (
-      select id from held where tbl = 'Term'
+      select id, data->>'schoolYearId' as year from held where tbl = 'Term'
         and ${today} between data->'dates'->>'start' and data->'dates'->>'end'
+    ), taken as (
+      select distinct on (e.space_id) e.space_id as notebook, e.data->'courseIds' as courses
+      from held e
+      join held t on t.tbl = 'Term' and t.id = e.data->>'termId'
+        and t.data->>'schoolYearId' in (select year from term)
+        and t.data->'dates'->>'start' <= ${today}
+      where e.tbl = 'Enrollment'
+      order by e.space_id, t.data->'dates'->>'start' desc
     ), chosen as (
-      select e.space_id as notebook, c.id as course from held e
-      cross join lateral jsonb_array_elements_text(e.data->'courseIds') as named(id)
+      select t.notebook, c.id as course from taken t
+      cross join lateral jsonb_array_elements_text(t.courses) as named(id)
       join held c on c.tbl = 'Course' and c.id = named.id and c.data ? 'subjectId'
-      where e.tbl = 'Enrollment' and e.data->>'termId' in (select id from term)
     ), empty as (
       select * from chosen where course not in (
         select data->>'courseId' from held where tbl = 'Lesson' and data->>'date' >= ${today}

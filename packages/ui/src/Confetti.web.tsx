@@ -26,6 +26,8 @@ export function Confetti({ air, bursts, onLanded }: ConfettiProps) {
                 width: "100%",
                 height: "100%",
                 pointerEvents: "none",
+                // Over react-native-web's Modal, which stands at 9999: a sheet throws paper too.
+                zIndex: 10_000,
               }}
             />,
             document.body,

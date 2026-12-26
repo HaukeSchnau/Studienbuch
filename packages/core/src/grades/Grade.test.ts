@@ -3,6 +3,7 @@ import { Sync } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { Enrollment } from "../notebook/Enrollment.ts";
@@ -11,10 +12,15 @@ import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
 import { Grade } from "./Grade.ts";
 import type { GradeRules } from "./GradeRules.ts";
+import { Standing } from "./Standing.ts";
 
 const { date, notebook, term } = Fixture;
 
 const id = Grade.Id.make("6f1c2a9e-4b7d-4e21-9c3a-0d5e8f7a1b24");
+
+const instant = Schema.decodeUnknownEffect(CivilTime.Instant);
+
+const decodeRow = Schema.decodeUnknownEffect(Schema.Struct(Grade.Row.fields));
 
 const recorded = {
   notebook,
@@ -130,6 +136,70 @@ describe("grade.record", () => {
     }),
   );
 
+  // On the device that enters it, and replayed there on the answer another device gave meanwhile.
+  it.effect(
+    "takes last term's course in a term without a choice, and keeps it when the choice drops it",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = {
+          ...recorded,
+          termId: Fixture.nextTerm,
+          date: date("2027-02-10"),
+        };
+
+        const open = yield* school();
+        yield* Fixture.offerSummer(open);
+
+        const notTaken = yield* Effect.flip(
+          Fixture.run(open, Grade.record, { ...inSummer, courseId: Fixture.mathG }),
+        );
+
+        const answered = yield* school();
+        yield* Fixture.offerSummer(answered);
+        yield* Fixture.enroll(answered, [Fixture.german, Fixture.mathG], Fixture.nextTerm);
+
+        // The year is over and its Kurswahlen are deleted, so only the winter's copy is left.
+        const over = yield* Fixture.make;
+        yield* graded(over, {});
+        yield* Fixture.offerSummer(over);
+        yield* over.seed(notebook, CourseHistory.Row, Sync.idIn(CourseHistory.Row, notebook), {
+          enrollments: [{ termId: term, gradeLevel: 11, courseIds: [Fixture.mathE] }],
+        });
+
+        yield* Fixture.run(open, Grade.record, inSummer);
+        yield* Fixture.run(answered, Grade.record, inSummer);
+        yield* Fixture.run(over, Grade.record, inSummer);
+
+        expect(stored(over)).toEqual(stored(open));
+        expect(notTaken).toBeInstanceOf(Grade.CourseNotChosen);
+        expect(stored(open)).toMatchObject({ courseId: "demo-ma-e", value: 12, scale: "Points" });
+        expect(stored(answered)).toEqual(stored(open));
+      }),
+  );
+
+  // The answer from another device put Lena in Jahrgang 10, where 2 points would read as the mark 2.
+  it.effect(
+    "keeps the scale of the Jahrgang the student had a course in that the answer drops",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = { ...recorded, termId: Fixture.nextTerm, date: date("2027-02-10") };
+
+        for (const value of [2, 12]) {
+          const answered = yield* school(11);
+          yield* Fixture.offerSummer(answered);
+          yield* Fixture.write(answered, Enrollment.Row, notebook, [
+            [
+              Fixture.nextTerm,
+              { termId: Fixture.nextTerm, gradeLevel: 10, courseIds: [Fixture.german] },
+            ],
+          ]);
+          yield* Fixture.run(answered, Grade.record, { ...inSummer, value });
+
+          expect(stored(answered)).toMatchObject({ value, scale: "Points" });
+        }
+      }),
+  );
+
   // D84: Klausuren take whole points, Mitarbeit and Zwischenstand halves; Sek I has whole marks.
   const scales: ReadonlyArray<{
     readonly rule: string;
@@ -191,36 +261,183 @@ describe("grade.record", () => {
     }),
   );
 
-  it.effect("replaces the course's Mitarbeit or Gesamtnote of the same day, as legacy did", () =>
+  // An older app's commands may still wait at the update. That app deleted the first of these two.
+  it.effect("keeps the Mitarbeit of the same day", () =>
     Effect.gen(function* () {
       const db = yield* school();
-      const replaced = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a01");
-      const klausur = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a02");
-      const dayBefore = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a03");
-      const otherScale = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a04");
-      const oral = { ...recorded, kind: "Oral", date: date("2026-10-21") } as const;
+      const first = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a01");
 
-      // A mark from before the student corrected the Jahrgang to 11 doesn't count, so it stays.
-      yield* db.seed(notebook, Grade.Row, otherScale, {
-        courseId: "demo-ma-e",
-        termId: "demo-2026-27-winter",
-        kind: "Oral",
-        value: 2,
-        date: "2026-10-21",
-        scale: "Marks",
+      yield* Fixture.run(db, Grade.record, { ...recorded, kind: "Oral", id: first });
+      yield* Fixture.run(db, Grade.record, { ...recorded, kind: "Oral" });
+
+      expect(Option.isSome(db.stored(notebook, Grade.Row.name, first))).toBe(true);
+      expect(stored(db)).toBeDefined();
+    }),
+  );
+});
+
+describe("grade.add", () => {
+  const first = Grade.Id.make("8a0e4c1b-1f2d-4c3e-9a4b-5c6d7e8f9a01");
+  const note = Grade.Note.make("Referat Oktober");
+  const day = { ...recorded, date: date("2026-10-21") } as const;
+  const zwischenstand = { ...day, kind: "Overall", value: 9.5 } as const;
+  const zeugnisnote = { ...day, kind: "Overall", value: 11, endOfTerm: true } as const;
+
+  type Entry = Omit<typeof Grade.record.args.Type, "id">;
+
+  /** Which of the two grades are there once the second is entered after the first. */
+  const entered = (one: Entry, two: Entry, replaces: ReadonlyArray<Grade.Id> = []) =>
+    Effect.gen(function* () {
+      const db = yield* school();
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      yield* Fixture.run(db, Grade.add, { ...one, id: first, enteredAt, replaces: [] });
+      yield* Fixture.run(db, Grade.add, { ...two, id, enteredAt, replaces });
+
+      return [first, id].map((each) => Option.isSome(db.stored(notebook, Grade.Row.name, each)));
+    });
+
+  // The sheet starts on today, so a student who catches up on older grades enters them on one day.
+  it.effect.each([
+    { rule: "a Mitarbeit", one: { ...day, kind: "Oral", note }, two: { ...day, kind: "Oral" } },
+    { rule: "a Klausur", one: day, two: day },
+    { rule: "a Zwischenstand", one: zwischenstand, two: zwischenstand },
+    { rule: "a Zeugnisnote, after a Zwischenstand", one: zeugnisnote, two: zwischenstand },
+  ] as const)("keeps $rule", ({ one, two }) =>
+    Effect.gen(function* () {
+      expect(yield* entered(one, two)).toEqual([true, true]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      rule: "the Mitarbeit",
+      one: { ...day, kind: "Oral" },
+      two: { ...day, kind: "Oral" },
+      kept: false,
+    },
+    {
+      rule: "a Zeugnisnote by a Zwischenstand",
+      one: zeugnisnote,
+      two: zwischenstand,
+      kept: true,
+    },
+    {
+      rule: "the Mitarbeit, by one with a mark that only a Gesamtnote keeps",
+      one: { ...day, kind: "Oral" },
+      two: { ...day, kind: "Oral", endOfTerm: true },
+      kept: false,
+    },
+    { rule: "a grade of another kind", one: day, two: { ...day, kind: "Oral" }, kept: true },
+    {
+      rule: "a grade moved to another day since",
+      one: { ...day, date: date("2026-10-20") },
+      two: day,
+      kept: true,
+    },
+    {
+      rule: "a grade of another course",
+      one: { ...day, courseId: Fixture.german },
+      two: day,
+      kept: true,
+    },
+  ] as const)("chosen to be replaced: $rule, kept $kept", ({ one, two, kept }) =>
+    Effect.gen(function* () {
+      expect(yield* entered(one, two, [first])).toEqual([kept, true]);
+    }),
+  );
+
+  // Offline, a device replays the new grade after another one corrected the Jahrgang.
+  it.effect("keeps a chosen grade that is on another scale than the new one", () =>
+    Effect.gen(function* () {
+      const db = yield* school(11);
+      const oral = { ...day, kind: "Oral" } as const;
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      yield* Fixture.run(db, Grade.add, { ...oral, id: first, enteredAt, replaces: [] });
+      yield* enrolled(db, 10);
+      yield* Fixture.run(db, Grade.add, { ...oral, value: 4, enteredAt, replaces: [first] });
+
+      expect(Option.isSome(db.stored(notebook, Grade.Row.name, first))).toBe(true);
+      expect(stored(db)).toMatchObject({ value: 4, scale: "Marks" });
+    }),
+  );
+
+  it.effect("never deletes the grade it adds", () =>
+    Effect.gen(function* () {
+      expect(yield* entered(day, day, [id])).toEqual([true, true]);
+    }),
+  );
+
+  it.effect(
+    "of one day's two, the one entered last still counts once the earlier is corrected",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* school();
+        const oral = { ...day, kind: "Oral", replaces: [] } as const;
+
+        yield* Fixture.run(db, Grade.add, {
+          ...oral,
+          id: first,
+          value: 7,
+          enteredAt: yield* instant("2026-10-21T16:00:00.000Z"),
+        });
+        yield* Fixture.run(db, Grade.add, {
+          ...oral,
+          enteredAt: yield* instant("2026-10-21T16:05:00.000Z"),
+        });
+        yield* Fixture.run(db, Grade.update, { notebook, id: first, value: 8 });
+
+        const rows = yield* Effect.forEach(
+          [first, id],
+          (each) =>
+            db.stored(notebook, Grade.Row.name, each).pipe(
+              Option.getOrUndefined,
+              decodeRow,
+              Effect.map((row) => Grade.counted(each, row)),
+            ),
+          { concurrency: 1 },
+        );
+
+        expect(rows.map(({ value }) => value)).toEqual([8, 12]);
+        expect(Option.map(Standing.parts(rows).oral, ({ value }) => value)).toEqual(
+          Option.some(12),
+        );
+      }),
+  );
+});
+
+// It may wait on the device for days, behind a photo, while another one corrects the Jahrgang.
+describe("grade.enter", () => {
+  it.effect("keeps the scale the grade was typed on, whatever Jahrgang it finds", () =>
+    Effect.gen(function* () {
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      const typed = Effect.fnUntraced(function* (value: number, gradeLevel: number) {
+        const db = yield* school(gradeLevel);
+
+        yield* Fixture.run(db, Grade.enter, {
+          ...recorded,
+          value,
+          enteredAt,
+          scale: "Points",
+          replaces: [],
+        });
+
+        return stored(db);
       });
 
-      yield* Fixture.run(db, Grade.record, { ...oral, id: replaced, value: 10 });
-      yield* Fixture.run(db, Grade.record, { ...oral, id: klausur, kind: "Written", value: 9 });
-      yield* Fixture.run(db, Grade.record, { ...oral, id: dayBefore, date: date("2026-10-20") });
-      yield* Fixture.run(db, Grade.record, { ...oral, value: 11 });
+      for (const value of [2, 12]) {
+        expect(yield* typed(value, 11)).toMatchObject({ value, scale: "Points" });
+        expect(yield* typed(value, 10)).toEqual(yield* typed(value, 11));
+      }
 
-      const kept = [replaced, klausur, dayBefore, otherScale, id].map((each) =>
-        Option.isSome(db.stored(notebook, Grade.Row.name, each)),
-      );
+      expect(yield* Effect.flip(typed(16, 11))).toBeInstanceOf(Grade.OffScale);
 
-      expect(kept).toEqual([false, true, true, true, true]);
-      expect(stored(db)).toMatchObject({ kind: "Oral", value: 11 });
+      // An older app names no scale, so its waiting grade is read on the one it finds.
+      const older = yield* school(10);
+      yield* Fixture.run(older, Grade.add, { ...recorded, value: 2, enteredAt, replaces: [] });
+      expect(stored(older)).toMatchObject({ value: 2, scale: "Marks" });
     }),
   );
 });

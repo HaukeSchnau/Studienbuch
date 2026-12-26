@@ -1,4 +1,4 @@
-import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import { useRouter } from "expo-router";
 
 import { AccountState } from "./AccountState.ts";
@@ -14,6 +14,6 @@ export function DeleteAccountButton() {
   if (access !== "signed-in") return null;
 
   return (
-    <Button kind="quiet" label="Konto löschen" onPress={() => router.push("/konto-loeschen")} />
+    <Link tone="danger" label="Konto löschen" onPress={() => router.push("/konto-loeschen")} />
   );
 }

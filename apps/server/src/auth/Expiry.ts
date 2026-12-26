@@ -85,7 +85,7 @@ export const sweep = Effect.fn("Expiry.sweep")(function* (now: DateTime.Utc) {
 
   // Sign-ups first, so a code that expired since the last run keeps its account through this one.
   for (const { id } of yield* unfinishable(now)) {
-    yield* Deletion.run(id, unfinished(id, now)).pipe(
+    yield* Deletion.run(id, { listed: false, guard: unfinished(id, now) }).pipe(
       Effect.catchTags({ "Expiry.Finishable": () => Effect.void }),
       Effect.catchCause((cause) =>
         Effect.logWarning(

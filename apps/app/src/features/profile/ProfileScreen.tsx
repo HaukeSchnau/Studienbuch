@@ -1,11 +1,10 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
-import { Text } from "@stu/ui/Text";
+import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
@@ -14,23 +13,29 @@ import { Links } from "../../ui/Links.ts";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { AddressRow } from "../account/AddressRow.tsx";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
+import { Avatar } from "./Avatar.tsx";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
+import { ProfileArt } from "./ProfileArt.ts";
 
 /**
- * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
- * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
- * the account. Settings that have no feature yet stay out.
+ * "Profil": who the student is, then one plain list on the canvas (D147): the way to change that, the
+ * notebook's key, the account's email address, the entries as a file, the app lock and the app's own
+ * pages, and under it signing out or deleting the account.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -46,6 +51,7 @@ export function ProfileScreen() {
 function AccountProfile({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
+  const large = useLargeFont();
   const reading = useAtomValue(OnboardingState.reading(accountId));
 
   // Until the notebook is read, the canvas alone, so "Profil" doesn't flash before the name.
@@ -55,127 +61,136 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
 
   const facts = Profile.facts(reading);
 
+  const about = [...Option.toArray(Profile.placement(facts)), ...Option.toArray(facts.school)];
+
   return (
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
-      subtitle={Option.getOrUndefined(Profile.placement(facts))}
-      leading={<Avatar name={facts.name} />}
+      subtitle={about.length === 0 ? undefined : about.join("\n")}
+      leading={<Avatar name={facts.name} size="large" />}
     >
-      <FactsCard facts={facts} />
-      {Option.isSome(facts.name) ? (
-        <SettingsGroup title="Deine Angaben">
-          <EditRow accountId={accountId} missing={facts.missing} />
-        </SettingsGroup>
-      ) : null}
-      <SettingsGroup title="Notizbuch">
-        <NotebookKeyRow accountId={accountId} />
+      <SettingsGroup>
+        <OwnRows accountId={accountId} facts={facts} />
+        <AddressRow accountId={accountId} />
         <EntriesRow accountId={accountId} />
-      </SettingsGroup>
-      <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />
         <SettingsRow
-          icon="info"
-          tint="blue"
-          seed={1}
+          art={ProfileArt.notebook}
           title="Über die App"
-          detail="Version, Lizenzen, Impressum und Datenschutz"
+          detail="Version, Datenschutz, Impressum"
           onPress={() => router.push("/ueber")}
         />
         <SettingsRow
-          icon="chat"
-          tint="amber"
-          seed={3}
+          art={ProfileArt.talk}
           title="Feedback"
           detail={`Per E-Mail an ${Links.email}`}
           {...Links.press(Feedback.mail)}
         />
         <DiagnosticsRow accountId={accountId} />
       </SettingsGroup>
-      <View style={styles.actions}>
-        <SignOutButton offerRefusals />
+      <View style={[styles.actions, large ? styles.stacked : null]}>
+        <SignOutButton offerRefusals plain />
         <DeleteAccountButton />
       </View>
     </HeroScreen>
   );
 }
 
-/** The initials in a blue circle, as legacy's profile had them, or a person without a name. */
-function Avatar({ name }: { readonly name: Option.Option<string> }) {
-  const { subject } = Theme.useTheme();
+/** Nothing yet, until the check may start. */
+const unchecked = Atom.make<AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>>(
+  AsyncResult.initial(),
+);
+
+/**
+ * What the student set up, and whether the notebook opens without this device. That check derives
+ * the account's keys, so it starts once Profil has been in front rather than beside the first
+ * screen, and then keeps its result as the other tabs come and go.
+ */
+function OwnRows({
+  accountId,
+  facts,
+}: {
+  readonly accountId: string;
+  readonly facts: Profile.Facts;
+}) {
+  const router = useRouter();
+  const summary = useAtomValue(useShownOnce() ? KeysState.summary(accountId) : unchecked);
+  const notebook = keyRow(summary, KeysState.useRisk());
+  const named = Option.isSome(facts.name);
+
+  // Entries can be lost, so the notebook's note comes first, also while the check may still find one.
+  const quiet = notebook.mark === "note" || notebook.pending === true;
 
   return (
-    <View aria-hidden style={[styles.avatar, { backgroundColor: subject.blue.fill }]}>
-      {Option.match(name, {
-        onNone: () => <Icon name="person" color="#FFFFFF" size={30} />,
-        onSome: (found) => (
-          <Text variant="title2" maxFontSizeMultiplier={1} style={styles.initials}>
-            {Profile.initials(found)}
-          </Text>
-        ),
+    <>
+      {named ? (
+        <EditRow accountId={accountId} missing={facts.missing} mark={quiet ? "dot" : "note"} />
+      ) : null}
+      {Option.match(facts.ahead, {
+        onNone: () => null,
+        onSome: (termId) => <AheadRow accountId={accountId} termId={termId} />,
       })}
-    </View>
-  );
-}
-
-/** School, Jahrgang and Klasse, each only when the device holds it. */
-function FactsCard({ facts }: { readonly facts: Profile.Facts }) {
-  const { color } = Theme.useTheme();
-
-  const shown = [
-    { label: "Schule", value: facts.school, wide: true },
-    { label: "Jahrgang", value: Option.map(facts.gradeLevel, String), wide: false },
-    { label: "Klasse", value: facts.schoolClass, wide: false },
-  ].flatMap(({ label, value, wide }) =>
-    Option.match(value, { onNone: () => [], onSome: (text) => [{ label, text, wide }] }),
-  );
-
-  if (shown.length === 0) return null;
-
-  return (
-    <Card style={styles.facts}>
-      {shown.map(({ label, text, wide }) => (
-        <View key={label} style={wide ? styles.wideFact : styles.fact}>
-          <Text variant="footnote" style={{ color: color.inkSoft }}>
-            {label}
-          </Text>
-          <Text variant="headline" weight="bold">
-            {text}
-          </Text>
-        </View>
-      ))}
-    </Card>
+      {/* Present from the first render, so a screen reader reads what replaces "Wird geprüft". */}
+      <View accessibilityLiveRegion="polite">
+        <SettingsRow
+          {...notebook}
+          first={!named}
+          art={notebook.mark === "note" ? WayArt.card : WayArt.key}
+          onPress={() => router.push("/notizbuch-schluessel")}
+        />
+      </View>
+    </>
   );
 }
 
 /**
- * The way to legacy's "Profil & Kurse bearbeiten", which starts each edit afresh. It names a
+ * The way to change name, class and courses, which starts each edit afresh. It names a
  * required elective the course choice lacks, as after a term change made offline.
  */
 function EditRow({
   accountId,
   missing,
+  mark,
 }: {
   readonly accountId: string;
   readonly missing: ReadonlyArray<string>;
+  /** What the row carries while something is missing. */
+  readonly mark: NonNullable<SettingsRowProps["mark"]>;
 }) {
   const router = useRouter();
   const reset = useAtomSet(OnboardingState.editDraft(accountId));
 
   return (
     <SettingsRow
-      icon="edit"
-      tint="blue"
-      seed={5}
-      title="Profil & Kurse bearbeiten"
+      art={WayArt.pencil}
+      first
+      title="Profil und Kurse"
       detail={
         missing.length === 0
           ? "Name, Jahrgang, Klasse und Kurse"
           : `Noch zu wählen: ${missing.join("; ")}`
       }
-      attention={missing.length > 0}
+      mark={missing.length > 0 ? mark : undefined}
       onPress={() => {
         reset(OnboardingState.emptyDraft);
         router.push("/profil-bearbeiten");
+      }}
+    />
+  );
+}
+
+/** The way to change the next Halbjahr's courses between the answer and its first day. */
+function AheadRow({ accountId, termId }: { readonly accountId: string; readonly termId: string }) {
+  const router = useRouter();
+  const reset = useAtomSet(OnboardingState.aheadDraft(accountId));
+
+  return (
+    <SettingsRow
+      art={DayArt.calendar}
+      title="Kurse im neuen Halbjahr"
+      onPress={() => {
+        reset(OnboardingState.emptyDraft);
+        router.push(TermChangeRoutes.courses(termId));
       }}
     />
   );
@@ -188,9 +203,7 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
 
   return (
     <SettingsRow
-      icon="pulse"
-      tint="violet"
-      seed={2}
+      art={ProfileArt.pulse}
       title="Diagnose"
       detail={AsyncResult.value(unsent).pipe(
         Option.flatMap(({ count }) => Account.unsentSummary(count)),
@@ -201,59 +214,21 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
   );
 }
 
-/**
- * Whether the notebook opens without this device, with the way to "Geräte und Schlüssel". The
- * check derives the account's keys, so it starts once Profil has been in front rather than beside
- * the first screen, and then keeps its result as the other tabs come and go.
- */
-function NotebookKeyRow({ accountId }: { readonly accountId: string }) {
-  const shown = useShownOnce();
+type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "mark" | "pending">;
 
-  // Present from the first render, so a screen reader reads the result that replaces "Wird geprüft".
-  return (
-    <View accessibilityLiveRegion="polite">
-      {shown ? (
-        <CheckedKeyRow accountId={accountId} />
-      ) : (
-        <KeyRowOf summary={AsyncResult.initial()} />
-      )}
-    </View>
-  );
-}
-
-function CheckedKeyRow({ accountId }: { readonly accountId: string }) {
-  return <KeyRowOf summary={useAtomValue(KeysState.summary(accountId))} />;
-}
-
-function KeyRowOf({
-  summary,
-}: {
-  readonly summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>;
-}) {
-  const router = useRouter();
-
-  return (
-    <SettingsRow
-      icon="key"
-      tint="green"
-      seed={0}
-      {...keyRow(summary)}
-      onPress={() => router.push("/notizbuch-schluessel")}
-    />
-  );
-}
-
-type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
-
-function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
+/** The way to "Geräte und Schlüssel", by what the check found. */
+function keyRow(
+  summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
+  risk: StoragePersistence.Risk,
+): KeyRow {
   const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
     onInitial: () => ({ title, detail: "Wird geprüft …", pending: true }),
-    onFailure: () =>
-      Option.contains(keyReasonOf(summary), "locked")
-        ? { title, detail: "Gesperrt", attention: true }
-        : { title, detail: "Nicht geprüft" },
+    onFailure: () => ({
+      title,
+      detail: Option.contains(keyReasonOf(summary), "locked") ? "Gesperrt" : "Nicht geprüft",
+    }),
     onSuccess: ({ value }) =>
       value.securedBy === "card-or-passkey"
         ? { title, detail: "Abgesichert, auch ohne dieses Gerät" }
@@ -262,31 +237,15 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
             detail:
               value.securedBy === "devices"
                 ? NotebookKeys.onlyDevicesOpen
-                : "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
-            attention: true,
+                : NotebookKeys.lossHere(risk, "dieses Gerät"),
+            mark: "note",
           },
   });
 }
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: Tokens.radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    boxShadow: "0 6px 14px rgba(0, 40, 0, 0.25)",
-  },
-  initials: { color: "#FFFFFF" },
-  facts: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    rowGap: Tokens.space.md,
-    paddingHorizontal: Tokens.layout.cardPadding,
-    paddingVertical: Tokens.space.lg,
-  },
-  fact: { width: "50%", gap: Tokens.space.xxs },
-  wideFact: { width: "100%", gap: Tokens.space.xxs },
-  actions: { gap: Tokens.space.md },
+  // A problem signing out takes the line above both.
+  actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
+  stacked: { flexDirection: "column", alignItems: "flex-start" },
 });

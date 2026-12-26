@@ -1,9 +1,11 @@
 /**
  * A student of the run's school, made the way a student makes one on the web: an access code, then
  * the Notfallkarte, without an email address or a passkey. Headless Chromium has no platform
- * authenticator, so the app offers the card, as it does on a public computer.
+ * authenticator, so the app offers the card, as it does on a public computer. `signUpByEmail` is the
+ * other way, whose card opens the notebook but signs in nowhere.
  */
 import { expect, type Page } from "playwright/test";
+import { Mailbox } from "./Mailbox.ts";
 
 export * as Student from "./Student.ts";
 
@@ -23,6 +25,9 @@ export const createAccount = async (
   await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
   await page.getByRole("button", { name: "Weiter" }).click();
 
+  // The code's own step still stands there for a moment, with a choice of its own for the test accounts.
+  await page.getByRole("heading", { name: /^(Dein Schlüssel|Konto anlegen)$/ }).waitFor();
+
   if (publicComputer) await page.getByRole("checkbox", { name: "Öffentlicher Computer" }).check();
 
   await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
@@ -39,10 +44,11 @@ export const shownCard = async (page: Page): Promise<Card> => {
 };
 
 /**
- * "Ich habe ihn gesichert", which the web says where it offers the card as a PDF, then "Später" for
+ * "PDF" picked, which the web offers, and "Ich habe ihn gesichert", then "Später" for
  * the passkey. "Einmal abtippen" follows.
  */
 export const cardSaved = async (page: Page) => {
+  await page.getByRole("radio", { name: "PDF" }).click();
   await page.getByRole("button", { name: "Ich habe ihn gesichert" }).click();
   await page.getByRole("button", { name: "Später" }).click();
 };
@@ -53,17 +59,59 @@ export const confirmCard = async (page: Page, card: Card) => {
   await readBack(page, card);
 };
 
+/**
+ * A configured student who signed up with `email` and `password`, with a Notfallkarte that opens the
+ * notebook and signs in nowhere (D60). Answers the card.
+ */
+export const signUpByEmail = async (
+  page: Page,
+  code: string,
+  name: string,
+  { email, password }: { readonly email: string; readonly password: string },
+): Promise<Card> => {
+  await page.goto("/app/");
+  await page.getByRole("textbox", { name: "Zugangscode" }).fill(code);
+  await page.getByRole("button", { name: "Weiter" }).click();
+  await page.getByRole("link", { name: "Lieber mit E-Mail-Adresse" }).click();
+  await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
+  await page.getByLabel("Passwort", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Konto anlegen" }).click();
+  await expect(page.getByText("Schau in dein Postfach")).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Code aus der E-Mail" })
+    .fill(await Mailbox.codeFor(email));
+  await page.getByRole("button", { name: "Bestätigen" }).click();
+  await page.getByRole("button", { name: "Später" }).click();
+  await page.getByRole("button", { name: "Notfallkarte erstellen" }).click();
+  const card = await shownCard(page);
+  await page.getByRole("button", { name: "Ich habe ihn aufgeschrieben" }).click();
+  await firstStart(page, name);
+
+  return card;
+};
+
 /** Types `typed` under "Einmal abtippen" and presses "Prüfen". */
 export const readBack = async (page: Page, typed: string) => {
   await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(typed);
   await page.getByRole("button", { name: "Prüfen" }).click();
 };
 
-/** The first start: the name, then every course the run's school offers, which it all requires. */
+/** Turns the first start's dial "Jahrgang" to `level` with the arrow keys. */
+export const turnToLevel = async (page: Page, level: number) => {
+  const dial = page.getByRole("slider", { name: "Jahrgang" });
+  await dial.press("Home");
+  const first = Number(await dial.getAttribute("aria-valuenow"));
+
+  for (let each = first; each < level; each++) await dial.press("ArrowRight");
+
+  await expect(dial).toHaveAttribute("aria-valuenow", String(level));
+};
+
+/** The first start: the name alone, because the run's school requires every course it offers. */
 export const firstStart = async (page: Page, name: string) => {
   await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill(name);
-  await page.getByRole("button", { name: "Weiter" }).click();
   await page.getByRole("button", { name: "Fertig" }).click();
+  await page.getByRole("button", { name: "Studienbuch öffnen" }).click();
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
 };
 
@@ -76,9 +124,29 @@ export const signUp = async (page: Page, code: string, name: string): Promise<Ca
   return card;
 };
 
+/** Signs in as `signUpByEmail` signed up, which leaves the notebook locked. */
+export const signInByEmail = async (
+  page: Page,
+  { email, password }: { readonly email: string; readonly password: string },
+) => {
+  await page.goto("/app/anmelden");
+  await page.getByRole("radio", { name: "E-Mail" }).click();
+  await page.getByRole("textbox", { name: "E-Mail-Adresse" }).fill(email);
+  await page.getByLabel("Passwort", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
+};
+
+/** Opens the locked notebook of a signed-in device with `card`, from the notice above the tabs. */
+export const unlockWithCard = async (page: Page, card: Card) => {
+  await page.getByRole("button", { name: "Entsperren" }).click();
+  await page.getByRole("button", { name: "Mit Notfallkarte" }).click();
+  await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
+  await page.getByRole("button", { name: "Öffnen" }).click();
+};
+
 /**
- * Types `card` under "Mit Notfallkarte anmelden" on a signed-out device, from "Willkommen!" or from
- * the notice of a device whose session ended, which offers "Anmelden" as a button.
+ * Types `card` with "Notfallkarte" picked under "Willkommen zurück!" on a signed-out device, from
+ * "Moin!" or from the notice of a device whose session ended, which offers "Anmelden" as a button.
  */
 export const typeCard = async (page: Page, card: Card) => {
   await page.goto("/app/");
@@ -87,12 +155,12 @@ export const typeCard = async (page: Page, card: Card) => {
     .or(page.getByRole("button", { name: "Anmelden" }))
     .first()
     .click();
-  await page.getByRole("button", { name: "Mit Notfallkarte anmelden" }).click();
+  await page.getByRole("radio", { name: "Notfallkarte" }).click();
   await page.getByRole("textbox", { name: "Code von deiner Notfallkarte" }).fill(card);
-  await page.getByRole("button", { name: "Anmelden" }).click();
+  await page.getByRole("button", { name: "Anmelden", exact: true }).click();
 };
 
-/** "Mit Notfallkarte anmelden" on a signed-out device, which also opens the notebook. */
+/** The Notfallkarte signs in on a signed-out device, which also opens the notebook. */
 export const signInWithCard = async (page: Page, card: Card, name: string) => {
   await typeCard(page, card);
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();
@@ -101,7 +169,7 @@ export const signInWithCard = async (page: Page, card: Card, name: string) => {
 /** `card` signs in to no account on a signed-out device. */
 export const cardRefused = async (page: Page, card: Card) => {
   await typeCard(page, card);
-  await expect(page.getByText("Diese Notfallkarte gehört zu keinem Konto")).toBeVisible();
+  await expect(page.getByText("Mit dieser Karte kannst du dich nicht anmelden")).toBeVisible();
 };
 
 /** "Notfallkarte erstellen" on "Geräte und Schlüssel", within a fresh sign-in. Answers the new card. */

@@ -93,7 +93,7 @@ export const caller = Effect.fn("Requests.caller")(function* (
   };
 });
 
-/** Refuses a session whose sign-in is too old to add or remove a way in (`FreshSignIn`). */
+/** Refuses a session that is no fresh sign-in (`FreshSignIn.isFresh`). */
 export const fresh = Effect.fn("Requests.fresh")(function* (account: string, session: string) {
   if (!(yield* FreshSignIn.isFresh(account, session))) return yield* refused("FORBIDDEN", notFresh);
 });

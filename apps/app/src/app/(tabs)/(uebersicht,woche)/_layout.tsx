@@ -8,13 +8,14 @@ import { AppStack } from "../../../ui/navigation/AppStack.tsx";
 export const unstable_settings = { uebersicht: { anchor: "index" }, woche: { anchor: "woche" } };
 
 /**
- * The stacks of the Übersicht and Meine Woche. The lesson sheet, homework's and Fehlzeiten's pages
- * open in the tab they were opened from, and back returns there: a link without a group resolves to the
+ * The stacks of the Übersicht and Meine Woche. The lesson sheet, the pages of homework, Fehlzeiten and
+ * the new Halbjahr open in the tab they were opened from, and back returns there: a link without a group resolves to the
  * current tab's copy. `segment` names the tab, as `(uebersicht)`.
  */
 export default function PlannerLayout({ segment }: { readonly segment: string }) {
-  // The lesson sheet and the add and edit sheet.
+  // The add and edit sheet, and the lesson's.
   const sheet = StackOptions.useSheet();
+  const headed = StackOptions.useHeadedSheet();
 
   return (
     <AppStack
@@ -27,6 +28,10 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       ) : (
         <Stack.Screen name="index" options={{ title: "Übersicht", headerShown: false }} />
       )}
+      <Stack.Screen
+        name="neues-halbjahr"
+        options={{ title: "Neues Halbjahr", headerShown: false }}
+      />
       {/* Homework's pages draw their own way back. */}
       <Stack.Screen
         name="hausaufgaben/index"
@@ -40,17 +45,21 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       />
       <Stack.Screen
         name="hausaufgaben/[id]/index"
-        options={{ title: "Hausaufgabe", headerShown: false }}
+        // The sheet is pushed to the right too.
+        options={{ title: "Hausaufgabe", headerShown: false, fullScreenGestureEnabled: false }}
       />
       <Stack.Screen name="fehlzeiten/index" options={{ title: "Fehlzeiten", headerShown: false }} />
       <Stack.Screen
         name="fehlzeiten/[id]/unterschriften"
         options={{ title: "Unterschriften", headerShown: false }}
       />
-      <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
-      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen")} />
-      <Stack.Screen name="hausaufgaben/[id]/bearbeiten" options={sheet("Hausaufgabe bearbeiten")} />
-      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
+      <Stack.Screen name="stunden/[id]" options={headed("Stunde")} />
+      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen", true)} />
+      <Stack.Screen
+        name="hausaufgaben/[id]/bearbeiten"
+        options={sheet("Hausaufgabe bearbeiten", true)}
+      />
+      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen", true)} />
     </AppStack>
   );
 }

@@ -19,15 +19,15 @@ const outputs = {
   planted: Redacted.make(new Uint8Array(32).fill(9)),
 };
 
-/** A device of `account` that signed in `minutes` ago, online. */
+/** The `count`th device of `account`, which signs in now, online. */
 const signedIn = Effect.fnUntraced(function* (
   account: string,
-  minutes: number,
+  count: number,
   options: AppServerTesting.Options = {},
 ) {
   const device = yield* AppServerTesting.device(
     account,
-    yield* KeyStoreTesting.signedIn(account, minutes),
+    yield* KeyStoreTesting.signsIn(account, `${count}`),
     options,
   );
 
@@ -45,10 +45,10 @@ const unlock = (account: string, output: keyof typeof outputs = "own") =>
 /** What the passkey does on another new device, and the homework it shows there. */
 const onANewDevice = Effect.fnUntraced(function* (
   account: string,
-  minutes: number,
+  count: number,
   output: keyof typeof outputs = "own",
 ) {
-  const device = yield* signedIn(account, minutes);
+  const device = yield* signedIn(account, count);
   const said = yield* device.run(unlock(account, output));
 
   if (said === "opened") yield* device.settled;
@@ -128,12 +128,12 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
       }),
     );
 
-    it.effect("opens a public computer, which can't renew, then two new devices", () =>
+    it.effect("opens a public computer, which renews with it, then two new devices", () =>
       Effect.gen(function* () {
         yield* lockedOut("mio");
         const library = yield* signedIn("mio", 0, { publicComputer: true });
         const said = yield* library.run(unlock("mio"));
-        // The list leaves the link out until a renewal, which only another device makes.
+        // It has no key of its own, so the renewal there carries the new link alone.
         const counts = yield* library.run(counted);
         yield* library.settled;
 
@@ -145,8 +145,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A passkey after an operat
           second: yield* onANewDevice("mio", 2),
         }).toEqual({
           said: "opened",
-          counts: [],
-          renewalDue: true,
+          counts: [true],
+          renewalDue: false,
           first: opened,
           second: opened,
         });

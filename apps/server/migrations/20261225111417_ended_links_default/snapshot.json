@@ -1,0 +1,29 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "612cd24f-4cc7-44f1-a3bf-f0f3f4a4e0d5",
+  "prevIds": ["15719e55-4357-4767-826e-20356807564e"],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "public", "key_renewal", "drop_ended_links"],
+      "writes": ["s|colprop|public.key_renewal.drop_ended_links.default"],
+      "reads": [
+        "n|tbl|public.key_renewal",
+        "n|sch|public",
+        "n|col|public.key_renewal.drop_ended_links"
+      ],
+      "sqlHash": "3ffce2fdeb118991"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"key_renewal\",\"drop_ended_links\"]",
+      "set": {
+        "default": "true"
+      }
+    }
+  ]
+}

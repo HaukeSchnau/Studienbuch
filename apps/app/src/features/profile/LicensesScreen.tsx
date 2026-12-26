@@ -1,6 +1,4 @@
 import { Press } from "@stu/ui/Press";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -13,7 +11,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Links } from "../../ui/Links.ts";
-import { SettingsGroup } from "../../ui/SettingsRow.tsx";
+import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { Licenses } from "./Licenses.ts";
 
 // The texts outweigh the list several times over, so the web loads them only for a licence's page.
@@ -37,37 +35,24 @@ const facts = (each: Licenses.Package) =>
  */
 export function LicensesScreen() {
   const router = useRouter();
-  const { color } = Theme.useTheme();
 
   return (
     <HeroScreen
       title="Open-Source-Lizenzen"
       subtitle={`${String(Licenses.all.length)} Pakete, auf denen die App aufbaut`}
       back="/ueber"
+      bar={{}}
     >
       {Licenses.groups.map((group) => (
         <SettingsGroup key={group.title} title={group.title}>
           {group.packages.map((each, index) => (
-            <Press
+            <SettingsRow
               key={each.key}
-              accessibilityRole="button"
+              first={index === 0}
+              title={each.name}
+              detail={facts(each)}
               onPress={() => router.push({ pathname: "/lizenz", params: { paket: each.key } })}
-              style={({ pressed }) => [
-                styles.row,
-                index === 0 ? null : { borderTopColor: color.hairline, borderTopWidth: 1 },
-                pressed ? { backgroundColor: color.accentTint } : null,
-              ]}
-            >
-              <View style={styles.text}>
-                <Text variant="headline" weight="bold">
-                  {each.name}
-                </Text>
-                <Text variant="subhead" style={{ color: color.inkSoft }}>
-                  {facts(each)}
-                </Text>
-              </View>
-              <Icon name="chevron" color={color.inkSoft} size={22} />
-            </Press>
+            />
           ))}
         </SettingsGroup>
       ))}
@@ -89,8 +74,8 @@ function License({ each }: { readonly each: Licenses.Package }) {
   const { color } = Theme.useTheme();
 
   return (
-    <HeroScreen title={each.name} subtitle={facts(each)} back="/lizenzen">
-      <Card style={styles.license}>
+    <HeroScreen title={each.name} subtitle={facts(each)} back="/lizenzen" bar={{}}>
+      <View style={styles.license}>
         {Option.match(each.author, {
           onNone: () => null,
           onSome: (author) => (
@@ -126,22 +111,12 @@ function License({ each }: { readonly each: Licenses.Package }) {
             <LicenseText each={each} />
           </Suspense>
         )}
-      </Card>
+      </View>
     </HeroScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Tokens.space.md,
-    minHeight: 56,
-    paddingVertical: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.sm,
-    cursor: "pointer",
-  },
-  text: { flex: 1, gap: Tokens.space.xxs },
-  license: { gap: Tokens.space.md, padding: Tokens.layout.cardPadding },
+  license: { gap: Tokens.space.md },
   missing: { gap: Tokens.space.sm },
 });

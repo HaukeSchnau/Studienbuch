@@ -4,7 +4,7 @@ import { Springs } from "./Springs.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 // A worklet can't carry the module over to the UI thread, since the module holds itself as `Springs`.
-const { springs } = Springs;
+const springs = { ...Springs.springs, ...Springs.slow };
 
 /**
  * Moves a shared value on one of the named springs, on the phones: `x.set(spring("tab", 120))`, with
@@ -15,7 +15,7 @@ const { springs } = Springs;
 export function useSpring() {
   const still = useReducedMotion();
 
-  return (name: Springs.SpringName, to: number, velocity = 0) => {
+  return (name: Springs.SpringName | Springs.SlowName, to: number, velocity = 0) => {
     "worklet";
 
     return still

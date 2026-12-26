@@ -17,6 +17,7 @@
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
+import * as Struct from "effect/Struct";
 
 import { Bytes } from "../format/Bytes.ts";
 import { E2ee } from "../format/E2ee.ts";
@@ -31,6 +32,10 @@ export const format = 1;
 export const Envelope = SealedRowWire.Envelope;
 
 export type Envelope = SealedRowWire.Envelope;
+
+/** `envelope` with the blobs the row names, which its AAD doesn't cover. */
+export const naming = (envelope: Envelope, blobs: ReadonlyArray<string>) =>
+  Envelope.make(Struct.assign(envelope, { blobs }));
 
 /** Where a row lives. The server assigns its version later, so the AAD can't bind that. */
 export interface Location {
@@ -65,22 +70,6 @@ export const paddedLength = (length: number): number => {
   while (size < length + 1) size *= 2;
 
   return size;
-};
-
-const pad = (bytes: Uint8Array) => {
-  const padded = new Uint8Array(paddedLength(bytes.length));
-  padded.set(bytes);
-  padded[bytes.length] = 0x80;
-
-  return padded;
-};
-
-const unpad = (padded: Uint8Array) => {
-  let end = padded.length - 1;
-
-  while (end >= 0 && padded[end] === 0) end -= 1;
-
-  return padded[end] === 0x80 ? padded.subarray(0, end) : undefined;
 };
 
 export interface Row extends Location {
@@ -125,7 +114,8 @@ export const seal = Effect.fnUntraced(function* (
   const table = yield* Effect.fromResult(Bytes.text(row.table, "row"));
   const json = yield* Effect.fromResult(Bytes.utf8(row.json, "row"));
   const nonce = yield* suite.randomBytes(nonceLength);
-  const plaintext = pad(Bytes.concat(table, json));
+  const content = Bytes.concat(table, json);
+  const plaintext = Bytes.pad(content, paddedLength(content.length));
   const sealed = yield* suite.aead.seal(Redacted.value(key), nonce, plaintext, associated);
 
   return { envelope, ct: Bytes.concat(nonce, sealed) } satisfies Sealed;
@@ -157,7 +147,7 @@ export const open = Effect.fnUntraced(function* (
     .open(Redacted.value(key), ct.subarray(0, nonceLength), ct.subarray(nonceLength), associated)
     .pipe(Effect.mapError(() => E2ee.WrongSecret.make({ format: "row" })));
 
-  const plaintext = unpad(padded);
+  const plaintext = Bytes.unpad(padded);
 
   if (plaintext === undefined) return yield* malformed("padding");
   const reader = new Bytes.Reader(plaintext);

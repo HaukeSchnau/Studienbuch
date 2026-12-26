@@ -4,7 +4,6 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useConfetti } from "@stu/ui/useConfetti";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import type { CivilTime } from "@stu/core";
-import * as Equal from "effect/Equal";
 import { type ComponentRef, type RefObject, useEffect, useRef, useState } from "react";
 import type { View } from "react-native";
 
@@ -29,6 +28,27 @@ export interface HomeworkListInput {
 /** The view a moment is thrown from. */
 export type From = RefObject<ComponentRef<typeof View> | null>;
 
+/**
+ * Ticking a homework's row, or taking the tick back: the haptic, and confetti in its subject's colour
+ * from the box. Draw `layer` above the rows.
+ */
+export function useTicks({ onToggle, onFeel }: Pick<HomeworkListInput, "onToggle" | "onFeel">) {
+  const { burst, layer } = useConfetti();
+
+  const tick = useStableCallback((item: HomeworkItem.Item, from: From) => {
+    if (item.done) {
+      onFeel("light");
+    } else {
+      onFeel("success");
+      burst(from, { colors: confetti(item) });
+    }
+
+    onToggle(item.id, !item.done);
+  });
+
+  return { tick, burst, layer };
+}
+
 /** How long a line stays after its homework is ticked, for the tick and a second thought. */
 export const lingers = { done: 1150, reopened: 200 } as const;
 
@@ -45,16 +65,12 @@ export function useHomeworkList({
   seen = { visible: true, reader: false },
 }: HomeworkListInput) {
   const [state, setState] = useState(() => Lines.initial(scope, seen));
-  const { burst, layer } = useConfetti();
+  const { tick, burst, layer } = useTicks({ onToggle, onFeel });
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  if (
-    state.homework !== homework ||
-    (homework !== undefined && state.today !== today) ||
-    !Equal.equals(state.seen, seen)
-  ) {
-    setState(Lines.read(state, homework, today, seen));
-  }
+  const next = Lines.follow(state, homework, today, seen);
+
+  if (next !== state) setState(next);
 
   // One timer per line that moves. A line that turns back, as after an undo, loses its own.
   useEffect(() => {
@@ -100,15 +116,7 @@ export function useHomeworkList({
 
   const onTick = useStableCallback((item: HomeworkItem.Item, from: From) => {
     setState((now) => Lines.tapped(now, item.id));
-
-    if (item.done) {
-      onFeel("light");
-    } else {
-      onFeel("success");
-      burst(from, { colors: [Tokens.subject[item.mark.slot].fill, ...paper] });
-    }
-
-    onToggle(item.id, !item.done);
+    tick(item, from);
   });
 
   const celebrate = useStableCallback(() => {
@@ -139,5 +147,8 @@ const foldTime = Springs.takes("rowClose");
 /** Milliseconds a line stays before it closes. */
 export const stays = (key: string, motion: Lines.Shown["motion"]) =>
   motion !== "leaves" ? 0 : /^(done|Erledigt)/u.test(key) ? lingers.reopened : lingers.done;
+
+/** The confetti of one homework: its subject's colour among the app's. */
+export const confetti = ({ mark }: HomeworkItem.Item) => [Tokens.subject[mark.slot].fill, ...paper];
 
 const paper = [Sticker.color.yellow, Sticker.color.white, "#7BD672"];

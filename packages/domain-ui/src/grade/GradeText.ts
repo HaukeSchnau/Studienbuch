@@ -1,5 +1,5 @@
 /** Grades as the Noten screens write them: "12,5", "≈ 10,3", "Klausur", "aus 7 von 8 Kursen". */
-import { GradeRules, Standing } from "@stu/core";
+import { type CivilTime, DateText, GradeRules, Standing } from "@stu/core";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 
@@ -12,36 +12,109 @@ export const value = (entered: number) => String(entered).replace(".", ",");
 export const decimal = (exact: BigDecimal.BigDecimal) =>
   exact.pipe(Standing.rounded, BigDecimal.format).replace(".", ",");
 
-const kinds: Record<GradeRules.Kind, string> = {
-  Written: "Klausur",
-  Oral: "Mündliche Note",
-  Overall: "Gesamtnote",
-};
-
-/** A grade's kind as its row names it. The Gesamtnote at the term's end is the Zeugnisnote. */
-export const title = (grade: { readonly kind: GradeRules.Kind; readonly endOfTerm: boolean }) =>
-  grade.kind === "Overall" && grade.endOfTerm ? "Zeugnisnote" : kinds[grade.kind];
-
-/** A kind as the sheet's choice names it. */
-export const kindShort: Record<GradeRules.Kind, string> = {
+/** The three kinds of grade, by the same names wherever a student reads them. */
+export const kinds = {
   Written: "Klausur",
   Oral: "Mündlich",
-  Overall: "Gesamtnote",
+  Overall: "Zeugnis",
+} as const satisfies Record<GradeRules.Kind, string>;
+
+/** A grade as its row names it. An `Overall` from before the term's end isn't in the Zeugnis yet. */
+export const title = (grade: {
+  readonly kind: GradeRules.Kind;
+  readonly endOfTerm?: boolean | undefined;
+}) => (grade.kind === "Overall" && grade.endOfTerm !== true ? "Zwischenstand" : kinds[grade.kind]);
+
+const marks = [
+  "6",
+  "5−",
+  "5",
+  "5+",
+  "4−",
+  "4",
+  "4+",
+  "3−",
+  "3",
+  "3+",
+  "2−",
+  "2",
+  "2+",
+  "1−",
+  "1",
+  "1+",
+];
+
+/** The mark that points stand for, such as "2−" for 10. None for a half, which lies between two. */
+export const mark = (points: number): Option.Option<string> => Option.fromNullishOr(marks[points]);
+
+/** "10 Punkte, Note 2−", "1 Punkt, Note 5−", "Note 2": a value as a screen reader says it. */
+export const said = (scale: GradeRules.Graded, entered: number) =>
+  scale === "Marks"
+    ? `Note ${value(entered)}`
+    : [
+        `${value(entered)} ${entered === 1 ? "Punkt" : "Punkte"}`,
+        ...Option.toArray(Option.map(mark(entered), (each) => `Note ${each}`)),
+      ].join(", ");
+
+/** A longer topic ends in "…" inside a sentence. The list shows it whole. */
+const topicMax = 40;
+
+const topic = (note: string) => {
+  // By code point, as half an emoji shows as a replacement character.
+  const letters = Array.from(note);
+
+  return letters.length > topicMax
+    ? `${letters
+        .slice(0, topicMax - 1)
+        .join("")
+        .trimEnd()}…`
+    : note;
 };
 
-/** A course's Stand as its row and tile show it: the Gesamtnote as entered, or the estimate. */
+/** "a", "a und b", "a, b und c" */
+const listed = (items: ReadonlyArray<string>) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} und ${items.at(-1) ?? ""}`;
+
+/**
+ * "Am 25.12. stehen schon 7 Punkte (Referat Oktober) und 9 Punkte.": the grades a new one shares its
+ * day and kind with.
+ */
+export const sameDay = (
+  scale: GradeRules.Graded,
+  date: CivilTime.PlainDate,
+  year: CivilTime.DateRange,
+  grades: ReadonlyArray<{ readonly value: number; readonly note: string | undefined }>,
+) => {
+  const named = grades.map(({ value: entered, note }) => {
+    const unit = scale === "Marks" ? "" : entered === 1 ? " Punkt" : " Punkte";
+
+    return `${value(entered)}${unit}${note === undefined ? "" : ` (${topic(note)})`}`;
+  });
+
+  const one = grades.length === 1 && (scale === "Marks" || grades[0]?.value === 1);
+  const what = scale === "Points" ? "" : one ? "die Note " : "die Noten ";
+
+  return `Am ${DateText.dayMonthIn(date, year)} ${one ? "steht" : "stehen"} schon ${what}${listed(named)}.`;
+};
+
+/** A course's Stand as its row and tile show it: the `Overall` as entered, or the estimate. */
 export interface Stand {
   readonly text: string;
   /** An estimate, shown with ≈. */
   readonly approx: boolean;
-  readonly label: "Gesamtnote" | "Stand";
+  /** "Stand" for an estimate, else what the entered grade is called. */
+  readonly label: string;
 }
 
 export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing.Result.$match({
   Entered: ({ grade }) =>
-    Option.some({ text: value(grade.value), approx: false, label: "Gesamtnote" as const }),
+    Option.some({
+      text: value(grade.value),
+      approx: false,
+      label: title({ kind: "Overall", endOfTerm: grade.endOfTerm }),
+    }),
   Estimated: ({ estimate }) =>
-    Option.some({ text: decimal(estimate.value), approx: true, label: "Stand" as const }),
+    Option.some({ text: decimal(estimate.value), approx: true, label: "Stand" }),
   None: () => Option.none(),
 });
 
@@ -49,8 +122,8 @@ export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing
 export const spoken = (shown: Stand) => (shown.approx ? `ungefähr ${shown.text}` : shown.text);
 
 /**
- * When grades came after the entered Gesamtnote: "Danach 1 neue Note · ≈ 11,3", the estimate with
- * them (D84). The number above names the Gesamtnote's day.
+ * When grades came after the entered `Overall`: "Danach 1 neue Note · ≈ 11,3", the estimate with
+ * them (D84). The number above names its day.
  */
 export const newer = (result: Standing.Result): Option.Option<string> =>
   result._tag === "Entered" && result.newer > 0

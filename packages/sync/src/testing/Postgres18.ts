@@ -1,6 +1,8 @@
 import { PgClient } from "@effect/sql-pg";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
 import { inject } from "vite-plus/test";
 
@@ -41,5 +43,19 @@ export const database = (socket: string) =>
       return PgClient.layer({ host: socket, username: "postgres", database, maxConnections: 20 });
     }),
   );
+
+/** Runs one of PostgreSQL's own tools against the server, such as `pg_dump`, and dies if it fails. */
+export const run = Effect.fn("Postgres18.run")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const code = yield* Effect.orDie(
+    spawner.exitCode(ChildProcess.make(command, ["-h", socket ?? "", "-U", "postgres", ...args])),
+  );
+
+  if (code !== 0) return yield* Effect.die(`${command} answered ${code}`);
+});
 
 export * as Postgres18 from "./Postgres18.ts";

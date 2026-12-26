@@ -136,6 +136,21 @@ describe("Sync.validate", () => {
       expected: { reason: "reserved-name", subject: "table Note.id" },
     },
     {
+      name: "a field named attachments, which only the option makes",
+      parts: {
+        tables: [
+          // @ts-expect-error the engine would read its blobs from the field
+          Sync.table("Note", { class: "readable", fields: { attachments: Schema.String } }),
+        ],
+      },
+      expected: { reason: "reserved-name", subject: "table Note.attachments" },
+    },
+    {
+      name: "files on a readable table",
+      parts: { tables: [Sync.table("Note", { class: "readable", fields: {}, attachments: true })] },
+      expected: { reason: "attachments", subject: "table Note" },
+    },
+    {
       name: "a table name of the engine",
       parts: { tables: [Sync.table("_key", { class: "readable", fields: {} })] },
       expected: { reason: "reserved-name", subject: "table _key" },

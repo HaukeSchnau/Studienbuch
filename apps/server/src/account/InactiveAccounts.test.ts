@@ -314,6 +314,8 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
           gone: !(yield* exists("demo-lena")),
           activity: yield* activeOn("demo-lena"),
           school: (yield* sql`select 1 from space where id = 'demo-schule'`).length,
+          // After a restore the 13 months are over just the same.
+          listed: (yield* sql`select 1 from listed_deletion`).length,
         }).toEqual({
           token: true,
           signedIn: today,
@@ -324,6 +326,7 @@ describe.skipIf(Postgres18.socket === null)("Inactive accounts on PostgreSQL 18"
           gone: true,
           activity: undefined,
           school: 1,
+          listed: 0,
         });
       }),
     );

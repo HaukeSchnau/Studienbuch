@@ -71,6 +71,8 @@ export const layer = Layer.effect(Passkeys.Authenticator)(
           })),
         ),
       available: Effect.tryPromise(platformAuthenticatorIsAvailable).pipe(
+        // The ways to sign in wait for the answer, and nothing makes a browser give one.
+        Effect.timeout("2 seconds"),
         Effect.orElseSucceed(() => false),
       ),
     }),

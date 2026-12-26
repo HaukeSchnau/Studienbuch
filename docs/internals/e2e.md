@@ -3,7 +3,8 @@
 `apps/e2e` drives the web app in headless Chromium through Playwright. Each test implements one
 contract in `docs/product/scenarios/` and carries its name: `create-task-with-required-details.md`
 becomes `src/scenarios/create-task-with-required-details.e2e.ts`. The test's doc comment names the
-evidence rows it checks, so a row nobody checks yet is easy to see.
+evidence rows it checks, so a row nobody checks yet is easy to see. A test of a technical promise,
+such as the landing page keeping its prerendered markup, has no contract and says so.
 
 ## Running
 

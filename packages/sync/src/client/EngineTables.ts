@@ -50,6 +50,8 @@ export const sync_space = sqliteTable("sync_space", {
   key_epoch: integer(),
   synced_at: integer(),
   first_synced_at: integer(),
+  /** 1 from a restore of the server until the space is whole again: older rows may come. */
+  restored: integer().notNull().default(0),
 });
 
 /**
@@ -72,7 +74,48 @@ export const sync_outbox = sqliteTable("sync_outbox", {
    * answer, because the server answers a different command under a used id `ClientUnknown`.
    */
   sealed: text(),
+  /**
+   * The device's own refusal of a command whose blob the server will never have, which every later
+   * run keeps, unlike `failure`: the rows would run fine, and only the upload can't.
+   */
+  refused: text(),
+  /**
+   * What the student saw and left in the rows a `Seal` command wrote (`Replaced.Saw`), `null` from a
+   * build before it or once a restore of the server took back what they saw.
+   */
+  saw: text(),
+  /** What the command's last run took away unseen (`Replaced.Lost`), filed once it settles. */
+  lost: text(),
 });
+
+/**
+ * The ciphertexts of the files the device's rows name, by hash (`BlobCache`). `uploaded` is 0 for one
+ * the device made until the server took it.
+ */
+export const sync_blob = sqliteTable("sync_blob", {
+  hash: text().primaryKey(),
+  // Before the bytes, which SQLite would read through to reach a column behind them.
+  uploaded: integer().notNull(),
+  ct: blob({ mode: "buffer" }).notNull(),
+});
+
+/**
+ * Values of encrypted rows that a replay on this device took away unseen (`Replaced`), until the
+ * student restores one or lets it go: `data` is the row with the value, `part` where in it that
+ * stands (`Restore.pathOf`), and `at` when it was filed. The newest of an entry and part stays.
+ */
+export const sync_replaced = sqliteTable(
+  "sync_replaced",
+  {
+    space: text().notNull(),
+    tbl: text().notNull(),
+    id: text().notNull(),
+    part: text().notNull(),
+    data: text().notNull(),
+    at: integer().notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.space, row.tbl, row.id, row.part] })],
+);
 
 /**
  * The keys of encrypted spaces this device opened, one per space and key epoch. `made_here` is 1
@@ -182,8 +225,9 @@ export const sync_earlier_command = sqliteTable(
 );
 
 /**
- * Commands the server refused, with its reason as JSON, until the user dismisses or redoes them.
- * Keyed by the client id they were sent under, because a new client id numbers again from 1.
+ * Commands the server or the device refused, with the reason as JSON, until the user dismisses or
+ * redoes them. Keyed by the client id they were sent under, because a new client id numbers again
+ * from 1. One the device refused before it was queued stands at `Outbox.filedAt`.
  */
 export const sync_rejected_command = sqliteTable(
   "sync_rejected_command",

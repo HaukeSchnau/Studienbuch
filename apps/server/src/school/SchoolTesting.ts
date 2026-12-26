@@ -1,8 +1,8 @@
 /** The sync engine's writers on a prepared database, for the tests of admissions and schools. */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { School, Studienbuch } from "@stu/core";
+import { type Notebook, School, Studienbuch } from "@stu/core";
 import type { Protocol } from "@stu/sync";
-import { Pull, SyncServer } from "@stu/sync/server";
+import { Pull, Spaces, SyncServer } from "@stu/sync/server";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AccountLock } from "../account/AccountLock.ts";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { Notebooks } from "../sync/Notebooks.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { Schools } from "./Schools.ts";
 
@@ -30,6 +31,27 @@ export const account = (id: string) =>
       values (${id}, '', ${`${id}@example.test`}, true)
     `,
   );
+
+/**
+ * Puts an account at one more school, with an empty notebook there. `Access.admit` refuses that, but
+ * accounts it admitted to two schools before it did keep both.
+ */
+export const alsoAt = Effect.fn("SchoolTesting.alsoAt")(function* (
+  id: string,
+  school: School.Id,
+  notebook: Notebook.Id,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const spaces = yield* Spaces.Service;
+
+  yield* Notebooks.create(notebook, school);
+  yield* sql`
+    insert into school_access (account_id, school_id, notebook_id)
+    values (${id}, ${school}, ${notebook})
+  `;
+  yield* spaces.addMember(notebook, id, "owner");
+  yield* spaces.addMember(school, id, "reader");
+});
 
 /**
  * A sign-up with the reservation, as Better Auth's hooks record it, with its password's hash, and

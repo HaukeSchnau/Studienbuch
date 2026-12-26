@@ -55,8 +55,17 @@ describe("Platform.spec", () => {
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
         OTEL_LOGS_EXPORTER: "none",
         OTEL_RESOURCE_ATTRIBUTES: "service.instance.id=studienbuch-pr-7",
+        S3_ENDPOINT: "https://s3.fr-par.scw.cloud",
+        S3_REGION: "fr-par",
+        S3_BUCKET: "urbs-studienbuch-photos-previews",
+        S3_PREFIX: "pr-7/",
+        PHOTO_ACCOUNTS: "*",
       },
-      secrets: generated,
+      secrets: {
+        ...generated,
+        S3_ACCESS_KEY_ID: { sops: "projects/studienbuch/s3/previews/access-key-id" },
+        S3_SECRET_ACCESS_KEY: { sops: "projects/studienbuch/s3/previews/secret-access-key" },
+      },
       memory: { max: "512M" },
     });
   });
@@ -142,5 +151,25 @@ describe("Platform.spec", () => {
       names.filter((name) => name.startsWith("WEBUNTIS_")),
       [],
     );
+  });
+
+  // With the keys but without the bucket the server doesn't start, and without the accounts nobody may
+  // upload.
+  it("gives a preview every variable of the photo store, and beta and production none yet", () => {
+    const names = [
+      ...["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
+      ...["S3_PREFIX", "PHOTO_ACCOUNTS"],
+    ];
+    const given = (stage: string) => {
+      const spec = Platform.spec(
+        environment(stage),
+        release,
+        Platform.sopsSecrets(environment(stage)),
+      );
+      const held = { ...spec.env, ...spec.secrets };
+      return names.filter((name) => name in held).length;
+    };
+
+    assert.deepStrictEqual(["pr-7", "beta", "prod"].map(given), [7, 0, 0]);
   });
 });

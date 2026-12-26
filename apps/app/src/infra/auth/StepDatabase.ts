@@ -10,7 +10,7 @@ import { Device } from "../device/Device.ts";
 import { Names } from "../device/Names.ts";
 import { Keychain } from "../keychain/Keychain.ts";
 import { holds, layer as open, remove as removeDatabase } from "../sqlite/database.ts";
-import { PendingSignUp } from "./PendingSignUp.ts";
+import { PendingStep } from "./PendingStep.ts";
 
 // A phone's store for a step that waits for a mailed code: a database that belongs to no account and
 // holds one text, with the student's address in it. iOS deletes a database with the app, but keeps
@@ -21,7 +21,7 @@ export * as StepDatabase from "./StepDatabase.ts";
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ text: Schema.String })));
 
 /** The store of `step` on this device and server. It has a database only while something waits. */
-export const make = Effect.fn("StepDatabase.make")(function* (step: string) {
+export const make = Effect.fn("StepDatabase.make")(function* (step: PendingStep.Name) {
   const keychain = yield* Keychain.Store;
   const device = yield* Device.Service;
   const server = yield* Ports.Server;
@@ -92,12 +92,12 @@ export const make = Effect.fn("StepDatabase.make")(function* (step: string) {
     call.pipe(
       Semaphore.withPermit(turns),
       Effect.provideService(Keychain.Store, keychain),
-      Effect.mapError((cause) => PendingSignUp.Unavailable.make({ cause })),
+      Effect.mapError((cause) => PendingStep.Unavailable.make({ cause })),
     );
 
-  return PendingSignUp.Store.of({
+  return {
     get: answered(get),
-    set: (text) => answered(set(text)),
+    set: (text: string) => answered(set(text)),
     remove: answered(remove),
-  });
+  };
 });

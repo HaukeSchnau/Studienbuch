@@ -7,7 +7,7 @@ Confidence: established
 ## Rule
 
 A configured student can change their name, "volljährig", Jahrgang, Klasse and this term's courses
-from Profil's "Profil & Kurse bearbeiten", then return to Profil with the changes visible. The edit
+from Profil's "Profil und Kurse", then return to Profil with the changes visible. The edit
 runs the first start's two steps, starting from what the notebook holds, and "Abbrechen" leaves
 without a change. "Fertig" writes only what changed, on the device first, so an edit made offline
 shows at once and waits to be sent; a refused course choice brings the course step back with its

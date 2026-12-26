@@ -8,7 +8,7 @@ import type { WeekItem } from "./WeekItem.ts";
 const mathe: WeekItem.Cell = {
   kind: "lesson",
   id: "ma",
-  time: "08:00–09:30",
+  time: "8:00 bis 9:30",
   subject: "Mathematik",
   short: "Mathe",
   mark: SubjectMark.ofSubject({ name: "Mathematik", shortName: "MA" }),
@@ -66,10 +66,10 @@ describe("CellWords.of", () => {
       in45: "28 sticker, Mathe, note Voss",
     },
     {
-      name: "a change without a new value, whose one line is the room on the note",
+      name: "a change without a new value, whose one line is its word",
       more: { note: "Extra", shortChange: "Extra" },
       in90: "40 sticker, Mathe, room A101, note Extra",
-      in45: "28 sticker, Mathe, note A101",
+      in45: "28 sticker, Mathe, note Extra",
     },
     {
       name: "a lesson whose teacher is gone without a substitute",

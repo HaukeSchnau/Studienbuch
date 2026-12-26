@@ -1,5 +1,5 @@
-import { expect, it } from "@effect/vitest";
-import { Absence, CivilTime, Course, Notebook, Signature, Term } from "@stu/core";
+import { assert, expect, it } from "@effect/vitest";
+import { Absence, CivilTime, Course, Notebook, SchoolYear, Signature, Term } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -15,6 +15,11 @@ import * as Stream from "effect/Stream";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { RefusalsState } from "../refusals/RefusalsState.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
+import { ReplacedState } from "../replaced/ReplacedState.ts";
+import type { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceReplaced } from "./AbsenceReplaced.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
 const accountId = "absences-confirmed-lena";
@@ -118,9 +123,55 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
   }).pipe(Effect.scoped),
 );
 
+const date = Schema.decodeSync(CivilTime.PlainDate);
+
+it("offers February's courses from its first day, before the student has answered", () => {
+  const term = (id: string, start: string, end: string) => ({
+    id,
+    row: {
+      schoolYearId: SchoolYear.Id.make("2026"),
+      name: id,
+      dates: {
+        start: date(start),
+        end: date(end),
+      },
+    },
+  });
+
+  const chosen = (termId: string) => ({
+    termId: Term.Id.make(termId),
+    gradeLevel: 11,
+    courseIds: [Course.Id.make("ma")],
+  });
+
+  const held: AbsencesState.Reading = {
+    notebook: Notebook.Id.make("nb-lena"),
+    terms: [term("2026-1", "2026-08-01", "2027-01-31"), term("2026-2", "2027-02-01", "2027-07-31")],
+    enrollments: [chosen("2026-1")],
+    kept: [],
+    carried: [chosen("2026-2")],
+    absences: [],
+    refusals: [],
+    ofAge: false,
+    school: {},
+    courses: new Map(),
+    codes: new Map(),
+    looks: new Map(),
+    replaced: [],
+  };
+
+  const terms = (today: string) =>
+    AbsencesState.shown(held, { readable: true, disconnected: false }, date(today)).enrollments.map(
+      ({ termId }) => termId,
+    );
+
+  expect(terms("2027-01-31")).toEqual(["2026-1"]);
+  expect(terms("2027-02-01")).toEqual(["2026-1", "2026-2"]);
+});
+
 const notebook = Notebook.Id.make("nb-lena");
-const day = Schema.decodeSync(CivilTime.PlainDate)("2026-11-05");
-const missedOn = Schema.decodeSync(CivilTime.PlainDate)("2026-09-10");
+const day = date("2026-11-05");
+const missedOn = date("2026-09-10");
 const stored = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
 const signature: Signature.Drawn = {
@@ -129,32 +180,49 @@ const signature: Signature.Drawn = {
   signedOn: day,
 };
 
-/** Lena took Mathe in the term and holds one absence, signed by a parent. */
-const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
-  [
-    notebook,
-    "Enrollment",
-    "2026-1",
-    { termId: "2026-1", gradeLevel: 9, classId: null, courseIds: ["ma"] },
-  ],
-  [
-    notebook,
-    "Absence",
-    stored,
-    {
-      termId: "2026-1",
-      days: { start: "2026-09-10", end: "2026-09-10" },
-      reason: "Krank",
-      courses: [{ courseId: "ma", lessons: ["2026-09-10"] }],
-      exams: [{ courseId: "ma", date: "2026-09-10", settled: false }],
-      parentSignature: { ...signature, signedOn: "2026-11-05" },
-      classTeacherSignature: { ...signature, signedOn: "2026-11-05" },
-    },
-  ],
+/** Lena took Mathe in the term. */
+const enrolled: AccountEngineTesting.Pulled = [
+  notebook,
+  "Enrollment",
+  "2026-1",
+  { termId: "2026-1", gradeLevel: 9, classId: null, courseIds: ["ma"] },
 ];
 
+/** She holds one absence, signed by a parent. */
+const held = {
+  termId: "2026-1",
+  days: { start: "2026-09-10", end: "2026-09-10" },
+  reason: "Krank",
+  courses: [{ courseId: "ma", lessons: ["2026-09-10"] }],
+  exams: [{ courseId: "ma", date: "2026-09-10", settled: false }],
+  parentSignature: { ...signature, signedOn: "2026-11-05" },
+  classTeacherSignature: { ...signature, signedOn: "2026-11-05" },
+};
+
+const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
+  enrolled,
+  [notebook, "Absence", stored, held],
+];
+
+const decodeReason = Schema.decodeSync(Absence.Reason);
+
+/** The absence as its page showed it when it asked whether to delete it. */
+const shownAs = (id: string): AbsenceBook.Stored => ({
+  id,
+  waiting: false,
+  termId: Term.Id.make("2026-1"),
+  days: { start: missedOn, end: missedOn },
+  reason: decodeReason("Krank"),
+  courses: [{ courseId: Course.Id.make("ma"), lessons: [missedOn] }],
+  parentSignature: signature,
+  classTeacherSignature: signature,
+});
+
 const teacher = Absence.Teacher.make({ courseId: Course.Id.make("ma") });
-const reason = Schema.decodeSync(Absence.Reason)("Arzttermin");
+const reason = decodeReason("Arzttermin");
+
+/** What `useIsOpen` answers once the sheet has gone. */
+const gone = () => false;
 
 const closing: ReadonlyArray<
   readonly [
@@ -166,6 +234,7 @@ const closing: ReadonlyArray<
     Absence.enter.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.save(accountId), {
+        open: gone,
         notebook,
         id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
         valid: {
@@ -183,6 +252,7 @@ const closing: ReadonlyArray<
     Absence.sign.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
         notebook,
         id: stored,
         signer: teacher,
@@ -203,6 +273,7 @@ const closing: ReadonlyArray<
     Absence.classTeacherSign.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
         notebook,
         id: stored,
         signer: Absence.ClassTeacher.make({}),
@@ -235,7 +306,7 @@ const closing: ReadonlyArray<
   [
     Absence.delete.name,
     (accountId, { pressAndClose }) =>
-      pressAndClose(AbsencesState.remove(accountId), { notebook, id: stored }),
+      pressAndClose(AbsencesState.remove(accountId), { notebook, seen: shownAs(stored) }),
   ],
 ];
 
@@ -276,10 +347,215 @@ it.effect("a second delete doesn't stop the first", () =>
 
     const remove = AbsencesState.remove(accountId);
     engine.registry.mount(remove);
-    engine.registry.set(remove, { notebook, id: stored });
-    engine.registry.set(remove, { notebook, id: other });
+    engine.registry.set(remove, { notebook, seen: shownAs(stored) });
+    engine.registry.set(remove, { notebook, seen: shownAs(other) });
     yield* engine.result(remove);
 
     expect(yield* engine.waiting).toEqual([Absence.delete.name, Absence.delete.name]);
+  }).pipe(Effect.scoped),
+);
+
+// Deleted here while another device changed it, then noted again: back beside the new one, its
+// lessons would count twice.
+it.effect("a deleted absence comes back whole, but not beside another of its lessons", () =>
+  Effect.gen(function* () {
+    const accountId = "absences-back";
+    const later = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+    const signed = { ...held, classTeacherSignature: { ...signature, signedOn: "2026-11-09" } };
+    const engine = yield* AccountEngineTesting.offline(accountId, [enrolled]);
+
+    // What the replay of the delete filed (`Replaced.file`).
+    yield* engine.result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`
+            insert into sync_replaced (space, tbl, id, part, data, at)
+            values (${notebook}, 'Absence', ${stored}, '', ${JSON.stringify(signed)}, 0)
+          `,
+        ),
+      ),
+    );
+
+    const reading = AbsencesState.reading(accountId);
+    engine.registry.mount(reading);
+
+    /** The card and the absences, once the device holds `count` of them. */
+    const shown = (count: number) =>
+      AtomRegistry.toStreamResult(engine.registry, reading).pipe(
+        Stream.filter(Option.isSome),
+        Stream.map(({ value }) => value),
+        Stream.filter(({ absences }) => absences.length === count),
+        Stream.map((held) => ({ absences: held.absences, cards: AbsenceReplaced.all(held, day) })),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+    const open = yield* shown(0);
+    expect(open.cards.map(({ card }) => card.take)).toEqual(["Wiederherstellen"]);
+
+    const save = AbsencesState.save(accountId);
+    engine.registry.mount(save);
+    engine.registry.set(save, {
+      open: () => true,
+      notebook,
+      id: later,
+      valid: {
+        termId: Term.Id.make("2026-1"),
+        days: { start: missedOn, end: missedOn },
+        reason,
+        courses: [{ courseId: Course.Id.make("ma"), lessons: [missedOn] }],
+        exams: [],
+        partDays: [],
+      },
+      touched: {},
+    });
+    expect((yield* shown(1)).cards.map(({ card }) => card.take)).toEqual([undefined]);
+
+    const remove = AbsencesState.remove(accountId);
+    engine.registry.mount(remove);
+    engine.registry.set(remove, { notebook, seen: shownAs(later) });
+    const [again] = (yield* shown(0)).cards;
+    assert.isDefined(again);
+    expect(again.card.take).toBe("Wiederherstellen");
+
+    const take = ReplacedState.take({ accountId, card: ReplacedState.cardOf(again.versions) });
+    engine.registry.mount(take);
+    engine.registry.set(take, again.versions);
+
+    const back = yield* shown(1);
+    expect(back.cards).toEqual([]);
+    expect(
+      back.absences.map(({ id, parentSignature, classTeacherSignature }) => [
+        id,
+        parentSignature?.signedOn,
+        classTeacherSignature?.signedOn,
+      ]),
+    ).toEqual([[stored, day, CivilTime.addDays(day, 4)]]);
+  }).pipe(Effect.scoped),
+);
+
+const refusing: ReadonlyArray<
+  readonly [
+    change: string,
+    reason: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Absence.enter.name,
+    "Absence.CourseNotChosen",
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.save(accountId), {
+        open: gone,
+        notebook,
+        id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        valid: {
+          termId: Term.Id.make("2026-1"),
+          days: { start: day, end: day },
+          reason,
+          courses: [{ courseId: Course.Id.make("kunst"), lessons: [day] }],
+          exams: [],
+          partDays: [],
+        },
+        touched: { reason: "Arzttermin" },
+      }),
+  ],
+  [
+    Absence.sign.name,
+    "Absence.NotFound",
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
+        notebook,
+        id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        signer: Absence.Parent.make({}),
+        signature,
+      }),
+  ],
+];
+
+// Another device changed what the form was about, and its screen closed with the press: only the
+// refused change's card can still tell the student.
+it.effect.each(refusing)(
+  "%s refused after its screen closed keeps its reason",
+  ([change, reason, press]) =>
+    Effect.gen(function* () {
+      const accountId = `absences-refused-${change}`;
+      const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+
+      engine.registry.mount(AbsencesState.reading(accountId));
+      yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+      press(accountId, engine);
+
+      expect(yield* engine.refused).toEqual([[change, reason]]);
+      expect(yield* engine.waiting).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+// The absence was refused, so its signature was too. Tried alone, the signature fails again.
+it.effect("a retry of a refused absence brings its signature back with it", () =>
+  Effect.gen(function* () {
+    const accountId = "absences-retry-together";
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+    const runtime = Atom.runtime(AccountEngine.app(accountId));
+
+    engine.registry.mount(AbsencesState.reading(accountId));
+    yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+    for (const [, , press] of refusing) press(accountId, engine);
+
+    expect(yield* engine.refusedAfter(2)).toHaveLength(2);
+
+    // The student takes the course in again.
+    yield* engine.result(
+      runtime.atom(
+        Effect.flatMap(SqlClient.SqlClient, (sql) => {
+          const chosen = {
+            termId: "2026-1",
+            gradeLevel: 9,
+            classId: null,
+            courseIds: ["kunst", "ma"],
+          };
+
+          return sql`update base_row set data = ${JSON.stringify(chosen)} where tbl = 'Enrollment'`;
+        }),
+      ),
+    );
+
+    const [group] = RefusedEntries.groups(
+      yield* engine.result(runtime.atom(SyncClient.refusals.run())),
+    );
+
+    assert.isDefined(group);
+    const retry = RefusalsState.retry({ accountId, card: "card" });
+
+    engine.registry.set(retry, { refused: group.rejected, hanging: group.hanging });
+    yield* engine.result(retry);
+
+    expect(yield* engine.waiting).toEqual([Absence.enter.name, Absence.sign.name]);
+    expect(yield* engine.result(runtime.atom(SyncClient.refusals.run()))).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+// The signing page turns blank once its absence is gone, so it could never show the refusal, and the
+// drawing went with it.
+it.effect("a signature on an absence deleted meanwhile is kept, also while its page is open", () =>
+  Effect.gen(function* () {
+    const engine = yield* AccountEngineTesting.offline("absences-sign-gone-open", pulled);
+    const sign = AbsencesState.sign("absences-sign-gone-open");
+
+    engine.registry.mount(sign);
+    engine.registry.set(sign, {
+      open: () => true,
+      notebook,
+      id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      signer: Absence.Parent.make({}),
+      signature,
+    });
+    yield* Effect.exit(engine.result(sign));
+
+    expect(yield* engine.refused).toEqual([[Absence.sign.name, "Absence.NotFound"]]);
   }).pipe(Effect.scoped),
 );

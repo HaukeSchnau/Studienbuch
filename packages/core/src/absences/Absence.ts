@@ -10,8 +10,8 @@
  *   termId,
  *   days: { start, end },
  *   reason,
- *   courses: Absence.missed(plan, { start, end }),
- *   exams: Absence.missedExams(plan, { start, end }),
+ *   courses,
+ *   exams: [Absence.missedExam(exam)],
  *   partDays: [],
  * })
  * ```
@@ -32,7 +32,7 @@ import type { School } from "../school/School.ts";
 import { Term } from "../school/Term.ts";
 import { Signature } from "../signatures/Signature.ts";
 import { Text } from "../text/Text.ts";
-import { Timetable } from "../timetable/Timetable.ts";
+import type { Timetable } from "../timetable/Timetable.ts";
 
 export * as Absence from "./Absence.ts";
 
@@ -51,6 +51,16 @@ export const reasonMaxLength = 200;
 export const Reason = Text.NonBlank.check(Schema.isMaxLength(reasonMaxLength));
 
 export type Reason = typeof Reason.Type;
+
+/**
+ * What a row holds where the student gave no reason: the field is required, and an app before this
+ * shows it as it is. {@link statedReason} leaves it out.
+ */
+export const noReason = Reason.make("–");
+
+/** The reason the student gave, if any. */
+export const statedReason = (row: { readonly reason: Reason }): Reason | undefined =>
+  row.reason === noReason ? undefined : row.reason;
 
 /**
  * A course the absence missed, with the day of each of its lessons that took place, a day twice
@@ -112,13 +122,15 @@ export const Row = Sync.table("Absence", {
   },
   indexes: ["termId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["reason", "parentSignature", "classTeacherSignature"],
+  keepsEach: ["teacherSignatures"],
 });
 
 export type Row = Sync.Row<typeof Row>;
 
 /**
- * The course isn't in the term's course choice, or in the notebook's copy of it once the server
- * deleted the term's Kurswahl (`CourseHistory.takenIn`).
+ * The student doesn't take the course in the term, as its course choice, the notebook's copy of it or,
+ * for a Halbjahr without one, the last choice says (`CourseHistory.notTaken`).
  */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
@@ -174,14 +186,16 @@ const insert = Effect.fn("Absence.insert")(function* (
   notes: Pick<Row, "exams" | "partDays">,
 ) {
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
 
-  const notChosen = courses.find(
-    ({ courseId }) => !Option.exists(enrollment, (each) => each.courseIds.includes(courseId)),
+  const notChosen = yield* CourseHistory.notTaken(
+    notebook,
+    row.termId,
+    yield* CourseHistory.takenIn(notebook, row.termId),
+    courses.map(({ courseId }) => courseId),
   );
 
-  if (notChosen !== undefined) {
-    return yield* CourseNotChosen.make({ courseId: notChosen.courseId, termId: row.termId });
+  if (Option.isSome(notChosen)) {
+    return yield* CourseNotChosen.make({ courseId: notChosen.value, termId: row.termId });
   }
 
   const ofTerm = yield* tx.list(Row, notebook, { index: "termId", equals: row.termId });
@@ -459,8 +473,9 @@ export interface Signing {
   readonly drawn: Signature.Drawn | undefined;
   /**
    * `Again` is a teacher who has to sign once more, because the parent's signature theirs was drawn
-   * under was replaced or removed. `Void` is such a signature nobody needs any more, as another
-   * teacher signs for the same lessons.
+   * under was replaced or removed, or because they signed for a student of age who then says they
+   * aren't. `Void` is such a signature nobody needs any more, as another teacher signs for the same
+   * lessons.
    */
   readonly status: "Signed" | "Missing" | "Again" | "Void";
 }
@@ -546,54 +561,9 @@ const remove = Sync.mutator("absence.delete", {
 
 export { remove as delete };
 
-/**
- * What an absence on `days` misses of the lessons in `plan`: each course with a lesson that takes
- * place on them (`Timetable.takingPlace`), with the day of each, sorted by course.
- */
-export const missed = (
-  plan: Timetable.Plan<Timetable.Timed>,
-  days: CivilTime.DateRange,
-): ReadonlyArray<Missed> =>
-  Arr.sort(
-    Object.values(
-      Arr.groupBy(
-        Arr.sort(
-          Timetable.takingPlace(plan, days),
-          Order.mapInput(CivilTime.order, (lesson: Timetable.Timed) => lesson.date),
-        ),
-        (lesson) => lesson.courseId,
-      ),
-    ).map((ofCourse) => ({
-      courseId: ofCourse[0].courseId,
-      lessons: Arr.map(ofCourse, (lesson) => lesson.date),
-    })),
-    byCourse,
-  );
-
-/**
- * The exams written in the lessons that an absence on `days` misses, by day, one per course and day.
- * An `Exam` doesn't say who sits it, so each counts for every student of its course.
- */
-export const missedExams = (
-  plan: Timetable.Plan<Timetable.Timed>,
-  days: CivilTime.DateRange,
-): ReadonlyArray<MissedExam> => {
-  const written = Timetable.takingPlace(plan, days).flatMap(({ exam }) =>
-    exam === undefined ? [] : [exam],
-  );
-
-  const once = Arr.dedupeWith(
-    written,
-    (a, b) => a.courseId === b.courseId && sameDay(a.date, b.date),
-  );
-
-  return Arr.sort(
-    once,
-    Order.mapInput(CivilTime.order, (exam: Timetable.Written) => exam.date),
-  ).map(({ courseId, date, kind }) =>
-    kind === undefined ? { courseId, date } : { courseId, date, kind },
-  );
-};
+/** What an absence keeps of an exam. */
+export const missedExam = ({ courseId, date, kind }: Timetable.Written): MissedExam =>
+  kind === undefined ? { courseId, date } : { courseId, date, kind };
 
 /** How many lessons an absence missed, over all its courses. */
 export const lessons = (row: Pick<Row, "courses">): number =>

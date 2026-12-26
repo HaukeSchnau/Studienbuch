@@ -2,11 +2,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, it, layer } from "@effect/vitest";
-import { CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
+import { Notebook, CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
 import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as Command from "effect/cli/Command";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -552,7 +552,8 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
   yield* SchoolTesting.account(tom);
   yield* Access.admit(lena, school, Option.none());
   const { notebook } = yield* Access.admit(tom, school, Option.none());
-  const kept = (yield* Access.admit(tom, other, Option.none())).notebook;
+  const kept = Notebook.Id.make(`${tom}-kept`);
+  yield* SchoolTesting.alsoAt(tom, other, kept);
 
   const [course] = yield* sql<{ readonly id: string }>`
     select id from space where parent_id = ${school} and kind = 'course' order by id limit 1
@@ -728,6 +729,7 @@ const engine = SyncServer.layer(Studienbuch.schema).pipe(
       ),
       Sync.accountKeys,
       Deletion.accounts,
+      MemoryBucket.layer,
       Deletion.ended,
     ),
   ),
@@ -1088,11 +1090,21 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
     );
 
     it.effect(
-      "refuses before the day, without the archive the school chose, and without --confirm, and finishes once",
+      "refuses before the day, without the archive the school chose, and without --confirm, and finishes once, with the photos' time from the day",
       () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const { school, other } = yield* leaving("refusals", false);
+          const { school, other, tom, notebook } = yield* leaving("refusals", false);
+
+          yield* sql`
+            insert into blob (hash, account_id, bytes)
+            values ('refusals-photo', ${tom}, 65564)
+          `;
+
+          yield* sql`
+            insert into sync_row (space_id, tbl, id, version, envelope, ct)
+            values (${notebook}, '', 'with-photo', 1, '{"blobs":["refusals-photo"]}', '\\x00')
+          `;
 
           const returning = [
             "exit",
@@ -1129,7 +1141,13 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
           `;
 
           expect({
-            deleted: yield* remove(school, "--confirm").pipe(on(endsOn)),
+            // Later than its day, as when a restore brought the school back.
+            deleted: yield* remove(school, "--confirm").pipe(on("2026-12-05")),
+            photo: yield* sql`
+              select account_id as account, (unreferenced_since at time zone 'utc')::text as since
+              from blob
+              where hash = 'refusals-photo'
+            `,
             again: yield* printed("exit", "delete", "--school", school, "--by", "hauke").pipe(
               on(endsOn),
             ),
@@ -1137,6 +1155,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             cancel: yield* outcome("exit", "cancel", "--school", school, "--by", "hauke"),
           }).toEqual({
             deleted: "ok",
+            photo: [{ account: null, since: `${endsOn} 00:00:00` }],
             again: expect.stringMatching(/^leaving-refusals was deleted at /u),
             record: "Schools.UnknownSchool",
             cancel: "Schools.UnknownSchool",
@@ -1213,7 +1232,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
 
           const deletion = remove(fixture.school, "--confirm").pipe(on(endsOn));
 
-          const kontoLöschen = Deletion.run(fixture.tom).pipe(
+          const kontoLöschen = Deletion.run(fixture.tom, { listed: true }).pipe(
             Effect.provide(Deletion.ended),
             Effect.as("ok"),
           );
@@ -1363,12 +1382,16 @@ const finished = (each: number, more: Partial<SchoolExit.Exit>): SchoolExit.Exit
   ...more,
 });
 
-/** A school with neither records of an accounts hand-over nor of deletions on its instruction. */
-const none = { handedOver: false, instructed: false };
+/** A school without records of an accounts hand-over or of deletions on its instruction, and no list. */
+const none = { handedOver: false, instructed: false, listed: false };
 
 /** The line legal approved on 12.12. for a school that instructed deletions of single accounts. */
 const instructedLine =
   "- die Nachweise über Löschungen einzelner Konten auf Weisung der Schule (Aktenzeichen der Weisung, Zeitpunkt), ohne Kennung des Kontos, jeweils bis zum Ende des sechsten Jahres nach der Löschung";
+
+/** The line legal approved on 25.12. for the list of deletions, once it runs. */
+const listedLine =
+  "- in einer verschlüsselten Liste außerhalb der Datenbank bis zu 35 Tage die zufälligen Kennungen der betroffenen Konten mit Art und Zeitpunkt der Löschung und die Kennung der Schule mit dem Tag ihres Auftragsverarbeitungsvertrags, damit die Löschung auch nach dem Einspielen einer Datensicherung bestehen bleibt";
 
 // The Urbs legal thread's text of 12.12., filled in; only the counts' forms differ between them.
 describe("SchoolExit.letter", () => {
@@ -1377,7 +1400,7 @@ describe("SchoolExit.letter", () => {
     () =>
       Effect.gen(function* () {
         const lines = Option.map(
-          yield* SchoolExit.letter(finished(1, {}), { handedOver: false, instructed: true }),
+          yield* SchoolExit.letter(finished(1, {}), { ...none, instructed: true }),
           (text) =>
             text
               .split("\n")
@@ -1410,7 +1433,7 @@ describe("SchoolExit.letter", () => {
             "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
             "Weisung der Schule vom 10.12.2026: Löschung",
             "Löschtag laut Weisung: 11.12.2026",
-            "Gelöscht am 12.12.2026 um 03:14 Uhr",
+            "Gelöscht am 12.12.2026 um 3:14 Uhr",
             "",
             "Wir haben alle Daten gelöscht, die wir im Auftrag der Schule verarbeitet haben, mit den unten genannten Ausnahmen. Bei Beginn der Löschung waren das:",
             "- 2 Konten ohne weitere Schule, mit Anmeldedaten, Schlüsseln, Geräten und Notizbüchern",
@@ -1426,12 +1449,13 @@ describe("SchoolExit.letter", () => {
             "",
             "Was danach noch besteht, und bis wann:",
             "- technische Abläufe (Traces), bis 20.12.2026",
-            "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 22.12.2026",
+            "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 22.12.2026; Auszüge daraus länger nur, falls sie zur Aufklärung eines Sicherheitsvorfalls nötig sind, und dann bis zu dessen Abschluss",
             "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 12.03.2027",
             "- Datensicherungen, bis 16.01.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+            "- Verschlüsselte Fotos löschen wir spätestens 35 Tage nach der Löschung der Konten.",
             "- nicht umkehrbare Prüfwerte beendeter Sitzungen mit Grund und Zeitpunkt, ohne Kennung von Konto oder Schule, bis zu 13 Monate, damit Geräte, die sich später melden, ihre Kopie löschen",
             "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Die übrigen Kopien sind nicht in unserem Besitz.",
+            "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind oder deren Sitzungen wir in den 90 Tagen davor gezielt für das einzelne Konto beendet haben, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Auf öffentlichen Computern, auf einzeln entfernten Geräten und auf Geräten, auf denen das Studienbuch nie geöffnet war, entfällt der Hinweis. Die übrigen Kopien sind nicht in unserem Besitz.",
             "- dieser Nachweis, mit Daten und Zahlen, ohne Daten über Schülerinnen und Schüler, bis 31.12.2032",
             "",
             "Hauke Schnau, Geschäftsführer",
@@ -1454,7 +1478,9 @@ describe("SchoolExit.letter", () => {
           deletedAt: instant("2027-07-31T22:30:00Z"),
         });
 
-        expect(yield* SchoolExit.letter(exit, { handedOver: true, instructed: true })).toEqual(
+        expect(
+          yield* SchoolExit.letter(exit, { handedOver: true, instructed: true, listed: true }),
+        ).toEqual(
           Option.some(
             [
               "Urbs UG (haftungsbeschränkt), Stellinger Chaussee 19, 22529 Hamburg",
@@ -1467,7 +1493,7 @@ describe("SchoolExit.letter", () => {
               "Vertrag zur Auftragsverarbeitung: unterzeichnet am 01.09.2026",
               "Weisung der Schule vom 15.06.2027: Herausgabe der Schuldaten und Löschung",
               "Löschtag laut Weisung: 31.07.2027",
-              "Gelöscht am 01.08.2027 um 00:30 Uhr",
+              "Gelöscht am 01.08.2027 um 0:30 Uhr",
               "",
               "Vorher herausgegeben: Archiv vom 30.07.2027, Prüfsumme (SHA-256) 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
               "",
@@ -1485,12 +1511,14 @@ describe("SchoolExit.letter", () => {
               "",
               "Was danach noch besteht, und bis wann:",
               "- technische Abläufe (Traces), bis 09.08.2027",
-              "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 11.08.2027",
+              "- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis 11.08.2027; Auszüge daraus länger nur, falls sie zur Aufklärung eines Sicherheitsvorfalls nötig sind, und dann bis zu dessen Abschluss",
               "- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens 30.10.2027",
               "- Datensicherungen, bis 05.09.2027. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.",
+              "- Verschlüsselte Fotos löschen wir spätestens 35 Tage nach der Löschung der Konten.",
+              listedLine,
               "- nicht umkehrbare Prüfwerte beendeter Sitzungen mit Grund und Zeitpunkt, ohne Kennung von Konto oder Schule, bis zu 13 Monate, damit Geräte, die sich später melden, ihre Kopie löschen",
               "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Die übrigen Kopien sind nicht in unserem Besitz.",
+              "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind oder deren Sitzungen wir in den 90 Tagen davor gezielt für das einzelne Konto beendet haben, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Auf öffentlichen Computern, auf einzeln entfernten Geräten und auf Geräten, auf denen das Studienbuch nie geöffnet war, entfällt der Hinweis. Die übrigen Kopien sind nicht in unserem Besitz.",
               "- dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung), ohne Daten über Schülerinnen und Schüler, bis 31.12.2033",
               instructedLine,
               "",
@@ -1510,7 +1538,7 @@ describe("SchoolExit.letter", () => {
           (text) => text.split("\n")[2],
         );
 
-        const all = { handedOver: true, instructed: true };
+        const all = { handedOver: true, instructed: true, listed: true };
 
         expect({
           addressee,

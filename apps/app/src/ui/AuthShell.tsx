@@ -7,16 +7,21 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useCanGoBack, useRouter } from "expo-router";
+import { HeaderShownContext } from "expo-router/react-navigation";
 import { StatusBar } from "expo-status-bar";
-import type { ReactNode } from "react";
+import { type ReactNode, use } from "react";
 import { Image, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import appIcon from "../../assets/icon.png";
 import { Links } from "./Links.ts";
+import { HeaderBack } from "./navigation/HeaderBack.tsx";
+import { Scroll, useScroll } from "./scroll-around.ts";
 
 export interface AuthShellProps {
   readonly children: ReactNode;
+  /** It stands in place of the tabs, where back would only turn the page behind it. */
+  readonly overTabs?: boolean;
 }
 
 /**
@@ -25,16 +30,20 @@ export interface AuthShellProps {
  * On iOS a round button leads back, as in the legacy app; Android has its system back and the
  * browser its history.
  */
-export function AuthShell({ children }: AuthShellProps) {
+export function AuthShell({ children, overTabs = false }: AuthShellProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   // The layout stays mounted while its steps change, so it must follow the stack.
   const canGoBack = useCanGoBack();
+  // The key screens' stack has a header, which holds the way back there.
+  const headed = use(HeaderShownContext);
+  const scroll = useScroll();
 
   return (
     <AuthBackdrop>
       <StatusBar style="auto" />
       <ScrollView
+        ref={scroll}
         contentContainerStyle={[
           styles.scroll,
           // iOS insets the scroll view by the safe area itself.
@@ -63,11 +72,13 @@ export function AuthShell({ children }: AuthShellProps) {
               </Arrive>
             }
           >
-            {children}
+            <Scroll value={scroll}>{children}</Scroll>
           </AuthCard>
         </View>
       </ScrollView>
-      {Platform.OS === "ios" && canGoBack ? (
+      {headed ? (
+        <HeaderBack to="/" />
+      ) : Platform.OS === "ios" && canGoBack && !overTabs ? (
         <BackButton top={insets.top + Tokens.space.lg} onPress={() => router.back()} />
       ) : null}
     </AuthBackdrop>

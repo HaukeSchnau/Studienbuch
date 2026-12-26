@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { School } from "@stu/core";
 import { Postgres18 } from "@stu/sync/testing";
+import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -270,6 +271,34 @@ describe.skipIf(Postgres18.socket === null)("AccessCommand on PostgreSQL 18", ()
             listed: [`${id} student 0/1`],
           });
         }),
+    );
+
+    it.effect("admits no account to a second school, and says where it is", () =>
+      Effect.gen(function* () {
+        const [first, second] = ["am-hafen", "am-markt"];
+
+        for (const school of [first, second]) {
+          yield* publish(school, "Europe/Berlin");
+          yield* record(school, "1970-01-01");
+        }
+
+        yield* SchoolTesting.account("lea");
+        const admitted = yield* admit("lea", first);
+        const memberships = yield* SchoolTesting.memberships("lea");
+
+        // The console prints its sentence, whose words may change.
+        const refused = yield* Effect.flip(
+          cli(["admit", "--account", "lea", "--school", second]),
+        ).pipe(Effect.map((error) => (error._tag === "Access.OtherSchool" ? error : undefined)));
+
+        const said = refused?.[CliError.userMessage] ?? "";
+
+        expect({
+          admitted,
+          said: [first, second].map((school) => said.includes(school)),
+          after: yield* SchoolTesting.memberships("lea"),
+        }).toEqual({ admitted: "ok", said: [true, true], after: memberships });
+      }),
     );
 
     it.effect(

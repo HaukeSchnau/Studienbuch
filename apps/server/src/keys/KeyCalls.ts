@@ -80,10 +80,13 @@ export const handlers = Keys.Rpcs.toLayer(
         Effect.catchTags({ SqlError: Effect.die }),
       ),
       "Keys.newCard": Effect.fn("KeyCalls.newCard")(
-        function* ({ wrapper, login }, { headers }) {
-          const session = yield* caller(headers);
+        function* ({ wrapper, login, confirms, signsIn }, { headers }) {
+          const { accountId, sessionId } = yield* caller(headers);
 
-          return yield* KeyStore.newCard(session.accountId, session.sessionId, wrapper, login);
+          return yield* KeyStore.newCard(accountId, sessionId, wrapper, login, {
+            confirms,
+            signsIn,
+          });
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),
@@ -96,7 +99,9 @@ export const handlers = Keys.Rpcs.toLayer(
       ),
       "Keys.fetchSeals": Effect.fn("KeyCalls.fetchSeals")(
         function* ({ method }, { headers }) {
-          return yield* KeyStore.fetchSeals((yield* caller(headers)).accountId, method);
+          const { accountId, sessionId } = yield* caller(headers);
+
+          return yield* KeyStore.fetchSeals(accountId, sessionId, method);
         },
         Effect.catchTags({ SqlError: Effect.die }),
       ),

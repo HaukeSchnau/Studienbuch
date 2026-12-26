@@ -1,21 +1,17 @@
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { Frame } from "@stu/ui/Frame";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useFocusComesBack } from "@stu/ui/useFocusComesBack";
 import { useLayout } from "@stu/ui/useLayout";
 import { useRowsInSteps } from "@stu/ui/useRowsInSteps";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import type { CivilTime } from "@stu/core";
 import { type ComponentRef, useRef } from "react";
-import {
-  type StyleProp,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ViewStyle,
-} from "react-native";
+import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { BlueNote } from "./BlueNote.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
@@ -67,7 +63,7 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 
@@ -83,13 +79,20 @@ export function HomeworkPanel({
   const heading = useRef<ComponentRef<typeof View>>(null);
   const focusAfter = useStableCallback(() => heading.current);
 
+  // A homework ticked on its own page has left this list by the time the page closes.
+  const list = useFocusComesBack({
+    visible: seen.visible,
+    placeOf: (id) => HomeworkItem.placeAmongOpen(homework ?? [], id),
+    last: focusAfter,
+  });
+
   // A late Abitur year holds over a hundred open homework.
   const drawn = useRowsInSteps(lines.length);
   const open = locked ? 0 : (homework ?? []).filter((each) => each.doneOn === undefined).length;
 
   return (
     <View style={[styles.panel, { backgroundColor: color.panel }, style]}>
-      <View onLayout={onLayout} style={styles.column}>
+      <View ref={list} onLayout={onLayout} style={styles.column}>
         <View style={styles.head}>
           <HeadingPress
             ref={heading}

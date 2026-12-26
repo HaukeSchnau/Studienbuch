@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "6bb4c5be-182f-44eb-9e34-d4d2815e3113",
+  "prevIds": ["8a2fabc7-ffa1-43a9-8bc8-9a92993253b3"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_account", "used"],
+      "writes": [
+        "s|col|public.auth_account.used",
+        "n|col|public.auth_account.used",
+        "e|col|public.auth_account.used"
+      ],
+      "reads": ["n|tbl|public.auth_account", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_session", "way"],
+      "writes": [
+        "s|col|public.auth_session.way",
+        "n|col|public.auth_session.way",
+        "e|col|public.auth_session.way"
+      ],
+      "reads": ["n|tbl|public.auth_session", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "auth_user", "passwordResetAt"],
+      "writes": [
+        "s|col|public.auth_user.passwordResetAt",
+        "n|col|public.auth_user.passwordResetAt",
+        "e|col|public.auth_user.passwordResetAt"
+      ],
+      "reads": ["n|tbl|public.auth_user", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "key_wrapper", "unconfirmed_login"],
+      "writes": [
+        "s|col|public.key_wrapper.unconfirmed_login",
+        "n|col|public.key_wrapper.unconfirmed_login",
+        "e|col|public.key_wrapper.unconfirmed_login"
+      ],
+      "reads": ["n|tbl|public.key_wrapper", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_account",
+        "name": "used",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_session",
+        "name": "way",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "auth_user",
+        "name": "passwordResetAt",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_wrapper",
+        "name": "unconfirmed_login",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

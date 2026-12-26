@@ -20,7 +20,7 @@ And it remains available without a network connection
 
 | Outcome                              | Executable evidence                                                                                   |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Incomplete task data cannot be saved | `save-task-button` is disabled until title, course, and due date are present                          |
+| Incomplete task data cannot be saved | "Eintragen" saves nothing while title, course or due date is missing, and the sheet stays open        |
 | The saved task appears in its course | `task-list` contains the seeded title under the selected course                                       |
 | Saved details are durable            | `task-detail-screen` shows the seeded title, description, course, and due date after offline relaunch |
 

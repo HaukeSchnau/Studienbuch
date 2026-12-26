@@ -1,6 +1,7 @@
 import {
   Abitur,
   CivilTime,
+  type Closure,
   CourseHistory,
   type CourseOffering,
   Enrollment,
@@ -36,6 +37,8 @@ export interface Stored {
   readonly note: string | undefined;
   /** An `Overall` that is the term's Zeugnisnote. */
   readonly endOfTerm: boolean;
+  /** Absent in rows from before grades kept it (`Standing.byTime`). */
+  readonly enteredAt: CivilTime.Instant | undefined;
   /** Absent in rows from before grades kept their scale (`Grade.scaleOf`). */
   readonly scale: GradeRules.Graded | undefined;
   /** This device hasn't sent it yet. */
@@ -49,6 +52,8 @@ export interface Entry extends Stored {
    * grade shows on its own scale and doesn't count in the term's Stand and Schnitt.
    */
   readonly otherScale: GradeRules.Graded | undefined;
+  /** The one that counts ({@link countingOfSeveral}), which its row then says. */
+  readonly counts: boolean;
 }
 
 /** A Kurswahl or a history entry as the device holds it: one term's grade level and courses. */
@@ -62,10 +67,14 @@ export interface Chosen {
 export interface Source {
   readonly settings: GradeRules.Settings;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
+  /** The school's Ferien and Feiertage. */
+  readonly closures: ReadonlyArray<Pick<Closure.Row, "dates">>;
   /** The Kurswahlen the notebook holds, one per term at most. */
   readonly enrollments: ReadonlyArray<Chosen>;
   /** The notebook's history: copies of Kurswahlen, and terms the student entered afterwards. */
   readonly kept: ReadonlyArray<Chosen>;
+  /** The last Kurswahl for a Halbjahr without one (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<Chosen>;
   /** Which grade levels each term offered courses to, which {@link missing} asks. */
   readonly offerings: ReadonlyArray<Pick<CourseOffering.Row, "termId" | "gradeLevels">>;
   /** The school's day at its import's last read (`Enrollment.lastRead`). */
@@ -103,15 +112,20 @@ export interface CourseBook extends CourseLine {
   readonly markedSubject: string | undefined;
 }
 
-/** One term the student chose courses for. */
+/** One term the student took courses in. */
 export interface TermBook {
   readonly id: string;
+  readonly schoolYearId: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
+  /** Its school year, from the first of the year's terms to the last. */
+  readonly year: CivilTime.DateRange;
+  /** The last day before Ferien the term ends in, as in summer, when the Zeugnisse are out. */
+  readonly lastSchoolDay: CivilTime.PlainDate;
   readonly gradeLevel: number;
   /**
-   * Its courses come from the history, as the notebook holds no Kurswahl for it, so the student
-   * may change or remove them (`courseHistory.record`, `courseHistory.remove`).
+   * It is over and the notebook holds no Kurswahl for it, so the student may change its courses
+   * (`courseHistory.record`).
    */
   readonly editable: boolean;
   /** None at a school whose state core doesn't know: grades show without a Stand. */
@@ -122,14 +136,15 @@ export interface TermBook {
   readonly average: Option.Option<Standing.Average>;
   /** A Halbjahr of the Qualifikationsphase: Block I weighs its Schnitt, and it counts for the Abitur. */
   readonly examSubjects: boolean;
+  /**
+   * The subjects of the last choice that have no course here, while the student hasn't chosen for the
+   * term, such as Mathematik after its course split. The Abitur waits for them.
+   */
+  readonly undecided: ReadonlyArray<string>;
 }
 
-const newestFirst: Order.Order<Stored> = Order.flip(
-  Order.combine(
-    Order.mapInput(CivilTime.order, (grade: Stored) => grade.date),
-    Order.mapInput(Order.String, (grade: Stored) => grade.id),
-  ),
-);
+/** The later grade first, as the Stand reads them, so of one day's grades the one that counts leads. */
+const newestFirst: Order.Order<Stored> = Order.flip(Standing.byTime);
 
 /** The share a course's estimate mixes by: the school's for its subject, else the state's. */
 const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course: Course) =>
@@ -138,29 +153,92 @@ const shareOf = (rules: GradeRules.Rules, settings: GradeRules.Settings, course:
     onSome: (subjectId) => GradeRules.share(rules, settings, Subject.Id.make(subjectId), undefined),
   });
 
+/**
+ * The Mitarbeit and the Gesamtnote that count, where the course has several of the kind and the
+ * others don't. None for the Klausuren, which all count, and no Mitarbeit where its `share` is 0.
+ */
+const countingOfSeveral = (
+  counted: ReadonlyArray<Standing.Grade>,
+  { oral }: Standing.Parts,
+  standing: Standing.Result,
+  share: GradeRules.Share,
+): ReadonlyArray<string> =>
+  [
+    ...Option.toArray(Option.filter(oral, () => share.ratio.other > 0)),
+    ...(standing._tag === "Entered" ? [standing.grade] : []),
+  ].flatMap(({ id, kind }) =>
+    counted.filter((each) => each.kind === kind).length > 1 ? [id] : [],
+  );
+
 const byStart = Order.mapInput(CivilTime.order, (term: Tx.Entry<Term.Row>) => term.row.dates.start);
 
 const holdsKurswahl = (source: Pick<Source, "enrollments">, termId: string) =>
   source.enrollments.some((enrollment) => enrollment.termId === termId);
 
 /**
- * Every term with courses, or with grades of a course it no longer lists, in the order of the
- * school year: its Kurswahl while the notebook holds it, else its history entry
- * (`CourseHistory.taken`). A removed entry with nothing filed in it is {@link missing} again.
+ * The Jahrgang the student had in the term `id`, by the `known` one of another term: a Jahrgang less
+ * for each school year between them. A student who repeated a year had another one.
  */
-export const terms = (source: Source): ReadonlyArray<TermBook> => {
-  const taken = CourseHistory.taken(source.enrollments, source.kept);
+const levelIn = (
+  source: Pick<Source, "terms">,
+  id: string,
+  known: { readonly termId: string; readonly gradeLevel: number },
+): number => {
+  const ordered = Arr.sort(source.terms, byStart);
+  const years: ReadonlyArray<string> = Arr.dedupe(ordered.map((term) => term.row.schoolYearId));
 
-  return Arr.sort(source.terms, byStart).flatMap((term) => {
-    const choice = taken.find((each) => each.termId === term.id);
+  const yearOf = (termId: string) =>
+    years.indexOf(ordered.find((term) => term.id === termId)?.row.schoolYearId ?? "");
 
-    if (choice === undefined) return [];
+  return known.gradeLevel - (yearOf(known.termId) - yearOf(id));
+};
 
-    if (choice.courseIds.length === 0 && !source.grades.some((each) => each.termId === term.id)) {
-      return [];
-    }
+/** The subjects of a choice's courses, by the id the Abitur counts them under. */
+const subjectsOf = (
+  { courses }: Pick<Source, "courses">,
+  choice: Chosen | undefined,
+): ReadonlyArray<string> =>
+  (choice?.courseIds ?? []).flatMap((id) => {
+    const course = courses.get(id);
 
-    return [book(source, term, choice)];
+    return course === undefined ? [] : [subjectOf(course)];
+  });
+
+/**
+ * Every term with courses by `today` (`CourseHistory.takenBy`), or with grades of a course it no
+ * longer lists, in the order of the school year. So a term whose courses are gone shows as long as a
+ * grade is filed in it, and one with nothing filed in it is {@link missing}.
+ */
+export const terms = (source: Source, today: CivilTime.PlainDate): ReadonlyArray<TermBook> => {
+  const ordered = Arr.sort(source.terms, byStart);
+  const taken = CourseHistory.takenBy(source, today, source.grades);
+  const choiceIn = (term: Tx.Entry<Term.Row>) => taken.find((each) => each.termId === term.id);
+  const latest = ordered.flatMap((term) => choiceIn(term) ?? []).at(-1);
+
+  const undecidedIn = (term: Tx.Entry<Term.Row>) => {
+    if ([...source.enrollments, ...source.kept].some((each) => each.termId === term.id)) return [];
+
+    const last = ordered
+      .slice(0, ordered.indexOf(term))
+      .flatMap((each) => choiceIn(each) ?? [])
+      .at(-1);
+
+    const here = subjectsOf(source, choiceIn(term));
+
+    return subjectsOf(source, last).filter((subject) => !here.includes(subject));
+  };
+
+  return ordered.flatMap((term) => {
+    const choice =
+      choiceIn(term) ??
+      (latest === undefined
+        ? undefined
+        : { termId: term.id, gradeLevel: levelIn(source, term.id, latest), courseIds: [] });
+
+    return choice === undefined ||
+      (choice.courseIds.length === 0 && !source.grades.some((each) => each.termId === term.id))
+      ? []
+      : [{ ...book(source, term, choice), undecided: undecidedIn(term) }];
   });
 };
 
@@ -169,10 +247,12 @@ export interface Missing {
   readonly id: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
-  /** The Jahrgang the student had then: the latest book's, less the school years between. */
+  /** The Jahrgang the student had then ({@link levelIn}, by the latest book). */
   readonly gradeLevel: number;
   /** A Halbjahr of the Qualifikationsphase, which the Abitur card asks for. */
   readonly examSubjects: boolean;
+  /** The Halbjahr takes grades: not one with Lernentwicklungsberichte or without known rules. */
+  readonly graded: boolean;
 }
 
 /**
@@ -180,18 +260,12 @@ export interface Missing {
  * without a Kurswahl or a book among `books`, in which the Jahrgang the student had then had
  * offerings. None before the student chose courses for some term.
  */
-export const missing = (source: Source, books: ReadonlyArray<TermBook>): ReadonlyArray<Missing> => {
-  const ordered = Arr.sort(source.terms, byStart);
-  const years: ReadonlyArray<string> = Arr.dedupe(ordered.map((term) => term.row.schoolYearId));
-
-  const yearOf = (id: string) =>
-    years.indexOf(ordered.find((term) => term.id === id)?.row.schoolYearId ?? "");
-
-  return Option.match(Arr.last(books), {
+export const missing = (source: Source, books: ReadonlyArray<TermBook>): ReadonlyArray<Missing> =>
+  Option.match(Arr.last(books), {
     onNone: () => [],
     onSome: (latest) =>
-      ordered.flatMap((term): ReadonlyArray<Missing> => {
-        const gradeLevel = latest.gradeLevel - (yearOf(latest.id) - yearOf(term.id));
+      Arr.sort(source.terms, byStart).flatMap((term): ReadonlyArray<Missing> => {
+        const gradeLevel = levelIn(source, term.id, { ...latest, termId: latest.id });
 
         const skipped =
           books.some((each) => each.id === term.id) ||
@@ -201,6 +275,8 @@ export const missing = (source: Source, books: ReadonlyArray<TermBook>): Readonl
             (each) => each.termId === term.id && each.gradeLevels.includes(gradeLevel),
           );
 
+        const rules = GradeRules.forTerm(source.settings, gradeLevel);
+
         return skipped
           ? []
           : [
@@ -209,22 +285,21 @@ export const missing = (source: Source, books: ReadonlyArray<TermBook>): Readonl
                 name: term.row.name,
                 dates: term.row.dates,
                 gradeLevel,
-                examSubjects: GradeRules.countsExamSubjects(
-                  GradeRules.forTerm(source.settings, gradeLevel),
-                ),
+                examSubjects: GradeRules.countsExamSubjects(rules),
+                graded: Option.isSome(Grade.termScale(rules)),
               },
             ];
       }),
   });
-};
 
-/** Each subject's kind, by the subject a course counts under: its own, else the course. */
+/** The subject a course counts under in the Abitur: its own, else the course. */
+const subjectOf = (course: Pick<Course, "id" | "subjectId">) => course.subjectId ?? course.id;
+
+/** Each subject's kind, by the subject a course counts under. */
 const kindsOf = (courses: Source["courses"]): ReadonlyMap<string, Subject.Kind> =>
   new Map(
     [...courses.values()].flatMap((course) =>
-      Option.toArray(
-        Option.map(course.kind, (kind) => [course.subjectId ?? course.id, kind] as const),
-      ),
+      Option.toArray(Option.map(course.kind, (kind) => [subjectOf(course), kind] as const)),
     ),
   );
 
@@ -233,7 +308,40 @@ const byTime: Order.Order<ExamLine> = Order.combine(
   Order.mapInput(Order.Number, (exam: ExamLine) => exam.start),
 );
 
-const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): TermBook => {
+const lastSchoolDay = (
+  closures: Source["closures"],
+  end: CivilTime.PlainDate,
+): CivilTime.PlainDate =>
+  Arr.findFirst(
+    closures.flatMap(({ dates }) => dates),
+    (range) => CivilTime.contains(range, end),
+  ).pipe(
+    Option.match({
+      onNone: () => end,
+      onSome: ({ start }) => CivilTime.addDays(start, -1),
+    }),
+  );
+
+/** The dates of `term`'s school year, as far as the school published its terms. */
+const yearOf = (
+  terms: Source["terms"],
+  { row: { schoolYearId, dates } }: Tx.Entry<Term.Row>,
+): CivilTime.DateRange =>
+  terms
+    .filter(({ row }) => row.schoolYearId === schoolYearId)
+    .reduce(
+      ({ start, end }, { row }) => ({
+        start: CivilTime.order(row.dates.start, start) < 0 ? row.dates.start : start,
+        end: CivilTime.order(row.dates.end, end) > 0 ? row.dates.end : end,
+      }),
+      dates,
+    );
+
+const book = (
+  source: Source,
+  term: Tx.Entry<Term.Row>,
+  enrollment: Chosen,
+): Omit<TermBook, "undecided"> => {
   const rules = GradeRules.forTerm(source.settings, enrollment.gradeLevel);
   const today = Grade.termScale(rules);
   const blockI = GradeRules.countsExamSubjects(rules);
@@ -247,7 +355,7 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
       const entries = Arr.sort(
         ofTerm.filter((grade) => grade.courseId === course.id),
         newestFirst,
-      ).map((grade): Entry => {
+      ).map((grade) => {
         const own = Grade.scaleOf(grade, today);
 
         return {
@@ -262,13 +370,27 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         .filter((entry) => entry.otherScale === undefined)
         .map((entry) => Grade.counted(entry.id, entry));
 
+      const parts = Standing.parts(counted);
+
+      const share = Option.map(rules, (each) => shareOf(each, source.settings, course));
+
+      const standing = Option.match(share, {
+        onNone: () => Standing.Result.None(),
+        onSome: (each) => Standing.ofCourse(counted, each),
+      });
+
+      const counting =
+        Option.isSome(today) && Option.isSome(share)
+          ? countingOfSeveral(counted, parts, standing, share.value)
+          : [];
+
       const chosen = enrollment.courseIds.includes(course.id);
 
       // A course dropped mid-term may share the chosen one's Fach, and keeps its weight.
       const marked =
         blockI && chosen
           ? Option.getOrUndefined(
-              ExamSubjects.ofFach(source.examSubjects, kinds, course.subjectId ?? course.id),
+              ExamSubjects.ofFach(source.examSubjects, kinds, subjectOf(course)),
             )
           : undefined;
 
@@ -287,27 +409,27 @@ const book = (source: Source, term: Tx.Entry<Term.Row>, enrollment: Chosen): Ter
         subject: course.subject,
         mark: course.mark,
         grades: entries.length,
-        entries,
+        entries: entries.map((entry) => ({ ...entry, counts: counting.includes(entry.id) })),
         chosen,
         exams,
         subjectId: course.subjectId,
         examSubject: marked?.examSubject,
         markedSubject: marked?.subject,
-        parts: Standing.parts(counted),
-        standing: Option.match(rules, {
-          onNone: () => Standing.Result.None(),
-          onSome: (each) => Standing.ofCourse(counted, shareOf(each, source.settings, course)),
-        }),
+        parts,
+        standing,
       };
     })
     .sort((a, b) => a.subject.localeCompare(b.subject, "de"));
 
   return {
     id: term.id,
+    schoolYearId: term.row.schoolYearId,
     name: term.row.name,
     dates: term.row.dates,
+    year: yearOf(source.terms, term),
+    lastSchoolDay: lastSchoolDay(source.closures, term.row.dates.end),
     gradeLevel: enrollment.gradeLevel,
-    editable: !holdsKurswahl(source, term.id),
+    editable: !holdsKurswahl(source, term.id) && Enrollment.endedBy(term.row, source.lastRead),
     rules,
     courses,
     average: Option.flatMap(rules, (each) =>
@@ -342,16 +464,18 @@ export const abitur = (
         Abitur.project({
           halbjahre: qualifying.map((book) => ({
             name: book.name,
+            schoolYear: book.schoolYearId,
             gradeLevel: book.gradeLevel,
-            chosen: book.courses.flatMap((course) =>
-              course.chosen ? [course.subjectId ?? course.id] : [],
-            ),
+            chosen: [
+              ...book.courses.flatMap((course) => (course.chosen ? [subjectOf(course)] : [])),
+              ...book.undecided,
+            ],
             results: new Map(
               book.courses.flatMap((course) =>
                 course.chosen
                   ? Option.toArray(
                       Option.map(Standing.value(course.standing), (value) => [
-                        course.subjectId ?? course.id,
+                        subjectOf(course),
                         { value, estimated: !zeugnisnote(course) },
                       ]),
                     )

@@ -87,7 +87,7 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
         from: index,
         to: index,
         name,
-        until: `bis ${String(until.day)}. ${DateText.month(until)}`,
+        until: `bis ${DateText.longDayMonth(until)}`,
         art: HolidayArt.of(name, Timetable.schoolWeek(date), until),
       }),
       Unpublished: (): Span => ({ kind: "unpublished", from: index, to: index }),
@@ -170,6 +170,19 @@ export const week = (
   };
 };
 
+/**
+ * `AgendaItem.lastCourses` for a week's `columns`, or the one the day list shows. Only days that show
+ * lessons, or say there are none, rest on the courses.
+ */
+export const lastCourses = (
+  columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
+  notes: ReadonlyArray<AgendaItem.CourseNote>,
+): AgendaItem.CourseLine | undefined =>
+  AgendaItem.lastCourses(
+    columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
+    notes,
+  );
+
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
   DateText.span(monday, CivilTime.addDays(monday, days - 1));
@@ -192,7 +205,7 @@ export interface DayList {
   /** "16. Dezember" */
   readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
-  readonly notice?: AgendaItem.Notice;
+  readonly notice?: AgendaItem.Notice | undefined;
 }
 
 /** The day list of the week's column `index`, with the notebook's `homework`. */
@@ -207,18 +220,27 @@ export const day = (
 
   if (column === undefined) return { date: "", items: [] };
 
-  const date = `${String(column.date.day)}. ${DateText.month(column.date)}`;
+  const date = DateText.longDayMonth(column.date);
 
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? {
+            date,
+            items: [],
+            // One of a missing course may still come.
+            notice:
+              shown.lacking !== undefined && CivilTime.contains(shown.lacking, column.date)
+                ? undefined
+                : { lines: ["Kein Unterricht."] },
+          }
         : {
             date,
             items: AgendaItem.items(
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
                 shown.published,
+                shown.lacking,
               ),
               names,
               now,
@@ -228,7 +250,7 @@ export const day = (
     Closed: ({ name, until }) => ({
       date,
       items: [],
-      notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
+      notice: { title: name, lines: [`bis ${DateText.longDayMonth(until)}`] },
     }),
     Unpublished: () => ({
       date,

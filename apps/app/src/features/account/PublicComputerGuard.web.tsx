@@ -11,8 +11,8 @@ import { KeysState } from "../keys/KeysState.ts";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
-// A public computer's account lives only in this tab's memory (D44). Closing asks while changes wait
-// or were refused, or a Notfallkarte waits, the only way back to a key this tab started. Another
+// A public computer's account lives only in this tab's memory (D44). Closing asks while changes wait,
+// were refused or replaced a version, or a Notfallkarte waits, the only way back to a key this tab started. Another
 // tab's "Hier verwenden" would reload this one and sign out unasked, so this tab stays the owner.
 
 /** Guards an account the device holds in memory only. The root layout renders it for the run. */
@@ -29,7 +29,7 @@ export function PublicComputerGuard() {
   });
 }
 
-const nothing: Account.OnlyHere = { count: 0, refusals: [] };
+const nothing: Account.OnlyHere = { count: 0, refusals: [], replaced: [], drafts: [] };
 
 function Guard({
   accountId,
@@ -52,5 +52,8 @@ function Guard({
   TabOwner.useHold(VirtualDevice.current, Account.heldInAnotherTab(onlyHere));
   useSignOutOnLeave(token);
 
-  return <LeaveWarning active={onlyHere.count > 0 || onlyHere.refusals.length > 0 || cardWaits} />;
+  const { count, refusals, replaced, drafts } = onlyHere;
+  const cards = refusals.length + replaced.length;
+
+  return <LeaveWarning active={count > 0 || cards > 0 || drafts.length > 0 || cardWaits} />;
 }

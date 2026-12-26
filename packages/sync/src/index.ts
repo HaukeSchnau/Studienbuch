@@ -1,3 +1,5 @@
+export { Attachments } from "./definition/Attachments.ts";
+
 export { Evolution } from "./definition/Evolution.ts";
 
 export { Sync } from "./definition/Sync.ts";

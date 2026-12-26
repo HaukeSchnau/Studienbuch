@@ -63,6 +63,12 @@ export const keyWrapper = pgTable(
      * id, bound to that one (`NotebookKeys.reconcile`).
      */
     createdBySession: text("created_by_session"),
+    /**
+     * For a Notfallkarte the student hasn't confirmed yet, the SHA-256 of the login that confirms it
+     * (`KeyStore.confirmCard`). Such a card opens the notebook and counts for nothing. `null` once it
+     * is confirmed, for one from an app that confirms none, and for every other kind.
+     */
+    unconfirmedLogin: text("unconfirmed_login"),
     createdAt: createdAt(),
   },
   (table) => [
@@ -91,11 +97,12 @@ export const keyRenewal = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'`),
-    /**
-     * Whether the renewal also drops every passkey link a session that ended made, as the
-     * console's end of the account's sessions asks (`Containment.endSessions`, ADR 0047).
-     */
-    dropEndedLinks: boolean("drop_ended_links").notNull().default(false),
+    /** Read by the release before only, whose renewals then drop the links of ended sessions. */
+    dropEndedLinks: boolean("drop_ended_links").notNull().default(true),
+    /** When the newest reason to renew came. A session from before it adds nothing (`KeyStore.admit`). */
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    /** The session whose step was that reason, which may still add its device. None for the console. */
+    dueBy: text("due_by"),
   },
   (table) => [
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
@@ -122,6 +129,27 @@ export const keyOperation = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.generation] }),
+    foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * The passkeys that opened the notebook when a renewal last left their links out (`KeyStore.renew`),
+ * so the app can ask the student to use each once more. It counts only while no link opens the
+ * notebook with the passkey, so nothing deletes a row before the account goes.
+ */
+export const droppedLink = pgTable(
+  "dropped_link",
+  {
+    accountId: text("account_id").notNull(),
+    /** The passkey's credential id, as `key_wrapper` has it. */
+    credentialId: text("credential_id").notNull(),
+    droppedAt: timestamp("dropped_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.credentialId] }),
     foreignKey({ columns: [table.accountId], foreignColumns: [AuthTables.user.id] }).onDelete(
       "cascade",
     ),
@@ -171,8 +199,8 @@ export const retiredCard = pgTable(
 );
 
 /**
- * A new card that will sign in (`CardLogins.signsIn`) and waits for its read-back (`KeyStore.newCard`),
- * checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
+ * A new card that will sign in in place of another (`CardLogins.signsIn`) and waits for its
+ * read-back (`KeyStore.newCard`), checked as `key_wrapper` would take it. It signs in nowhere and retires nothing until the session
  * that made it confirms it, and goes with that session.
  */
 export const pendingCard = pgTable("pending_card", {

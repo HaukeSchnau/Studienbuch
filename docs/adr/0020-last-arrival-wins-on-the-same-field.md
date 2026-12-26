@@ -1,6 +1,6 @@
 # Last arrival wins on the same field
 
-Status: accepted 2026-10-29 ([D26](https://files.schnau.dev/html/studienbuch-roadmap/#D26), [D54](https://files.schnau.dev/html/studienbuch-roadmap/#D54))
+Status: accepted 2026-10-29, added to by [ADR 0060](0060-a-text-nobody-saw-stays-on-the-device-that-replaced-it.md) ([D26](https://files.schnau.dev/html/studienbuch-roadmap/#D26), [D54](https://files.schnau.dev/html/studienbuch-roadmap/#D54))
 
 Updates patch the fields they change and never replace a row, so two devices that edit different fields of one homework both keep their edit, and an old app can't drop a field a newer one added. When both edit the same field, the edit that reaches the server last wins, even when it was made earlier while offline. Encrypted rows behave the same, because a stale sealed write is replayed on the newer row and patches it again (ADR 0023).
 

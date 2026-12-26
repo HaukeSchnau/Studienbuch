@@ -1,26 +1,32 @@
-# Runs the bundle the way a host does, with environment variables only, against PostgreSQL 18:
-# `prepare`, `verify`, `serve` until readiness reports the revision, the pages, the API's caching
-# headers, then a clean SIGTERM.
+# Runs the bundle the way a host does, with environment variables only, against PostgreSQL 18 and
+# Garage: `prepare`, `verify`, `serve` until readiness reports the revision, the pages, the API's
+# caching headers, a blob there and back, then a clean SIGTERM.
 {
   pkgs,
   sdk,
   bundle,
 }:
 let
-  inherit (import ./toolchain.nix { inherit pkgs sdk; }) bun postgresql;
+  inherit (import ./toolchain.nix { inherit pkgs sdk; }) bun garage postgresql;
 in
 pkgs.runCommand "studienbuch-server-smoke"
   {
     nativeBuildInputs = [
       bun
+      garage
       postgresql
       pkgs.curl
       pkgs.jq
+      pkgs.openssl
     ];
   }
   ''
     set -euo pipefail
-    trap stop_release EXIT
+
+    export PHOTO_ACCOUNTS=ada
+    source ${./start-bucket.sh} "$TMPDIR/garage"
+    trap 'kill -KILL $bucket_pid 2>/dev/null || true; stop_release' EXIT
+
     source ${./start-release.sh} ${bundle} "$TMPDIR"
     get() { curl -sS --max-time 5 "$@"; }
     jq -e --arg revision "$STUDIENBUCH_REVISION" '.status == "ready" and .revision == $revision' <<<"$ready" >/dev/null \
@@ -31,6 +37,8 @@ pkgs.runCommand "studienbuch-server-smoke"
     while read -r path file; do
       get -f -H 'accept: text/html' "$origin$path" -o page.html || fail "GET $path failed"
       cmp -s page.html ${bundle}/$file || fail "GET $path did not answer $file"
+      # A screen reader takes its voice from it.
+      grep -qE '<html[^>]* lang="de"' page.html || fail "GET $path isn't marked as German"
     done <<'PAGES'
     / web/index.html
     /impressum web/impressum/index.html
@@ -70,6 +78,28 @@ pkgs.runCommand "studienbuch-server-smoke"
     POST /API/auth/sign-in/email
     API
 
+    # A blob of a student with a notebook: 64 KiB and the 28 bytes of its nonce and tag. The bearer is
+    # the session's token with its signature, as Better Auth hands it out.
+    head -c 65564 /dev/urandom > blob
+    hash=$(sha256sum blob | cut -d' ' -f1)
+    psql -q -v ON_ERROR_STOP=1 studienbuch <<SQL
+    insert into auth_user (id, name, email, "emailVerified")
+      values ('ada', 'Ada', 'ada@example.test', true);
+    insert into auth_session (id, "userId", token, "expiresAt")
+      values ('session', 'ada', 'smoke-token', now() + interval '1 day');
+    insert into space (id, kind) values ('notebook', 'notebook');
+    insert into space_member (space_id, account_id, role) values ('notebook', 'ada', 'owner');
+    insert into sync_row (space_id, tbl, id, version, envelope, ct)
+      values ('notebook', 'sealed', 'entry', 1, '{"blobs":["$hash"]}', 'x');
+    SQL
+    signature=$(printf smoke-token | openssl dgst -sha256 -hmac "$(cat "$AUTH_SECRET_FILE")" -binary | base64)
+    bearer="authorization: Bearer smoke-token.$signature"
+    transfer() { get -w '%{http_code}' "$@" "$origin/api/blobs/$hash?space=notebook&at=2026-12-24T07:45:00.000Z"; }
+    [ "$(transfer -o /dev/null -T blob)" = 401 ] || fail "a blob went up without a session"
+    [ "$(transfer -o /dev/null -T blob -H "$bearer")" = 204 ] || fail "PUT of a blob failed: $(tail -5 $TMPDIR/garage/garage.log)"
+    [ "$(transfer -o back -H "$bearer")" = 200 ] || fail "GET of a blob failed"
+    cmp -s blob back || fail "a blob came back changed"
+
     # serve drains for up to 10 s.
     kill -TERM $server_pid
     for _ in $(seq 24); do
@@ -89,14 +119,26 @@ pkgs.runCommand "studienbuch-server-smoke"
     refuses() {
       ! timeout 60 "''${server[@]}" $1 2>$TMPDIR/refused || fail "$1 passed on a restored database"
       # The host shows no more than the last ten lines, which have to say what happened and what to do.
-      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*console restore open" \
+      tail -n 10 $TMPDIR/refused | grep -q "restored.*$2.*restore" \
         || fail "$1 stopped without saying why: $(cat $TMPDIR/refused)"
     }
+    # This server has no list of deletions yet, so nothing says what the backup lacks (ADR 0059).
     refuses serve "hasn't noticed"
-    refuses prepare "stays closed"
-    refuses prepare "stays closed"
-    refuses serve "stays closed"
-    timeout 60 "''${server[@]}" console restore open --confirm || fail "restore open failed"
+    refuses prepare "list of deletions can't be read"
+    refuses prepare "list of deletions can't be read"
+    refuses serve "list of deletions can't be read"
+    ! timeout 60 "''${server[@]}" console restore open --confirm \
+      || fail "restore open passed without the list"
+    timeout 60 "''${server[@]}" console restore open --confirm --without-deletion-list \
+      || fail "restore open failed"
+    # The photos' bucket stands in for the list's own. It holds no marker.
+    export \
+      DELETIONS_S3_ENDPOINT=$S3_ENDPOINT \
+      DELETIONS_S3_REGION=$S3_REGION \
+      DELETIONS_S3_BUCKET=$S3_BUCKET \
+      DELETIONS_S3_ACCESS_KEY_ID=$S3_ACCESS_KEY_ID \
+      DELETIONS_S3_SECRET_ACCESS_KEY=$S3_SECRET_ACCESS_KEY \
+      DELETIONS_ENCRYPTION_KEY=$(openssl rand -base64 32)
     timeout 60 "''${server[@]}" prepare || fail "prepare failed on an opened database"
 
     "''${server[@]}" serve &

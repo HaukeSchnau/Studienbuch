@@ -433,8 +433,8 @@ const spend = Effect.fn("AccessCodes.spend")(function* (
 
 /**
  * Admits the account to the code's school, in the caller's transaction. Every sign-up admits
- * through here. A demo account, a school that went away or a choice its rules refuse admits
- * nothing, and the account works without a school.
+ * through here. A demo account, an account at another school, a school that went away or a choice
+ * its rules refuse admits nothing, and the account stays as it is.
  */
 const admitTo = Effect.fn("AccessCodes.admitTo")(function* (account: string, held: Held) {
   const refused = (reason: string) =>
@@ -449,6 +449,7 @@ const admitTo = Effect.fn("AccessCodes.admitTo")(function* (account: string, hel
     Effect.catchTags({
       "Access.UnknownSchool": (error) => refused(error._tag),
       "Access.DemoAccount": (error) => refused(error._tag),
+      "Access.OtherSchool": (error) => refused(error._tag),
       "Enrollment.UnknownTerm": (error) => refused(error._tag),
       "Enrollment.TermEnded": (error) => refused(error._tag),
       "Enrollment.ClassRequired": (error) => refused(error._tag),

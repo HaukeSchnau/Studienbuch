@@ -113,7 +113,7 @@ it.effect("writes each Kurswahl's copy once, and a refused copy not again", () =
     );
     assert.deepStrictEqual(terms(yield* owed), []);
 
-    // Lena changes the winter's courses (Profil & Kurse bearbeiten), and the server refuses that
+    // Lena changes the winter's courses (Profil und Kurse), and the server refuses that
     // copy: it doesn't go out again, but her next change does.
     const chooseWinter = (courseIds: ReadonlyArray<string>) =>
       onEngine(

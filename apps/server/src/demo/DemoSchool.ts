@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { IgsLilienthal } from "../import/profiles/IgsLilienthal.ts";
+import { SchoolImport } from "../import/SchoolImport.ts";
 import { Schools } from "../school/Schools.ts";
 
 export * as DemoSchool from "./DemoSchool.ts";
@@ -35,9 +36,6 @@ export const id = School.Id.make("demo-schule");
  */
 const gradeLevels = [11, 12, 13] as const;
 
-/** Where a student joins by the dev shortcut: Lena's Jahrgang. */
-export const gradeLevel = gradeLevels[0];
-
 /** Niedersachsen's grade rules, with IGS Lilienthal's limits for grades and signatures. */
 const school = {
   name: "Demoschule am Wiesengrund",
@@ -48,9 +46,10 @@ const school = {
 };
 
 /**
- * One course of each subject, `ma-1` and so on, with the kind the Abitur's obligations read. A
- * student takes Biologie or Chemie and Kunst or Musik, and the Qualifikationsphase's personas
- * every other course, so their selection meets AVO-GOBAK Anlage 3.
+ * The subjects, each with its first course, `ma-1` and so on, and the kind the Abitur's obligations
+ * read ({@link parallel} has the other courses). A student takes Biologie or Chemie and Kunst or
+ * Musik, and the Qualifikationsphase's personas a course of every other subject, so their selection
+ * meets AVO-GOBAK Anlage 3.
  */
 const subjects = [
   { id: "ma", name: "Mathematik", shortName: "MA", kind: "Mathematics" },
@@ -121,6 +120,24 @@ const staff: Readonly<
   sf: { teacher: "BEC", name: "Becker", room: "Bibliothek" },
 };
 
+/**
+ * The further courses of a subject, at the same times as its first. A student chooses among
+ * them all, and may take none, as after an import (`SchoolImport.ownGroup`).
+ */
+const parallel: ReadonlyArray<
+  { readonly id: Course.Id; readonly subject: SubjectId } & (typeof staff)[SubjectId]
+> = [
+  { id: Course.Id.make("ma-2"), subject: "ma", teacher: "PET", name: "Petersen", room: "A104" },
+  { id: Course.Id.make("ma-3"), subject: "ma", teacher: "YIL", name: "Yilmaz", room: "A105" },
+  { id: Course.Id.make("en-2"), subject: "en", teacher: "SOM", name: "Sommer", room: "A104" },
+];
+
+/** The subject's courses, the first one first. */
+const coursesOf = (subject: SubjectId) => [
+  { id: course(subject), ...staff[subject] },
+  ...parallel.filter((each) => each.subject === subject),
+];
+
 /** Who stands in for a teacher. */
 const substitute = { teacher: "VOS", name: "Voss" };
 
@@ -155,7 +172,7 @@ const timetable: ReadonlyArray<ReadonlyArray<ReadonlyArray<SubjectId>>> = [
 
 /**
  * What changes in the week: Monday's Biologie moves to another room, a substitute takes
- * Wednesday's Mathematik, and Thursday's Englisch is off, with Seminarfach in its place.
+ * Wednesday's `ma-1`, and Thursday's Englisch is off in both courses, with Seminarfach in its place.
  */
 const changes: ReadonlyArray<{
   readonly day: number;
@@ -182,28 +199,31 @@ const changes: ReadonlyArray<{
   {
     day: 2,
     block: 1,
-    change: (lesson) => ({
-      ...lesson,
-      teacherIds: [teacherId(substitute.teacher)],
-      status: "Changed",
-      change: {
-        kind: "Substitution",
-        previousTeacherIds: lesson.teacherIds,
-        previousRoomIds: [],
-      },
-    }),
+    change: (lesson) =>
+      lesson.courseId === course("ma")
+        ? {
+            ...lesson,
+            teacherIds: [teacherId(substitute.teacher)],
+            status: "Changed",
+            change: {
+              kind: "Substitution",
+              previousTeacherIds: lesson.teacherIds,
+              previousRoomIds: [],
+            },
+          }
+        : lesson,
   },
   {
     day: 3,
     block: 1,
     change: (lesson) =>
-      lesson.courseId === course("en")
-        ? {
+      lesson.courseId === course("sf")
+        ? { ...lesson, status: "Added" }
+        : {
             ...lesson,
             status: "Cancelled",
             change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
-          }
-        : { ...lesson, status: "Added" },
+          },
   },
 ];
 
@@ -236,10 +256,7 @@ const weeks = Effect.fn("DemoSchool.weeks")(function* (around: CivilTime.PlainDa
       const date = yield* encodeDate(on);
 
       for (const [block, time] of blocks.entries()) {
-        for (const subject of plan[block] ?? []) {
-          const courseId = course(subject);
-          const { teacher, room } = staff[subject];
-
+        for (const { id: courseId, teacher, room } of (plan[block] ?? []).flatMap(coursesOf)) {
           const change = changes.find(
             (planned) => planned.day === day && planned.block === block,
           )?.change;
@@ -265,14 +282,16 @@ const weeks = Effect.fn("DemoSchool.weeks")(function* (around: CivilTime.PlainDa
   return lessons;
 }, Effect.orDie);
 
-/** Friday's Mathematik is a Klausur, in the first block. */
+/** Friday's Mathematik is a Klausur in each of its courses, in the first block. */
 const exams = Effect.fn("DemoSchool.exams")(function* (around: CivilTime.PlainDate) {
   const date = yield* encodeDate(CivilTime.addDays(Timetable.schoolWeek(around), 4));
-  const courseId = course("ma");
 
-  return {
-    [courseId]: { [`${courseId}-${date}-exam`]: { courseId, date, ...blocks[0], kind: "Klausur" } },
-  };
+  return Object.fromEntries(
+    coursesOf("ma").map(({ id: courseId }) => [
+      courseId,
+      { [`${courseId}-${date}-exam`]: { courseId, date, ...blocks[0], kind: "Klausur" as const } },
+    ]),
+  );
 }, Effect.orDie);
 
 /** Today at the demo school, by the clock. */
@@ -347,6 +366,60 @@ const tenth = (schoolYearId: string, terms: ReadonlyArray<string>) => {
   };
 };
 
+/**
+ * Jahrgang 11 to 13 in `date`'s school year: both terms offer every course, {@link parallel} ones
+ * included, with the teachers `teaches` names. A year keeps its groups once it is over, because a
+ * course that became required would join every Kurswahl of the year.
+ */
+const upper = Effect.fn("DemoSchool.upper")(function* (
+  date: CivilTime.PlainDate,
+  teaches: (teacher: string) => { readonly teacherIds?: ReadonlyArray<string> },
+) {
+  const simple = yield* Schools.simple({
+    id,
+    school,
+    today: date,
+    gradeLevels,
+    subjects: subjects.map((each) => {
+      const taught = { ...each, ...teaches(staff[each.id].teacher) };
+
+      return parallel.some(({ subject }) => subject === each.id)
+        ? { ...taught, groupKey: SchoolImport.ownGroup(course(each.id)) }
+        : taught;
+    }),
+  });
+
+  const courses = parallel.map(
+    (each) => [each.id, { name: each.id.toUpperCase(), subjectId: each.subject }] as const,
+  );
+
+  const offerings = Object.keys(simple.data.terms).flatMap((termId) =>
+    parallel.map(
+      (each) =>
+        [
+          CourseOffering.idFor(each.id, Term.Id.make(termId)),
+          {
+            courseId: each.id,
+            termId,
+            gradeLevels,
+            classIds: [],
+            groupKey: SchoolImport.ownGroup(each.id),
+            ...teaches(each.teacher),
+          },
+        ] as const,
+    ),
+  );
+
+  return {
+    ...simple,
+    data: {
+      ...simple.data,
+      courses: { ...simple.data.courses, ...Object.fromEntries(courses) },
+      offerings: { ...simple.data.offerings, ...Object.fromEntries(offerings) },
+    },
+  };
+});
+
 /** A term that ended before the seed's day, of last school year or this one. */
 export interface PastTerm {
   readonly id: Term.Id;
@@ -356,18 +429,20 @@ export interface PastTerm {
 }
 
 /**
- * The school's rows for `date`'s school year: both terms offer every course, {@link weeks} of
- * lessons, a Klausur, a Stand that covers the week, {@link ferien}, Jahrgang 10 ({@link tenth}),
- * and last school year, the personas' tenth. `past` is the terms that ended before `date`.
+ * The school's rows for `date`'s school year: {@link upper}, {@link weeks} of lessons, Klausuren, a
+ * Stand that covers the week, {@link ferien}, Jahrgang 10 ({@link tenth}), and last school year, the
+ * personas' tenth. `past` is the terms that ended before `date`.
  */
 export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.PlainDate) {
-  const simple = yield* Schools.simple({ id, school, today: date, gradeLevels, subjects });
-  const rooms = [...Object.values(staff).map(({ room }) => room), otherRoom];
+  const simple = yield* upper(date, (teacher) => ({ teacherIds: [teacherId(teacher)] }));
+
+  const rooms = [...[...Object.values(staff), ...parallel].map(({ room }) => room), otherRoom];
   const monday = Timetable.schoolWeek(date);
   const thisYear = SchoolYear.around(date);
   const dayBefore = CivilTime.addDays(thisYear.halves[0].dates.start, -1);
   const lastYear = SchoolYear.around(dayBefore);
-  const before = yield* Schools.simple({ id, school, today: dayBefore, gradeLevels, subjects });
+  // Last school year's offerings name no teachers, as the import's don't.
+  const before = yield* upper(dayBefore, () => ({}));
 
   const past: ReadonlyArray<PastTerm> = [lastYear, thisYear].flatMap((year) =>
     year.halves
@@ -408,7 +483,7 @@ export const data = Effect.fn("DemoSchool.data")(function* (date: CivilTime.Plai
         ...lower.offerings,
       },
       teachers: Object.fromEntries(
-        [...Object.values(staff), substitute].map(({ teacher, name }) => [
+        [...Object.values(staff), ...parallel, substitute].map(({ teacher, name }) => [
           teacherId(teacher),
           { shortName: teacher, displayName: name },
         ]),
@@ -454,7 +529,7 @@ export const personas: Readonly<Record<Demo.Persona, Persona>> = {
     account: Demo.accounts.lena,
     email: `lena@${Demo.emailDomain}`,
     notebook: Notebook.Id.make("demo-lena"),
-    gradeLevel,
+    gradeLevel: 11,
     courses: (["ma", "de", "en", "bi", "ge", "ku", "sp"] as const).map(course),
     tenth: { className: "10a", elective: "ku" },
   },

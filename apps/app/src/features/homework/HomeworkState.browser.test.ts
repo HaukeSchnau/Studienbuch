@@ -1,5 +1,5 @@
 import { assert, it, vi } from "@effect/vitest";
-import { CivilTime, Course, Homework, Notebook } from "@stu/core";
+import { CivilTime, Course, Homework, type Lesson, Notebook, type Timetable } from "@stu/core";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { Refusal } from "@stu/sync";
 import { type Outbox, SyncClient } from "@stu/sync/client";
@@ -18,9 +18,10 @@ import * as Stream from "effect/Stream";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { RefusalsState } from "../refusals/RefusalsState.ts";
 import type { HomeworkInput } from "./HomeworkInput.ts";
 import { HomeworkState } from "./HomeworkState.ts";
-import { Refused } from "./Refused.ts";
 
 // Browser tests only because HomeworkState's engine imports need a browser: what they test isn't
 // tied to one.
@@ -44,6 +45,7 @@ const held: HomeworkState.Reading = {
       course: "MA23",
       courseId: "c-1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -64,18 +66,47 @@ const held: HomeworkState.Reading = {
       reason: encodeNotMember(Refusal.NotMember.make({ space: notebook })),
     },
   ],
+  replaced: [
+    {
+      key: {
+        space: notebook,
+        table: Homework.Row.name,
+        id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+        part: ["description"],
+        at: 0,
+      },
+      row: {
+        courseId: Course.Id.make("c-1"),
+        title: Schema.decodeSync(Homework.Title)("Vokabeln lernen"),
+        description: Schema.decodeSync(Homework.Description)("Unit 5, vom Laptop"),
+        dueOn,
+      },
+    },
+  ],
+  replacedAnywhere: [
+    {
+      space: notebook,
+      table: Homework.Row.name,
+      id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+      part: ["description"],
+      at: 0,
+      row: { description: "Unit 5, vom Laptop" },
+    },
+  ],
   terms: [],
   enrollments: [],
+  carried: [],
   courses: new Map(),
 };
 
-it("a locked notebook shows no homework title, and its refusals return with the key", () => {
-  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten"];
+it("a locked notebook shows no homework text, and its cards return with the key", () => {
+  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten", "Unit 5"];
   const locked = JSON.stringify(HomeworkState.shown(held, { readable: false, disconnected: true }));
   const unlocked = HomeworkState.shown(held, { readable: true, disconnected: true });
 
   for (const title of titles) assert.notInclude(locked, title);
   assert.deepStrictEqual(unlocked.refusals, held.refusals);
+  assert.deepStrictEqual(unlocked.replaced, held.replaced);
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
@@ -106,6 +137,37 @@ it("a box shows what was last asked of it until a read holds that change", () =>
   assert.deepStrictEqual([shows(undone, open, 8), shows(undone, done, 8)], [undefined, dueOn]);
 });
 
+it("homework due today has the time of its first lesson that takes place", () => {
+  const [row] = held.homework;
+  assert.isDefined(row);
+
+  const lesson = (hour: number, status: Lesson.Status, date = dueOn): Timetable.Timed => ({
+    courseId: Course.Id.make("c-1"),
+    date,
+    start: hour * 3_600_000,
+    end: (hour + 1) * 3_600_000,
+    teacherIds: [],
+    roomIds: [],
+    status,
+  });
+
+  const times = (today: CivilTime.PlainDate, ...lessons: ReadonlyArray<Timetable.Timed>) =>
+    HomeworkState.withTimes([row], { lessons, closures: [], coveredUntil: undefined }, today).map(
+      (each) => each.dueAt,
+    )[0];
+
+  assert.deepStrictEqual(
+    [
+      times(dueOn, lesson(13, "Regular"), lesson(8, "Cancelled"), lesson(10, "Changed")),
+      times(dueOn, lesson(8, "Cancelled")),
+      times(dueOn, lesson(8, "Regular", CivilTime.addDays(dueOn, 1))),
+      // Only today's: the row names another day by its weekday alone.
+      times(CivilTime.addDays(dueOn, -1), lesson(8, "Regular")),
+    ],
+    [10 * 3_600_000, undefined, undefined, undefined],
+  );
+});
+
 it("a list knows of no homework, not even that there is none, before it is read or while locked", () => {
   const screen = (readable: boolean, reading: Option.Option<HomeworkState.Reading>) =>
     HomeworkState.known({
@@ -121,29 +183,6 @@ it("a list knows of no homework, not even that there is none, before it is read 
   assert.isUndefined(screen(true, Option.none()));
   assert.isUndefined(screen(false, Option.some(held)));
   assert.deepStrictEqual(screen(true, Option.some(held)), held.homework);
-});
-
-it("a refusal about homework another device deleted keeps its card without a retry, and none shows while locked", () => {
-  const titles = new Map([["vokabeln", "Vokabeln lernen"]]);
-
-  const held = [
-    HomeworkState.NotToggled.make({
-      id: "deleted-elsewhere",
-      done: true,
-      reason: "Homework.NotFound",
-    }),
-    HomeworkState.NotDeleted.make({ id: "vokabeln", reason: "Homework.NotFound" }),
-  ];
-
-  assert.deepStrictEqual(
-    Refused.local(held, titles, true).map(({ change, retryable }) => [change, retryable]),
-    [
-      ["Abgehakt: eine Hausaufgabe", false],
-      ["Gelöscht: Vokabeln lernen", true],
-    ],
-  );
-
-  assert.deepStrictEqual(Refused.local(held, titles, false), []);
 });
 
 /** Signs `accountId` in on a public computer, so its engine keeps everything in memory. */
@@ -192,49 +231,58 @@ const notebookAccount = (accountId: string) =>
     return account;
   });
 
-const isNotToggled = Schema.is(HomeworkState.NotToggled);
+/** What `useIsOpen` answers once the sheet has gone. */
+const gone = () => false;
 
 const homeworkA = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 const homeworkB = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+/** What the page showed of a homework when it asked whether to delete it. */
+const seen = { title: "Gedicht lernen", description: undefined, photos: [] };
 const deletedElsewhere = "0b5c1f5e-52f0-4d3b-9a55-7c1d0f7f3c11";
 
-// A week offline ends with several changes refused at once; each keeps its card.
-it.effect("refusals that arrive together all stay, and cards dismissed together all go", () =>
-  Effect.gen(function* () {
-    const accountId = "refusals-together";
-    const { registry, result } = yield* offlineAccount(accountId);
-    const setDone = HomeworkState.setDone(accountId);
-    const remove = HomeworkState.remove(accountId);
+/** The refused commands the engine keeps, as each card's name and arguments. */
+const refusedBy = (accountId: string) =>
+  Atom.runtime(AccountEngine.app(accountId)).atom(
+    Effect.map(SyncClient.refusals.run(), (all) =>
+      all.map((each) => ({ name: each.name, key: RefusalsState.cardOf(each), each })),
+    ),
+  );
 
-    registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
-    registry.set(remove, { notebook, id: homeworkB });
-    yield* Effect.all([Effect.flip(result(setDone)), Effect.flip(result(remove))], {
-      concurrency: "unbounded",
-    });
+// A row has no form to show a refusal in, so each keeps its card. A second tap on the same homework
+// says all the first one did, so it takes that card over.
+it.effect(
+  "ticks and deletes the device refuses each keep one card, and those dismissed together all go",
+  () =>
+    Effect.gen(function* () {
+      const accountId = "refusals-together";
+      const { registry, result } = yield* offlineAccount(accountId);
+      const setDone = HomeworkState.setDone(accountId);
+      const remove = HomeworkState.remove(accountId);
 
-    // A stream that keeps reading, so its first value is enough.
-    const refusals = HomeworkState.localRefusals(accountId);
-    const leave = registry.mount(refusals);
-    const held = yield* AtomRegistry.getResult(registry, refusals);
+      registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
+      registry.set(remove, { notebook, id: homeworkB, seen });
+      yield* Effect.all([result(setDone), result(remove)], { concurrency: "unbounded" });
+      registry.set(setDone, { notebook, id: homeworkA, doneOn: undefined });
+      yield* result(setDone);
 
-    assert.deepStrictEqual(held.map((each) => `${each._tag} ${each.id}`).sort(), [
-      `HomeworkState.NotDeleted ${homeworkB}`,
-      `HomeworkState.NotToggled ${homeworkA}`,
-    ]);
-    assert.isTrue(held.some(isNotToggled));
+      const refused = yield* result(refusedBy(accountId));
 
-    const dismiss = HomeworkState.dismissLocal(accountId);
+      assert.deepStrictEqual(refused.map(({ name }) => name).sort(), [
+        Homework.delete.name,
+        Homework.setDone.name,
+      ]);
+      assert.deepInclude(refused.find(({ name }) => name === Homework.setDone.name)?.each.args, {
+        doneOn: null,
+      });
 
-    for (const each of held) registry.set(dismiss, each);
+      const dismiss = RefusalsState.dismiss(accountId);
 
-    const left = yield* AtomRegistry.toStreamResult(registry, refusals).pipe(
-      Stream.filter((each) => each.length === 0),
-      Stream.runHead,
-    );
+      for (const { each } of refused) registry.set(dismiss, [each]);
+      yield* result(dismiss);
 
-    assert.isTrue(Option.isSome(left));
-    leave();
-  }),
+      assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);
+    }),
 );
 
 it.effect(
@@ -251,6 +299,7 @@ it.effect(
 
       for (const id of [homeworkA, homeworkB]) {
         registry.set(save, {
+          open: () => true,
           draft: id,
           save: HomeworkState.Save.Create({ notebook, id, valid, touched: {} }),
         });
@@ -287,12 +336,9 @@ it.effect("signing in again after a sign-out shows no refusal from before, and n
 
     const setDone = HomeworkState.setDone(accountId);
     registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
-    yield* Effect.flip(result(setDone));
+    yield* result(setDone);
 
-    const refusals = HomeworkState.localRefusals(accountId);
-    const leave = registry.mount(refusals);
-    assert.strictEqual((yield* AtomRegistry.getResult(registry, refusals)).length, 1);
-    leave();
+    assert.lengthOf(yield* result(refusedBy(accountId)), 1);
 
     yield* result(
       Atom.runtime(AccountEngine.device).atom(
@@ -305,7 +351,7 @@ it.effect("signing in again after a sign-out shows no refusal from before, and n
       ),
     );
 
-    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, refusals), []);
+    assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);
   }),
 );
 
@@ -370,15 +416,14 @@ it.effect("a delete that works lets the homework's refused tick go too", () =>
     const remove = HomeworkState.remove(accountId);
 
     registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
-    yield* Effect.flip(result(setDone));
-    registry.set(remove, { notebook, id: homeworkA });
+    yield* result(setDone);
+
+    assert.lengthOf(yield* result(refusedBy(accountId)), 1);
+
+    registry.set(remove, { notebook, id: homeworkA, seen });
     yield* result(remove);
 
-    const refusals = HomeworkState.localRefusals(accountId);
-    const leave = registry.mount(refusals);
-
-    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, refusals), []);
-    leave();
+    assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);
   }),
 );
 
@@ -406,6 +451,7 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     const typedAtAdd = { courseId: "c-1", title: "Gedicht lernen", dueOn };
     registry.set(adding, typedAtAdd);
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched: typedAtAdd }),
     });
@@ -418,6 +464,7 @@ it.effect("a save keeps only what was typed after its press, in the add sheet an
     assert.deepStrictEqual(yield* result(editing), typedAtEdit);
 
     registry.set(save, {
+      open: () => true,
       draft: homeworkA,
       save: HomeworkState.Save.Update({
         notebook,
@@ -460,6 +507,7 @@ it.effect("a save whose sheet closes at once still saves, and its draft goes", (
     const touched = { courseId: "c-1", title: "Gedicht lernen", dueOn };
     registry.set(adding, touched);
     registry.set(save, {
+      open: gone,
       draft: "new",
       save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched }),
     });
@@ -524,13 +572,13 @@ it.effect("a retry refused again fails with the new reason, and its card stays",
       ),
     );
 
-    const retry = HomeworkState.retry({ accountId, card: "card" });
+    const retry = RefusalsState.retry({ accountId, card: "card" });
     const leave = registry.mount(retry);
 
-    registry.set(retry, HomeworkState.Retry.Rejected({ rejected }));
+    registry.set(retry, { refused: rejected, hanging: [] });
     const failed = yield* Effect.flip(result(retry));
 
-    assert.deepStrictEqual(failed, HomeworkState.RetryFailed.make({ reason: "Homework.NotFound" }));
+    assert.deepStrictEqual(failed, RefusalsState.RetryFailed.make({ reason: "Homework.NotFound" }));
     assert.lengthOf(yield* result(engine.atom(SyncClient.refusals.run())), 1);
     leave();
   }),
@@ -612,6 +660,7 @@ it.effect("text typed while a save drops its draft stays", () =>
     });
 
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({
         notebook,
@@ -712,6 +761,7 @@ it.effect("text typed while a save moves the draft goes along", () =>
     });
 
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({
         notebook,
@@ -762,6 +812,7 @@ it.effect("a draft the new homework's edit can't take stays in the add sheet", (
 
     registry.set(adding, touched);
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({
         notebook,
@@ -808,6 +859,7 @@ it.effect("a save that moved the draft answers without waiting for the old one t
     yield* result(adding);
     registry.set(adding, touched);
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({
         notebook,
@@ -856,6 +908,7 @@ it.effect("a save this device's full storage refuses says so, and queues nothing
     const title = Homework.Title.make("Referat vorbereiten");
 
     registry.set(save, {
+      open: () => true,
       draft: "new",
       save: HomeworkState.Save.Create({
         notebook,
@@ -878,3 +931,102 @@ it.effect("a save this device's full storage refuses says so, and queues nothing
 );
 
 const isUnsaved = Schema.is(HomeworkState.Unsaved);
+
+// Another device deleted the homework under its open edit, which closed with the press: only the
+// refused change's card can still tell the student.
+it.effect("homework.update refused after its screen closed keeps its reason", () =>
+  Effect.gen(function* () {
+    const accountId = "homework-refused-closed";
+
+    const { registry, pressAndClose, refused, waiting } = yield* AccountEngineTesting.offline(
+      accountId,
+      [],
+    );
+
+    registry.mount(HomeworkState.reading(accountId));
+    yield* AtomRegistry.getResult(registry, HomeworkState.reading(accountId));
+
+    pressAndClose(HomeworkState.save(accountId), {
+      open: gone,
+      draft: homeworkA,
+      save: HomeworkState.Save.Update({
+        notebook,
+        id: homeworkA,
+        valid,
+        current: { courseId: "c-1", title: "Vokabeln", description: undefined, dueOn },
+        touched: { title: valid.title },
+      }),
+    });
+
+    assert.deepStrictEqual(yield* refused, [[Homework.update.name, "Homework.NotFound"]]);
+    assert.deepStrictEqual(yield* waiting, []);
+  }).pipe(Effect.scoped),
+);
+
+// The note holds what was sent, so a draft that kept it would enter the homework twice after a retry.
+// What the student typed after the press stays in the add sheet: the homework has no edit to hold it.
+it.effect("a new homework refused after its sheet closed leaves only what was typed since", () =>
+  Effect.gen(function* () {
+    const accountId = "refused-draft";
+    // No notebook on the device yet, so it refuses the homework.
+    const { registry, result } = yield* offlineAccount(accountId);
+    const save = HomeworkState.save(accountId);
+    const adding = HomeworkState.draft({ accountId, key: "new" });
+    const editing = HomeworkState.draft({ accountId, key: homeworkA });
+    const sheet = [registry.mount(save), registry.mount(adding)];
+
+    yield* result(adding);
+
+    const touched = { courseId: "c-1", title: "Gedicht lernen", dueOn };
+    registry.set(adding, touched);
+    registry.set(save, {
+      open: gone,
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched }),
+    });
+    registry.set(adding, { ...touched, description: "Strophe 1" });
+    yield* result(save);
+
+    for (const leave of sheet) leave();
+
+    assert.deepStrictEqual(
+      (yield* result(refusedBy(accountId))).map(({ name }) => name),
+      [Homework.create.name],
+    );
+    assert.deepStrictEqual(yield* result(adding), {
+      description: "Strophe 1",
+      base: { description: "" },
+    });
+    assert.deepStrictEqual(yield* result(editing), {});
+  }),
+);
+
+// The sheet of a homework deleted elsewhere turns into a notice and drops its draft, so it could
+// never show the refusal. The card then holds what the student had typed.
+it.effect("an edit of homework deleted meanwhile has its card, also while its sheet is open", () =>
+  Effect.gen(function* () {
+    const accountId = "edit-gone-open";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const save = HomeworkState.save(accountId);
+    registry.mount(save);
+
+    registry.set(save, {
+      open: () => true,
+      draft: homeworkA,
+      save: HomeworkState.Save.Update({
+        notebook,
+        id: homeworkA,
+        valid: { ...valid, description: strophe },
+        current: { ...valid, description: undefined },
+        touched: { description: "Strophe 1" },
+      }),
+    });
+
+    assert.deepStrictEqual(yield* result(save), HomeworkState.Saved.Filed());
+
+    const [refused] = yield* result(refusedBy(accountId));
+
+    assert.strictEqual(refused?.name, Homework.update.name);
+    assert.deepInclude(refused?.each.args, { description: "Strophe 1" });
+  }),
+);

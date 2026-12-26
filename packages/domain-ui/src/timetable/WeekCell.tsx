@@ -1,9 +1,11 @@
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
 import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { type ComponentRef, type RefObject, useRef } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
@@ -27,6 +29,8 @@ export interface WeekCellProps {
   readonly height: number;
   readonly scale: number;
   readonly shade: WeekLayout.Shade | undefined;
+  /** Its sheet is open beside the week. */
+  readonly chosen: boolean;
   readonly onOpen: ((id: string) => void) | undefined;
 }
 
@@ -34,8 +38,19 @@ export interface WeekCellProps {
  * A lesson in a phone's week: its sticker, its name and its room, or what changed about it on a
  * yellow note. The teacher is in its label, on its sheet and in a grown weekday.
  */
-export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen }: WeekCellProps) {
+export function WeekCell({
+  cell,
+  day,
+  says,
+  width,
+  height,
+  scale,
+  shade,
+  chosen,
+  onOpen,
+}: WeekCellProps) {
   const { color } = Theme.useTheme();
+  const place = useRef<ComponentRef<typeof View>>(null);
   const { fill, opacity, ink, letters } = LessonColors.useColors()(cell, day.today);
   const off = cell.off !== undefined;
   const label = `${day.long}, ${Spoken.lesson(cell)}`;
@@ -49,7 +64,7 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
     shade?.toNow === true &&
     (words === undefined || shade.height <= words.top || shade.height >= words.bottom + edgeOfNow);
 
-  const looks = { cell, ink, letters };
+  const looks = { cell, ink, letters, place };
 
   const content = (
     <>
@@ -63,6 +78,7 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
           <View style={[styles.shade, { height: shade.height }, lined ? styles.now : null]} />
         )}
       </View>
+      {chosen ? <View style={[styles.fill, styles.chosen, { borderColor: color.ink }]} /> : null}
       {full !== undefined ? (
         <Everything {...looks} words={full} width={width} />
       ) : usual !== undefined ? (
@@ -86,7 +102,10 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
     </View>
   ) : (
     <Press
+      ref={place}
       accessibilityLabel={label}
+      // Only there while a sheet can stand beside, so a phone's screen readers say nothing new.
+      aria-expanded={chosen ? true : undefined}
       accessibilityRole="button"
       gives="cell"
       onPress={() => onOpen(cell.id)}
@@ -102,6 +121,8 @@ interface Looks {
   readonly cell: WeekItem.Cell;
   readonly ink: string;
   readonly letters: string;
+  /** The cell. */
+  readonly place: RefObject<ComponentRef<typeof View> | null>;
 }
 
 /**
@@ -205,27 +226,25 @@ function Name({
 }
 
 /** The subject's sticker, or its letters where it has none. */
-function Art({ cell: { mark, off, phase }, letters, size }: Looks & { readonly size: number }) {
+function Art({ cell, letters, place, size }: Looks & { readonly size: number }) {
   const { color } = Theme.useTheme();
-
-  // Letters are quiet by their colour alone: paler still, nobody could read them.
-  if (mark.art === undefined) {
-    return (
-      <SubjectBlob
-        drawing={undefined}
-        label={mark.letters}
-        tint={color.surface}
-        ink={letters}
-        seed={mark.seed}
-        size={size}
-      />
-    );
-  }
+  const { id, mark, off } = cell;
 
   return (
-    <View style={off === undefined ? (phase === "past" ? styles.pastArt : null) : styles.offArt}>
-      <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
-    </View>
+    <Perch id={id} quiet={LessonColors.quiet(cell)} around={place}>
+      {mark.art === undefined ? (
+        <SubjectBlob
+          drawing={undefined}
+          label={mark.letters}
+          tint={color.surface}
+          ink={letters}
+          seed={mark.seed}
+          size={size}
+        />
+      ) : (
+        <SubjectSticker art={mark.art} size={size} grey={off !== undefined} />
+      )}
+    </Perch>
   );
 }
 
@@ -301,6 +320,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.lesson,
     overflow: "hidden",
   },
+  chosen: { borderWidth: 3 },
   off: { borderWidth: CellWords.outline, borderStyle: "dashed" },
   // The lesson running now is darker up to now, with a white line at this minute, or as a whole.
   shade: {
@@ -311,8 +331,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(0, 0, 0, 0.26)",
   },
   now: { borderBottomWidth: edgeOfNow, borderBottomColor: "#FFFFFF" },
-  offArt: { opacity: 0.55 },
-  pastArt: { opacity: 0.6 },
   name: { alignSelf: "flex-start" },
   // React Native 0.88 paints Android's line-through at the font's own thickness, 0.6 dp at the
   // cell's size, lost in bold text; iOS and browsers draw about 1 pt. Once Android draws that too,

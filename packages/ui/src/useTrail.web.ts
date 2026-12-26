@@ -46,7 +46,29 @@ interface Drag {
   readonly y: number;
   /** What still lies between the marker and the pointer, once the pointer took it. */
   gap: number | undefined;
+  /** The wave gets the pointer's events itself. */
+  captured: boolean;
+  /** {@link zoomOf} the wave. */
+  readonly zoom: number;
 }
+
+/**
+ * How far along `wave` the pointer is, in the wave's own points. Its own events count from its edge
+ * even where the page has turned it, but in the page's points, as the landing page's phones are zoomed.
+ */
+const along = (moved: PointerEvent, wave: HTMLElement, zoom: number) => {
+  const { offsetX, clientX } = moved.nativeEvent;
+
+  return (isOwn(moved, wave) ? offsetX : clientX - wave.getBoundingClientRect().left) / zoom;
+};
+
+/** By how much the page zooms `element`. Safari has no `currentCSSZoom`. */
+const zoomOf = (element: Element | null): number =>
+  element === null
+    ? 1
+    : (Number(getComputedStyle(element).zoom) || 1) * zoomOf(element.parentElement);
+
+const isOwn = ({ target }: PointerEvent, wave: HTMLElement) => Object.is(target, wave);
 
 /** How a rider stands with the marker `away` points to its right, as CSS. */
 export const standing = (away: number, crowd: Crowd) => {
@@ -239,6 +261,8 @@ export function useTrail({
           x: event.clientX,
           y: event.clientY,
           gap: undefined,
+          captured: false,
+          zoom: zoomOf(elementOf(wave.current) ?? null),
         };
       },
       onPointerMove: (moved: PointerEvent) => {
@@ -252,7 +276,7 @@ export function useTrail({
           event.pointerType === "mouse" &&
           element !== undefined
         ) {
-          const x = event.clientX - element.getBoundingClientRect().left;
+          const x = along(moved, element, 1);
 
           away.current = true;
           go(within(x, from, to), "mouse");
@@ -270,7 +294,7 @@ export function useTrail({
           return;
         }
 
-        const x = event.clientX - element.getBoundingClientRect().left;
+        const x = along(moved, element, held.zoom);
 
         if (held.gap === undefined) {
           const dx = event.clientX - held.x;
@@ -288,11 +312,15 @@ export function useTrail({
           away.current = true;
           part.current = partAt(place.current ?? rest, ends);
           held.gap = (place.current ?? rest) - x;
+          held.captured = isOwn(moved, element);
           // The browser then sends the click to the wave, and none to the lesson under the pointer.
           element.setPointerCapture(event.pointerId);
           // React Native for the web ends a press once what holds it scrolls, and a drag is no press.
           element.dispatchEvent(new Event("scroll"));
           onTake(part.current);
+        } else if (!held.captured && isOwn(moved, element)) {
+          held.captured = true;
+          held.gap = (place.current ?? rest) - x;
         }
 
         // The marker comes to the pointer over the first moves.

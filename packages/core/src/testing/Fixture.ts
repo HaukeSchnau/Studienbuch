@@ -147,10 +147,22 @@ export const withoutProfile = Effect.gen(function* () {
   return db;
 });
 
-/** Lena's enrollment for the winter term, as the admission writes it. */
-export const enroll = (db: MemoryTx.Database, courseIds: ReadonlyArray<Course.Id>) =>
+/** What the import offers in the summer term: both levels of Mathematik, and Deutsch to class 11.2. */
+export const offerSummer = (db: MemoryTx.Database) =>
+  write(db, CourseOffering.Row, school, [
+    offering(nextTerm, mathE, { gradeLevels: [11], classIds: [], groupKey: "MA" }),
+    offering(nextTerm, mathG, { gradeLevels: [11], classIds: [], groupKey: "MA" }),
+    offering(nextTerm, german, { gradeLevels: [11], classIds: [class112] }),
+  ]);
+
+/** Lena's enrollment for the winter term, or for `termId`, as the admission writes it. */
+export const enroll = (
+  db: MemoryTx.Database,
+  courseIds: ReadonlyArray<Course.Id>,
+  termId: Term.Id = term,
+) =>
   write(db, Enrollment.Row, notebook, [
-    [term, { termId: term, gradeLevel: 11, classId: class112, courseIds }],
+    [termId, { termId, gradeLevel: 11, classId: class112, courseIds }],
   ]);
 
 /** Runs one command as Lena's device or the server would, from its JSON arguments. */

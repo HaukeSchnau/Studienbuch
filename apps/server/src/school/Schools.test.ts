@@ -14,7 +14,7 @@ import {
 import { CryptoSuite } from "@stu/e2ee";
 import { Command } from "@stu/sync";
 import { Listener, Ports, Push, Spaces, SyncServer, SyncWriter } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,13 @@ const noSessions = Layer.succeed(
 const engine = SyncServer.layer(Studienbuch.schema).pipe(
   Layer.provideMerge(Listener.layer(PgClient.PgClient, (notification) => notification.payload)),
   Layer.provideMerge(
-    Layer.mergeAll(noSessions, Sync.accountKeys, Deletion.accounts, Deletion.ended),
+    Layer.mergeAll(
+      noSessions,
+      Sync.accountKeys,
+      Deletion.accounts,
+      Deletion.ended,
+      MemoryBucket.layer,
+    ),
   ),
   Layer.provideMerge(CryptoSuite.layer),
   Layer.provideMerge(DatabaseTesting.prepared),
@@ -497,12 +503,12 @@ describe.skipIf(Postgres18.socket === null)("Schools.publish on PostgreSQL 18", 
         const publishFirst = yield* interleave(
           publishLocks("am-berg"),
           Schools.publish(schoolWith("am-berg", ["ma-1", "ph-1"]), keepAll),
-          Deletion.run("lena-berg"),
+          Deletion.run("lena-berg", { listed: true }),
         );
 
         // Tom's deletion holds what it deleted while a publish waits.
         const deletionFirst = yield* interleave(
-          Deletion.run("tom-berg"),
+          Deletion.run("tom-berg", { listed: true }),
           Effect.void,
           Schools.publish(schoolWith("am-berg", ["ma-1", "ph-1", "ch-1"]), keepAll),
         );

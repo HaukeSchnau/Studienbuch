@@ -3,7 +3,7 @@
  * in words and the state. The app builds items from its rows, and a page with demo rows can build
  * the same.
  */
-import { CivilTime, DateText, HomeworkDates, type Subject } from "@stu/core";
+import { CivilTime, HomeworkDates, type Subject } from "@stu/core";
 import * as Option from "effect/Option";
 
 import { SubjectMark } from "../subject/SubjectMark.ts";
@@ -50,9 +50,16 @@ export const locked = {
 export interface Source extends HomeworkDates.Listed {
   readonly title: string;
   readonly description?: string | undefined;
+  /** The photos on it, of which a row shows only that there are some. */
+  readonly photos?: ReadonlyArray<unknown> | undefined;
   readonly course: string;
   readonly subject: Option.Option<Pick<Subject.Row, "name" | "shortName">>;
   readonly waiting: boolean;
+  /**
+   * When the lesson it is due in starts (`CivilTime.TimeOfDay`), for homework due today whose lesson
+   * the device knows.
+   */
+  readonly dueAt?: number | undefined;
 }
 
 export const make = (source: Source, today: CivilTime.PlainDate): Item => ({
@@ -78,6 +85,18 @@ export const panel = (
   sortedBy(homework.filter(HomeworkDates.inReachOn(today)), HomeworkDates.orderKey).map((each) =>
     make(each, today),
   );
+
+/** Before how many open homework a done one stood. `undefined` while it is open, or gone. */
+export const placeAmongOpen = (homework: ReadonlyArray<Source>, id: string): number | undefined => {
+  const left = homework.find((each) => each.id === id);
+
+  if (left?.doneOn === undefined) return undefined;
+
+  const key = HomeworkDates.orderKey({ ...left, doneOn: undefined });
+
+  return homework.filter((each) => each.doneOn === undefined && HomeworkDates.orderKey(each) < key)
+    .length;
+};
 
 /** The parts of homework's page, in their order. */
 export type Group = "Überfällig" | "Heute" | "Diese Woche" | "Später" | "Erledigt";
@@ -137,27 +156,23 @@ const sortedBy = <A>(items: ReadonlyArray<A>, key: (item: A) => string): Array<A
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .map(({ item }) => item);
 
-/** One homework's page: the card's facts, the text, and its dates written out. */
+/** One homework's page: the card's facts, the text, and its due date written out. */
 export interface Detail extends Item {
   readonly description: string | undefined;
-  /** "Freitag, 20. November" */
+  /** "Freitag, 20. November", "Heute, Mittwoch", or "Überfällig seit Montag". */
   readonly dueDate: string;
-  /** "Noch offen", "Überfällig seit Montag", or "Erledigt am Mittwoch, 28. Oktober". */
-  readonly state: string;
+  /** Past its due date, whether or not it is done by now. */
+  readonly late: boolean;
 }
 
 export const detail = (source: Source, today: CivilTime.PlainDate): Detail => {
-  const item = make(source, today);
+  const open = { ...source, doneOn: undefined };
+  const late = HomeworkDates.isOverdue(open, today);
 
   return {
-    ...item,
+    ...make(source, today),
     description: source.description,
-    dueDate: DateText.full(source.dueOn, today),
-    state:
-      source.doneOn !== undefined
-        ? `Erledigt am ${DateText.full(source.doneOn, today)}`
-        : item.overdue
-          ? item.due
-          : "Noch offen",
+    dueDate: late ? Due.label(open, today) : Due.day(source.dueOn, today),
+    late,
   };
 };

@@ -68,6 +68,21 @@ describe("TextWidth", () => {
     expect(wrapped).toEqual({ lines, size });
   });
 
+  it("lets joined words part where the title gets larger that way", () => {
+    // Meine Woche's title beside its arrows, on a phone 390 points wide at 310 %.
+    const frame = { size: 26, room: 76, most: 2 };
+
+    const wrapped = (text: string, room = frame.room) =>
+      TextWidth.wrap(text, "900", { ...frame, room });
+
+    expect(wrapped("21. bis 25.\u00A0Dezember")).toEqual(wrapped("21. bis 25. Dezember"));
+    expect(wrapped("23.\u00A0Dezember")).toEqual(wrapped("23. Dezember"));
+    expect(wrapped("21. bis 25.\u00A0Dezember", 180)).toEqual({
+      lines: ["21. bis", "25.\u00A0Dezember"],
+      size: 26,
+    });
+  });
+
   it("keeps a title on one line where it runs along a column", () => {
     const frame = { size: 22, room: 180, most: 1 };
 

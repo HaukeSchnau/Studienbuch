@@ -20,7 +20,9 @@ import {
   WeekLabel,
 } from "@stu/core";
 import type { Sync } from "@stu/sync";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import type { Schools } from "../school/Schools.ts";
 import { ClosureName } from "./ClosureName.ts";
@@ -300,10 +302,47 @@ const courseRow = ({ name, subjectId, level }: typeof SchoolImport.ImportedCours
 };
 
 const offeringRow = (offering: SchoolImport.ImportedOffering) => {
-  const { courseId, termId, gradeLevels, classIds, groupKey } = offering;
+  const { courseId, termId, gradeLevels, classIds, groupKey, teacherIds } = offering;
   const row = { courseId, termId, gradeLevels, classIds };
+  const taught = teacherIds === undefined ? row : { ...row, teacherIds };
 
-  return groupKey === undefined ? row : { ...row, groupKey };
+  return groupKey === undefined ? taught : { ...taught, groupKey };
+};
+
+/**
+ * The offerings with who teaches them by the regular lessons of their term, in one order. The
+ * state holds only lessons from today on, so while none of them is regular, as before holidays or
+ * while a teacher is ill, the last known stay. They go once the school year is over.
+ */
+const withTeachers = (
+  state: SchoolImport.ImportResult,
+  today: string,
+): ReadonlyArray<SchoolImport.ImportedOffering> => {
+  const years = new Map(state.schoolYears.map((year) => [year.id, year]));
+  const terms = new Map(state.terms.map((term) => [term.id, term]));
+
+  const regular = Arr.groupBy(
+    state.lessons.filter(({ status }) => status === "Regular"),
+    ({ courseId }) => courseId,
+  );
+
+  return state.offerings.map(({ teacherIds: known, ...offering }) => {
+    const term = terms.get(offering.termId);
+    const year = term === undefined ? undefined : years.get(term.schoolYearId);
+
+    if (term === undefined || year === undefined || year.end < today) return offering;
+
+    const taught = (regular[offering.courseId] ?? []).flatMap(({ date, teacherIds }) =>
+      term.start <= date && date <= term.end
+        ? // The publish refuses a lesson with a malformed id, and it teaches nobody here either.
+          teacherIds.flatMap((id) => Option.toArray(Teacher.Id.makeOption(id)))
+        : [],
+    );
+
+    const teacherIds = taught.length === 0 ? known : Arr.sort(Arr.dedupe(taught), Order.String);
+
+    return teacherIds === undefined ? offering : { ...offering, teacherIds };
+  });
 };
 
 /** The lesson as its row, with WebUntis's text only when it is one of the profile's stock phrases. */
@@ -360,7 +399,13 @@ const byCourse = <T extends Sync.Any>(
 
 export const project = (input: Input): Projection => {
   const { profile } = input;
-  const state = SchoolImport.apply(input.previous, input.result);
+  const applied = SchoolImport.apply(input.previous, input.result);
+
+  const state = {
+    ...applied,
+    offerings: withTeachers(applied, CivilTime.format(input.today)),
+  };
+
   const grades = new Set<number>(profile.gradeLevels);
   const rejected: Array<{ readonly table: string; readonly id: string }> = [];
 
@@ -387,9 +432,9 @@ export const project = (input: Input): Projection => {
   const named = (pick: (lesson: SchoolImport.ImportedLesson) => ReadonlyArray<string>) =>
     new Set(lessons.flatMap(pick));
 
-  const teacherIds = named((lesson) => [
-    ...lesson.teacherIds,
-    ...(lesson.change?.previousTeacherIds ?? []),
+  const teacherIds = new Set([
+    ...named((lesson) => [...lesson.teacherIds, ...(lesson.change?.previousTeacherIds ?? [])]),
+    ...offerings.flatMap((offering) => offering.teacherIds ?? []),
   ]);
 
   const roomIds = named((lesson) => [...lesson.roomIds, ...(lesson.change?.previousRoomIds ?? [])]);

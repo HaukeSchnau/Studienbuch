@@ -59,7 +59,7 @@ RunSchool.test(
     for (const [tab, heading] of [
       ["Meine Woche", /^\d+\. ?/],
       ["Noten", "Noten"],
-      ["Profil", "Deine Angaben"],
+      ["Profil", "Ida"],
     ] as const) {
       await page.getByRole("link", { name: tab, exact: true }).click();
       await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();

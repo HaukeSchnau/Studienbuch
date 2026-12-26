@@ -20,8 +20,8 @@ const { course, exam, absence, homework, signature } = Demo.sealed;
 
 // The same records the cards above show, worded as they word them.
 const entries = [
-  { kind: "Note", text: `${course.name}: ${String(exam.points)} Punkte, ${exam.title}` },
-  { kind: "Fehlzeit", text: `${absence.date}: ${absence.reason}` },
+  { kind: "Note", text: `${course.name}: ${String(exam.value)} Punkte, ${exam.note}` },
+  { kind: "Fehlzeit", text: `${Demo.dated(absence)}: ${absence.reason}` },
   { kind: "Hausaufgabe", text: `${homework.subject}: ${homework.title}` },
   { kind: "Unterschrift", text: `${signature.by}, am ${signature.date}` },
 ] as const;
@@ -42,7 +42,7 @@ const benefits = [
   {
     icon: "M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
     title: "Server in Deutschland",
-    body: "Unser Server steht bei einem deutschen Anbieter in Deutschland.",
+    body: "Unser Server steht bei einem deutschen Anbieter in Deutschland. Verschlüsselte Fotos liegen in Paris.",
   },
 ] as const;
 

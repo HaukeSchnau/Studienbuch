@@ -11,8 +11,8 @@ import { KeysState } from "./KeysState.ts";
 import { useTypedCode } from "./RecoveryCodeScreen.tsx";
 
 /**
- * "Kurz bestätigen" with the Notfallkarte, for an account without an address, whose card signs
- * in. `kind` is "quiet" below another way to confirm.
+ * "Kurz bestätigen" with the Notfallkarte, for an account whose card signs in (`AuthApi.waysIn`).
+ * `kind` is "quiet" below another way to confirm.
  */
 export function ConfirmByCard({
   accountId,

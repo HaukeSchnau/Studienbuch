@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Alert, type AlertButton, Platform } from "react-native";
 
-/** A question before a destructive step. "Abbrechen" comes with every one. */
+/** A question before a step that matters. "Abbrechen" comes with every one. */
 export interface Question {
   readonly title: string;
   readonly paragraphs: ReadonlyArray<string>;
   /** The step it guards, drawn as destructive, such as "Trotzdem abmelden". */
   readonly proceed: string;
+  /** `proceed` destroys nothing yet, such as "Weiter" to a first step, so it is a plain button. */
+  readonly harmless?: boolean;
   /** A safer way on, offered first, such as "Notfallkarte erstellen". */
   readonly instead?: string | undefined;
 }
@@ -49,7 +51,7 @@ export function useConfirm(askable = true) {
 
         const proceed: AlertButton = {
           text: question.proceed,
-          style: "destructive",
+          style: question.harmless === true ? "default" : "destructive",
           onPress: () => resolve("proceed"),
         };
 

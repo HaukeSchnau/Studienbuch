@@ -1,6 +1,8 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
+import { useNavigation } from "expo-router";
 import { type ReactNode, useEffect } from "react";
+import { Platform } from "react-native";
 
 import { useShownOnce } from "./useShownOnce.ts";
 
@@ -20,15 +22,32 @@ export function Shown() {
   return null;
 }
 
-/** Sets the signal in the frame after the calling component first commits. */
+/**
+ * Sets the signal in the frame after the calling component first commits. Our own bar on Android gets
+ * its missing tabs then, as the system's bar does by itself: expo-router's slot otherwise knows a tab
+ * only from its first visit. The tab navigator itself adds them, because `router.prefetch` puts a
+ * second root screen into the stack of a tab that is already there.
+ */
 export function useShown() {
   const show = useAtomSet(shown);
+  const navigation = useNavigation();
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => show(true));
+    const frame = requestAnimationFrame(() => {
+      show(true);
+
+      if (Platform.OS !== "android") return;
+
+      const bar = navigation.getParent();
+      const { routes = [], routeNames = [] } = bar?.getState() ?? {};
+
+      for (const name of routeNames) {
+        if (!routes.some((route) => route.name === name)) bar?.preload(name);
+      }
+    });
 
     return () => cancelAnimationFrame(frame);
-  }, [show]);
+  }, [show, navigation]);
 }
 
 /** A tab's content behind the Übersicht: it builds once the Übersicht has shown, or once in front. */

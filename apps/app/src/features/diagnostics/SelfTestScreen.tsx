@@ -1,15 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Duration from "effect/Duration";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { StatusBar } from "expo-status-bar";
-import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
+import { ActivityIndicator } from "react-native";
 
 import { provider } from "../../infra/crypto/runtime.ts";
-import { Card } from "@stu/ui/Card";
 import { Text } from "@stu/ui/Text";
+import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { SettingsGroup } from "../../ui/SettingsRow.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { SqliteSelfTest } from "./SqliteSelfTest.ts";
 import { StatusRow, type Status } from "./StatusRow.tsx";
@@ -29,17 +28,8 @@ export function SelfTestScreen() {
   const replay = useAtomValue(SqliteSelfTest.replay);
   const accountDatabase = useAtomValue(SqliteSelfTest.accountDatabase);
 
-  const accentOf: Record<Status, string> = {
-    ok: Tokens.subject.teal.fill,
-    failed: color.danger,
-    missing: color.warning,
-    pending: color.inkSoft,
-  };
-
   return (
-    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
-      {/* The overview below keeps its light status bar for the hero. */}
-      <StatusBar style="auto" />
+    <HeroScreen title="Verschlüsselung" back="/diagnose" bar={{}}>
       <Text style={{ color: color.inkSoft }}>
         Bei jedem Start rechnet Studienbuch Testwerte aus den Standards nach. So fällt auf, wenn die
         Verschlüsselung auf einem Gerät falsch rechnet.
@@ -50,7 +40,7 @@ export function SelfTestScreen() {
       {Option.match(outcomes, {
         onNone: () => <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />,
         onSome: (all) => (
-          <Card>
+          <SettingsGroup>
             {all.map((outcome, index) => (
               <StatusRow
                 key={outcome.name}
@@ -59,10 +49,9 @@ export function SelfTestScreen() {
                 title={outcome.name}
                 detail={outcome.detail}
                 status={statusOf[outcome.status]}
-                accent={accentOf[statusOf[outcome.status]]}
               />
             ))}
-          </Card>
+          </SettingsGroup>
         ),
       })}
       <Text style={{ color: color.inkSoft }}>
@@ -70,16 +59,10 @@ export function SelfTestScreen() {
         vergleichen. Was hier anders endet, würde auf dem Gerät anders gespeichert als auf dem
         Server.
       </Text>
-      <Card>
+      <SettingsGroup>
         {AsyncResult.matchWithError(replay, {
           onInitial: () => (
-            <StatusRow
-              first
-              label="SQLite"
-              title="Spielt die Fälle nach …"
-              status="pending"
-              accent={accentOf.pending}
-            />
+            <StatusRow first label="SQLite" title="Spielt die Fälle nach …" status="pending" />
           ),
           onError: (error) => (
             <StatusRow
@@ -88,7 +71,6 @@ export function SelfTestScreen() {
               title="Datenbank lässt sich nicht öffnen"
               detail={error._tag}
               status="failed"
-              accent={accentOf.failed}
             />
           ),
           onDefect: (defect) => (
@@ -98,7 +80,6 @@ export function SelfTestScreen() {
               title="Nachspielen abgebrochen"
               detail={String(defect)}
               status="failed"
-              accent={accentOf.failed}
             />
           ),
           onSuccess: ({ value: [duration, results] }) => {
@@ -113,7 +94,6 @@ export function SelfTestScreen() {
                 title={`${results.length - differing.length} von ${results.length} Fällen wie in den Tests`}
                 detail="Lesen, Schreiben und Ändern über den Tx des Geräts"
                 status={status}
-                accent={accentOf[status]}
               />,
               ...differing.map((result) => (
                 <StatusRow
@@ -122,7 +102,6 @@ export function SelfTestScreen() {
                   title={result.name}
                   detail={result.actual}
                   status="failed"
-                  accent={accentOf.failed}
                 />
               )),
             ];
@@ -130,12 +109,7 @@ export function SelfTestScreen() {
         })}
         {AsyncResult.matchWithError(accountDatabase, {
           onInitial: () => (
-            <StatusRow
-              label="Kontodatenbank"
-              title="Wird angelegt …"
-              status="pending"
-              accent={accentOf.pending}
-            />
+            <StatusRow label="Kontodatenbank" title="Wird angelegt …" status="pending" />
           ),
           onError: (error) =>
             // An account's database is named after its server, so a build without one has no
@@ -146,7 +120,6 @@ export function SelfTestScreen() {
                 title="Übersprungen"
                 detail="Ohne Server-Adresse meldet sich niemand an"
                 status="missing"
-                accent={accentOf.pending}
               />
             ) : (
               <StatusRow
@@ -154,7 +127,6 @@ export function SelfTestScreen() {
                 title="Nicht angelegt"
                 detail={error._tag}
                 status="failed"
-                accent={accentOf.failed}
               />
             ),
           onDefect: (defect) => (
@@ -163,7 +135,6 @@ export function SelfTestScreen() {
               title="Abgebrochen"
               detail={String(defect)}
               status="failed"
-              accent={accentOf.failed}
             />
           ),
           onSuccess: ({ value: [duration, count] }) => (
@@ -172,21 +143,10 @@ export function SelfTestScreen() {
               title={`${count} Tabellen, Sichten und Indizes`}
               detail="Angelegt wie bei der Anmeldung, gelöscht wie bei der Abmeldung"
               status="ok"
-              accent={accentOf.ok}
             />
           ),
         })}
-      </Card>
-    </ScrollView>
+      </SettingsGroup>
+    </HeroScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  content: {
-    width: "100%",
-    maxWidth: Tokens.layout.contentMaxWidth,
-    alignSelf: "center",
-    padding: Tokens.layout.gutter,
-    gap: Tokens.space.lg,
-  },
-});

@@ -14,3 +14,8 @@ import "${sdk}/lib/toolchain.nix" {
   # The app's PDF tests read their files back with pdftotext, as a viewer would.
   poppler-utils = pkgs.poppler-utils;
 }
+// pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+  # The bucket in dev, and in the tests of the S3 adapter and serverSmoke. nixpkgs has no Garage for
+  # macOS, and naming it there fails the CI shell that builds for TestFlight.
+  garage = pkgs.garage_2;
+}

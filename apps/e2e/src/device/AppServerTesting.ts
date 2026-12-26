@@ -36,21 +36,25 @@ import { KeyCalls } from "@stu/server/src/keys/KeyCalls.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { SchoolTesting } from "@stu/server/src/school/SchoolTesting.ts";
 import { Notebooks } from "@stu/server/src/sync/Notebooks.ts";
+import { PhotoAccounts } from "@stu/server/src/sync/PhotoAccounts.ts";
 import { Sync } from "@stu/server/src/sync/Sync.ts";
 import { Busy } from "@stu/server/src/routes/Busy.ts";
 import { DeviceDatabase, Ports, SyncClient, WebSocketTransport } from "@stu/sync/client";
 import { Listener, Spaces, SyncServer } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import { serializeSignedCookie } from "better-call";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Redacted from "effect/Redacted";
 import * as RpcClient from "effect/rpc/RpcClient";
@@ -73,6 +77,7 @@ const env = (database: string) => ({
   PASSKEY_RP_ID: "localhost",
   MAIL_URL: "capture:",
   MAIL_FROM: "Studienbuch <studienbuch@localhost>",
+  PHOTO_ACCOUNTS: "*",
 });
 
 const calls = RpcServer.layerHttp({
@@ -81,18 +86,40 @@ const calls = RpcServer.layerHttp({
   protocol: "http",
 }).pipe(Layer.provide([KeyCalls.handlers, WaysIn.handlers, Busy.layer, Api.serialization]));
 
+/** Every mail the server sent, also the ones it sends after its answer. */
+export class Mailbox extends Context.Service<Mailbox, Queue.Queue<Mail.Message>>()(
+  "@stu/e2e/device/AppServerTesting/Mailbox",
+) {}
+
+const mail = Layer.effect(Mail.Service)(
+  Effect.gen(function* () {
+    const { send } = yield* Mail.Service;
+    const mailbox = yield* Mailbox;
+
+    return Mail.Service.of({
+      send: (message) => Effect.tap(send(message), Queue.offer(mailbox, message)),
+    });
+  }),
+).pipe(
+  Layer.provide(Mail.layer),
+  Layer.provideMerge(Layer.effect(Mailbox)(Queue.unbounded<Mail.Message>())),
+);
+
 /** The key calls, the ways in and sync as `serve` runs them, on a prepared database. */
 export const server = Layer.unwrap(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{ readonly name: string }>`select current_database() as name`;
 
+    // The blob routes use some of these too.
     const engine = SyncServer.layer(Studienbuch.schema).pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Listener.layer(PgClient.PgClient, (notification) => notification.payload),
           Sync.accountKeys,
           Deletion.accounts,
+          MemoryBucket.layer,
+          PhotoAccounts.layer,
           CryptoSuite.layer,
         ),
       ),
@@ -104,7 +131,7 @@ export const server = Layer.unwrap(
       Layer.provideMerge(engine),
       Layer.provideMerge(HttpServerTesting.layer),
       Layer.provideMerge(Auth.layer({ password: AuthTesting.password, keys: KeyStore.authSteps })),
-      Layer.provideMerge(Mail.layer),
+      Layer.provideMerge(mail),
       Layer.provideMerge(Database.layer),
       Layer.provideMerge(Deployment.layer),
       Layer.provideMerge(
@@ -120,21 +147,49 @@ export interface Options {
   readonly publicComputer?: boolean;
   /** What an earlier run of the app left in this device's keychain. */
   readonly keychain?: Keychain.Store["Service"];
+  /** What the network does to a key call with this body. It delivers each by default. */
+  readonly network?: (body: string) => Network;
 }
+
+/**
+ * Whether a call arrives, is lost on its way, was taken and its answer is lost, or arrives twice, as
+ * when something on the way sends it again.
+ */
+export type Network = "delivers" | "loses the call" | "loses the answer" | "delivers twice";
+
+const bodyOf = ({ body }: HttpClientRequest.HttpClientRequest) =>
+  body._tag === "Uint8Array" ? new TextDecoder().decode(body.body) : "";
+
+/** Does to each call what `network` says of its body. */
+const over = (client: HttpClient.HttpClient, network: (body: string) => Network) =>
+  HttpClient.transform(client, (answer, request) => {
+    const does = network(bodyOf(request));
+
+    if (does === "delivers") return answer;
+
+    if (does === "delivers twice") return Effect.andThen(answer, answer);
+
+    const lost = Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({ request }),
+      }),
+    );
+
+    return does === "loses the call" ? lost : Effect.andThen(answer, lost);
+  });
 
 /** What one installation of the app runs on, signed in to `account` with the session `token` names. */
 const layers = (
   account: string,
   tokens: SubscriptionRef.SubscriptionRef<string>,
   origin: URL,
-  { publicComputer = false, keychain }: Options,
+  { publicComputer = false, keychain, network = () => "delivers" }: Options,
 ) => {
   const protocol = RpcClient.layerProtocolHttp({ url: `${origin.origin}${Api.path}` }).pipe(
     Layer.provide(
       Layer.effect(HttpClient.HttpClient)(
-        Effect.map(
-          HttpClient.HttpClient,
-          HttpClient.mapRequestEffect((request) =>
+        Effect.map(HttpClient.HttpClient, (client) =>
+          HttpClient.mapRequestEffect(over(client, network), (request) =>
             Effect.map(SubscriptionRef.get(tokens), (token) =>
               HttpClientRequest.bearerToken(request, token),
             ),
@@ -147,7 +202,12 @@ const layers = (
 
   // As `AccountEngine` builds the engine, whose own imports need React Native.
   const engine = KeptRenewals.ownSeal.pipe(
-    Effect.map((ownSeal) => SyncClient.layer(Studienbuch.schema, { ownSeal })),
+    Effect.map((ownSeal) =>
+      SyncClient.layer(Studienbuch.schema, {
+        ownSeal,
+        downloads: publicComputer ? "opened" : "all",
+      }),
+    ),
     Layer.unwrap,
     Layer.provide(protocol),
   );
@@ -295,9 +355,17 @@ export const device = Effect.fnUntraced(function* (
   /** Why the engine holds what waits back. */
   const held = Effect.map(status, (now) => now.held);
 
+  // `Account.keep` reads the device's keychain, and a public computer has its card in memory only.
+  const endWord = run(
+    Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+      publicComputer ? Effect.void : NotebookKeys.endWord,
+    ),
+  );
+
   /** "Kurz bestätigen" as `Account.keep` does it: a new session, then the old one signs out. */
   const confirm = Effect.fnUntraced(function* (next: string) {
     const token = yield* tokenOf(next);
+    yield* endWord;
     const old = yield* SubscriptionRef.getAndSet(tokens, token);
     yield* run(
       Effect.flatMap(AuthApi.Service, (api) =>
@@ -306,7 +374,14 @@ export const device = Effect.fnUntraced(function* (
     );
   });
 
-  return { confirm, run, online, latch, settled, write, homework, waiting, held };
+  /** A new sign-in after the session ended, which leaves nothing to sign out. */
+  const signInAgain = (next: string) =>
+    Effect.andThen(
+      endWord,
+      Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token)),
+    );
+
+  return { confirm, signInAgain, run, online, latch, settled, write, homework, waiting, held };
 });
 
 /** A student's account with a notebook nobody wrote in yet, at a school. */

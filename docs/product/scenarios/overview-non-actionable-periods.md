@@ -25,7 +25,7 @@ And the finished lesson shows quieter, and opens its sheet like the upcoming one
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | The gap is a free period              | "Frei" shows between the two lessons and is no button; a screen reader says "Freistunde" with its times |
 | The finished lesson reads as finished | Its label is grey, and its accessible label includes "vorbei"                                           |
-| The finished lesson still opens       | Pressing it opens the lesson sheet with "Hausaufgaben in <subject>"                                     |
+| The finished lesson still opens       | Pressing it opens the lesson sheet with the subject as its heading                                      |
 | The upcoming lesson opens             | Pressing it opens its lesson sheet                                                                      |
 
 ## State

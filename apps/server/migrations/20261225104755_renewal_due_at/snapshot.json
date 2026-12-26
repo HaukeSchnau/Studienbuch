@@ -1,0 +1,63 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "15719e55-4357-4767-826e-20356807564e",
+  "prevIds": ["6bb4c5be-182f-44eb-9e34-d4d2815e3113"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "key_renewal", "due_at"],
+      "writes": [
+        "s|col|public.key_renewal.due_at",
+        "n|col|public.key_renewal.due_at",
+        "e|col|public.key_renewal.due_at"
+      ],
+      "reads": ["n|tbl|public.key_renewal", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "key_renewal", "due_by"],
+      "writes": [
+        "s|col|public.key_renewal.due_by",
+        "n|col|public.key_renewal.due_by",
+        "e|col|public.key_renewal.due_by"
+      ],
+      "reads": ["n|tbl|public.key_renewal", "n|sch|public"]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "due_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "key_renewal",
+        "name": "due_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

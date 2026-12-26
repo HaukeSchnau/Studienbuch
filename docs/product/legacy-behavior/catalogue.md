@@ -79,7 +79,7 @@ Archival semantics and legacy attachment-storage defects remain quarantined.
 ## Absences
 
 - [Default absence entry to the next weekday](../scenarios/default-absence-to-next-weekday.md)
-- [Require a reason and at least one course](../scenarios/require-absence-reason-and-course.md)
+- [Require a missed lesson, but no reason](../scenarios/require-absence-reason-and-course.md)
 - [Explain a day without scheduled courses](../scenarios/prevent-absence-on-unscheduled-day.md)
 - [Register one absence per selected course](../scenarios/register-scheduled-absence.md)
 - [Group related lessons for parent confirmation](../scenarios/group-related-absences-for-parent.md)

@@ -20,8 +20,17 @@ export function useCardPdf() {
   return Option.isSome(download) && !keepsNothing;
 }
 
-/** "Als PDF sichern oder drucken" under a new card, where `useCardPdf` allows it. */
-export function CardPdfButton({ text }: { readonly text: Redacted.Redacted }) {
+/**
+ * "Als PDF sichern oder drucken" under a new card, where `useCardPdf` allows it. `signsIn` for a card
+ * that signs in for sure (`CardPdf.document`).
+ */
+export function CardPdfButton({
+  text,
+  signsIn = false,
+}: {
+  readonly text: Redacted.Redacted;
+  readonly signsIn?: boolean;
+}) {
   const save = useAtomSet(KeysState.cardPdf);
 
   // Loads the writer while the card shows, so the press hands the file over at once.
@@ -34,7 +43,7 @@ export function CardPdfButton({ text }: { readonly text: Redacted.Redacted }) {
       kind="secondary"
       label="Als PDF sichern oder drucken"
       block
-      onPress={() => save(text)}
+      onPress={() => save({ text, signsIn })}
     />
   );
 }

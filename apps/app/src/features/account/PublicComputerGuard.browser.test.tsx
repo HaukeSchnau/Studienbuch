@@ -44,6 +44,8 @@ const asksBeforeLeaving = () => {
  */
 const signIn = (registry: AtomRegistry.AtomRegistry, accountId: string, publicComputer = true) =>
   Effect.gen(function* () {
+    // Every test here shares the browser's storage, so the account goes with the test, pass or fail.
+    yield* Effect.addFinalizer(() => Effect.orDie(signOut(registry, accountId)));
     yield* AtomRegistry.getResult(
       registry,
       Atom.runtime(AccountEngine.device).atom(
@@ -244,7 +246,6 @@ it.effect("keeps a public computer's tab with a refused change until she lets it
     yield* Effect.promise(() => expect.poll(asksBeforeLeaving).toBe(false));
 
     assert.isTrue(Option.exists(refused, (reason) => reason.includes("1 Änderung")));
-    yield* signOut(registry, "refused-lena");
   }).pipe(Effect.scoped),
 );
 
@@ -273,7 +274,6 @@ it.effect("ends a public computer's session on the server when its tab closes", 
     leave(true);
     yield* Effect.promise(() => expect.poll(signOutsSent).toBe(2));
     assert.strictEqual(getComputedStyle(document.body).visibility, "hidden");
-    yield* signOut(registry, "leaving-lena");
   }).pipe(Effect.scoped),
 );
 
@@ -294,6 +294,5 @@ it.effect("keeps an own device's session when its tab closes", () =>
     );
 
     assert.strictEqual(signOutsSent(), 0);
-    yield* signOut(registry, "staying-lena");
   }).pipe(Effect.scoped),
 );

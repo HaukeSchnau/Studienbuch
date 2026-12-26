@@ -61,7 +61,7 @@ RunSchool.test(
     // nothing, so B goes alone, and the notebook gets a new key in the same call.
     await others.first().click();
     await expect(
-      a.getByText("Den bekommt nur, was du unten behältst.", { exact: false }),
+      a.getByText("Den bekommen deine Geräte und deine Notfallkarte", { exact: false }),
     ).toBeVisible();
     await others.click();
     await expect(a.getByRole("heading", { name: "Erledigt" })).toBeVisible();

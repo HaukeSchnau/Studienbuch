@@ -1,11 +1,16 @@
-import { Text } from "@stu/ui/Text";
+import { MostScale, Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SheetRoom } from "./navigation/SheetRoom.ts";
+import { NoticeRoom } from "./NoticeRoom.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
+import { useClearTop } from "./useClearTop.ts";
+import { useNoticeFrame } from "./useNoticeFrame.ts";
 
 export interface Notice {
   readonly text: string;
@@ -15,22 +20,28 @@ export interface Notice {
   readonly quiet?: boolean;
 }
 
-/** About two lines of a phone's width. A longer text gets the full width, its way out below. */
-const twoLines = 100;
-
 /**
  * A notice above the app's screens, `children`, with its way out. It takes the top inset, so the
- * screens start right under it, and a banner inside `children` stacks below it.
+ * screens start right under it. All of them together leave the screens about two thirds of the window:
+ * a long text scrolls above its way out, and a banner inside `children` stacks below this one, or waits
+ * until this one is gone (`NoticeRoom`).
  */
 export function Banner({
-  notice,
+  notice: given,
   children,
 }: {
   readonly notice: Notice | undefined;
   readonly children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const top = useClearTop();
+  const taken = SheetRoom.useTakenByBanner();
+  const frame = useLayout();
   const { color } = Theme.useTheme();
+  const wayOut = useLayout();
+  const room = useNoticeFrame();
+  const notice = given === undefined || NoticeRoom.waits(given.text, room) ? undefined : given;
+  const stacked = notice !== undefined && NoticeRoom.isStacked(notice.text, room);
 
   // One tree either way, so the screens keep their state when the notice comes or goes.
   return (
@@ -39,25 +50,63 @@ export function Banner({
         // A banner landmark on the web, beside the tabs' nav and main, so its way out is found.
         <View
           role="banner"
+          onLayout={frame.onLayout}
           accessibilityLiveRegion="polite"
           style={[
             styles.notice,
-            notice.text.length > twoLines ? styles.stacked : styles.beside,
-            { paddingTop: insets.top + Tokens.space.md },
+            stacked ? styles.stacked : styles.beside,
+            { paddingTop: top + Tokens.space.md },
             notice.quiet === true
               ? { ...styles.quiet, backgroundColor: color.surface, borderColor: color.hairline }
               : { backgroundColor: color.warningTint },
           ]}
         >
           <TopStatusBar style="auto" />
-          <Text variant="subhead" style={notice.text.length > twoLines ? undefined : styles.grow}>
-            {notice.text}
-          </Text>
-          {notice.action}
+          <MostScale value={NoticeRoom.mostScale}>
+            {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- it stands above the screens, not under a header or tab bar. */}
+            <ScrollView
+              // Another notice starts at its first line.
+              key={notice.text}
+              style={[
+                stacked ? styles.above : styles.grow,
+                {
+                  maxHeight: NoticeRoom.textHeight(
+                    notice.text,
+                    wayOut.layout?.height ?? Tokens.layout.minTarget,
+                    room,
+                  ),
+                },
+              ]}
+              // iOS scrolls to the top only where one scroll view asks for it: the page's.
+              scrollsToTop={false}
+              alwaysBounceVertical={false}
+              persistentScrollbar
+            >
+              <Text variant="subhead">{notice.text}</Text>
+            </ScrollView>
+            <View onLayout={wayOut.onLayout} style={stacked ? null : styles.side}>
+              {notice.action}
+            </View>
+          </MostScale>
         </View>
       )}
       <SafeAreaInsetsContext.Provider value={notice === undefined ? insets : { ...insets, top: 0 }}>
-        {children}
+        <SheetRoom.TakenByBanner
+          value={
+            notice === undefined
+              ? taken
+              : {
+                  inset: Math.max(taken.inset, top),
+                  // Until it is laid out it counts as full, so that none inside shows for a moment.
+                  height:
+                    frame.layout === undefined
+                      ? NoticeRoom.all(room.height)
+                      : taken.height + frame.layout.height,
+                }
+          }
+        >
+          {children}
+        </SheetRoom.TakenByBanner>
       </SafeAreaInsetsContext.Provider>
     </View>
   );
@@ -72,5 +121,8 @@ const styles = StyleSheet.create({
   beside: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
   stacked: { alignItems: "flex-start", gap: Tokens.space.sm },
   quiet: { borderBottomWidth: StyleSheet.hairlineWidth },
+  above: { flexGrow: 0, alignSelf: "stretch" },
   grow: { flex: 1 },
+  // Two links go below each other rather than push the text out.
+  side: { maxWidth: "60%" },
 });

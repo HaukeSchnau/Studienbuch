@@ -8,7 +8,9 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
-import { TimetableState } from "./TimetableState.ts";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
+import { CourseNotes } from "../term-change/CourseNotes.ts";
 
 // What Meine Woche shows, put together from the account's atoms, so its screen only draws.
 
@@ -21,13 +23,23 @@ export interface Grid {
   readonly days: ReadonlyArray<WeekItem.DayList>;
   /** The Stand in the card's foot, once it is old. */
   readonly stand: AgendaItem.Stand | undefined;
+  /**
+   * The line about the week's courses, and about each column's for the day list
+   * (`WeekItem.lastCourses`). `undefined` while no week of the timetable has one.
+   */
+  readonly lastCourses:
+    | {
+        readonly week: AgendaItem.CourseLine | undefined;
+        readonly days: ReadonlyArray<AgendaItem.CourseLine | undefined>;
+      }
+    | undefined;
 }
 
 /** What the card under the header shows. */
 export type Card = Data.TaggedEnum<{
-  /** The device is still reading a week before the one it opens. */
+  /** The device is still reading a week before the one it opens, or the school is still arriving. */
   Reading: {};
-  /** A school without a timetable: no lessons on the device and no Stand. */
+  /** A school without a timetable: all its rows are on the device, without a lesson or a Stand. */
   NoTimetable: {};
   Week: Grid;
 }>;
@@ -114,6 +126,7 @@ export const week = Atom.family(
       }
 
       const { today, offline, disconnected } = current.value;
+      const student = get(OnboardingState.reading(accountId));
 
       // Empty while the notebook is locked, as on the Übersicht.
       const homework = Option.match(current.value.reading, {
@@ -138,15 +151,18 @@ export const week = Atom.family(
             AsyncResult.value,
             Option.flatten,
             Option.match({
-              onNone: () => Card.NoTimetable(),
+              onNone: () => Card.Reading(),
               onSome: (reading): Card => {
                 // The device's lessons from the earlier Monday on tell whether there is a
                 // timetable.
                 if (reading.plan.coveredUntil === undefined && reading.plan.lessons.length === 0) {
-                  return Card.NoTimetable();
+                  return get(DeviceStatus.schoolArrived(accountId))
+                    ? Card.NoTimetable()
+                    : Card.Reading();
                 }
 
-                const shown = Timetable.week(reading.plan, monday, today);
+                const { notes, lacking } = CourseNotes.of(reading, student, disconnected, today);
+                const shown = Timetable.week({ ...reading.plan, lacking }, monday, today);
 
                 return Card.Week({
                   week: WeekItem.week(shown, reading.names, now.value, homework),
@@ -154,6 +170,15 @@ export const week = Atom.family(
                     WeekItem.day(shown, index, reading.names, now.value, homework),
                   ),
                   stand: AgendaItem.staleStand(reading.observedAt, now.value, disconnected),
+                  lastCourses:
+                    notes.length === 0
+                      ? undefined
+                      : {
+                          week: WeekItem.lastCourses(shown.columns, notes),
+                          days: shown.columns.map((column) =>
+                            WeekItem.lastCourses([column], notes),
+                          ),
+                        },
                 });
               },
             }),

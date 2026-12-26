@@ -31,6 +31,10 @@ export const containing = <T extends { readonly row: Pick<Row, "dates"> }>(
   date: CivilTime.PlainDate,
 ): Option.Option<T> => Arr.findFirst(terms, ({ row }) => CivilTime.contains(row.dates, date));
 
+/** Whether the term has begun by `date`, also once it is over. */
+export const hasBegun = ({ dates }: Pick<Row, "dates">, date: CivilTime.PlainDate): boolean =>
+  CivilTime.order(dates.start, date) <= 0;
+
 /**
  * The term a screen shows of `terms`, such as the terms with a course choice: `wanted` when it is
  * one of them, else the one that holds `today`, else the latest that began before it, else the

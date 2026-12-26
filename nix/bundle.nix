@@ -61,6 +61,9 @@ let
       ".bench.ts"
     ];
 
+  # The app's tests alone read this file; Metro builds the app. The web's vite.config.ts builds it.
+  testSetup = root + "/apps/app/vite.config.ts";
+
   sourceFor =
     dir:
     fs.toSource {
@@ -70,7 +73,9 @@ let
           (root + "/package.json")
           (root + "/tsconfig.base.json")
         ]
-        ++ map (dir: fs.fileFilter (file: !isTest file) (root + "/${dir}")) (withWorkspaceDeps dir)
+        ++ map (dir: fs.difference (fs.fileFilter (file: !isTest file) (root + "/${dir}")) testSetup) (
+          withWorkspaceDeps dir
+        )
       );
     };
 
@@ -123,7 +128,7 @@ let
     src = depsSource;
     os = "linux";
     cpu = "x64";
-    hash = "sha256-flD9d5JYrNHw396O2TJr75szK5wBCjIxOhFn+WXN5C4=";
+    hash = "sha256-v9Kap5pCkovg/XIQFID1ug7gMerWGn0Df/J9MdP0h2k=";
   };
 
   # Every workspace package's node_modules, installed by Bun from `bunDeps`.

@@ -69,6 +69,15 @@
     }
   },
   {
+    "name": "blob",
+    "values": {
+      "content": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+      "key": "Bj1jFuYqAxq1g0WCscDSdS0lZciLY1f611pxxF1XRxE",
+      "length": "65564",
+      "hash": "2b11dd09efa2e7e6a552a20706a00f153d2042466b036bec9e1e8b34e7c4928b"
+    }
+  },
+  {
     "name": "account-key",
     "values": {
       "rootKey0": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",

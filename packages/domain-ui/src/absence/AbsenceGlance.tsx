@@ -2,15 +2,19 @@ import type { Absence, CivilTime } from "@stu/core";
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
+import { Frame } from "@stu/ui/Frame";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLayout } from "@stu/ui/useLayout";
 import { StyleSheet, View } from "react-native";
 
 import { type Board, NothingOpen } from "./AbsenceBoard.tsx";
+import { AbsenceText } from "./AbsenceText.ts";
 import type { MissedExam } from "./MissedExamSheet.tsx";
 import { Paperwork } from "./Paperwork.tsx";
-import { first, useStamped } from "./useStamped.ts";
+import { all, first, useStamped } from "./useStamped.ts";
 
 export interface AbsenceGlanceProps {
   /** `undefined` while the notebook is locked. */
@@ -33,12 +37,14 @@ export interface AbsenceGlanceProps {
   readonly onSign: (id: string, signer: Absence.Signer) => void;
   /** "Geklärt", or "Rückgängig" with `false`. */
   readonly onSettle: (exam: MissedExam, settled: boolean) => void;
+  /** It has a column of its own, with room for every open paper, not only the first. */
+  readonly column?: boolean;
 }
 
 /**
  * Fehlzeiten on the Übersicht: what has to be done next lies there as the paper it is on the
- * Fehlzeiten page, a missed Klausur before a slip to sign, and the title counts the rest. With
- * nothing open it is one line.
+ * Fehlzeiten page, a missed Klausur before a slip to sign, and the title counts the rest. A `column` has
+ * them all. With nothing open it is one line.
  */
 export function AbsenceGlance({
   board,
@@ -52,25 +58,33 @@ export function AbsenceGlance({
   onOpen,
   onSign,
   onSettle,
+  column = false,
 }: AbsenceGlanceProps) {
   const { color } = Theme.useTheme();
-  const { shown, release } = useStamped(board ?? nothing, visible, landed, first);
+  const { width } = Frame.useFrame();
+  const { layout, onLayout } = useLayout();
+  const { shown, release } = useStamped(board ?? nothing, visible, landed, column ? all : first);
   const { exams, unsigned, done } = shown;
   // A paper that is done still lies there for a moment, and counts no more.
-  const open = board === undefined ? 0 : board.exams.length + board.unsigned.length;
+  const open = board === undefined ? 0 : AbsenceText.openCount(board);
 
   return (
     <View>
-      <View style={styles.head}>
+      <View onLayout={onLayout} style={styles.head}>
         <HeadingPress
           label={open === 0 ? "Fehlzeiten" : `Fehlzeiten, ${String(open)} offen`}
           hint="Öffnet alle Fehlzeiten"
           onPress={onAll}
           style={styles.title}
         >
-          <Text variant="title1" weight="black" style={styles.name}>
+          <Heading
+            variant="title1"
+            weight="black"
+            room={(layout?.width ?? width - 2 * Tokens.layout.margin) - Tokens.layout.minTarget}
+            style={styles.name}
+          >
             Fehlzeiten
-          </Text>
+          </Heading>
           <Icon name="chevron" color={color.ink} size={24} />
           {open === 0 ? null : (
             <Text variant="callout" weight="heavy">
@@ -106,6 +120,7 @@ export function AbsenceGlance({
             onSettle={onSettle}
             onStamp={onStamp}
             onClosed={release}
+            brief={column}
           />
         </>
       )}

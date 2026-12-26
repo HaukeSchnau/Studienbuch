@@ -18,6 +18,10 @@ const pills = (page: Page) => switchOf(page).getByRole("radio");
 const pick = (page: Page, group: string, option: string) =>
   page.getByRole("radiogroup", { name: group }).getByRole("radio", { name: option }).click();
 
+/** Takes a subject with one course on offer, whose sticker says its course too. */
+const take = (page: Page, subject: string) =>
+  page.getByRole("button", { name: new RegExp(`^${subject}, `) }).click();
+
 /** The courses step of a past Halbjahr, from Jahrgang 10 on: class 10a and one elective. */
 const enterCourses = async (page: Page, elective: "Kunst" | "Musik") => {
   await expect(
@@ -26,7 +30,7 @@ const enterCourses = async (page: Page, elective: "Kunst" | "Musik") => {
       .getByRole("radio", { name: "10", exact: true }),
   ).toBeChecked();
   await pick(page, "Klasse", "10a");
-  await page.getByRole("radio", { name: elective }).click();
+  await take(page, elective);
   await page.getByRole("button", { name: "Speichern" }).click();
 };
 
@@ -36,14 +40,15 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   const card = await Student.createAccount(page, Dev.demoSchoolCode);
   await Student.confirmCard(page, card);
   await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill("Ida");
-  await pick(page, "Jahrgang", "11");
+  await Student.turnToLevel(page, 11);
   await page.getByRole("button", { name: "Weiter" }).click();
 
   for (const elective of ["Biologie", "Kunst"]) {
-    await page.getByRole("radio", { name: elective }).click();
+    await take(page, elective);
   }
 
   await page.getByRole("button", { name: "Fertig" }).click();
+  await page.getByRole("button", { name: "Studienbuch öffnen" }).click();
   await expect(page.getByRole("heading", { name: "Moin, Ida!" })).toBeVisible();
 
   await page.getByRole("link", { name: "Noten" }).first().click();
@@ -67,8 +72,8 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: "Note eintragen" }).click();
   await pick(page, "Art der Note", "Klausur");
-  await page.getByRole("radio", { name: "Note 2" }).click();
-  await page.getByRole("button", { name: "Speichern" }).click();
+  await page.getByRole("slider", { name: "Note" }).press("2");
+  await page.getByRole("button", { name: "Eintragen", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeVisible();
   await page.getByRole("button", { name: "Zurück" }).click();
 
@@ -87,8 +92,11 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
 
   await courseRow(page, "Mathematik").click();
   await page.getByRole("button", { name: /^Klausur: 2,/ }).click();
-  await page.getByRole("button", { name: "Löschen" }).click();
-  await page.getByRole("button", { name: "Löschen" }).last().click();
+  await page.getByRole("button", { name: "Note löschen" }).click();
+  await page.getByRole("button", { name: "Löschen", exact: true }).click();
+  // The sheet goes with its grade, and doesn't stay to say that the grade is missing.
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.getByText("Diese Note gibt es nicht mehr")).toBeHidden();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeHidden();
   await page.getByRole("button", { name: "Zurück" }).click();
 

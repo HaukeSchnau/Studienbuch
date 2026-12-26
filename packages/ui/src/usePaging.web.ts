@@ -4,8 +4,8 @@ import type { View } from "react-native";
 
 import { type Ends, follow, turn } from "./paging.ts";
 import { Springs } from "./Springs.ts";
+import { useDrag } from "./useDrag.web.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
-import { useSideDrag } from "./useSideDrag.web.ts";
 
 const elementOf = (view: ComponentRef<typeof View> | null) =>
   view instanceof HTMLElement ? view : undefined;
@@ -45,7 +45,8 @@ export function usePaging(
     shown.current = to;
   };
 
-  const { handlers, drop } = useSideDrag({
+  const { handlers, drop } = useDrag({
+    axis: "x",
     onTouch: () => onTouch(shown.current ?? page),
     onTake: () => {
       const element = elementOf(track.current);
@@ -60,7 +61,7 @@ export function usePaging(
         transform: `translateX(calc(${String(-from.current * 100)}% + ${String(follow(dx, ends))}px))`,
       });
     },
-    onRelease: ({ dx, speed, cancelled }) => {
+    onRelease: ({ by: dx, speed, cancelled }) => {
       const element = elementOf(track.current);
 
       if (element === undefined) return;

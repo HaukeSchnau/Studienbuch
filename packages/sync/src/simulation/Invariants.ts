@@ -5,6 +5,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { SealedRow } from "@stu/e2ee";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -19,6 +20,7 @@ import { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { MemoryBucket } from "../testing/MemoryBucket.ts";
 import { Leaks } from "./Leaks.ts";
 
 export * as Invariants from "./Invariants.ts";
@@ -43,7 +45,11 @@ export type Name =
   | "lineage"
   | "opened"
   | "padding"
-  | "refusal";
+  | "photos"
+  | "refusal"
+  | "filed"
+  | "vanished"
+  | "false-card";
 
 export interface Violation {
   readonly invariant: Name;
@@ -206,6 +212,25 @@ export const oneTablePerId = Effect.fn("Invariants.oneTablePerId")(function* (
   }));
 }, Effect.orDie);
 
+/** A row's JSON as the device shows it, and as the last pull left it, `null` for no row. */
+export const shownAndPulled = Effect.fn("Invariants.shownAndPulled")(function* (
+  space: string,
+  table: string,
+  id: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql<{ readonly shown: string | null; readonly pulled: string | null }>`
+    select
+      (select data from sync_row_view where space = ${space} and tbl = ${table} and id = ${id})
+        as shown,
+      (select data from base_row where space = ${space} and tbl = ${table} and id = ${id})
+        as pulled
+  `;
+
+  return row ?? { shown: null, pulled: null };
+}, Effect.orDie);
+
 /** Whether a statement of this database waits for a lock on `table`. */
 export const waitingFor = Effect.fnUntraced(function* (table: "sync_row" | "command_log") {
   const sql = yield* SqlClient.SqlClient;
@@ -283,6 +308,10 @@ const rowValue = (row: BaseRow) => `v${row.version} ${canonical(row.data)}`;
 
 /** What a sealed row holds as a device opens it: its table, and its JSON in canonical form. */
 export const content = (table: string, json: string) => `${table} ${canonical(json)}`;
+
+/** The JSON in what {@link content} made of a row of `table`. */
+export const contentIn = (table: string, made: string) =>
+  made.startsWith(`${table} `) ? made.slice(table.length + 1) : undefined;
 
 /** A device's opened rows: its opened sealed rows, and its base rows of the `encrypted` tables. */
 export interface Opened {
@@ -675,7 +704,8 @@ const sealed = (at: number) => `a Seal ${madeAt(at)}`;
  * A `Seal` without rows or keys: a device's own refusal, or a replay that found nothing left to
  * write, such as a delete of a row another device deleted first.
  */
-const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
+/** What the server's log says of a command made `at` a time that went out without rows. */
+export const emptySeal = (at: number) => `an empty Seal ${madeAt(at)}`;
 
 /**
  * A device's state at quiescence: its counters, its waiting commands, its refusals' tags and
@@ -750,6 +780,8 @@ export interface Processed {
   readonly empty: boolean;
   /** `Compaction` deleted the entry, and this is the copy `Forget` kept. */
   readonly forgotten: boolean;
+  /** The server answered so long ago that the device may have dropped its copy. */
+  readonly aged: boolean;
 }
 
 /** The arguments the command log kept, when it could read them. */
@@ -799,6 +831,7 @@ export const entries = Effect.gen(function* () {
 
 /** What the server can tell of one entry: its refusal, and what the command said. */
 const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
+  const aged = row.processed_at < (yield* Clock.currentTimeMillis) - Outbox.keepSettledFor;
   const refused = row.reason === null ? undefined : yield* reasonOf(row.reason);
 
   if (row.kind === "Seal") {
@@ -813,6 +846,7 @@ const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
       content: empty ? emptySeal(row.at) : sealed(row.at),
       empty,
       forgotten,
+      aged,
     } satisfies Processed;
   }
 
@@ -829,6 +863,7 @@ const processed = Effect.fnUntraced(function* (row: Entry, forgotten: boolean) {
     content,
     empty: false,
     forgotten,
+    aged,
   } satisfies Processed;
 });
 
@@ -854,7 +889,7 @@ const outcomeUnknown: Refusal.OutcomeUnknown["_tag"] = "SyncClient.OutcomeUnknow
 
 /**
  * Nothing is lost: an empty outbox, each command processed once and in order, applied as the device
- * counts it (only `deletes` may go out empty), and every refusal shown with its reason, but dismissed
+ * counts it (only `mayWriteNothing` may go out empty), and every refusal shown but dismissed
  * ones, the device's own verdicts that went out as empty `Seal`s, and forgotten ids it can't know.
  */
 export const nothingLost = (
@@ -862,7 +897,9 @@ export const nothingLost = (
   device: Effect.Success<typeof settledState>,
   log: ReadonlyArray<Processed>,
   dismissed: ReadonlySet<number>,
-  deletes: ReadonlySet<string>,
+  mayWriteNothing: ReadonlySet<string>,
+  /** `emptySeal` of each such command the device made. */
+  emptySeals: ReadonlySet<string>,
   /** Waiting commands the device keeps for good, as one that refuses the server's keys does. */
   keeps: ReadonlySet<number> = new Set(),
 ): ReadonlyArray<Violation> => {
@@ -902,7 +939,7 @@ export const nothingLost = (
 
   for (const { mutationId, name, content } of device.applied) {
     const logged = byId.get(mutationId);
-    const wroteNothing = logged?.empty === true && deletes.has(name);
+    const wroteNothing = logged?.empty === true && mayWriteNothing.has(name);
 
     if (
       logged === undefined ||
@@ -933,13 +970,14 @@ export const nothingLost = (
     [...device.applied, ...device.refused].map(({ mutationId }) => mutationId),
   );
 
-  // The device keeps an applied command a week, which `Forget` skips past.
   for (const mutationId of ownVerdicts) {
-    if (
-      !accounted.has(mutationId) &&
-      !dismissed.has(mutationId) &&
-      byId.get(mutationId)?.forgotten !== true
-    ) {
+    const entry = byId.get(mutationId);
+
+    // The device keeps an applied command a week, which `Collect` and `Forget` skip past. A refusal
+    // stays until the user dismisses it.
+    const droppedEmpty = entry?.aged === true && emptySeals.has(entry.content);
+
+    if (!accounted.has(mutationId) && !dismissed.has(mutationId) && !droppedEmpty) {
       violation(`#${mutationId} went out as an empty Seal, and the device shows no refusal of it`);
     }
   }
@@ -1540,3 +1578,91 @@ export const keptWhileWaiting = (
       },
     ];
   });
+
+const DeviceFile = Schema.Struct({
+  row: Schema.String,
+  hash: Schema.String,
+  key: Schema.String,
+  ct: Schema.NullOr(Schema.Uint8Array),
+});
+
+const decodeDeviceFiles = Schema.decodeUnknownEffect(Schema.Array(DeviceFile));
+
+/** The photos the device's rows name, with the ciphertext it holds of each. */
+export const deviceFiles = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* Effect.orDie(
+    decodeDeviceFiles(
+      yield* sql`
+        select base_row.space || ' ' || base_row.id as row, file.value ->> '$.blob' as hash,
+          file.value ->> '$.key' as key, sync_blob.ct
+        from base_row, json_each(base_row.data, '$.attachments') as file
+        left join sync_blob on sync_blob.hash = file.value ->> '$.blob'
+        order by 1, 2
+      `,
+    ),
+  );
+}).pipe(Effect.orDie);
+
+export type DeviceFile = typeof DeviceFile.Type;
+
+/** The photos each live row of the account names in its envelope, and whether the bucket has them. */
+export const serverFiles = Effect.fn("Invariants.serverFiles")(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const { objects } = yield* MemoryBucket.Service;
+
+  const rows = yield* Effect.orDie(sql<{
+    readonly row: string;
+    readonly hash: string;
+    readonly marked: boolean | null;
+  }>`
+    select r.space_id || ' ' || r.id as row, named.hash,
+      (select bool_or(b.unreferenced_since is not null) from blob b where b.hash = named.hash) as marked
+    from sync_row r join space_member m on m.space_id = r.space_id,
+      jsonb_array_elements_text(r.envelope -> 'blobs') as named(hash)
+    where m.account_id = ${account} and r.ct is not null
+    order by 1, 2
+  `);
+
+  return rows.map(({ row, hash, marked }) => ({ row, hash, marked, held: objects.has(hash) }));
+});
+
+/**
+ * At rest a device holds every photo its rows name, each opens to what was taken, and the server
+ * names the same photos for the same rows, has their objects and marks none for deletion.
+ */
+export const photos = (
+  place: string,
+  device: ReadonlyArray<DeviceFile>,
+  server: Effect.Success<ReturnType<typeof serverFiles>>,
+  /** What each photo the device holds opens to, by hash, and what was taken. */
+  opened: ReadonlyMap<string, string>,
+  taken: ReadonlyMap<string, string>,
+): ReadonlyArray<Violation> => {
+  const found: Array<Violation> = [];
+  const add = (detail: string) => found.push({ invariant: "photos", place, detail });
+
+  const named = (files: ReadonlyArray<{ readonly row: string; readonly hash: string }>) =>
+    files.map(({ row, hash }) => `${row} ${hash.slice(0, 8)}`).sort();
+
+  if (named(device).join("\n") !== named(server).join("\n")) {
+    add(`rows name [${named(device).join(", ")}], the server's [${named(server).join(", ")}]`);
+  }
+
+  for (const file of device) {
+    const photo = file.hash.slice(0, 8);
+
+    if (file.ct === null) add(`lacks ${photo} of ${file.row}`);
+    else if (opened.get(file.hash) !== taken.get(file.hash))
+      add(`${photo} opens to something else`);
+  }
+
+  for (const { hash, held, marked } of server) {
+    if (!held) add(`the bucket lacks ${hash.slice(0, 8)}, which a row names`);
+
+    if (marked !== false) add(`${hash.slice(0, 8)} is marked for deletion or has no row`);
+  }
+
+  return found;
+};

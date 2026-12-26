@@ -5,6 +5,7 @@ export default defineConfig({
   // The sync engine's tables live with the engine, and their migrations with the app's.
   schema: [
     "./src/infra/database/Schema.ts",
+    "./src/restore/DeletionListTables.ts",
     "./src/auth/AuthTables.ts",
     "./src/infra/mail/MailTables.ts",
     "./src/school/SchoolTables.ts",

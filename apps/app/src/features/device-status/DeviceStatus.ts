@@ -97,6 +97,22 @@ export const endsOn = Atom.family((accountId: string) =>
   ),
 );
 
+const devices = Atom.runtime(AccountEngine.device);
+
+/**
+ * Whether the device can save the entries (`AccountState.canSave`), read again when the notebook
+ * opens here or locks. `None` until it is read.
+ */
+export const canSave = Atom.family((accountId: string) =>
+  devices
+    .atom((get) => {
+      get(KeysState.status(accountId));
+
+      return AccountState.canSave(accountId);
+    })
+    .pipe(Atom.map(AsyncResult.value)),
+);
+
 export interface Status extends Offline.Shown {
   /** The server said that this device doesn't hold the notebook's key (`NotebookKeys.locked`). */
   readonly locked: boolean;
@@ -152,6 +168,23 @@ export const useRefresh = (accountId: string) => {
   return { refreshing: result.waiting, onRefresh: () => run() };
 };
 
+/**
+ * The engine is fetching rows from the server right now. Until the last page came, a table may lack
+ * what another already has.
+ */
+export const pulling = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Stream.unwrap(
+      Effect.map(SyncClient.Service, (sync) =>
+        sync.status.changes.pipe(
+          Stream.map((status) => status.pulling),
+          Stream.changes,
+        ),
+      ),
+    ),
+  ),
+);
+
 /** The spaces the account reads, as the device's last pull left them. */
 export const spaces = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), SyncClient.spaces)(),
@@ -172,6 +205,20 @@ export const notebookArriving = (
 // A boolean, so the screens that read `status` don't render again with every pull.
 const arriving = Atom.family((accountId: string) =>
   Atom.make((get) => notebookArriving(get(spaces(accountId)))),
+);
+
+/**
+ * The device has held all rows of the account's school once, so what it lacks of them, such as a
+ * timetable, the server doesn't have either.
+ */
+export const schoolArrived = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) => {
+      const schools = held.filter((space) => space.kind === School.Space.name);
+
+      return schools.length > 0 && schools.every((space) => !space.arriving);
+    }),
+  ),
 );
 
 /**

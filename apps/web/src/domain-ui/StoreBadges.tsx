@@ -3,9 +3,9 @@ import { Underline } from "#/ui/Underline.tsx";
 import { Site } from "./Site.ts";
 
 /**
- * Apple and Google require their own badge artwork, so these are images rather than buttons. Both
- * are trimmed to the button, so equal heights make them a pair. The web app is the third way in,
- * a line of text below them rather than a third badge that would look like a counterfeit one.
+ * Apple and Google require their own badge artwork, so these are images at equal heights, and the web
+ * app is a line of text below. Until the switch in summer 2027 the stores hold the first version, which
+ * neither encrypts nor takes a Zugangscode, so the badges never stand without the note that says so.
  */
 export function StoreBadges({ tone }: { tone: "canvas" | "hero" }) {
   return (
@@ -23,6 +23,10 @@ export function StoreBadges({ tone }: { tone: "canvas" | "hero" }) {
           />
         </a>
       </div>
+      <p className="store-note">
+        In den Stores findest du bis zum Sommer 2027 noch die erste Version. Diese Seite beschreibt
+        die neue.
+      </p>
       <a className="browser-link" href={Site.webApp}>
         <span className="browser-link-text">
           oder direkt im Browser öffnen

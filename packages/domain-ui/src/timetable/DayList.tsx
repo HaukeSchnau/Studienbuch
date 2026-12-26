@@ -1,27 +1,35 @@
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
+import { Perch } from "@stu/ui/Perch";
 import { Press } from "@stu/ui/Press";
-import { SubjectBlob } from "@stu/ui/SubjectBlob";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
-import { SubjectSticker } from "../subject/SubjectSticker.tsx";
+import { LessonSticker } from "../subject/LessonSticker.tsx";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
-import { StandLine } from "./StandFoot.tsx";
+import { CoursesLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayListProps {
   readonly items: ReadonlyArray<AgendaItem.Item>;
   /** In place of the lessons, such as when school resumes after the holidays. */
   readonly notice?: AgendaItem.Notice | undefined;
+  /** What the app has to say under the list, before the Stand. */
+  readonly note?: ReactNode;
   /** The Stand under the list, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /** `AgendaItem.lastCourses`, under the list. */
+  readonly lastCourses?: AgendaItem.CourseLine | undefined;
+  /** Opens the courses of the Halbjahr that line asks about. */
+  readonly onAnswer?: ((termId: string) => void) | undefined;
   readonly onOpen: (id: string) => void;
 }
 
@@ -29,7 +37,15 @@ export interface DayListProps {
  * A day at large text sizes, on the Übersicht and in Meine Woche (D147): its lessons one under the
  * other on the canvas, each by its sticker, and the lesson running now in its subject's full colour.
  */
-export function DayList({ items, notice, stand, onOpen }: DayListProps) {
+export function DayList({
+  items,
+  notice,
+  note,
+  stand,
+  lastCourses,
+  onAnswer,
+  onOpen,
+}: DayListProps) {
   const { color } = Theme.useTheme();
   const stacked = useStacked();
 
@@ -40,10 +56,10 @@ export function DayList({ items, notice, stand, onOpen }: DayListProps) {
           <View key={item.id} accessible style={[styles.row, stacked ? styles.stacked : null]}>
             <Drawing xml={DayArt.free} size={sticker} />
             <View style={stacked ? null : styles.text}>
-              <Text variant="title2" weight="black" style={{ color: color.inkSoft }}>
+              <Heading variant="title2" weight="black" style={{ color: color.inkSoft }}>
                 Freistunde
-              </Text>
-              <Line text={timesOf(item.time)} color={color.inkSoft} />
+              </Heading>
+              <Line text={item.time} color={color.inkSoft} />
             </View>
           </View>
         ) : (
@@ -53,15 +69,17 @@ export function DayList({ items, notice, stand, onOpen }: DayListProps) {
       {notice === undefined ? null : (
         <View accessible style={styles.notice}>
           {notice.title === undefined ? null : (
-            <Text variant="title2" weight="black">
+            <Heading variant="title2" weight="black">
               {notice.title}
-            </Text>
+            </Heading>
           )}
           {notice.lines.map((line) => (
             <Line key={line} text={line} color={color.inkSoft} />
           ))}
         </View>
       )}
+      {lastCourses === undefined ? null : <CoursesLine line={lastCourses} onAnswer={onAnswer} />}
+      {note}
       {stand === undefined ? null : <StandLine stand={stand} />}
     </View>
   );
@@ -71,9 +89,6 @@ const sticker = 56;
 
 /** Whether a word needs the row's whole width, from double size on, so the sticker goes above it. */
 const useStacked = () => useWindowDimensions().fontScale >= 2;
-
-/** "8:00 bis 9:30" for "08:00–09:30". */
-const timesOf = (time: string) => time.replace("–", " bis ").replaceAll(/\b0(?=\d:)/gu, "");
 
 function Lesson({
   lesson,
@@ -103,22 +118,14 @@ function Lesson({
         running ? { backgroundColor: subject[mark.slot].fill } : null,
       ]}
     >
-      <View style={phase === "past" ? styles.quiet : null}>
-        {mark.art === undefined ? (
-          <SubjectBlob
-            drawing={undefined}
-            label={mark.letters}
-            tint={off === undefined ? subject[mark.slot].tint : color.hairline}
-            ink={off === undefined ? subject[mark.slot].text : color.inkSoft}
-            seed={mark.seed}
-            size={sticker}
-          />
-        ) : (
-          <SubjectSticker art={mark.art} size={sticker} grey={off !== undefined} />
-        )}
+      {/* A place as wide as its sticker, also in a column. */}
+      <View style={styles.art}>
+        <Perch id={lesson.id} quiet={phase === "past" ? 0.6 : 1}>
+          <LessonSticker mark={mark} off={off !== undefined} size={sticker} />
+        </Perch>
       </View>
       <View style={stacked ? null : styles.text}>
-        <Text
+        <Heading
           variant="title2"
           weight="black"
           style={[
@@ -127,9 +134,9 @@ function Lesson({
           ]}
         >
           {lesson.subject}
-        </Text>
+        </Heading>
         <Line
-          text={remaining === undefined ? timesOf(lesson.time) : remaining.replace("Noch", "noch")}
+          text={remaining === undefined ? lesson.time : remaining.replace("Noch", "noch")}
           color={ink}
         />
         {off === undefined ? null : <Line text={off} color={color.danger} />}
@@ -163,9 +170,9 @@ function Lesson({
 
 function Line({ text, color }: { readonly text: string; readonly color: string }) {
   return (
-    <Text variant="headline" weight="bold" style={{ color }}>
+    <Heading variant="headline" weight="bold" style={{ color }}>
       {text}
-    </Text>
+    </Heading>
   );
 }
 
@@ -215,8 +222,8 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.card,
   },
   stacked: { flexDirection: "column", gap: Tokens.space.xs },
+  art: { width: sticker },
   pressable: { cursor: "pointer" },
-  quiet: { opacity: 0.6 },
   text: { flex: 1 },
   struck: { textDecorationLine: "line-through" },
   note: {

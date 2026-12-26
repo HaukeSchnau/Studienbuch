@@ -5,7 +5,7 @@
  * deletions on its instruction (`InstructedDeletion`) (docs/operations/school-exit.md).
  */
 import { CivilTime, Course, DateText, Notebook, School, SchoolEnd } from "@stu/core";
-import { Compaction, SyncWriter } from "@stu/sync/server";
+import { Blobs, Compaction, SyncWriter } from "@stu/sync/server";
 import * as CliError from "effect/cli/CliError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,6 +18,8 @@ import { Deletion } from "../account/Deletion.ts";
 import { DemoSchool } from "../demo/DemoSchool.ts";
 import { Lease } from "../import/Lease.ts";
 import { Database } from "../infra/database/Database.ts";
+import { DeletionList } from "../restore/DeletionList.ts";
+import { DeletionStore } from "../restore/DeletionStore.ts";
 import { AccessCodes } from "./AccessCodes.ts";
 import { ProcessingAgreement } from "./ProcessingAgreement.ts";
 import { Schools } from "./Schools.ts";
@@ -409,6 +411,36 @@ export const count = Effect.fn("SchoolExit.count")(function* (school: School.Id)
   return yield* Effect.orDie(decodeCounts(counts));
 });
 
+/** The day the school signed its AVV as `processing_agreement` has it, or null without one. */
+export const avvSignedOn = (school: School.Id) =>
+  Effect.map(ProcessingAgreement.recordOf(school), (agreement) =>
+    Option.getOrNull(Option.flatMapNullishOr(agreement, ({ signedOn }) => signedOn)),
+  );
+
+/** Notes in the school's `school_exit` row that its deletion started, and what it finds. */
+const markDeleting = Effect.fn("SchoolExit.markDeleting")(function* (
+  school: School.Id,
+  at: DateTime.Utc,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const planned = yield* count(school);
+  const deletingSince = DateTime.toDateUtc(at);
+
+  const schoolName = Option.getOrNull(Option.map(yield* Schools.row(school), ({ name }) => name));
+
+  yield* sql`
+    update school_exit set deleting_since = ${deletingSince}, school_name = ${schoolName},
+      planned = ${yield* Effect.orDie(encodeCounts(planned))}::jsonb
+    where school_id = ${school}
+  `;
+
+  yield* Effect.logInfo("A school's deletion started").pipe(
+    Effect.annotateLogs({ school, ...planned }),
+  );
+
+  return { schoolName, deletingSince, planned: Option.some(planned) };
+});
+
 /**
  * Step 1: checks the day and the export, and sets `deleting_since` and the counts once, under the
  * school's lock, as `record` and `cancel` take it. From the commit on, the exit can't change, and
@@ -438,21 +470,7 @@ const begin = Effect.fn("SchoolExit.begin")(function* (school: School.Id) {
 
       if (choice === "return" && exportedAt === null) return yield* NotExported.make({ school });
 
-      const planned = yield* count(school);
-      const since = DateTime.toDateUtc(now);
-      const schoolName = Option.getOrNull(Option.map(row, ({ name }) => name));
-
-      yield* sql`
-        update school_exit set deleting_since = ${since}, school_name = ${schoolName},
-          planned = ${yield* Effect.orDie(encodeCounts(planned))}::jsonb
-        where school_id = ${school}
-      `;
-
-      yield* Effect.logInfo("A school's deletion started").pipe(
-        Effect.annotateLogs({ school, ...planned }),
-      );
-
-      return { ...exit.value, schoolName, deletingSince: since, planned: Option.some(planned) };
+      return { ...exit.value, ...(yield* markDeleting(school, now)) };
     }),
   );
 });
@@ -490,7 +508,10 @@ const onlySignedUp = (account: string, school: School.Id) =>
  * account at no school that the school's codes made or signed up ({@link signedUpOnly}). Each deleted
  * account's devices learn that the school's end was the reason (`AccountDeletion.WhyEnded`).
  */
-const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: School.Id) {
+const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (
+  school: School.Id,
+  on: DateTime.Utc,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const first = (accounts: Statement.Statement<{ readonly account: string }>) =>
@@ -510,7 +531,7 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
 
   for (let account = yield* admitted; account !== undefined; account = yield* admitted) {
     // One that left the school meanwhile isn't listed again.
-    const outcome = yield* Deletion.atSchool(account, school, { schoolEnded: true }).pipe(
+    const outcome = yield* Deletion.atSchool(account, school, { on, schoolEnded: true }).pipe(
       Effect.catchTags({ "Deletion.NotAtSchool": () => Effect.succeedNone }),
     );
 
@@ -520,7 +541,11 @@ const eraseAccounts = Effect.fn("SchoolExit.eraseAccounts")(function* (school: S
   // One that another school admitted since stays, and its tie here goes with the codes in step 3.
   for (let account = yield* signedUp; account !== undefined; account = yield* signedUp) {
     const { value: deleted } = yield* Deletion.announcing(
-      Deletion.run(account, onlySignedUp(account, school), true).pipe(
+      Deletion.run(account, {
+        listed: true,
+        guard: onlySignedUp(account, school),
+        schoolEnded: true,
+      }).pipe(
         Effect.as(true),
         Effect.catchTags({ "SchoolExit.OtherSchool": () => Effect.succeed(false) }),
       ),
@@ -590,7 +615,10 @@ const leftOver = Effect.fn("SchoolExit.leftOver")(function* (
  * `access_code`, `processing_agreement` and `space.parent_id` don't cascade, so a row step 2 left
  * fails a delete, and the check fails on anything else that still names the school.
  */
-const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: School.Id, by: string) {
+const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (
+  school: School.Id,
+  { by, on, again }: { readonly by: string; readonly on: DateTime.Utc; readonly again: boolean },
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = DateTime.toDateUtc(yield* DateTime.now);
 
@@ -610,6 +638,7 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `;
 
       yield* sql`select 1 from access_code where school_id = ${school} order by id for update`;
+      const signedOn = yield* avvSignedOn(school);
 
       // Before the codes go, which are these accounts' only tie to the school. With the reservations
       // held, no sign-up, confirmation or admission changes a tie meanwhile.
@@ -633,12 +662,23 @@ const eraseSchool = Effect.fn("SchoolExit.eraseSchool")(function* (school: Schoo
       `).map(({ id }) => id);
 
       // Rows, memberships and resets cascade, the notebooks' sealed rows and key boxes among them.
+      yield* Blobs.leave(spaces, on);
       yield* sql`delete from space where parent_id = ${school}`;
       yield* sql`delete from space where id = ${school}`;
 
-      const left = yield* leftOver(school, spaces, stranded?.accounts ?? 0);
+      // A repeat leaves them to `Expiry`, whose rule covers a sign-up without a code.
+      const left = yield* leftOver(school, spaces, again ? 0 : (stranded?.accounts ?? 0));
 
       if (Object.keys(left).length > 0) return yield* NotGone.make({ school, left });
+
+      // At the end: a deletion that stops before it still has accounts to decide about, and a repeat
+      // decides nothing (`eraseAgain`). It goes on in the operator's next run.
+      if (!again) {
+        yield* DeletionList.note(
+          DeletionStore.School.make({ school, avvSignedOn: signedOn }),
+          yield* DateTime.now,
+        );
+      }
 
       yield* sql`
         update school_exit set deleted_at = ${now}, deleted_by = ${by} where school_id = ${school}
@@ -664,11 +704,80 @@ export const erase = Effect.fn("SchoolExit.erase")(function* (school: School.Id,
   if (started.deletedAt !== null) return started;
 
   yield* stopImport(school);
-  yield* eraseAccounts(school);
-  const deletedAt = yield* eraseSchool(school, by);
+  // The day itself and not the run, so a deletion repeated after a restore keeps the photos' time.
+  const on = yield* Effect.orDie(Effect.fromOption(DateTime.make(started.endsOn)));
+  yield* eraseAccounts(school, on);
+  const deletedAt = yield* eraseSchool(school, { by, on, again: false });
 
   return { ...started, deletedAt, deletedBy: by } satisfies Exit;
 });
+
+/** Whether anything still names the school but the records that outlive it. */
+export const remains = (school: School.Id) =>
+  Effect.map(leftOver(school, [], 0), (left) => Object.keys(left).length > 0);
+
+/** The day in the list isn't the day this database has for the school's AVV, so it isn't the same. */
+export class OtherAgreement extends Schema.TaggedError<
+  OtherAgreement,
+  { readonly brand: unique symbol }
+>()("SchoolExit.OtherAgreement", {
+  school: Schema.String,
+  listed: Schema.NullOr(Schema.String),
+  here: Schema.NullOr(Schema.String),
+}) {}
+
+/**
+ * After a restore, deletes the school again whose deletion ended at `since`, once its AVV's day is
+ * still the `listed` one (D122), but no account: each that went with it has an entry of its own. One
+ * that is still here loses its part and stays, since another school may have kept it. An exit that
+ * the backup holds is taken as it is, and none made up: the filed letter stays the proof.
+ */
+export const eraseAgain = Effect.fn("SchoolExit.eraseAgain")(function* (
+  school: School.Id,
+  listed: string | null,
+  since: DateTime.Utc,
+  by: string,
+) {
+  // Before what is left, since another run may finish the deletion in between, and the day goes too.
+  const here = yield* avvSignedOn(school);
+
+  if (!(yield* remains(school))) return;
+
+  if (here !== listed) return yield* OtherAgreement.make({ school, listed, here });
+  const exit = yield* recordOf(school);
+
+  if (Option.isSome(exit) && exit.value.deletingSince === null) yield* markDeleting(school, since);
+
+  yield* stopImport(school);
+
+  const on = Option.flatMap(exit, ({ endsOn }) => DateTime.make(endsOn)).pipe(
+    Option.getOrElse(() => since),
+  );
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const members = yield* sql<{ readonly account: string }>`
+    select account_id as account from school_access where school_id = ${school} order by account_id
+  `;
+
+  yield* Effect.forEach(members, ({ account }) => Deletion.partAgain(account, school, { on }), {
+    concurrency: 1,
+    discard: true,
+  });
+  yield* eraseSchool(school, { by, on, again: true });
+});
+
+/** The schools whose deletion started and hasn't finished, such as in a backup made meanwhile. */
+export const unfinished = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly school: School.Id }>`
+    select school_id as school from school_exit
+    where deleting_since is not null and deleted_at is null order by school_id
+  `;
+
+  return rows.map(({ school }) => school);
+}).pipe(Effect.withSpan("SchoolExit.unfinished"));
 
 /** "1 Konto", "2 Konten": the count and the form for it. */
 const counted = (count: number, one: string, many: string) =>
@@ -681,7 +790,13 @@ const agreeing = (count: number, one: string, many: string) => (count === 1 ? on
  * How long copies outside the database last after the deletion day, in days (Anlage 1). Traces
  * say 8: ClickHouse drops a Berlin day by a four-hourly TTL merge, so day 7's spans last 4 h more.
  */
-const lasting = { traces: 8, logs: 10, backups: 35 } as const;
+export const lasting = {
+  traces: 8,
+  logs: 10,
+  backups: 35,
+  // Three days more than the server keeps one, for the daily cleanup and one that fails.
+  photos: Blobs.keptDays + 3,
+} as const;
 
 /** How many years after the end of its year the record stays, as the letter's copy (§ 257 HGB). */
 export const recordYears = 6;
@@ -755,6 +870,8 @@ export interface Kept {
   readonly handedOver: boolean;
   /** Deletions of single accounts' parts on its instruction (`instructed_deletion`). */
   readonly instructed: boolean;
+  /** The entries that repeat the deletion after a restore, once the list runs (`DeletionList`). */
+  readonly listed: boolean;
 }
 
 /**
@@ -764,7 +881,7 @@ export interface Kept {
  */
 export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, kept: Kept) {
   const { avvSignedOn, deletedAt } = exit;
-  const { handedOver, instructed } = kept;
+  const { handedOver, instructed, listed } = kept;
 
   if (deletedAt === null || avvSignedOn === null || Option.isNone(exit.planned)) {
     return Option.none<string>();
@@ -827,12 +944,18 @@ export const letter = Effect.fn("SchoolExit.letter")(function* (exit: Exit, kept
       "",
       "Was danach noch besteht, und bis wann:",
       `- technische Abläufe (Traces), bis ${after(lasting.traces)}`,
-      `- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis ${after(lasting.logs)}`,
+      `- Protokolle mit Kennungen und Zahlen, ohne Inhalte, bis ${after(lasting.logs)}; Auszüge daraus länger nur, falls sie zur Aufklärung eines Sicherheitsvorfalls nötig sind, und dann bis zu dessen Abschluss`,
       `- Protokolleinträge von Konten, die an einer anderen Schule bleiben, mit Kennungen, Größen und Prüfsummen, ohne lesbare Angaben, bis spätestens ${after(Compaction.commandDays)}`,
       `- Datensicherungen, bis ${after(lasting.backups)}. Spielen wir bis dahin eine Sicherung zurück, löschen wir diese Daten erneut.`,
+      `- Verschlüsselte Fotos löschen wir spätestens ${String(lasting.photos)} Tage nach der Löschung der Konten.`,
+      ...(listed
+        ? [
+            "- in einer verschlüsselten Liste außerhalb der Datenbank bis zu 35 Tage die zufälligen Kennungen der betroffenen Konten mit Art und Zeitpunkt der Löschung und die Kennung der Schule mit dem Tag ihres Auftragsverarbeitungsvertrags, damit die Löschung auch nach dem Einspielen einer Datensicherung bestehen bleibt",
+          ]
+        : []),
       "- nicht umkehrbare Prüfwerte beendeter Sitzungen mit Grund und Zeitpunkt, ohne Kennung von Konto oder Schule, bis zu 13 Monate, damit Geräte, die sich später melden, ihre Kopie löschen",
       "- Protokolle unseres E-Mail-Dienstleisters über frühere E-Mails an Konten, nach dessen Aufbewahrungsfrist",
-      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Die übrigen Kopien sind nicht in unserem Besitz.",
+      "- Kopien auf den Geräten der Schülerinnen und Schüler; Geräte, die bei der Löschung noch angemeldet sind oder deren Sitzungen wir in den 90 Tagen davor gezielt für das einzelne Konto beendet haben, entfernen sie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Vorher zeigt die App einen letzten Hinweis, mit dem die Schülerinnen und Schüler ihre Einträge sichern können; sobald sie ihn bestätigen, löscht die App die Kopie. Auf öffentlichen Computern, auf einzeln entfernten Geräten und auf Geräten, auf denen das Studienbuch nie geöffnet war, entfällt der Hinweis. Die übrigen Kopien sind nicht in unserem Besitz.",
       `- ${handedOver ? "dieser Nachweis und die Aufzeichnungen über die Herausgabe (Zeitpunkt, Prüfsumme, Weisung)" : "dieser Nachweis, mit Daten und Zahlen"}, ohne Daten über Schülerinnen und Schüler, bis 31.12.${keptThrough(deletedAt)}`,
       ...(instructed
         ? [

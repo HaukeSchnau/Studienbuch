@@ -21,7 +21,7 @@ const followFor = 10_000;
 const nearby = 20;
 
 // The control that takes the focus back after a move, if one does.
-const keeping = () => (kept !== undefined && Date.now() < kept.until ? kept : undefined);
+export const keeping = () => (kept !== undefined && Date.now() < kept.until ? kept : undefined);
 
 // A press anywhere moves the focus on purpose, even onto the page itself, so nothing takes it back.
 const drop = () => {

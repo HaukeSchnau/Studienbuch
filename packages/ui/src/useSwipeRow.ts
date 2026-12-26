@@ -7,12 +7,17 @@ import type { SwipeRowProps } from "./SwipeRow.tsx";
 import { passed, pull } from "./swiping.ts";
 import { useSpring } from "./useSpring.ts";
 
-/** Moves `SwipeRow`: the gesture, the moving row's style and the band's below it. */
-export function useSwipeRow({
-  onPass,
-  onSwipe,
-  disabled = false,
-}: Pick<SwipeRowProps, "onPass" | "onSwipe" | "disabled">) {
+export interface Swipe extends Pick<SwipeRowProps, "onPass" | "onSwipe" | "disabled"> {
+  /** Degrees it turns for each point it moves, as a sheet of paper does. */
+  readonly turn?: number;
+  /** Points at the view's left where no swipe starts, so the way back from the screen's edge does. */
+  readonly edge?: number;
+}
+
+/**
+ * Moves `SwipeRow` and `Push`: the gesture, the moving view's style, and that of the band below a row.
+ */
+export function useSwipeRow({ onPass, onSwipe, disabled = false, turn = 0, edge = 0 }: Swipe) {
   const x = useSharedValue(0);
   const past = useSharedValue(false);
   const spring = useSpring();
@@ -21,6 +26,7 @@ export function useSwipeRow({
     enabled: !disabled,
     activeOffsetX: grip,
     failOffsetY: [-grip, grip],
+    hitSlop: { left: -edge },
     onActivate: () => {
       "worklet";
 
@@ -49,7 +55,9 @@ export function useSwipeRow({
 
   return {
     pan,
-    row: useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] })),
+    row: useAnimatedStyle(() => ({
+      transform: [{ translateX: x.get() }, { rotate: `${String(x.get() * turn)}deg` }],
+    })),
     band: useAnimatedStyle(() => ({ opacity: x.get() > 0 ? 1 : 0 })),
   };
 }

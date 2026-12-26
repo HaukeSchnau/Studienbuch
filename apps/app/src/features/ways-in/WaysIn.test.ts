@@ -3,7 +3,7 @@ import { Devices } from "@stu/api/Devices";
 import { Keys } from "@stu/api/Keys";
 import { WaysIn as Api } from "@stu/api/WaysIn";
 import { DeviceName, Notebook } from "@stu/core";
-import { Wrapper } from "@stu/e2ee/schemas";
+import { AccountKey, Wrapper } from "@stu/e2ee/schemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -12,7 +12,12 @@ import { WaysIn } from "./WaysIn.ts";
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
 /** A listed wrapper; the rows read only its id, kind and credential. */
-const wrapper = (id: string, kind: keyof typeof Wrapper.kindByte, credentialId = "") =>
+const wrapper = (
+  id: string,
+  kind: keyof typeof Wrapper.kindByte,
+  credentialId = "",
+  confirmed = true,
+) =>
   Keys.Listed.make({
     statement: Wrapper.Statement.make({
       format: 1,
@@ -29,6 +34,7 @@ const wrapper = (id: string, kind: keyof typeof Wrapper.kindByte, credentialId =
     }),
     createdAt: at("2026-12-09T10:00:00Z"),
     own: false,
+    confirmed,
   });
 
 const device = (id: string, current: boolean) =>
@@ -39,7 +45,12 @@ const device = (id: string, current: boolean) =>
     renewedAt: at("2026-12-06T08:00:00Z"),
   });
 
-const passkey = (id: string, credentialId: string, provider: string | null) =>
+const passkey = (
+  id: string,
+  credentialId: string,
+  provider: string | null,
+  linkDroppedAt: DateTime.Utc | null = null,
+) =>
   Api.Passkey.make({
     id,
     credentialId,
@@ -49,7 +60,8 @@ const passkey = (id: string, credentialId: string, provider: string | null) =>
     backedUp: true,
     transports: ["internal"],
     createdAt: at("2026-10-03T08:00:00Z"),
-    lastUsed: null,
+    lastUsed: provider === null ? at("2026-12-05T08:00:00Z") : null,
+    linkDroppedAt,
   });
 
 // Lena's iPad holds the key. Her iPhone is lost; whoever has it added a 1Password passkey and
@@ -67,20 +79,39 @@ const added: ReadonlyArray<readonly [string, string | null, Keys.Listed]> = [
   ["card", "ipad", wrapper("card", "code")],
 ];
 
-const list = Api.List.make({
-  devices: [device("iphone", false), device("ipad", true), device("laptop", false)],
-  passkeys: [passkey("pk-own", "cred-own", null), passkey("pk-1pw", "cred-1pw", "1Password")],
-  card: Api.Card.make({ signsIn: false, lastUsed: null }),
-  added: added.map(([wrapperId, session]) => Api.Added.make({ wrapperId, session })),
-  keys: Keys.State.make({
-    records: [],
-    wrappers: added.map(([, , listed]) => listed),
-    renewal: false,
-    staged: [],
-    droppedCard: false,
-    restoredTo: null,
-  }),
-  fresh: true,
+const listOf = (ways: typeof added) =>
+  Api.List.make({
+    devices: [device("iphone", false), device("ipad", true), device("laptop", false)],
+    passkeys: [passkey("pk-own", "cred-own", null), passkey("pk-1pw", "cred-1pw", "1Password")],
+    card: Api.Card.make({ signsIn: false, lastUsed: null }),
+    added: ways.map(([wrapperId, session]) => Api.Added.make({ wrapperId, session })),
+    keys: Keys.State.make({
+      records: [],
+      wrappers: ways.map(([, , listed]) => listed),
+      renewal: false,
+      staged: [],
+      renewalWaitsUntil: null,
+      newPasswordUntil: null,
+      untilRenewal: [],
+      droppedCard: false,
+      droppedLink: false,
+      restoredTo: null,
+    }),
+    fresh: true,
+  });
+
+const list = listOf(added);
+
+/** The account started its notebook's key. Only that it did counts here. */
+const record = AccountKey.Record.make({
+  format: 1,
+  suite: 1,
+  accountId: "lena",
+  generation: 0,
+  reset: false,
+  signingKey: new Uint8Array(1),
+  sealingKey: new Uint8Array(1),
+  signature: new Uint8Array(1),
 });
 
 const names: WaysIn.Names = {
@@ -122,14 +153,14 @@ describe("WaysIn", () => {
       here: "Dieses Gerät · öffnet dein Notizbuch",
       // In Germany's zone: 08:00 UTC is 10:00 in summer time.
       others: [
-        "Angemeldet am 14.08.2026 um 10:00, zuletzt aktiv am 06.12.2026 · öffnet dein Notizbuch",
-        "Angemeldet am 14.08.2026 um 10:00, zuletzt aktiv am 06.12.2026 · öffnet dein Notizbuch",
+        "Angemeldet am 14.08.2026 um 10:00, mindestens bis zum 06.12.2026 aktiv · öffnet dein Notizbuch",
+        "Angemeldet am 14.08.2026 um 10:00, mindestens bis zum 06.12.2026 aktiv · öffnet dein Notizbuch",
       ],
       passkeys: [
         ["Passkey", ["own-ipad", "own-iphone", "own-replaced", "planted"]],
         ["Passkey · 1Password", ["thief"]],
       ],
-      own: "Hinzugefügt am 03.10.2026 auf iPad · synchronisiert · öffnet dein Notizbuch",
+      own: "Hinzugefügt am 03.10.2026 auf iPad · öffnete dein Notizbuch zuletzt am 05.12.2026 · synchronisiert · öffnet dein Notizbuch",
       card: Option.some(["card"]),
       unknown: [["Unbekannter Zugang", ["gone"]]],
     });
@@ -149,20 +180,119 @@ describe("WaysIn", () => {
       {
         marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
         card: false,
-        // The 1Password passkey still signs in, and opens the notebook again once used here.
+        // Both passkeys still sign in, and open the notebook again once used here.
         nothingTicked: {
-          kept: ["ipad-device", "laptop-device", "own-ipad", "card"],
-          reconnecting: ["pk-1pw"],
+          kept: ["ipad-device", "laptop-device", "card"],
+          reconnecting: ["pk-own", "pk-1pw"],
         },
+      },
+    );
+  });
+
+  it("asks for no second use of the passkey at hand, which links itself again, unless it goes too", () => {
+    const only = {
+      ...rows,
+      devices: rows.devices.filter((row) => row.current || row.session === "iphone"),
+      passkeys: rows.passkeys.filter((row) => row.passkey === "pk-own"),
+      card: Option.none<WaysIn.Card>(),
+    };
+
+    // Used while an earlier renewal is due, which takes no link before it.
+    const unlinked = {
+      ...only,
+      passkeys: only.passkeys.map((row) => ({ ...row, wrappers: [] })),
+    };
+
+    const stepOf = (
+      all: WaysIn.Rows,
+      atHand: Option.Option<string>,
+      ...ticks: ReadonlyArray<string>
+    ) => {
+      const { reconnecting, last, keeps } = WaysIn.review(
+        list,
+        all,
+        "iphone",
+        new Set(ticks),
+        false,
+        "",
+        atHand,
+      );
+
+      return {
+        reconnecting: [...reconnecting],
+        warns: Option.isSome(last),
+        keeps: keeps.map((row) => row.key),
+      };
+    };
+
+    const step = (atHand: Option.Option<string>, ...ticks: ReadonlyArray<string>) =>
+      stepOf(only, atHand, ...ticks);
+
+    assert.deepStrictEqual(
+      {
+        none: step(Option.none()),
+        another: step(Option.some("cred-1pw")),
+        atHand: step(Option.some("cred-own")),
+        removed: step(Option.some("cred-own"), "passkey:pk-own"),
+        notYetLinked: stepOf(unlinked, Option.some("cred-own")),
+      },
+      {
+        none: { reconnecting: ["passkey:pk-own"], warns: true, keeps: ["device:ipad"] },
+        another: { reconnecting: ["passkey:pk-own"], warns: true, keeps: ["device:ipad"] },
+        atHand: { reconnecting: [], warns: false, keeps: ["device:ipad", "passkey:pk-own"] },
+        removed: { reconnecting: [], warns: true, keeps: ["device:ipad"] },
+        notYetLinked: { reconnecting: [], warns: false, keeps: ["device:ipad", "passkey:pk-own"] },
       },
     );
   });
 
   it("drops what is ticked with the lost phone: another device, a passkey with every link, the card", () => {
     assert.deepStrictEqual(removing(["device:laptop", "passkey:pk-1pw", "card"]), {
-      kept: ["ipad-device", "own-ipad"],
-      reconnecting: [],
+      kept: ["ipad-device"],
+      reconnecting: ["pk-own"],
     });
+  });
+
+  // Lena made a new card on the iPhone and closed the app before she confirmed it.
+  it("gives a card nobody confirmed its own row, which goes alone, and goes with the one that counts", () => {
+    const next = ["next", "iphone", wrapper("next", "code", "", false)] as const;
+    const both = listOf([...added, next]);
+    const only = listOf([...added.filter(([id]) => id !== "card"), next]);
+    const now = at("2026-12-11T12:00:00Z");
+    const all = WaysIn.rows(both, names, now);
+
+    const goes = (key: string) => {
+      const choice = WaysIn.chosen(all, new Set([key]));
+      const drops = WaysIn.dropped(both, all, choice);
+
+      return {
+        names: { card: choice.card, unconfirmed: choice.unconfirmed },
+        cards: ["card", "next"].filter((id) => drops.has(id)),
+      };
+    };
+
+    assert.deepStrictEqual(
+      {
+        counts: Option.map(all.card, (row) => row.wrappers),
+        waits: Option.map(all.waiting, ({ title, detail }) => [title, detail]),
+        unknown: all.unknown.map((row) => row.wrappers),
+        waitingGoes: goes("card:waiting"),
+        cardGoes: goes("card"),
+        // Nothing here is a way back yet.
+        alone: Option.isNone(WaysIn.rows(only, names, now).card),
+      },
+      {
+        counts: Option.some(["card"]),
+        waits: Option.some([
+          "Neue Notfallkarte",
+          "Erstellt am 09.12.2026 auf iPhone · noch nicht bestätigt",
+        ]),
+        unknown: rows.unknown.map((row) => row.wrappers),
+        waitingGoes: { names: { card: false, unconfirmed: true }, cards: ["next"] },
+        cardGoes: { names: { card: true, unconfirmed: false }, cards: ["card", "next"] },
+        alone: true,
+      },
+    );
   });
 
   it("says before a removal when nothing but this device opens the notebook after it", () => {
@@ -175,11 +305,12 @@ describe("WaysIn", () => {
           wrappers: kept === "card" || kept === "nothing" ? [] : ["thief"],
         })),
       card: kept === "card" || kept === "both" ? rows.card : Option.none(),
+      waiting: Option.none(),
       unknown: [],
     });
 
     const warns = (all: WaysIn.Rows, ...drops: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops)));
+      Option.isSome(WaysIn.lastWayElsewhere(all, new Set(drops), ""));
 
     assert.deepStrictEqual(
       {
@@ -217,7 +348,7 @@ describe("WaysIn", () => {
         lastOtherDevice: true,
       },
     );
-    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card"), {
+    assert.deepStrictEqual(WaysIn.removalWarning(Option.none(), "card", ""), {
       paragraphs: [WaysIn.unchecked("dieses Gerät")],
       offerCard: false,
     });
@@ -227,7 +358,7 @@ describe("WaysIn", () => {
     const here = { ...rows, passkeys: [], card: Option.none<WaysIn.Card>() };
 
     const warns = (all: WaysIn.Rows, ...ticks: ReadonlyArray<string>) =>
-      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true).last);
+      Option.isSome(WaysIn.review(list, all, "iphone", new Set(ticks), true, "").last);
 
     assert.deepStrictEqual(
       {
@@ -255,6 +386,7 @@ describe("WaysIn", () => {
       devices: rows.devices.filter((row) => row.current),
       passkeys: [],
       card: Option.none(),
+      waiting: Option.none(),
       unknown: [],
     };
 
@@ -296,6 +428,44 @@ describe("WaysIn", () => {
         otherDevice: Option.some("other-device"),
         otherDeviceAndLinked: Option.none(),
         noPasskey: Option.none(),
+      },
+    );
+  });
+
+  it("knows when this device alone opens the notebook", () => {
+    const here: WaysIn.Rows = {
+      devices: rows.devices.filter((row) => row.current),
+      passkeys: [],
+      card: Option.none(),
+      waiting: Option.none(),
+      unknown: [],
+    };
+
+    const only = (
+      all: Partial<WaysIn.Rows>,
+      { devicesOnly = false, takesNew = true }: Partial<Omit<WaysIn.Listed, "rows">> = {},
+    ) => WaysIn.opensOnlyHere({ rows: { ...here, ...all }, devicesOnly, takesNew });
+
+    assert.deepStrictEqual(
+      {
+        nothingElse: only({}),
+        // The student may not have it.
+        unconfirmedCard: only({
+          waiting: Option.map(rows.card, (card) => ({ ...card, confirmed: false })),
+        }),
+        notOpenHere: only({}, { devicesOnly: true }),
+        // The list lacks links that still open it.
+        renewalDue: only({}, { takesNew: false }),
+        card: only({ card: rows.card }),
+        otherDevice: only({ devices: rows.devices }),
+      },
+      {
+        nothingElse: true,
+        unconfirmedCard: true,
+        notOpenHere: false,
+        renewalDue: false,
+        card: false,
+        otherDevice: false,
       },
     );
   });
@@ -342,53 +512,152 @@ describe("WaysIn", () => {
     );
   });
 
-  it("tells a passkey that lost its link from one that never opened the notebook", () => {
-    const having = (wrappers: ReadonlyArray<string>): WaysIn.Rows => ({
-      ...rows,
-      passkeys: rows.passkeys
-        .filter((row) => row.passkey === "pk-1pw")
-        .map((row) => ({ ...row, wrappers })),
+  /** The list of an account with these passkeys, whose `linked` ones open the notebook. */
+  const withPasskeys = (
+    passkeys: ReadonlyArray<Api.Passkey>,
+    {
+      linked = [],
+      due = false,
+      card = false,
+      locked = false,
+    }: {
+      readonly linked?: ReadonlyArray<string>;
+      readonly due?: boolean;
+      readonly card?: boolean;
+      readonly locked?: boolean;
+    } = {},
+  ) => {
+    const links = linked.map((credentialId) =>
+      wrapper(`link-${credentialId}`, "prf", credentialId),
+    );
+
+    const others = [wrapper("ipad-device", "device"), ...(card ? [wrapper("card", "code")] : [])];
+
+    const now = Api.List.make({
+      devices: [device("ipad", true)],
+      passkeys,
+      card: card ? Api.Card.make({ signsIn: false, lastUsed: null }) : null,
+      added: [Api.Added.make({ wrapperId: "ipad-device", session: "ipad" })],
+      keys: Keys.State.make({
+        records: [],
+        wrappers: due ? others : [...others, ...links],
+        untilRenewal: due ? links : [],
+        droppedLink: false,
+        renewal: due,
+        staged: [],
+        renewalWaitsUntil: null,
+        newPasswordUntil: null,
+        droppedCard: false,
+        restoredTo: null,
+      }),
+      fresh: true,
     });
 
-    const [before] = WaysIn.linked(having(["thief"]));
+    return {
+      list: now,
+      rows: WaysIn.rows(now, names, at("2026-12-25T12:00:00Z"), locked),
+      devicesOnly: locked,
+      takesNew: !due,
+    };
+  };
+
+  const renewed = at("2026-12-25T11:00:00Z");
+
+  it("says what a passkey does before the renewal, after it and once used, and never 'wieder' of one that only signed in", () => {
+    const own = (droppedAt: DateTime.Utc | null) => [
+      passkey("pk-own", "cred-own", null, droppedAt),
+      passkey("pk-1pw", "cred-1pw", "1Password"),
+    ];
+
+    const says = (now: WaysIn.Listed) => ({
+      rows: now.rows.passkeys.map((row) => row.detail.split(" · ").at(-1)),
+      toLinkAgain: WaysIn.toLinkAgain(now).map((row) => row.passkey),
+    });
 
     assert.deepStrictEqual(
       {
-        // Only signs in, so nothing says that it opens the notebook "wieder".
-        neverLinked: WaysIn.linked(having([])),
-        since: [
-          having(["thief"]),
-          having([]),
-          having(["new"]),
-          having(["thief", "new"]),
-          { ...rows, passkeys: [] },
-        ].map((now) => before && WaysIn.linkSince(before, now)),
-        // Right after a removal that took the link, the list on screen is from before it, or none.
-        toLink: [
-          Option.none(),
-          ...[["thief"], [], ["new"]].map((now) => Option.some(having(now))),
-        ].map((now) =>
-          [true, false].map(
-            (dropped) =>
-              WaysIn.toLinkAgain(before === undefined ? [] : [before], now, dropped).length,
-          ),
-        ),
+        due: says(withPasskeys(own(null), { linked: ["cred-own"], due: true })),
+        renewed: renewed.pipe(own, withPasskeys, says),
+        used: says(withPasskeys(own(null), { linked: ["cred-own"] })),
+        // A new link needs the key, so the passkey does nothing on a locked device.
+        locked: says(withPasskeys(own(renewed), { locked: true })),
       },
       {
-        neverLinked: [],
-        since: ["kept", "lost", "again", "kept", "gone"],
-        toLink: [
-          [1, 0],
-          [1, 0],
-          [1, 1],
-          [0, 0],
-        ],
+        due: { rows: ["öffnet dein Notizbuch", "meldet dich nur an"], toLinkAgain: [] },
+        renewed: { rows: [WaysIn.opensAgain, "meldet dich nur an"], toLinkAgain: ["pk-own"] },
+        used: { rows: ["öffnet dein Notizbuch", "meldet dich nur an"], toLinkAgain: [] },
+        locked: { rows: ["meldet dich nur an", "meldet dich nur an"], toLinkAgain: [] },
+      },
+    );
+  });
+
+  it("names the passkeys a removal leaves out also while an earlier renewal is due", () => {
+    const review = (due: boolean) => {
+      const now = withPasskeys([passkey("pk-own", "cred-own", null)], {
+        linked: ["cred-own"],
+        due,
+      });
+
+      const { dropped, reconnecting, keeps } = WaysIn.review(
+        now.list,
+        now.rows,
+        "iphone",
+        new Set(),
+        false,
+        "",
+      );
+
+      return {
+        dropped: [...dropped],
+        reconnecting: [...reconnecting],
+        keeps: keeps.map((row) => row.key),
+      };
+    };
+
+    const said = {
+      dropped: ["link-cred-own"],
+      reconnecting: ["passkey:pk-own"],
+      keeps: ["device:ipad"],
+    };
+
+    assert.deepStrictEqual({ due: review(true), none: review(false) }, { due: said, none: said });
+  });
+
+  it("keeps the notice about a passkey a renewal left out where nothing else opens the notebook, and shows it once elsewhere", () => {
+    const left = passkey("pk-1pw", "cred-1pw", "1Password", renewed);
+    const other = passkey("pk-own", "cred-own", null);
+    const key = `pk-1pw:${DateTime.toEpochMillis(renewed)}`;
+    const again = Option.some({ name: Option.some("1Password"), key });
+
+    const notice = (now: WaysIn.Listed) =>
+      [Option.none(), Option.some([]), Option.some([key])].map((seen) =>
+        WaysIn.passkeyNotice(now, seen),
+      );
+
+    const stays = Option.some({ left: Option.some("this-device"), again });
+    const once = Option.some({ left: Option.none(), again });
+
+    assert.deepStrictEqual(
+      {
+        onlyWay: notice(withPasskeys([left, other])),
+        besideCard: notice(withPasskeys([left], { card: true })),
+        besidePasskey: notice(withPasskeys([left, other], { linked: ["cred-own"] })),
+        neverOpened: notice(withPasskeys([other], { card: true })),
+        whileDue: notice(withPasskeys([other], { linked: ["cred-own"], due: true })),
+      },
+      {
+        // Also while the device still reads what the student put away.
+        onlyWay: [stays, stays, stays],
+        besideCard: [Option.none(), once, Option.none()],
+        besidePasskey: [Option.none(), once, Option.none()],
+        neverOpened: [Option.none(), Option.none(), Option.none()],
+        whileDue: [Option.none(), Option.none(), Option.none()],
       },
     );
   });
 
   it("says heute and gestern by Germany's calendar day, across the clock changes", () => {
-    const lastUse = (renewed: string, now: string) =>
+    const lastActive = (renewed: string, now: string) =>
       WaysIn.rows(
         Api.List.make({
           devices: [
@@ -407,42 +676,55 @@ describe("WaysIn", () => {
             wrappers: [],
             renewal: false,
             staged: [],
+            renewalWaitsUntil: null,
+            newPasswordUntil: null,
             droppedCard: false,
+            untilRenewal: [],
+            droppedLink: false,
             restoredTo: null,
           }),
           fresh: true,
         }),
         names,
         at(now),
-      ).devices[0]?.detail.replace(/^.*zuletzt aktiv /u, "");
+      ).devices[0]?.detail.replace(/^[^,]*, /u, "");
 
     assert.deepStrictEqual(
       [
         // 00:30 on the Monday after the spring switch (29.03.), used on Sunday at 12:00.
-        lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z"),
+        lastActive("2026-03-29T10:00:00Z", "2026-03-29T22:30:00Z"),
         // Midnight exactly, starting that Monday.
-        lastUse("2026-03-29T10:00:00Z", "2026-03-29T22:00:00Z"),
+        lastActive("2026-03-29T10:00:00Z", "2026-03-29T22:00:00Z"),
         // 00:30 on the Monday after the autumn switch (25.10.), used on Sunday at 12:00. Minus 24
         // hours also lands on Sunday; the next row is the one the long Sunday breaks.
-        lastUse("2026-10-25T11:00:00Z", "2026-10-25T23:30:00Z"),
+        lastActive("2026-10-25T11:00:00Z", "2026-10-25T23:30:00Z"),
         // 23:30 on that 25-hour Sunday, used on Saturday at 12:00.
-        lastUse("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z"),
+        lastActive("2026-10-24T10:00:00Z", "2026-10-25T22:30:00Z"),
         // A normal day: today, yesterday, two days ago.
-        lastUse("2026-12-11T07:00:00Z", "2026-12-11T12:00:00Z"),
-        lastUse("2026-12-10T22:59:00Z", "2026-12-11T12:00:00Z"),
-        lastUse("2026-12-09T22:59:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-11T07:00:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-10T22:59:00Z", "2026-12-11T12:00:00Z"),
+        lastActive("2026-12-09T22:59:00Z", "2026-12-11T12:00:00Z"),
         // Across the year.
-        lastUse("2026-12-31T12:00:00Z", "2027-01-01T08:00:00Z"),
+        lastActive("2026-12-31T12:00:00Z", "2027-01-01T08:00:00Z"),
       ],
-      ["gestern", "gestern", "gestern", "gestern", "heute", "gestern", "am 09.12.2026", "gestern"],
+      [
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "mindestens bis gestern aktiv",
+        "zuletzt aktiv heute",
+        "mindestens bis gestern aktiv",
+        "mindestens bis zum 09.12.2026 aktiv",
+        "mindestens bis gestern aktiv",
+      ],
     );
   });
 
   // A device without the key sends no renewal, so it must not say that links are dropped.
   it("drops and reconnects nothing where the notebook is locked, and takes only device ticks there", () => {
     const keys = new Set(["device:laptop", "passkey:pk-1pw", "card"]);
-    const locked = WaysIn.review(list, rows, "iphone", keys, true);
-    const open = WaysIn.review(list, rows, "iphone", keys, false);
+    const locked = WaysIn.review(list, rows, "iphone", keys, true, "");
+    const open = WaysIn.review(list, rows, "iphone", keys, false, "");
 
     assert.deepStrictEqual(
       {
@@ -454,15 +736,102 @@ describe("WaysIn", () => {
           locked.reconnecting.size,
           locked.others,
         ],
+        lockedKeeps: locked.keeps.map((row) => row.key),
         open: [[...open.choice.sessions], [...open.choice.passkeys], open.choice.card, open.others],
         marked: open.marked.map((row) => row.key),
       },
       {
         locked: [["iphone", "laptop"], [], false, 0, 0, 1],
+        lockedKeeps: ["device:ipad", "passkey:pk-own", "passkey:pk-1pw", "card"],
         open: [["iphone", "laptop"], ["pk-1pw"], true, 3],
         marked: ["passkey:pk-own", "passkey:pk-1pw", "unknown:gone"],
       },
     );
+  });
+
+  // What the question before "E-Mail-Adresse entfernen" goes by.
+  it("lets an address go only where a card or a passkey leads to account and notebook", () => {
+    const { devices, passkeys, card, added, fresh } = list;
+
+    const signInOnly = [passkey("pk-new", "cred-unlinked", null)];
+    const cardLoginOnly = Api.Card.make({ signsIn: true, lastUsed: null });
+    const signsInToo = Api.Card.make({ signsIn: true, lastUsed: null });
+
+    const without = (
+      left: Partial<Pick<Api.List, "card" | "passkeys">>,
+      {
+        records = [record],
+        renewal = false,
+        cards = "counts",
+      }: {
+        readonly records?: ReadonlyArray<AccountKey.Record>;
+        readonly renewal?: boolean;
+        /** The card's wrapper, or both of a card that counts and a newer one that waits. */
+        readonly cards?: "counts" | "waits" | "both";
+      } = {},
+    ) => {
+      // A restore can take a card's wrapper and leave its login.
+      const code = left.card === null || left.card === cardLoginOnly;
+
+      const keys = Keys.State.make({
+        records,
+        wrappers: [
+          ...list.keys.wrappers.filter(
+            ({ statement }) =>
+              statement.kind !== Wrapper.kindByte.code || (!code && cards !== "waits"),
+          ),
+          ...(cards === "counts" ? [] : [wrapper("next", "code", "", false)]),
+        ],
+        renewal,
+        staged: [],
+        renewalWaitsUntil: null,
+        newPasswordUntil: null,
+        untilRenewal: [],
+        droppedLink: false,
+        droppedCard: false,
+        restoredTo: null,
+      });
+
+      return WaysIn.withoutAddress(
+        Api.List.make({ devices, passkeys, card, added, keys, fresh, ...left }),
+      );
+    };
+
+    expect({
+      cardThatOpens: without({}),
+      cardThatSignsIn: without({ card: Api.Card.make({ signsIn: true, lastUsed: null }) }),
+      cardThatOpensNoMore: without({ card: cardLoginOnly, passkeys: signInOnly }),
+      passkeyThatOpens: without({ card: null }),
+      passkeyThatSignsIn: without({ card: null, passkeys: signInOnly }),
+      devicesOnly: without({ card: null, passkeys: [] }),
+      noNotebookYet: without({ card: null, passkeys: signInOnly }, { records: [] }),
+      nothing: without({ card: null, passkeys: [] }, { records: [] }),
+      // The server takes no new card before the renewal.
+      cardThatOpensInRenewal: without({}, { renewal: true }),
+      cardThatSignsInInRenewal: without({ card: signsInToo }, { renewal: true }),
+      devicesOnlyInRenewal: without({ card: null, passkeys: [] }, { renewal: true }),
+      // Nobody may have the code of a card that waits, also of one whose login signs in already.
+      onlyAWaitingCard: without({ passkeys: [] }, { cards: "waits" }),
+      waitingCardWithALogin: without({ card: signsInToo, passkeys: [] }, { cards: "waits" }),
+      besideTheOneThatCounts: without({ card: signsInToo, passkeys: [] }, { cards: "both" }),
+      waitingCardInRenewal: without({ passkeys: [] }, { cards: "waits", renewal: true }),
+    }).toEqual({
+      cardThatOpens: "new-card",
+      cardThatSignsIn: "card",
+      cardThatOpensNoMore: "first-card",
+      passkeyThatOpens: "passkey",
+      passkeyThatSignsIn: "first-card",
+      devicesOnly: "first-card",
+      noNotebookYet: "passkey",
+      nothing: "none",
+      cardThatOpensInRenewal: "later",
+      cardThatSignsInInRenewal: "card",
+      devicesOnlyInRenewal: "later",
+      onlyAWaitingCard: "first-card",
+      waitingCardWithALogin: "first-card",
+      besideTheOneThatCounts: "card",
+      waitingCardInRenewal: "later",
+    });
   });
 
   it("names the button after the lost device and counts the rest", () => {

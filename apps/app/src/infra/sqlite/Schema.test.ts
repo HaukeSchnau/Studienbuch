@@ -48,6 +48,7 @@ const released = {
     classIds: "json",
     groupKey: "text",
     choiceRequired: "boolean",
+    teacherIds: "json",
   },
   Teacher: {
     shortName: "text",
@@ -109,6 +110,7 @@ const released = {
     description: "text",
     dueOn: "text",
     doneOn: "text",
+    attachments: "json",
   },
   Grade: {
     courseId: "text",
@@ -119,6 +121,7 @@ const released = {
     note: "text",
     endOfTerm: "boolean",
     scale: "text",
+    enteredAt: "text",
   },
   ExamSubjects: {
     p1: "text",

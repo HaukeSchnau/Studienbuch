@@ -26,9 +26,17 @@ const inset = 20;
 
 const body = [
   "Mit diesem Code öffnest du dein verschlüsseltes Notizbuch auf",
-  "einem neuen Gerät, auch wenn dein altes weg ist. Hast du keine",
-  "E-Mail-Adresse angegeben, meldest du dich damit auch an.",
-  "Wer den Code hat, kommt auch hinein.",
+  "einem neuen Gerät, auch wenn dein altes weg ist. Hast du dein",
+  "Konto ohne E-Mail-Adresse angelegt, meldest du dich damit",
+  "auch an. Wer den Code hat, kommt auch hinein.",
+];
+
+// A card that surely signs in says so. It may belong to an account made with an address, whose
+// student would read the sentence above as "not this one".
+const signInBody = [
+  "Mit diesem Code kommst du in dein Konto und an dein",
+  "verschlüsseltes Notizbuch, auch auf einem neuen Gerät und",
+  "wenn dein altes weg ist. Wer den Code hat, kommt auch hinein.",
 ];
 
 const advice = [
@@ -37,11 +45,11 @@ const advice = [
   "nach diesem Code. Gib ihn nur in der Studienbuch-App ein.",
 ];
 
-const lines = (code: string, createdOn: string): ReadonlyArray<Line> => [
+const lines = (code: string, createdOn: string, signsIn: boolean): ReadonlyArray<Line> => [
   { font: "bold", size: 15, top: 88, text: "Studienbuch · Notfallkarte" },
   { font: "regular", size: 10, top: 105, text: `Erstellt am ${createdOn}`, soft: true },
   { font: "code", size: 18, top: 146, text: code },
-  ...body.map((text, index) => ({
+  ...(signsIn ? signInBody : body).map((text, index) => ({
     font: "regular" as const,
     size: 10.5,
     top: 182 + index * 15,
@@ -70,9 +78,16 @@ const mark = ({ font, size, top, text, soft = false }: Line) =>
     fit: card.width - 2 * inset,
   });
 
-/** The card with `code` as its text (`RecoveryCode.text`) and the day it was made. */
-export const document = (code: Redacted.Redacted, createdOn: string): Pdf.Document =>
+/**
+ * The card with `code` as its text (`RecoveryCode.text`) and the day it was made. `signsIn` for one
+ * that signs in for sure, as after its read-back.
+ */
+export const document = (
+  code: Redacted.Redacted,
+  createdOn: string,
+  signsIn = false,
+): Pdf.Document =>
   Pdf.Document.Sheet({
     title: "Studienbuch-Notfallkarte",
-    marks: [Pdf.Mark.DashedBox(card), ...lines(Redacted.value(code), createdOn).map(mark)],
+    marks: [Pdf.Mark.DashedBox(card), ...lines(Redacted.value(code), createdOn, signsIn).map(mark)],
   });

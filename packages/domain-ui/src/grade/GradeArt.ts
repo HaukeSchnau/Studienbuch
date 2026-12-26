@@ -1,4 +1,4 @@
-// The three kinds of grade (domain.md 2.5) as stickers (D85). GradeMarker draws them on a blob.
+// The three kinds of grade (domain.md 2.5) as stickers (D85).
 import { Sticker } from "@stu/ui/Sticker";
 import * as Record from "effect/Record";
 
@@ -9,7 +9,7 @@ const { circle, fill, stroke } = Sticker;
 const { navy, blue, blueLight, yellow, yellowDark, red, glass, white } = Sticker.color;
 
 const pieces = {
-  /** Gesamtnote: a medal. */
+  /** Zeugnis: a medal. */
   Overall: [
     fill(red, "M6.4 1.8h4L13 9.6H9.4Z"),
     fill(blue, "M17.6 1.8h-4L11 9.6h3.6Z"),
@@ -34,7 +34,5 @@ const pieces = {
     stroke(red, 1.8, "M12.8 17.6l1.8 1.8 3.4-4"),
   ],
 } satisfies Record.ReadonlyRecord<string, ReadonlyArray<Sticker.Piece>>;
-
-export type Kind = keyof typeof pieces;
 
 export const drawings = Record.map(pieces, Sticker.svg);

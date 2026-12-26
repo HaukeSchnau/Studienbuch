@@ -6,6 +6,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Attachments } from "../definition/Attachments.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Tx } from "../transaction/Tx.ts";
 import { Leaks } from "./Leaks.ts";
@@ -28,14 +29,22 @@ export const Course = Sync.spaceKind("course", {
 
 /**
  * Every field of a note holds a `Leaks` marker, which must never reach the server in plaintext: its
- * title and done note one each, and its course, the table's index, the course's `Leaks.sealed` name.
+ * title, done note and signature one each, and its course, the table's index, the course's
+ * `Leaks.sealed` name. Each photo's bytes hold one too.
  */
 export const Note = Sync.table("Note", {
   class: "encrypted",
   ids: "random",
-  fields: { course: Schema.String, title: Schema.String, done: Schema.optional(Schema.String) },
+  fields: {
+    course: Schema.String,
+    title: Schema.String,
+    done: Schema.optional(Schema.String),
+    signed: Schema.optional(Schema.String),
+  },
+  attachments: true,
   indexes: ["course"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["title", "signed"],
 });
 
 /**
@@ -148,6 +157,56 @@ export const toggle = Sync.mutator("note.toggle", {
   }),
 });
 
+/** Puts a photo on a note. */
+export const attach = Sync.mutator("note.attach", {
+  version: 1,
+  args: Schema.Struct({ ...InNotebook, photo: Attachments.Ref }),
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.attach")(function* (args) {
+    const tx = yield* Tx.Service;
+    const note = yield* tx.get(Note, args.notebook, args.id);
+    const photos = note._tag === "None" ? [] : (note.value.attachments ?? []);
+
+    // As `homework.addPhoto`: a phone restored from a backup may send one again.
+    if (photos.some(({ blob }) => blob === args.photo.blob)) return;
+    yield* tx.patch(Note, args.notebook, args.id, { attachments: [...photos, args.photo] });
+  }),
+});
+
+/** Takes a photo off a note. */
+export const detach = Sync.mutator("note.detach", {
+  version: 1,
+  args: Schema.Struct({ ...InNotebook, blob: Schema.String }),
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.detach")(function* (args) {
+    const tx = yield* Tx.Service;
+    const note = yield* tx.get(Note, args.notebook, args.id);
+    const photos = note._tag === "None" ? [] : (note.value.attachments ?? []);
+    const left = photos.filter(({ blob }) => blob !== args.blob);
+
+    yield* tx.patch(Note, args.notebook, args.id, {
+      attachments: left.length === 0 ? undefined : left,
+    });
+  }),
+});
+
+/** Signs a note, as `absence.sign` does: a signature that is there stays, and it writes nothing. */
+export const sign = Sync.mutator("note.sign", {
+  version: 1,
+  args: Schema.Struct({ ...InNotebook, signed: Schema.String }),
+  writes: [Note],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Planner.sign")(function* (args) {
+    const tx = yield* Tx.Service;
+    const note = yield* tx.get(Note, args.notebook, args.id);
+
+    if (note._tag === "Some" && note.value.signed !== undefined) return;
+    yield* tx.patch(Note, args.notebook, args.id, { signed: args.signed });
+  }),
+});
+
 export const remove = Sync.mutator("note.remove", {
   version: 1,
   args: Schema.Struct(InNotebook),
@@ -257,6 +316,6 @@ export const schema = Sync.schema({
   version: 1,
   spaceKinds: [Notebook, School, Course],
   tables: [Note, Profile, Pin, Choice, Offer, Topic],
-  mutators: [add, rename, toggle, remove, name, pin, unpin, misplace, choose],
+  mutators: [add, rename, toggle, attach, detach, sign, remove, name, pin, unpin, misplace, choose],
   membership: [courses],
 });

@@ -4,7 +4,7 @@
  * a union the server sends reaches only clients whose `contract.protocol` knows it (`since`), and
  * a removed or renamed field needs a new RPC name.
  */
-import type { SpaceKey } from "@stu/e2ee";
+import { SealedBlob, type SpaceKey } from "@stu/e2ee";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
@@ -20,7 +20,7 @@ export * as Protocol from "./Protocol.ts";
  * client of a version. `wire.v<version>.schema.json` records each version's messages, and `since`
  * says which version first sent each server tag.
  */
-export const version = 4;
+export const version = 5;
 
 /**
  * The first version whose clients wait for a sealed space's last page before they take a row it
@@ -158,6 +158,16 @@ export const KeysBehind = Schema.TaggedStruct("KeysBehind", {
  */
 export const Forgotten = Schema.TaggedStruct("Forgotten", { mutationId: Ids.MutationId });
 
+/**
+ * Not processed: a row names blobs the server holds no upload of, `hashes`, as when the command
+ * overtook its upload or after a restore. The device uploads them and sends the same bytes again.
+ * Only a client whose envelopes list blobs gets it.
+ */
+export const BlobsMissing = Schema.TaggedStruct("BlobsMissing", {
+  mutationId: Ids.MutationId,
+  hashes: Schema.Array(SealedBlob.Hash),
+});
+
 export const Outcome = Schema.Union([
   Applied,
   Rejected,
@@ -166,6 +176,7 @@ export const Outcome = Schema.Union([
   NoKeyRecord,
   KeysBehind,
   Forgotten,
+  BlobsMissing,
 ]);
 
 export type Outcome = typeof Outcome.Type;
@@ -346,6 +357,7 @@ export const since = {
   NoKeyRecord: 2,
   KeysBehind: 2,
   Forgotten: 3,
+  BlobsMissing: 5,
   Readable: 1,
   Sealed: 1,
   Deleted: 1,

@@ -18,7 +18,8 @@ import type { WaysIn } from "./WaysIn.ts";
 
 const opens = "Passkey verbunden. Er öffnet dein Notizbuch.";
 
-const signsInOnly =
+/** A passkey the student used here that gave no output to open the notebook with. */
+export const signsInOnly =
   "Dein Passkey meldet dich an. Dein Notizbuch kann er nicht öffnen, deshalb ist eine Notfallkarte wichtig.";
 
 /** The passkey the student used here and what it can do, in this screen's memory only. */

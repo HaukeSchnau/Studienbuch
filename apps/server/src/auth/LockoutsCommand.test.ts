@@ -32,7 +32,7 @@ const closing =
   "Its open connections close within seconds, or at their next session check within 6 minutes if the server is reconnecting to the database. Each device keeps its entries and unsent changes, and says the account is locked when it tries to sign in. Every way in refuses until `accounts unlock`.";
 
 const renewal =
-  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait.";
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.";
 
 /** Each account whose key renewal is due, with the hashes of the tokens whose end made it due. */
 const due = Effect.flatMap(
@@ -40,9 +40,8 @@ const due = Effect.flatMap(
   (sql) => sql<{
     readonly account: string;
     readonly ended: ReadonlyArray<string>;
-    readonly drop: boolean;
   }>`
-    select account_id as account, ended_sessions as ended, drop_ended_links as drop
+    select account_id as account, ended_sessions as ended
     from key_renewal order by account_id
   `,
 ).pipe(Effect.map((rows) => rows.map((row) => ({ ...row, ended: row.ended.toSorted() }))));
@@ -178,12 +177,12 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
             locked: "ok",
             lockedAgain: "ok",
             // The second run ended nothing, and the first run's renewal stays due.
-            dueAfterLock: [{ account: "lena", ended: lenaTokens, drop: true }],
+            dueAfterLock: [{ account: "lena", ended: lenaTokens }],
             olesLock: "ok",
             // Locking again makes the renewal due that the release before's lock didn't.
             dueAfterOle: [
-              { account: "lena", ended: lenaTokens, drop: true },
-              { account: "ole", ended: [], drop: true },
+              { account: "lena", ended: lenaTokens },
+              { account: "ole", ended: [] },
             ],
             unlockOle: "ok",
             listed: "ok",
@@ -217,10 +216,10 @@ describe.skipIf(Postgres18.socket === null)("LockoutsCommand on PostgreSQL 18", 
                 closing,
                 renewal,
               ].join("\n"),
-              "Unlocked ole. Its devices sign in as before, then send what waited.",
+              "Unlocked ole. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.",
               "lena  since <time>, reason incident-1, deletion <day>, mail unsent, held while locked",
               "Unlocking lena, locked since <time>, reason incident-1, lets every way in sign in again.",
-              "Unlocked lena. Its devices sign in as before, then send what waited.",
+              "Unlocked lena. Its devices sign in as before, then send what waited. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.",
               "lena isn't locked.",
               "No account is locked.",
             ],

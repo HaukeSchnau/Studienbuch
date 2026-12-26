@@ -6,6 +6,7 @@
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import { Attachments } from "../definition/Attachments.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import type { Command } from "./Command.ts";
 import { Ids } from "./Ids.ts";
@@ -75,6 +76,10 @@ const sealedProblem = (
   for (const write of command.writes) {
     if (!storableId(write.space) || !storableId(write.id) || !storableId(write.envelope.author)) {
       return sealedRefusal(Refusal.BadEnvelope, write.space, write.id);
+    }
+
+    if ((write.envelope.blobs?.length ?? 0) > Attachments.maxPerRow) {
+      return sealedRefusal(Refusal.TooLarge, write.space, write.id);
     }
   }
 

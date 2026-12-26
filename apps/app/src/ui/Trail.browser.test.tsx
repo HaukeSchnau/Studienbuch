@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, it, onTestFinished } from "@effect/vitest";
 import { Press } from "@stu/ui/Press";
 import { Rider, Trail } from "@stu/ui/Trail";
 import { crowd, phone } from "@stu/ui/wave";
@@ -82,6 +82,47 @@ it("opens a lesson on a tap, and on a drag moves the marker and comes back", asy
   expect(seen).toContain("part 2");
 });
 
+it("keeps the marker under the pointer in a phone that a page zooms and tilts", async () => {
+  const seen: Array<string> = [];
+
+  await using view = await render(
+    <div style={{ width: 320, zoom: 0.8, rotate: "-5deg" }}>
+      <Day seen={seen} />
+    </div>,
+  );
+
+  const middle = (role: "button" | "slider", name: string) => {
+    const { left, top, width, height } = view
+      .getByRole(role, { name })
+      .element()
+      .getBoundingClientRect();
+
+    return { x: left + width / 2, y: top + height / 2 };
+  };
+
+  await expect.element(view.getByRole("button", { name: "Stunde 60" })).toBeVisible();
+
+  const from = middle("button", "Stunde 60");
+  const to = middle("button", "Stunde 260");
+
+  await userEvent.pointer([
+    { keys: "[MouseLeft>]", coords: from },
+    // The marker comes to the pointer over the first moves.
+    ...Array.from({ length: 12 }, (_, index) => ({
+      coords: {
+        x: from.x + ((to.x - from.x) * (index + 1)) / 12,
+        y: from.y + ((to.y - from.y) * (index + 1)) / 12,
+      },
+    })),
+  ]);
+
+  // The last lesson's part. In the page's points the pointer is still in the break before it.
+  await expect.poll(() => seen.at(-1)).toBe("part 4");
+  // Neither behind the pointer nor ahead of it, to within the tilt between the wave's line and the lesson's middle.
+  expect(Math.abs(middle("slider", "Der Tag").x - to.x)).toBeLessThan(6);
+  await userEvent.pointer({ keys: "[/MouseLeft]", coords: to });
+});
+
 it("goes from lesson to lesson with the arrow keys, and back once it loses the focus", async () => {
   const seen: Array<string> = [];
   await using view = await render(<Day seen={seen} />);
@@ -123,6 +164,26 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
   const last = view.getByRole("button", { name: "Stunde 260" });
 
   await expect.element(last).toBeVisible();
+
+  // Firefox now and then says that a mouse at rest left the page (a `pointerout` to no element), and
+  // the marker then rightly goes back. Here the mouse never leaves the page, so nobody hears that.
+  const stays = new AbortController();
+  onTestFinished(() => stays.abort());
+
+  window.addEventListener(
+    "pointerout",
+    (event) => {
+      if (event.relatedTarget === null) event.stopImmediatePropagation();
+    },
+    { capture: true, signal: stays.signal },
+  );
+
+  const left: Array<string> = [];
+
+  marker.element().parentElement?.addEventListener("pointerleave", ({ relatedTarget: to }) => {
+    if (to instanceof Element) left.push(to.outerHTML.slice(0, 80));
+  });
+
   await userEvent.hover(last);
   await expect.poll(() => seen).toEqual(["part 4"]);
 
@@ -132,8 +193,15 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
     return left + width / 2;
   };
 
-  await expect.poll(() => middle(marker.element())).toBeCloseTo(middle(last.element()), 0);
+  await expect
+    .poll(() => ({
+      left,
+      there: Math.abs(middle(marker.element()) - middle(last.element())) < 0.5,
+    }))
+    .toEqual({ left: [], there: true });
 
+  // A mouse that Firefox counts as gone is back once it moves.
+  await userEvent.hover(last);
   await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
   await expect.poll(() => seen).toEqual(["part 4", "back"]);
 });

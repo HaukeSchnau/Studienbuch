@@ -208,3 +208,80 @@ describe("homework.delete", () => {
     }),
   );
 });
+
+describe("a homework's photos", () => {
+  const photo = (digit: string) => ({
+    blob: digit.repeat(64),
+    key: "k".repeat(43),
+    type: "image/jpeg",
+    width: 2048,
+    height: 1536,
+  });
+
+  const add = (db: MemoryTx.Database, digit: string) =>
+    Fixture.run(db, Homework.addPhoto, { notebook, id, photo: photo(digit) });
+
+  const remove = (db: MemoryTx.Database, digit: string) =>
+    Fixture.run(db, Homework.removePhoto, { notebook, id, blob: digit.repeat(64) });
+
+  it.effect("join it in order, each once, and an edit keeps them", () =>
+    Effect.gen(function* () {
+      const db = yield* withHomework;
+
+      yield* add(db, "a");
+      yield* add(db, "b");
+      yield* add(db, "a");
+      yield* Fixture.run(db, Homework.update, {
+        notebook,
+        id,
+        title: Homework.Title.make("Aufgaben 3 bis 6"),
+      });
+
+      expect(stored(db)).toMatchObject({
+        title: "Aufgaben 3 bis 6",
+        attachments: [photo("a"), photo("b")],
+      });
+    }),
+  );
+
+  it.effect("are four at most", () =>
+    Effect.gen(function* () {
+      const db = yield* withHomework;
+
+      for (const digit of ["1", "2", "3", "4"]) yield* add(db, digit);
+      const error = yield* Effect.flip(add(db, "5"));
+
+      expect(error).toBeInstanceOf(Homework.TooManyPhotos);
+      // One of the four, sent again, is no fifth.
+      yield* add(db, "2");
+      expect(stored(db)).toMatchObject({ attachments: ["1", "2", "3", "4"].map(photo) });
+    }),
+  );
+
+  it.effect("go one by one, and the last takes the field along", () =>
+    Effect.gen(function* () {
+      const db = yield* withHomework;
+
+      yield* add(db, "a");
+      yield* add(db, "b");
+      yield* remove(db, "a");
+      yield* remove(db, "a");
+      expect(stored(db)).toMatchObject({ attachments: [photo("b")] });
+
+      yield* remove(db, "b");
+      expect(stored(db)).not.toHaveProperty("attachments");
+    }),
+  );
+
+  it.effect("can't join a homework that is gone, and leave it without an error", () =>
+    Effect.gen(function* () {
+      const db = yield* withHomework;
+
+      yield* Fixture.run(db, Homework.delete, { notebook, id });
+
+      expect(yield* Effect.flip(add(db, "a"))).toBeInstanceOf(Homework.NotFound);
+      yield* remove(db, "a");
+      expect(stored(db)).toBeUndefined();
+    }),
+  );
+});

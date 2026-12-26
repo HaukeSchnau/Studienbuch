@@ -26,7 +26,7 @@ account at least 30 days before that deletion.
 
 Given a student signed in on devices A and B, online
 When the operator locks the account
-Then device A says "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät …"
+Then device A says "Du bist auf diesem Gerät abgemeldet. Deine Einträge bleiben hier …"
 and still shows the student's entries
 When the student adds a homework entry on device A
 Then device A lists it

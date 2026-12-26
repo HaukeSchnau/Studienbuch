@@ -1,6 +1,6 @@
 import { StyleSheet, View, type ViewProps } from "react-native";
 
-import { Text } from "./Text.tsx";
+import { Heading } from "./Heading.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 
@@ -33,14 +33,14 @@ export function Card({ title, padded = false, style, children, ...props }: CardP
       {...props}
     >
       {title === undefined ? null : (
-        <Text
+        <Heading
           variant="title2"
           accessibilityRole="header"
           aria-level={2}
           style={[padded ? null : styles.title, { color: color.accent }]}
         >
           {title}
-        </Text>
+        </Heading>
       )}
       {children}
     </View>

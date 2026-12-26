@@ -106,11 +106,32 @@ describe("Lines", () => {
     }
   });
 
-  it("celebrates only in front of the student, but lets a new homework arrive behind a sheet", () => {
-    const behind = look(list("open", bio), { visible: false, reader: false });
+  it("celebrates only in front of the student", () => {
+    const behind = look(read(list("open", bio), done(bio)), { visible: false, reader: false });
 
-    expect(shown(Lines.settled(read(behind, done(bio)), "open bio"))).toEqual(["AllDone"]);
-    expect(shown(read(behind, bio, math))).toEqual(["open bio", "+open math"]);
+    expect(shown(Lines.settled(behind, "open bio"))).toEqual(["AllDone"]);
+  });
+
+  it("lets a new homework arrive once its sheet goes, but at once for a screen reader or a lock", () => {
+    const here = { visible: true, reader: false };
+    const away = { visible: false, reader: false };
+    const added = [bio, math];
+    const behind = Lines.follow(list("open", bio), added, today, away);
+
+    expect(shown(behind)).toEqual(["open bio"]);
+    expect(Lines.follow(behind, added, today, away)).toBe(behind);
+    expect(shown(Lines.follow(behind, added, today, here))).toEqual(["open bio", "+open math"]);
+
+    expect(shown(Lines.follow(behind, added, today, { ...away, reader: true }))).toEqual([
+      "open bio",
+      "+open math",
+    ]);
+    expect(shown(Lines.follow(behind, undefined, today, away))).toEqual([]);
+    // A list that opens behind another screen has nothing to wait with.
+    expect(shown(Lines.follow(Lines.initial("open", away), added, today, away))).toEqual([
+      "open bio",
+      "open math",
+    ]);
   });
 
   it("drops a deleted homework at once", () => {

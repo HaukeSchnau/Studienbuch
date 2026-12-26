@@ -4,7 +4,8 @@ import { SvgXml } from "react-native-svg";
 export interface DrawingProps {
   /** A whole `<svg>` document with its own viewBox and colours. */
   readonly xml: string;
-  readonly size: number;
+  /** In points, or "100%" to fill its box. */
+  readonly size: number | "100%";
 }
 
 /**

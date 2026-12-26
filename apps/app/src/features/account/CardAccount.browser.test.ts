@@ -15,7 +15,7 @@ import * as Ref from "effect/Ref";
 
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
-import { layer as signUpStore } from "../../infra/auth/sign-up-store.ts";
+import { layer as stepStore } from "../../infra/auth/step-store.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
@@ -96,7 +96,7 @@ it.effect("signs up without an address, signs out, and signs in by card to the s
           effect.pipe(
             Effect.provide(
               Layer.mergeAll(auth, CryptoSuite.layer, Account.confirmations).pipe(
-                Layer.provide(signUpStore),
+                Layer.provide(stepStore),
               ),
             ),
           ),

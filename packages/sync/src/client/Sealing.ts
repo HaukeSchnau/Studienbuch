@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { Attachments } from "../definition/Attachments.ts";
 import type { Sync } from "../definition/Sync.ts";
 import { Command } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
@@ -36,6 +37,13 @@ export const tooLarge = (draft: Outbox.Draft) =>
       4 + encoder.encode(draft.table).length + encoder.encode(draft.data).length,
     ) >
     Command.maxSealedBytes;
+
+/**
+ * `envelope` with the blobs a row of this content names. The list goes out empty too, because the
+ * server keeps the one it has for an envelope without any.
+ */
+export const listing = (envelope: SealedRow.Envelope, data: string) =>
+  SealedRow.naming(envelope, Attachments.hashesOf(data));
 
 /** `draft` based on the last of `writers` to write its row, unless a later command is its base. */
 export const after = (draft: Outbox.Draft, writers: Outbox.Writers): Outbox.Draft =>
@@ -104,12 +112,11 @@ export const drafts = Effect.fnUntraced(function* (
 });
 
 /**
- * Why a sealed command can't go out yet: no account keys, no current key for the space's epoch
- * (`Keyring.currentKey`), no drafts while its space comes back whole or before a run's verdict, an
- * older listed epoch than a key the device holds (`old-epoch`), or a rejoin before the student's
- * review (`rejoined`, `Rejoin`). The push stops before it, and the round retries.
+ * Why a sealed command can't go out yet, which stops the push before it. `held`: no drafts before a
+ * run's verdict, or while its space comes back whole. `old-epoch`: the server lists an older epoch
+ * than a key here. `rejoined`: before the student's review (`Rejoin`). `uploading`: a blob goes first.
  */
-export type Blocked = "locked" | "key-missing" | "held" | "old-epoch" | "rejoined";
+export type Blocked = "locked" | "key-missing" | "held" | "old-epoch" | "rejoined" | "uploading";
 
 /**
  * Seals a command's drafts for the push. `opening` holds the spaces this batch already opens epoch
@@ -194,7 +201,9 @@ export const seal = Effect.fnUntraced(function* (
             key,
           ).pipe(Effect.orDie);
 
-    writes.push({ space: draft.space, id: draft.id, base: draft.base, ...sealed });
+    const envelope = draft.data === null ? sealed.envelope : listing(sealed.envelope, draft.data);
+
+    writes.push({ space: draft.space, id: draft.id, base: draft.base, envelope, ct: sealed.ct });
   }
 
   return Command.Seal.make({ mutationId: command.mutationId, at, writes, boxes, links: [] });

@@ -583,7 +583,7 @@ const accountsReadme = (options: {
     `- ${file("notebook/Enrollment.jsonl")}: die Kurswahlen, je Notizbuch (notebook) und Halbjahr (id), unter data mit Jahrgang, Klasse und den gewählten Kursen.`,
     `- ${file("sealed.jsonl")}: die verschlüsselten Einträge der Notizbücher unverändert, etwa Hausaufgaben, Noten und Fehlzeiten: ihre Kennung (id), ihr Notizbuch (notebook), ihre Version (version), ihr Umschlag (envelope) mit Format, Verfahren, Schlüsselgeneration und Verfasser, und ihr verschlüsselter Inhalt (ct) als Base64.`,
     "",
-    "Die verschlüsselten Einträge kann niemand lesen, auch die Schule nicht. Ihre Schlüssel liegen nur auf den Geräten der Schülerinnen und Schüler, und dieses Archiv enthält keine Schlüssel und keine Anmeldedaten.",
+    "Die verschlüsselten Einträge können nur die Schülerinnen und Schüler selbst lesen, solange ihr Konto besteht, die Schule und Urbs nicht. Ihre Schlüssel liegen nur auf den Geräten der Schülerinnen und Schüler, und dieses Archiv enthält keine Schlüssel und keine Anmeldedaten.",
     "",
     "JSON Lines lesen",
     "",

@@ -1,5 +1,4 @@
 import { Stack } from "expo-router";
-import { Platform } from "react-native";
 
 import { StackOptions } from "../../../ui/navigation/StackOptions.ts";
 import { AppStack } from "../../../ui/navigation/AppStack.tsx";
@@ -15,16 +14,28 @@ export default function ProfileLayout() {
       screenOptions={{ headerBackButtonDisplayMode: "minimal", headerShadowVisible: false }}
     >
       <Stack.Screen name="profil" options={{ title: "Profil", headerShown: false }} />
-      <Stack.Screen name="diagnose" options={{ title: "Diagnose", ...overHero }} />
+      {/* Pages that draw their own way back. */}
+      <Stack.Screen name="diagnose" options={{ title: "Diagnose", headerShown: false }} />
       <Stack.Screen name="geraete" options={{ title: "Geräte", ...overHero }} />
-      <Stack.Screen name="konto-loeschen" options={{ title: "Konto löschen", ...overHero }} />
-      <Stack.Screen name="ueber" options={{ title: "Über die App", ...overHero }} />
-      <Stack.Screen name="lizenzen" options={{ title: "Open-Source-Lizenzen", ...overHero }} />
-      <Stack.Screen name="lizenz" options={{ title: "Lizenz", ...overHero }} />
       <Stack.Screen
-        name="selbsttest"
-        options={{ title: "Verschlüsselung", headerLargeTitle: Platform.OS === "ios" }}
+        name="e-mail-adresse"
+        options={{ title: "E-Mail-Adresse", headerShown: false }}
       />
+      <Stack.Screen
+        name="konto-loeschen"
+        options={{ title: "Konto löschen", headerShown: false }}
+      />
+      <Stack.Screen
+        name="neues-halbjahr"
+        options={{ title: "Neues Halbjahr", headerShown: false }}
+      />
+      <Stack.Screen name="ueber" options={{ title: "Über die App", headerShown: false }} />
+      <Stack.Screen
+        name="lizenzen"
+        options={{ title: "Open-Source-Lizenzen", headerShown: false }}
+      />
+      <Stack.Screen name="lizenz" options={{ title: "Lizenz", headerShown: false }} />
+      <Stack.Screen name="selbsttest" options={{ title: "Verschlüsselung", headerShown: false }} />
     </AppStack>
   );
 }

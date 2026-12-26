@@ -69,7 +69,10 @@ const lesson = (
   link: { id, refs: [SchoolImport.ProviderRef.cases.Entry.make({ date, ids })] },
 });
 
-type Lesson = ReturnType<typeof lesson>;
+interface Lesson {
+  readonly lesson: SchoolImport.ImportedLesson;
+  readonly link: SchoolImport.ImportResult["links"][number];
+}
 
 const offering = (
   course: string,
@@ -216,6 +219,87 @@ describe("Projection", () => {
     assert.deepStrictEqual(data.subjects, {
       [subject("ma1")]: { name: "Mathematik", shortName: "MA1", kind: "Mathematics" },
       [subject("tutorium")]: { name: "Tutorium", shortName: "Tutorium" },
+    });
+  });
+
+  describe("a course's regular teachers", () => {
+    const taught = (
+      id: string,
+      date: string,
+      teacherIds: ReadonlyArray<string>,
+      status: SchoolImport.ImportedLesson["status"] = "Regular",
+    ) => {
+      const { lesson: row, link } = lesson(id, "ma-11", date, 8, [1]);
+
+      return { lesson: { ...row, teacherIds, status }, link };
+    };
+
+    const staff = {
+      ...school,
+      teachers: ["brandt", "kaya", "voss"].map((id) => ({ id, shortName: id })),
+    };
+
+    const [today, tomorrow] = ["2026-11-03", "2026-11-04"];
+
+    const namedBy = (projection: Projection.Projection) => ({
+      offering: Object.values(projection.data.offerings).map(({ teacherIds }) => teacherIds),
+      teachers: Object.keys(projection.data.teachers).toSorted(),
+    });
+
+    it.each([
+      {
+        name: "come from its regular lessons, so a stand-in doesn't count",
+        lessons: [taught("a", today, ["brandt"]), taught("b", tomorrow, ["voss"], "Changed")],
+        offering: ["brandt"],
+      },
+      {
+        name: "are all of those who teach it, each once and in one order",
+        lessons: [taught("a", today, ["voss", "brandt"]), taught("b", tomorrow, ["brandt"])],
+        offering: ["brandt", "voss"],
+      },
+      {
+        name: "are those of the offering's own term",
+        lessons: [taught("a", today, ["brandt"]), taught("b", "2027-02-02", ["kaya"])],
+        offering: ["brandt"],
+      },
+      { name: "are absent without a lesson", lessons: [], offering: undefined },
+      {
+        name: "are absent while only a stand-in is known",
+        lessons: [taught("a", today, ["voss"], "Changed")],
+        offering: undefined,
+      },
+    ])("$name", ({ lessons, offering: expected }) => {
+      const projection = project(withLessons(staff, lessons));
+
+      assert.deepStrictEqual(namedBy(projection).offering, [expected]);
+    });
+
+    it("stay while no lesson ahead is regular, change with one that is, and stay published", () => {
+      const first = project(withLessons(staff, [taught("a", today, ["brandt"])]));
+      const known = { ...first.state, lessons: [], links: [] };
+
+      const away = project(withLessons(staff, [taught("b", tomorrow, ["voss"], "Changed")]), known);
+
+      const after = project(withLessons(staff, [taught("c", tomorrow, ["kaya"])]), known);
+
+      assert.deepStrictEqual(
+        { away: namedBy(away), after: namedBy(after) },
+        {
+          away: { offering: [["brandt"]], teachers: ["brandt", "voss"] },
+          after: { offering: [["kaya"]], teachers: ["kaya"] },
+        },
+      );
+    });
+
+    it("go once the school year is over", () => {
+      const first = project(withLessons(staff, [taught("a", today, ["brandt"])]));
+
+      const over = {
+        ...first.state,
+        schoolYears: first.state.schoolYears.map((each) => ({ ...each, end: "2026-11-01" })),
+      };
+
+      assert.deepStrictEqual(namedBy(project(SchoolImport.empty, over)).offering, [undefined]);
     });
   });
 

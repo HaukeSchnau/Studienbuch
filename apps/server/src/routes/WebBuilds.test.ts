@@ -9,6 +9,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { TelemetryTesting } from "../infra/telemetry/TelemetryTesting.ts";
 import { WebBuilds } from "./WebBuilds.ts";
 
 // Prerendered pages carry inline scripts, as TanStack Start writes them.
@@ -18,7 +19,7 @@ const consoleShell = "<script>shell()</script>";
 const files = {
   "web/index.html": landing,
   "web/impressum/index.html": "impressum",
-  "web/datenschutz.html": "datenschutz",
+  "web/datenschutz/index.html": "datenschutz",
   "web/_shell.html": consoleShell,
   "web/assets/site-3f2a.js": "site js",
   "app/index.html": "app",
@@ -50,6 +51,7 @@ const server = Layer.unwrap(
     NodeCrypto.layer,
     Layer.succeed(Deployment.Current)({ revision: "0123abc", environment: "development" }),
   ]),
+  Layer.provideMerge(TelemetryTesting.layer),
 );
 
 // A browser navigation; asset requests don't accept HTML and get no fallback.
@@ -124,6 +126,15 @@ layer(server)("WebBuilds", (it) => {
         missing("/nowhere"),
       ]);
       assert.deepStrictEqual(yield* get("/app/missing.js", "*/*"), missing("/app/missing.js"));
+
+      const { lines, served } = yield* TelemetryTesting.Captured;
+      yield* served;
+
+      // Only /nowhere and /app/missing.js: a page that exists leaves no failed span.
+      assert.strictEqual(
+        lines.filter((line) => line.startsWith("span WebBuilds.withoutDates failed")).length,
+        2,
+      );
     }),
   );
 

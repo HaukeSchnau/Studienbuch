@@ -17,6 +17,6 @@ export const text: Record<Closed, string> = {
   Forgotten:
     "Die Tage dieses Halbjahres kennt dein Stundenplan nicht mehr, darum kannst du hier keine Fehlzeit mehr eintragen.",
   Unpublished:
-    "Sobald deine Schule den Stundenplan dieses Halbjahres veröffentlicht, kannst du hier Fehlzeiten eintragen.",
+    "Sobald der Stundenplan dieses Halbjahres hier steht, kannst du hier Fehlzeiten eintragen.",
   NoLessons: "Sobald dein Gerät deine Stunden kennt, kannst du hier Fehlzeiten eintragen.",
 };

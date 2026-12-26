@@ -8,6 +8,7 @@ import { StyleSheet, View } from "react-native";
 
 import { AuthShell } from "../../ui/AuthShell.tsx";
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Choices, Waiting } from "../onboarding/OnboardingScreen.tsx";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
@@ -30,7 +31,8 @@ export function PastTermScreen() {
 
 function Past({ accountId, termId }: { readonly accountId: string; readonly termId: string }) {
   const router = useRouter();
-  const reading = useAtomValue(OnboardingState.past({ accountId, termId }));
+  const isOpen = useIsOpen();
+  const reading = useAtomValue(OnboardingState.steps({ accountId, termId }));
   const draft = useAtomValue(OnboardingState.pastDraft(accountId));
   const save = useAtomSet(OnboardingState.pastDraft(accountId));
   const back = GradesRoutes.term(termId);
@@ -40,7 +42,7 @@ function Past({ accountId, termId }: { readonly accountId: string; readonly term
   if (!AsyncResult.isSuccess(draft) || AsyncResult.isInitial(reading)) {
     return (
       <Shell back={back} cancel={cancel}>
-        <Waiting />
+        <Waiting school={false} />
       </Shell>
     );
   }
@@ -57,6 +59,7 @@ function Past({ accountId, termId }: { readonly accountId: string; readonly term
               name: term.name,
               removable: Option.isSome(term.enrollment),
               saved: () => router.dismissTo(back),
+              isOpen,
             }}
             accountId={accountId}
             snapshot={each}

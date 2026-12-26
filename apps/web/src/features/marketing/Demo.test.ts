@@ -43,4 +43,27 @@ describe("Demo", () => {
     expect(synced.signal).toBe("synced");
     expect(run(synced, [{ kind: "settled" }]).signal).toBe("none");
   });
+
+  it("signs an absence once per line, however often it is pressed", () => {
+    const [parents, teacher] = Demo.unsigned(0).signers.map(({ signer }) => signer);
+
+    if (parents === undefined || teacher === undefined) return expect.fail("two have to sign");
+
+    const early = run(Demo.initial, [{ kind: "sign", signer: teacher }]);
+    expect(early.signed).toBe(0);
+
+    const twice = run(early, [
+      { kind: "sign", signer: parents },
+      { kind: "sign", signer: parents },
+    ]);
+
+    expect(twice.signed).toBe(1);
+
+    const all = run(twice, [
+      { kind: "sign", signer: teacher },
+      { kind: "sign", signer: teacher },
+    ]);
+
+    expect(Demo.unsigned(all.signed).excused).toBe(true);
+  });
 });

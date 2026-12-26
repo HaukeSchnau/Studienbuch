@@ -5,14 +5,13 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { CivilTime } from "../civil-time/CivilTime.ts";
+import type { CivilTime } from "../civil-time/CivilTime.ts";
 import { CourseHistory } from "../notebook/CourseHistory.ts";
 import { NotebookProfile } from "../notebook/NotebookProfile.ts";
 import { Course } from "../school/Course.ts";
 import { Signature } from "../signatures/Signature.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
-import type { Timetable } from "../timetable/Timetable.ts";
 import { Absence } from "./Absence.ts";
 
 const { date, notebook, term, mathE, german } = Fixture;
@@ -124,6 +123,35 @@ describe("absence.record", () => {
       expect(notChosen).toBeInstanceOf(Absence.CourseNotChosen);
       expect(stored(db)).toMatchObject({ courses: [{ courseId: "demo-ma-e" }] });
     }),
+  );
+
+  // On the device that notes it, and replayed there on the answer another device gave meanwhile.
+  it.effect(
+    "takes last term's courses in a term without a choice, and keeps them when the choice drops one",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = {
+          ...recorded,
+          termId: Fixture.nextTerm,
+          days: days("2027-02-10"),
+          courses: [missedIn(mathE, "2027-02-10"), missedIn(german, "2027-02-10")],
+        } as const;
+
+        const open = yield* enrolled;
+        yield* Fixture.offerSummer(open);
+
+        const answered = yield* enrolled;
+        yield* Fixture.offerSummer(answered);
+        yield* Fixture.enroll(answered, [german, Fixture.mathG], Fixture.nextTerm);
+
+        yield* Fixture.run(open, Absence.record, inSummer);
+        yield* Fixture.run(answered, Absence.record, inSummer);
+
+        expect(stored(open)).toMatchObject({
+          courses: [{ courseId: "demo-de-11.2" }, { courseId: "demo-ma-e" }],
+        });
+        expect(stored(answered)).toEqual(stored(open));
+      }),
   );
 
   // The first absence runs from Monday to Wednesday: Mathematik on Monday and Wednesday, Deutsch
@@ -562,6 +590,14 @@ describe("Absence.signers", () => {
       ofAge: [`${mathE} Signed`, `${german} Signed`],
     },
     {
+      // Nobody ever signed for the parents, so no sentence may say that their signature changed.
+      rule: "a teacher signed for a student of age, who then says they aren't",
+      row: { courses, teacherSignatures: { [mathE]: signature(2) } },
+      minor: ["parent Missing", `${mathE} Again`, `${german} Missing`],
+      due: ["parent"],
+      ofAge: [`${mathE} Signed`, `${german} Missing`],
+    },
+    {
       rule: "a teacher of a course it didn't miss has signed",
       row: { courses, parentSignature, teacherSignatures: { [Fixture.mathG]: signature(2, 1) } },
       minor: ["parent Signed", `${mathE} Missing`, `${german} Missing`],
@@ -718,66 +754,7 @@ it.effect.each([
   }),
 );
 
-describe("Absence.missed", () => {
-  const off = { previousTeacherIds: [], previousRoomIds: [] };
-
-  /** A lesson as `"2026-11-16 ma"`. */
-  const lesson = (text: string, more: Partial<Timetable.Timed> = {}): Timetable.Timed => {
-    const [day = "", course = ""] = text.split(" ");
-
-    return {
-      courseId: Course.Id.make(course),
-      date: date(day),
-      start: 0,
-      end: 1,
-      teacherIds: [],
-      roomIds: [],
-      status: "Regular",
-      ...more,
-    };
-  };
-
-  const plan: Timetable.Plan<Timetable.Timed> = {
-    lessons: [
-      lesson("2026-11-13 ma"),
-      lesson("2026-11-17 ma"),
-      // Both halves of Monday's double period.
-      lesson("2026-11-16 ma"),
-      lesson("2026-11-16 ma"),
-      lesson("2026-11-16 de"),
-      lesson("2026-11-16 bi", { status: "Cancelled", change: { kind: "Cancelled", ...off } }),
-      lesson("2026-11-17 ge", { status: "Changed", change: { kind: "Released", ...off } }),
-      lesson("2026-11-17 de", { status: "Changed", change: { kind: "Substitution", ...off } }),
-      lesson("2026-11-18 ku"),
-      lesson("2026-11-19 sp"),
-      lesson("2026-11-23 ma"),
-    ],
-    closures: [{ name: "Studientag", dates: [days("2026-11-18")] }],
-    coveredUntil: date("2026-11-20"),
-  };
-
-  const missed = (range: string) =>
-    Absence.missed(plan, days(range)).map(
-      ({ courseId, lessons }) => `${courseId} ${lessons.map(CivilTime.format).join(" ")}`,
-    );
-
-  it.each([
-    {
-      rule: "each course's lessons that take place by day, halves of a double period apart",
-      range: "2026-11-16",
-      missed: ["de 2026-11-16", "ma 2026-11-16 2026-11-16"],
-    },
-    {
-      rule: "a substitution, but no Entfall or Freisetzung",
-      range: "2026-11-16 2026-11-17",
-      missed: ["de 2026-11-16 2026-11-17", "ma 2026-11-16 2026-11-16 2026-11-17"],
-    },
-    { rule: "nothing in a closure", range: "2026-11-18", missed: [] },
-    { rule: "nothing after the Stand", range: "2026-11-19 2026-11-27", missed: ["sp 2026-11-19"] },
-  ])("counts $rule", ({ range, missed: is }) => {
-    expect(missed(range)).toEqual(is);
-  });
-
+describe("Absence.missedDays and lessons", () => {
   it.each([
     { rule: "a day with a lesson", absences: [["2026-11-16"]], is: 1 },
     {
@@ -826,34 +803,6 @@ describe("Absence.missed", () => {
         ({ lessons, inPart }) => `${String(lessons)}${inPart ? " in part" : ""}`,
       ),
     ).toEqual(is);
-  });
-
-  it("finds one exam per course and day, and none in a lesson that is off", () => {
-    const exam = (course: string, day: string): Timetable.Written => ({
-      courseId: Course.Id.make(course),
-      date: date(day),
-      start: 0,
-      end: 1,
-      kind: "Klausur",
-    });
-
-    const cancelled = { kind: "Cancelled", ...off } as const;
-
-    const written = {
-      ...plan,
-      lessons: [
-        lesson("2026-11-17 de", { exam: exam("de", "2026-11-17") }),
-        lesson("2026-11-16 ma", { exam: exam("ma", "2026-11-16") }),
-        lesson("2026-11-16 ma", { exam: exam("ma", "2026-11-16") }),
-        lesson("2026-11-16 bi", { exam: exam("bi", "2026-11-16"), change: cancelled }),
-        lesson("2026-11-16 ku"),
-      ],
-    };
-
-    expect(Absence.missedExams(written, days("2026-11-16 2026-11-17"))).toEqual([
-      { courseId: "ma", date: date("2026-11-16"), kind: "Klausur" },
-      { courseId: "de", date: date("2026-11-17"), kind: "Klausur" },
-    ]);
   });
 
   it("adds an absence's lessons over its courses", () => {

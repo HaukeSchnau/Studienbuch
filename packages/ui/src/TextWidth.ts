@@ -158,12 +158,11 @@ export interface Wrapped {
   readonly size: number;
 }
 
-/** A title in at most `most` lines, as large as they allow, from `size` down to 11. */
-export const wrap = (
-  text: string,
-  weight: Weight,
-  { size, room, most }: Frame & { readonly most: number },
-): Wrapped => {
+interface Lines extends Frame {
+  readonly most: number;
+}
+
+const wrapped = (text: string, weight: Weight, { size, room, most }: Lines): Wrapped => {
   for (let tried = size; tried > smallest; tried -= 1) {
     const lines = broken(text, weight, room / tried);
 
@@ -181,4 +180,15 @@ export const wrap = (
     lines: kept.map((line) => fit({ texts: [line] }, weight, { size: smallest, room }).text),
     size: smallest,
   };
+};
+
+/**
+ * A title in at most `most` lines, as large as they allow, from `size` down to 11. Words joined by a
+ * no-break space part where that makes it larger.
+ */
+export const wrap = (text: string, weight: Weight, frame: Lines): Wrapped => {
+  const joined = wrapped(text, weight, frame);
+  const parted = wrapped(text.replaceAll("\u00A0", " "), weight, frame);
+
+  return parted.size > joined.size ? parted : joined;
 };
