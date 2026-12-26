@@ -1,27 +1,18 @@
 import { useIsFocused } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-/** How long the page in front has the start to itself, in ms. A slow phone shows its content by then. */
-const alone = 2000;
+import { useAfterStart } from "../useAfterStart.ts";
 
 /**
  * Whether a page builds its content yet. One that a page opened by its address covers from the start,
- * as the Übersicht below Fehlzeiten, waits a moment: the device answers one read after the other, and
- * its reads would come before those of the page the student sees. Going back builds it at once.
+ * as the Übersicht below Fehlzeiten, waits (`useAfterStart`), or its reads would come before those of
+ * the page the student sees. Going back builds it at once.
  */
 export function useUnderneath(covered: () => boolean) {
   const focused = useIsFocused();
-  const [built, setBuilt] = useState(() => !covered());
+  const [waits, setWaits] = useState(covered);
 
-  if (focused && !built) setBuilt(true);
+  if (focused && waits) setWaits(false);
 
-  useEffect(() => {
-    if (built) return;
-
-    const timer = setTimeout(() => setBuilt(true), alone);
-
-    return () => clearTimeout(timer);
-  }, [built]);
-
-  return built || focused;
+  return useAfterStart(waits) || focused;
 }
