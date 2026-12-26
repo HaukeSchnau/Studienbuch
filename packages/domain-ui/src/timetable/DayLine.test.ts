@@ -204,10 +204,12 @@ describe("DayLine", () => {
   });
 
   // A lesson may be off because its Klausur takes the time, and an exam needs no lesson at all.
-  it("names no start and calls no day free where a Klausur or the school's own word says otherwise", () => {
+  it("starts with a Klausur, and calls no day free where one or the school's own word says otherwise", () => {
     const klausur = { ...german, courseId: Course.Id.make("de"), kind: "Klausur Sek2" };
     const inIt = { ...german, ...off, exam: klausur };
-    const alone = { exams: [{ ...klausur, start: at("11:40"), end: at("13:10") }] };
+    const by = { ...german, id: "klausur", teacherIds: [], roomIds: [], exam: klausur };
+    const later = { start: at("11:40"), end: at("13:10") };
+    const alone = { exams: [{ ...by, ...later, exam: { ...klausur, ...later } }] };
 
     const says = (text: string): AgendaItem.Source => ({
       ...german,
@@ -228,7 +230,8 @@ describe("DayLine", () => {
 
     const name = "16. Dezember | Mittwoch | ";
     const start = "Los geht’s um 11:40 | Guten Morgen | Mit Biologie, Raum NW1";
-    const early = { exams: [klausur] };
+    const early = { exams: [by] };
+    const morning = "Los geht’s um 8:00 | Guten Morgen | Mit Deutsch, Klausur";
 
     expect([
       on([{ ...german, ...off }, biology], "7:20"),
@@ -245,16 +248,62 @@ describe("DayLine", () => {
       on([says("Aufgaben"), biology], "7:20"),
     ]).toEqual([
       [start, start],
-      [name, name],
-      [name, name],
-      "Dienstag, 15. Dezember | Heute frei | ",
-      expect.stringContaining(name),
+      [morning, morning],
+      [morning, morning],
+      "Dienstag, 15. Dezember | Heute frei | Morgen um 8:00 Deutsch, Klausur",
+      "Pause bis 11:40 | Durchatmen | Dann Deutsch, Klausur",
       expect.stringMatching(/^Geschafft um 13:10 \| Feierabend! /u),
-      name,
+      morning,
       name,
       "Alles fällt aus | Heute frei | ",
       expect.stringContaining(name),
       [start, start],
+    ]);
+  });
+
+  // Without a lesson, and in one that is off, a Klausur between two lessons is no break and not free.
+  it.each([
+    { name: "no lesson holds", isHeld: false },
+    { name: "a lesson that is off holds", isHeld: true },
+  ])("counts a Klausur $name as what comes next and what is now", ({ isHeld }) => {
+    const klausur = { ...maths, kind: "Klausur Sek2" };
+    const plain = { ...maths, id: "klausur", teacherIds: [], roomIds: [], exam: klausur };
+    const biology = lesson(wednesday, "bi", "11:40-13:10");
+    // Another day starts a lesson at 9:50, which makes a gap there a free period.
+    const other = lesson(friday, "sp", "9:50-11:20");
+
+    const now = (time: string) =>
+      read(
+        dayAt(
+          [german, ...(isHeld ? [{ ...maths, ...off, exam: klausur }] : []), biology, other],
+          wednesday,
+          time,
+          { exams: isHeld ? [] : [plain] },
+        ).rest,
+      );
+
+    expect(["9:40", "10:24", "11:30"].map(now)).toEqual([
+      "Pause bis 9:50 | Durchatmen | Dann Mathematik, Klausur",
+      "Klausur, noch 56 Minuten | Mathematik | ",
+      "Pause bis 11:40 | Durchatmen | Dann Biologie, Raum NW1",
+    ]);
+  });
+
+  // A new required course waits for an answer, and its lesson may come before the first one here.
+  it("names no start and no break while a course is missing", () => {
+    const lacking = { start: date("2026-12-01"), end: date("2027-01-31") };
+    const biology = lesson(wednesday, "bi", "11:40-13:10");
+    const next = lesson("2026-12-17", "de", "9:50-11:20");
+
+    const now = (time: string) =>
+      read(dayAt([maths, biology, next], wednesday, time, { lacking }).rest);
+
+    expect(["7:20", "10:20", "11:30", "13:20"].map(now)).toEqual([
+      "16. Dezember | Mittwoch | ",
+      "Jetzt, noch 60 Minuten | Mathematik | Brandt, Raum A101",
+      "16. Dezember | Mittwoch | ",
+      // When Deutsch is, which says nothing of a lesson before it.
+      "16. Dezember | Mittwoch | Morgen um 9:50 Deutsch, Raum A102",
     ]);
   });
 
