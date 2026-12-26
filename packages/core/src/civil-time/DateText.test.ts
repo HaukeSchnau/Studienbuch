@@ -78,6 +78,17 @@ describe("DateText", () => {
     expect(DateText.range(28_800_000, 34_200_000)).toBe("8:00 bis 9:30");
   });
 
+  it.each([
+    ["2026-07-31", "Fr,\u00A031.7.2026"],
+    ["2026-08-01", "Sa,\u00A01.8."],
+    ["2027-07-31", "Sa,\u00A031.7."],
+    ["2027-08-01", "So,\u00A01.8.2027"],
+  ])("writes %s on a page of 2026/27 as %s", (day, shown) => {
+    const year = { start: date("2026-08-01"), end: date("2027-07-31") };
+
+    expect(DateText.shortIn(date(day), year)).toBe(shown);
+  });
+
   // An account instant reads in Germany's zone, across midnight, the new year and clock changes.
   it.each([
     {

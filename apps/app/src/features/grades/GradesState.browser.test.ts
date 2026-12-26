@@ -338,6 +338,7 @@ it.effect.each([
         scale: "Points",
         days: { range },
         firstDay: date,
+        end: date,
       });
 
       const shown = orals(yield* AtomRegistry.getResult(engine.registry, reading));

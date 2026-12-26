@@ -61,9 +61,9 @@ The domain. UI copy is German, code is English:
 | Stand               | `ImportStatus`          | When the school data was last imported                                                           |
 | Mein Studienbuch    | `Notebook`              | A student's personal space at one school                                                         |
 | Hausaufgabe         | `Homework`              | A task for a course with a due date                                                              |
-| Note                | `Grade`                 | One grade: Klausur (`Written`), mündlich (`Oral`) or Gesamtnote (`Overall`)                      |
+| Note                | `Grade`                 | Klausur (`Written`), Mündlich (`Oral`), or Zeugnis and its Zwischenstand (`Overall`)             |
 | Prüfungsfach        | `ExamSubjects`          | P1 to P5 and their exams' results. P1 and P2 count twice in a Schnitt in Jg. 12 and 13           |
-| Kursstand, Schnitt  | `Standing`              | A course's Stand: its confirmed Gesamtnote, else an ≈ estimate. Schnitt: the mean over courses   |
+| Kursstand, Schnitt  | `Standing`              | A course's Stand: its confirmed `Overall`, else an ≈ estimate. Schnitt: the mean over courses    |
 | Abiturschnitt       | `Abitur`                | Where the Q-phase Stände lead: Block I, Block II and the Durchschnittsnote, marked ≈             |
 | Fehlzeit            | `Absence`               | One or more days of absence, the lessons missed on them and a reason                             |
 | Unterschrift        | `Signature`             | A drawing captured on the student's device. It proves nothing about identity                     |
