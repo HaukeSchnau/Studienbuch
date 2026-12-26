@@ -519,6 +519,46 @@ only on the instruction.
    gives the reasons, within the first month. Otherwise the student can delete the whole account
    in the app once it is unlocked. Never let the month pass silently.
 
+## An Art. 15 request through the school
+
+A student may ask what is stored about them. Whoever can sign in sees their entries in the app. For
+the rest they ask their school, which is the controller: it checks who asks, in person (Art. 12(6)),
+instructs Urbs, and hands the answer over, free of charge and within one month of the request (Art.
+12(3)). That month is the school's, so Urbs answers within days (AVV Ziffer 5, Art. 28(3)(e)).
+
+1. **The instruction** comes in Textform from the school's contact in its AVV's Anlage 3 and names the
+   account by its Konto-ID, as for [a deletion](#an-art-17-request-through-the-school). File it. Record
+   no name and no address.
+2. **Match the account first.** Run `accounts delete` for it without `--confirm`, which deletes nothing,
+   and compare its lines as for a deletion. The id proves nothing by itself. An answer that reaches the
+   wrong person is a breach, so if anything doesn't fit, send nothing and ask the school again.
+3. **Put the answer together,** in German a student understands:
+
+   | What                                                                                            | Where it stands                                          |
+   | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+   | Email address, if there is one, and when the password was last reset                            | `auth_user`                                              |
+   | Passkeys and Notfallkarte: when they were made and used, and what a passkey says about its kind | `accounts show`, `auth_passkey`                          |
+   | Signed-in devices: what they are, since when, and when they were last there                     | `accounts show`, `auth_session`                          |
+   | When the key backup was opened, and with what                                                   | `recovery_event`                                         |
+   | A lock with its time and reason, and the day an unused account is deleted                       | `accounts show`                                          |
+   | Access to this school, and since when                                                           | `school_access`                                          |
+   | The Kurswahl of each Halbjahr at this school, also in the last 90 days' changes                 | `sync_row`, `command_log`                                |
+   | The number, size and times of the encrypted entries and photos at this school                   | `sync_row`, `blob`, and the bucket for the photos' times |
+
+   Name hashes and keys as such, and print none. For the encrypted entries, point to the app: nobody
+   else can read them.
+
+4. **Leave out every other school.** If the account is at another one, neither its name nor a count that
+   includes it may show. The student gets that part through the other school.
+5. **The student's own timetable views from WebUntis** hang on the WebUntis id, not on the account, and
+   stay 35 days. The school has to name that id too.
+6. **No command makes the answer yet.** Until one does, only test accounts exist. A query that returns
+   more than ids and counts needs the Geschäftsführer's go, and only the Geschäftsführer runs it, on
+   their own machine and into a file. It never lands on a host, in a chat or in a thread.
+7. **Hand it over** encrypted, as [the school's exit](school-exit.md#step-2-the-export-if-the-school-chose-return)
+   does with an archive: a ZIP with a password of its own, the password by phone, and every file deleted
+   once the school confirms receipt.
+
 ## Evidence without plaintext
 
 Logs expire on their own: srv-2's journal after at most 10 days, VictoriaLogs and vitals' copies
