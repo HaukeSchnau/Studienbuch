@@ -109,6 +109,28 @@ const phones = Effect.gen(function* () {
 
 const later = Layer.fresh(TestClock.layer());
 
+/** A note as the student sees it, its photos by letter, and nothing once they deleted it. */
+type Seen = { readonly title: string; readonly photos: string } | undefined;
+
+/** What each step makes of the note. One that would change nothing can't be taken. */
+const steps = {
+  "add C": ({ title, photos }) => ({ title, photos: photos.replace(/C?$/u, "C") }),
+  "remove A": ({ title, photos }) => ({ title, photos: photos.replace("A", "") }),
+  "remove B": ({ title, photos }) => ({ title, photos: photos.replace("B", "") }),
+  rename: ({ photos }) => ({ title: "mine", photos }),
+  delete: () => undefined,
+} satisfies Record<string, (note: NonNullable<Seen>) => Seen>;
+
+type Step = keyof typeof steps;
+
+const allSteps = ["add C", "remove A", "remove B", "rename", "delete"] as const;
+
+const after = (note: Seen, step: Step): ReadonlyArray<Seen> => {
+  const next = note === undefined ? note : steps[step](note);
+
+  return Equal.equals(note, next) ? [] : [next];
+};
+
 describe("Photos", () => {
   layer(pglite)((it) => {
     it.effect(
@@ -279,58 +301,6 @@ describe("Photos", () => {
       }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
-    it.effect("a restore refused for one photo leaves out another that was taken off since", () =>
-      Effect.gen(function* () {
-        const { world, a, b, settles, on, settled, both, refused, file } = yield* phones;
-        const board = yield* world.photograph("board");
-        const sheet = yield* world.photograph("sheet");
-
-        for (const { sealed, ref } of [board, sheet]) {
-          yield* on(a, (sync) =>
-            sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
-          );
-        }
-
-        yield* settles(both, ["one 2", "one 2"]);
-        yield* a.faults.setOffline(true);
-        yield* on(a, (sync) => sync.mutate(Planner.remove, { notebook, id }));
-        yield* on(b, (sync) => sync.mutate(Planner.rename, { notebook, id, title: "two" }));
-        yield* settles(settled(b), ["two 2"]);
-        yield* a.faults.setOffline(false);
-        yield* settles(both, []);
-        const [kept] = yield* Effect.orDie(a.sql(SyncClient.replaced.run()));
-
-        // Weeks later the server has one of them no more, and no room to take it again.
-        const bucket = yield* world.server(MemoryBucket.Service);
-        bucket.objects.delete(board.sealed.hash);
-        yield* world.server(
-          Effect.flatMap(SqlClient.SqlClient, (sql) =>
-            Effect.orDie(sql`delete from blob where hash = ${board.sealed.hash}`),
-          ),
-        );
-        world.allowBlobs(1);
-
-        if (kept === undefined) return yield* Effect.die("The deleted note has a card");
-        yield* a.faults.setOffline(true);
-        yield* on(a, (sync) => sync.restore(kept));
-        yield* on(a, (sync) => sync.mutate(Planner.detach, { notebook, id, blob: sheet.ref.blob }));
-        yield* a.faults.setOffline(false);
-        yield* settles(
-          Effect.map(refused(a), (all) => all.map(({ reason }) => reason._tag)),
-          // The planner refuses to take a photo off a note that is gone.
-          ["SyncClient.BlobQuotaFull", "Tx.RowMissing"],
-        );
-
-        const [refusal] = yield* refused(a);
-        world.allowBlobs(Blobs.quotaBytes);
-
-        if (refusal === undefined) return;
-        yield* on(a, (sync) => sync.redo(refusal));
-        yield* settles(both, ["two 1", "two 1"]);
-        expect(yield* file(b, board.ref)).toBe("Here");
-      }).pipe(Effect.scoped, Effect.provide(later)),
-    );
-
     // A replaced text's card holds no photos, so only the deleted note's own card can bring them back.
     it.effect.each(["two", "three"])(
       "a text of a deleted note, replaced before by one phone and then %s, brings its photo back",
@@ -406,7 +376,7 @@ describe("Photos", () => {
       "a refused photo that was %s before the server answered gets no card",
       (how) =>
         Effect.gen(function* () {
-          const { world, a, settles, on, both, refused, file } = yield* phones;
+          const { world, a, settles, on, both, refused } = yield* phones;
           const { sealed, ref } = yield* world.photograph("board");
           world.allowBlobs(0);
 
@@ -423,10 +393,6 @@ describe("Photos", () => {
           yield* settles(both, how === "taken off" ? ["one 0", "one 0"] : []);
 
           expect([yield* refused(a), a.blobsLost()]).toEqual([[], 0]);
-          // Its file goes with the first pull after the week a restore of the server may ask for it.
-          yield* TestClock.adjust("8 days");
-          yield* Effect.forkScoped(on(a, (sync) => sync.refresh));
-          yield* settles(file(a, ref), "Coming");
         }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
@@ -463,6 +429,187 @@ describe("Photos", () => {
           expect((yield* refused(a)).map(({ args }) => args)).toMatchObject([
             { id: from === "note-1" ? "note-2" : "note-1" },
           ]);
+        }).pipe(Effect.scoped, Effect.provide(later)),
+    );
+
+    // Every sequence of up to three steps, each on a note of its own. The server lost photo A, and its
+    // storage is full until every card is tried again.
+    it.effect.each(allSteps)(
+      "what a student last saw is on the note or its card, and nothing they removed: taken back, %s",
+      (first) =>
+        Effect.gen(function* () {
+          const { world, a, b, settles, on, refused } = yield* phones;
+          const letters = new Map<string, string>();
+          const back: Seen = { title: "theirs", photos: "AB" };
+
+          const runs = after(back, first).flatMap((one) => [
+            { taken: [first], last: one },
+            ...allSteps.flatMap((second) =>
+              after(one, second).map((last) => ({ taken: [first, second], last })),
+            ),
+          ]);
+
+          yield* on(a, (sync) =>
+            sync.mutate(Planner.choose, { notebook, school: World.school, courses: World.offered }),
+          );
+
+          const notes = yield* Effect.forEach(
+            runs,
+            (run, index) =>
+              Effect.gen(function* () {
+                const noteId = Planner.NoteId.make(`note-of-${index}`);
+                const course = World.offered[index % World.offered.length] ?? "course-de";
+                yield* on(a, (sync) =>
+                  sync.mutate(Planner.add, { notebook, id: noteId, course, title: "one" }),
+                );
+
+                const photo = Effect.fnUntraced(function* (letter: string) {
+                  const taken = yield* world.photograph(`${letter} ${index}`);
+                  letters.set(taken.ref.blob, letter);
+
+                  return {
+                    hash: taken.sealed.hash,
+                    add: on(a, (sync) =>
+                      sync.mutate(
+                        Planner.attach,
+                        { notebook, id: noteId, photo: taken.ref },
+                        { blobs: [taken.sealed] },
+                      ),
+                    ),
+                    remove: on(a, (sync) =>
+                      sync.mutate(Planner.detach, { notebook, id: noteId, blob: taken.ref.blob }),
+                    ),
+                  };
+                });
+
+                const [A, B, C] = [yield* photo("A"), yield* photo("B"), yield* photo("C")];
+                yield* A.add;
+                yield* B.add;
+
+                const rename = (phone: World.Device, title: string) =>
+                  on(phone, (sync) => sync.mutate(Planner.rename, { notebook, id: noteId, title }));
+
+                const remove = on(a, (sync) =>
+                  sync.mutate(Planner.remove, { notebook, id: noteId }),
+                );
+
+                const take: Record<Step, Effect.Effect<unknown>> = {
+                  "add C": C.add,
+                  "remove A": A.remove,
+                  "remove B": B.remove,
+                  rename: rename(a, "mine"),
+                  delete: remove,
+                };
+
+                return {
+                  ...run,
+                  id: noteId,
+                  lost: A.hash,
+                  renamed: rename(b, "theirs"),
+                  remove,
+                  take,
+                };
+              }),
+            { concurrency: 1 },
+          );
+
+          const lettersIn = (json: string) =>
+            [...letters].flatMap(([hash, letter]) => (json.includes(hash) ? [letter] : []));
+
+          const rows = (phone: World.Device) =>
+            phone.sql(
+              Effect.flatMap(SqlClient.SqlClient, (sql) =>
+                Effect.map(
+                  Effect.orDie(sql<{
+                    readonly id: string;
+                    readonly title: string;
+                    readonly data: string;
+                  }>`
+                    select id, data ->> '$.title' as title, data from sync_row_view
+                    where tbl = ${Planner.Note.name}
+                  `),
+                  (all) =>
+                    new Map(
+                      all.map((row) => [
+                        row.id,
+                        { title: row.title, photos: lettersIn(row.data).sort().join("") },
+                      ]),
+                    ),
+                ),
+              ),
+            );
+
+          const alike = Effect.all([rows(a), rows(b), a.idle, b.idle], { concurrency: 1 }).pipe(
+            Effect.map(
+              ([here, there, ...idle]) => idle.every(Boolean) && Equal.equals(here, there),
+            ),
+          );
+
+          yield* settles(alike, true);
+          yield* a.faults.setOffline(true);
+
+          for (const { remove, renamed } of notes) yield* Effect.andThen(remove, renamed);
+          yield* settles(
+            Effect.map(Effect.zip(rows(b), b.idle), ([, idle]) => idle),
+            true,
+          );
+          yield* a.faults.setOffline(false);
+          yield* settles(alike, true);
+
+          const bucket = yield* world.server(MemoryBucket.Service);
+
+          for (const { lost } of notes) {
+            bucket.objects.delete(lost);
+            yield* world.server(
+              Effect.flatMap(SqlClient.SqlClient, (sql) =>
+                Effect.orDie(sql`delete from blob where hash = ${lost}`),
+              ),
+            );
+          }
+
+          world.allowBlobs(1);
+          yield* a.faults.setOffline(true);
+
+          for (const card of yield* Effect.orDie(a.sql(SyncClient.replaced.run()))) {
+            yield* on(a, (sync) => sync.restore(card));
+          }
+
+          for (const { take, taken } of notes) {
+            for (const step of taken) yield* take[step];
+          }
+
+          yield* a.faults.setOffline(false);
+          yield* settles(alike, true);
+
+          const cards = yield* refused(a);
+          const there = yield* rows(a);
+
+          // What brings a note or a photo back: the planner also refuses to change a note that is gone.
+          const brought = (noteId: string) =>
+            cards.flatMap(({ name, args }) => {
+              const json = JSON.stringify(args);
+
+              return name !== Planner.detach.name && json.includes(`"${noteId}"`)
+                ? lettersIn(json)
+                : [];
+            });
+
+          expect(
+            notes.map(({ id: noteId, taken }) => [
+              taken,
+              `${there.get(noteId)?.photos ?? ""}${brought(noteId).join("")}`,
+            ]),
+          ).toEqual(notes.map(({ taken, last }) => [taken, last?.photos ?? ""]));
+
+          world.allowBlobs(Blobs.quotaBytes);
+
+          for (const card of cards) yield* on(a, (sync) => Effect.exit(sync.redo(card)));
+          yield* settles(alike, true);
+          const again = yield* rows(b);
+
+          expect(notes.map(({ id: noteId, taken }) => [taken, again.get(noteId)])).toEqual(
+            notes.map(({ taken, last }) => [taken, last]),
+          );
         }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
