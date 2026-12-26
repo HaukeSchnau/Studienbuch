@@ -729,9 +729,9 @@ const cases = {
       "settled b idle",
     ],
   },
-  // The same, but the server has deleted the photo by the time b takes the note back, and b never
-  // had it. The note comes back without it.
-  "a note taken back after its photo is gone comes back without it": {
+  // The same, but the server has deleted the photo by the time b takes the note back. b loaded it for
+  // its card before, and sends it along.
+  "a note taken back after the server deleted its photo brings it along": {
     seed: 2,
     steps: [
       ...held,
@@ -745,12 +745,43 @@ const cases = {
       Simulation.Sync.make({ device: "b" }),
       Simulation.Sync.make({ device: "a" }),
       Simulation.Detach.make({ device: "a", pick: 0 }),
+    ],
+    reaches: [
+      '11 {"_tag":"Collect"} deleted 1 photos, adopted 0',
+      '12 {"_tag":"TakeBack","device":"b"} queued #2',
+      '15 {"_tag":"Detach","device":"a","pick":0} queued #4',
+      "settled b idle",
+    ],
+  },
+  // The bucket doesn't answer while b is online, so b never gets the photo, and the note comes back
+  // without it.
+  "a note taken back after its photo is gone comes back without it": {
+    seed: 2,
+    steps: [
+      ...held,
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Attach.make({ device: "a", pick: 0 }),
+      Simulation.Remove.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Bucket.make({ down: true }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: true }),
+      Simulation.Bucket.make({ down: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Collect.make({}),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Detach.make({ device: "a", pick: 0 }),
       Simulation.Rename.make({ device: "a", pick: 0 }),
     ],
     reaches: [
-      '12 {"_tag":"TakeBack","device":"b"} queued #2',
-      '15 {"_tag":"Detach","device":"a","pick":0} no photo',
-      '16 {"_tag":"Rename","device":"a","pick":0} queued #4',
+      '14 {"_tag":"Collect"} deleted 1 photos, adopted 0',
+      '15 {"_tag":"TakeBack","device":"b"} queued #2',
+      '19 {"_tag":"Detach","device":"a","pick":0} no photo',
+      '20 {"_tag":"Rename","device":"a","pick":0} queued #4',
       "settled b idle",
     ],
   },
