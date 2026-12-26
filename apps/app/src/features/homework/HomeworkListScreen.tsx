@@ -69,7 +69,7 @@ function Homework({
   const homework = HomeworkState.known(screen);
   const chosen = useChosen(homework, screen.today);
   const pages = usePages();
-  const arrangement = homework === undefined || homework.length === 0 ? "One" : pages;
+  const arrangement = homework === undefined ? "One" : pages;
   const both = arrangement !== "One" && chosen.chosen !== undefined;
 
   return (

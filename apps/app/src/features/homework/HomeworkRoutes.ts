@@ -32,3 +32,11 @@ export const sheetView = "aufgabe";
 /** The list with a homework's sheet beside it, where two pages fit. */
 export const beside = (id: string) =>
   ({ pathname: list, params: { aufgabe: id, ansicht: sheetView } }) as const;
+
+/** The edit sheet from the list with the homework beside it, which it closes to. */
+export const editBeside = (id: string) =>
+  ({ pathname: edit(id), params: { aus: "liste" } }) as const;
+
+/** Where the edit sheet closes to, by its `aus` param: a homework's own page unless the list opened it. */
+export const afterEdit = (id: string, aus: string | undefined) =>
+  aus === "liste" ? beside(id) : detail(id);

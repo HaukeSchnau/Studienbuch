@@ -22,49 +22,93 @@ export function useChosen(
 
   const { aufgabe, ansicht } = useLocalSearchParams<{ aufgabe?: string; ansicht?: string }>();
 
-  // Kept once shown: ticking the first open one makes another the first while its sheet still lies there.
+  // Kept while it lies there: ticking the first open one makes another the first before its sheet leaves.
   const [shown, setShown] = useState<string | undefined>(undefined);
-  // The one the student pressed here, whose sheet takes the focus.
-  const [pressed, setPressed] = useState<string | undefined>(undefined);
+  // The one whose sheet takes the focus, counted, so the same row pressed again gives it once more.
+  const [pressed, setPressed] = useState<Pressed>({ id: undefined, times: 0 });
 
-  // By when it is due, and without an open one the one done last.
-  const first =
-    homework === undefined ? undefined : HomeworkItem.groups(homework, today)[0]?.homework[0]?.id;
+  // A deleted one whose sheet has left, until the list no longer holds it either.
+  const [left, setLeft] = useState<string | undefined>(undefined);
 
-  if (shown === undefined && first !== undefined) setShown(first);
+  const holds = (id: string | undefined) => homework?.some((each) => each.id === id) === true;
 
-  const chosen = aufgabe ?? shown;
+  /** By when it is due, and without an open one the one done last. */
+  const firstBut = (id: string | undefined) =>
+    HomeworkItem.groups(homework?.filter((each) => each.id !== id) ?? [], today)[0]?.homework[0]
+      ?.id;
+
+  const first = firstBut(left);
+
+  if (left !== undefined && homework !== undefined && !holds(left)) setLeft(undefined);
+
+  // On a phone no sheet lies there, so the next time the phone opens it is the first one then.
+  const kept = pages === "One" ? undefined : (shown ?? first);
+
+  if (shown !== kept) setShown(kept);
+
+  if (pages === "One" && pressed.id !== undefined) setPressed({ ...pressed, id: undefined });
+
+  const chosen = aufgabe ?? kept ?? first;
   const front = ansicht === HomeworkRoutes.sheetView;
+  const gone = homework !== undefined && !holds(chosen);
 
-  // Closed with the sheet touched last, a phone shows it above the list, as if tapped there.
+  const press = (id: string) => setPressed(({ times }) => ({ id, times: times + 1 }));
+
   useEffect(() => {
-    if (!focused || !front || pages !== "One" || chosen === undefined) return;
+    if (!focused || pages !== "One" || chosen === undefined) return;
 
+    // Deleted on its own page, or while its sheet lay beside.
+    if (gone) {
+      router.setParams({ aufgabe: undefined, ansicht: undefined });
+
+      return;
+    }
+
+    if (!front) return;
+
+    // Closed with the sheet touched last, a phone shows it above the list, as if tapped there.
     router.setParams({ ansicht: undefined });
     router.push(HomeworkRoutes.detail(chosen));
-  }, [focused, front, pages, chosen, router]);
+  }, [focused, front, gone, pages, chosen, router]);
 
   return {
     chosen,
     /** The sheet to show once the chosen one has left: the first open one. */
     next: first === chosen ? undefined : first,
-    focuses: pressed !== undefined && pressed === chosen,
+    /** Which press the sheet takes the focus for, or none. */
+    focuses: pressed.id !== undefined && pressed.id === chosen ? pressed.times : undefined,
     choose: (id: string) => {
       row.remember();
-      setPressed(id);
+      press(id);
       router.setParams(HomeworkRoutes.beside(id).params);
     },
     goOn: () => {
-      setPressed(undefined);
-      setShown(first);
-      router.setParams({ aufgabe: first, ansicht: undefined });
+      const next = first === chosen ? firstBut(chosen) : first;
+
+      if (first === chosen) setLeft(chosen);
+
+      // The focus went with the sheet it was on. From the list it stays there.
+      if (front && next !== undefined) press(next);
+
+      setShown(next);
+      router.setParams({ aufgabe: undefined, ansicht: undefined });
     },
     touch: (page: "First" | "Second") => {
-      if (front !== (page === "Second")) {
-        router.setParams({ ansicht: page === "Second" ? HomeworkRoutes.sheetView : undefined });
-      }
+      if (front === (page === "Second")) return;
+
+      // Named with it, so a phone that closes shows the sheet touched, whichever is the first by then.
+      router.setParams(
+        page === "Second" && chosen !== undefined
+          ? HomeworkRoutes.beside(chosen).params
+          : { ansicht: undefined },
+      );
     },
   };
+}
+
+interface Pressed {
+  readonly id: string | undefined;
+  readonly times: number;
 }
 
 /** Leads from a homework's own page to the list with its sheet beside, once two pages fit. */

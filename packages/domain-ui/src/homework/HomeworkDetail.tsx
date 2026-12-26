@@ -53,7 +53,7 @@ export interface Beside {
   /** Points the sheet is high at least, to fill its page. */
   readonly height: number;
   /** The student just chose it, so its title takes the focus. */
-  readonly focuses: boolean;
+  readonly focuses: number | undefined;
 }
 
 /**
@@ -113,7 +113,7 @@ export function HomeworkDetail({
                 // Without a text, fewer lines stay empty.
                 height={beside?.height ?? (detail.description === undefined ? 340 : undefined)}
               >
-                <Words detail={detail} focuses={beside?.focuses === true} />
+                <Words detail={detail} focuses={beside?.focuses} />
                 {children}
                 <View style={styles.rest} />
                 <View style={low ? styles.foot : null}>
@@ -223,7 +223,7 @@ function Words({
   focuses,
 }: {
   readonly detail: HomeworkItem.Detail;
-  readonly focuses: boolean;
+  readonly focuses: number | undefined;
 }) {
   const { color, subject } = Theme.useTheme();
 
@@ -235,7 +235,13 @@ function Words({
 
   return (
     <>
-      {focuses ? <Focused name={detail.title}>{title}</Focused> : title}
+      {focuses === undefined ? (
+        title
+      ) : (
+        <Focused key={focuses} name={detail.title}>
+          {title}
+        </Focused>
+      )}
       {detail.waiting ? (
         <View style={styles.waiting}>
           <StatusSticker status="waiting" size={22} />

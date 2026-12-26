@@ -128,7 +128,7 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
         beside === undefined
           ? undefined
           : {
-              onEdit: () => router.push(HomeworkRoutes.edit(id)),
+              onEdit: () => router.push(HomeworkRoutes.editBeside(id)),
               low: beside.low,
               height: beside.height,
               focuses: beside.focuses,
