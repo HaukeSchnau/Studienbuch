@@ -1,5 +1,6 @@
 import type { Absence, CivilTime } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
+import { Fold } from "@stu/ui/Fold";
 import { Paper, ruledLine } from "@stu/ui/Paper";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
@@ -44,6 +45,11 @@ export interface AbsenceSlipProps {
   readonly marked?: boolean | undefined;
   /** All its lines stand side by side, on a page as wide as an open phone. */
   readonly inLine?: boolean | undefined;
+  /**
+   * One of several under a whole one: its day, and how many signatures it lacks. It unfolds once it is the
+   * first. `undefined` where every slip is whole.
+   */
+  readonly short?: boolean | undefined;
 }
 
 /**
@@ -59,11 +65,19 @@ export function AbsenceSlip({
   onStamp,
   marked,
   inLine = false,
+  short,
 }: AbsenceSlipProps) {
   const { color } = Theme.useTheme();
   const room = useLineRoom(slip.signers.length, inLine);
 
-  const head = (
+  const missing = slip.signers.filter(
+    ({ status }) => status === "Missing" || status === "Again",
+  ).length;
+
+  const lacks = `${String(missing)} ${missing === 1 ? "fehlt" : "fehlen"}`;
+  const counted = short === true && !slip.excused;
+
+  const words = (
     <>
       <Text variant="headline" weight="heavy" style={[styles.line, { color: color.paperInk }]}>
         {AbsenceText.long(slip.days)}
@@ -73,6 +87,32 @@ export function AbsenceSlip({
         {slip.waiting ? " · wartet auf Verbindung" : ""}
       </Text>
     </>
+  );
+
+  const head = counted ? (
+    <View style={styles.counted}>
+      <View style={styles.words}>{words}</View>
+      <Drawing xml={StatusArt.pencil} size={28} />
+      <Text variant="callout" weight="heavy" style={{ color: color.paperInk }}>
+        {lacks}
+      </Text>
+    </View>
+  ) : (
+    words
+  );
+
+  const signers = (
+    <View style={styles.signers}>
+      {slip.signers.map((signer) => (
+        <SignatureLine
+          // Two courses can have one name, as two the device no longer holds.
+          key={signer.signer._tag === "Teacher" ? signer.signer.courseId : signer.signer._tag}
+          line={signer}
+          width={room}
+          onSign={() => onSign(signer.signer)}
+        />
+      ))}
+    </View>
   );
 
   return (
@@ -90,7 +130,7 @@ export function AbsenceSlip({
         ) : (
           <Press
             accessibilityRole="button"
-            accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
+            accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}${counted ? `, ${lacks.replace(" ", " Unterschriften ").replace("1 Unterschriften", "1 Unterschrift")}` : ""}`}
             // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
             aria-pressed={marked}
             accessibilityState={marked === undefined ? undefined : { selected: marked }}
@@ -100,17 +140,7 @@ export function AbsenceSlip({
             {head}
           </Press>
         )}
-        <View style={styles.signers}>
-          {slip.signers.map((signer) => (
-            <SignatureLine
-              // Two courses can have one name, as two the device no longer holds.
-              key={signer.signer._tag === "Teacher" ? signer.signer.courseId : signer.signer._tag}
-              line={signer}
-              width={room}
-              onSign={() => onSign(signer.signer)}
-            />
-          ))}
-        </View>
+        {short === undefined ? signers : <Fold open={!short}>{short ? null : signers}</Fold>}
         {/* There before the stamp, so Android and the browser read it out as it lands. */}
         <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.stamp}>
           {slip.excused ? (
@@ -203,6 +233,8 @@ const styles = StyleSheet.create({
   marked: { outlineWidth: 3, outlineStyle: "solid", outlineOffset: 2 },
   head: { minHeight: Tokens.layout.minTarget },
   line: { lineHeight: ruledLine },
+  counted: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
+  words: { flex: 1 },
   signers: {
     flexDirection: "row",
     flexWrap: "wrap",

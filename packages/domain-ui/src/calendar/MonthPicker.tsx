@@ -85,9 +85,9 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                   style={[
                     styles.day,
                     selected
-                      ? { backgroundColor: color.accent }
+                      ? { backgroundColor: color.chosen }
                       : isToday
-                        ? { borderWidth: 1.5, borderColor: color.accent }
+                        ? { borderWidth: 1.5, borderColor: color.chosen }
                         : null,
                   ]}
                 >
@@ -95,7 +95,7 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                     variant="callout"
                     weight={selected || isToday ? "bold" : undefined}
                     style={{
-                      color: selected ? color.onAccent : enabled ? color.ink : color.inkSoft,
+                      color: selected ? "#FFFFFF" : enabled ? color.ink : color.inkSoft,
                       opacity: enabled ? 1 : 0.45,
                     }}
                   >

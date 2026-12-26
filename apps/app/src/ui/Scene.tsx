@@ -100,7 +100,7 @@ export function Scene({
   const router = useRouter();
   const placed = useInPlaceOfTabs();
   const back = useCanGoBack() && Platform.OS === "ios" && !placed;
-  const stretch = Walk.useStretch(step, walks);
+  const { backpack, ...stretch } = Walk.useStretch(step, walks);
   const got = Walk.useGot(step);
   const content = useLayout();
   const typing = useFieldInView();
@@ -179,7 +179,13 @@ export function Scene({
             </Arrive>
           ),
         })}
-        {walks ? <Drawing xml={DayArt.bag} size="100%" /> : null}
+        {backpack === "none" ? null : backpack === "leaps" ? (
+          <Arrive from="leap" duration={Walk.leaps}>
+            <Drawing xml={DayArt.bag} size="100%" />
+          </Arrive>
+        ) : (
+          <Drawing xml={DayArt.bag} size="100%" />
+        )}
       </Way>
       <View
         style={[
@@ -295,6 +301,7 @@ function Title({ children }: { readonly children: string }) {
       accessibilityRole="header"
       accessibilityLabel={children}
       tabIndex={-1}
+      style={styles.titled}
     >
       <Heading variant="step" style={[styles.title, width < narrow ? styles.narrowTitle : null]}>
         {children}
@@ -313,12 +320,38 @@ function Named() {
   );
 }
 
-/** The step's content, coming in from the right, as the way goes on there. */
-export function SceneBody({ children }: { readonly children: ReactNode }) {
+/**
+ * The step's content, coming in from the right, as the way goes on there. With an `art`, such as
+ * `SceneArt.plane`, it stands in the middle of the sky under that drawing, for a step with little to say.
+ */
+export function SceneBody({
+  art,
+  children,
+}: {
+  readonly art?: string | undefined;
+  readonly children: ReactNode;
+}) {
   return (
-    <Arrive from="side" duration={380} delay={60} style={styles.body}>
+    <Arrive
+      from="side"
+      duration={380}
+      delay={60}
+      style={[styles.body, art === undefined ? null : styles.middle]}
+    >
+      {art === undefined ? null : <Art xml={art} />}
       {children}
     </Arrive>
+  );
+}
+
+/** A decoration, so on a short screen it gives way to the words, as `KeyRing` does. */
+function Art({ xml }: { readonly xml: string }) {
+  const short = useShort();
+
+  return useVeryShort() ? null : (
+    <View style={styles.art}>
+      <Drawing xml={xml} size={short ? 88 : 168} />
+    </View>
   );
 }
 
@@ -373,7 +406,7 @@ const shortBelow = 700;
 const narrow = 360;
 
 /** The content's width with its margins, as on the phone the scene is drawn for. */
-const column = 393;
+export const skyColumn = 393;
 
 const styles = StyleSheet.create({
   scene: { flex: 1 },
@@ -389,7 +422,7 @@ const styles = StyleSheet.create({
   edge: { height: 0, zIndex: 1, pointerEvents: "none" },
   column: {
     width: "100%",
-    maxWidth: column,
+    maxWidth: skyColumn,
     alignSelf: "center",
     paddingHorizontal: Tokens.layout.margin,
   },
@@ -399,10 +432,14 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     paddingBottom: Tokens.space.lg + Tokens.space.xs,
   },
+  middle: { flexGrow: 1, justifyContent: "center" },
+  art: { alignItems: "center" },
   // Behind the backpack, so it disappears into it.
   got: StyleSheet.absoluteFill,
   ground: { paddingTop: Tokens.space.sm },
   white: { color: "#FFFFFF" },
+  // Room for the words' own box, so the browser's focus ring is one shape (`SheetHeading`).
+  titled: { paddingVertical: Tokens.space.xs, marginVertical: -Tokens.space.xs },
   // The drawing's spacing, with which "Was hast du gewählt?" is one line at 390 points.
   title: { color: "#FFFFFF", letterSpacing: -0.8 },
   narrowTitle: { fontSize: 26, lineHeight: 34 },

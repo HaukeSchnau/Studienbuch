@@ -114,8 +114,6 @@ const minute = 60_000;
 
 const midnight = 24 * 60 * minute;
 
-export const clock = AgendaItem.clock;
-
 export const roomName = AgendaItem.roomName;
 
 /** A teacher or a room in a line of words, with the one it replaced struck before it. */
@@ -219,14 +217,14 @@ export const place = (stops: ReadonlyArray<Stop>, time: number) => {
 
 /** What a break says: until when, and what comes then. */
 const pause = (next: Lesson): Words => ({
-  kicker: `Pause bis ${clock(next.start)}`,
+  kicker: `Pause bis ${DateText.time(next.start)}`,
   title: "Durchatmen",
   line: [{ text: `Dann ${where(next)}` }],
 });
 
 /** A free period, or a lesson that doesn't take place, up to `end` or the `next` lesson. */
 const free = (title: string, end: number, next: Lesson | undefined): Words => ({
-  kicker: `Bis ${clock(next?.start ?? end)}`,
+  kicker: `Bis ${DateText.time(next?.start ?? end)}`,
   title,
   line: next === undefined ? [] : [{ text: `Dann ${where(next)}` }],
 });
@@ -263,7 +261,7 @@ const ahead = (
     ? []
     : [
         {
-          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${clock(first.start)} ${where(first)}`,
+          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(first.start)} ${where(first)}`,
         },
       ];
 };
@@ -287,7 +285,7 @@ const lessonWords = (
 
   return {
     kicker: [
-      `${lesson.phase === "past" ? "War um" : um} ${clock(lesson.start)}`,
+      `${lesson.phase === "past" ? "War um" : um} ${DateText.time(lesson.start)}`,
       ...(exam === undefined ? [] : [exam]),
     ].join(", "),
     title: lesson.subject,
@@ -303,16 +301,13 @@ const left = (running: ReadonlyArray<Lesson>, now: CivilTime.Moment) => {
   return `noch ${String(minutes)} ${minutes === 1 ? "Minute" : "Minuten"}`;
 };
 
-/** "11. Januar" */
-const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
-
 /** A school day in `Timetable.Plan`'s `lacking`: a missing course may meet on it. */
 const mayLack = ({ lacking }: Timetable.Plan<AgendaItem.Source>, date: CivilTime.PlainDate) =>
   lacking !== undefined && CivilTime.contains(lacking, date) && CivilTime.dayOfWeek(date) <= 5;
 
 /** The day by its name alone, where nothing says whether it is free or over. */
 const nameOnly = (date: CivilTime.PlainDate, line: Words["line"]): Words => ({
-  kicker: dayAndMonth(date),
+  kicker: DateText.longDayMonth(date),
   title: DateText.weekday(date),
   line,
 });
@@ -366,7 +361,7 @@ const during = (
 };
 
 const morning = (first: Lesson): Words => ({
-  kicker: `Los geht’s um ${clock(first.start)}`,
+  kicker: `Los geht’s um ${DateText.time(first.start)}`,
   title: "Guten Morgen",
   line: [{ text: `Mit ${where(first)}` }],
 });
@@ -394,7 +389,7 @@ const outside = (
 
   return ends.length > 0
     ? {
-        kicker: `Geschafft um ${clock(Math.max(...ends))}`,
+        kicker: `Geschafft um ${DateText.time(Math.max(...ends))}`,
         title: weekend && !tomorrow ? "Wochenende!" : "Feierabend!",
         line,
       }
@@ -493,7 +488,7 @@ const freeDay = ({ name, resumes, first }: Closed, today: CivilTime.PlainDate): 
 
   const at = Option.match(first, {
     onNone: () => "",
-    onSome: (lesson) => ` um ${clock(lesson.start)}`,
+    onSome: (lesson) => ` um ${DateText.time(lesson.start)}`,
   });
 
   return bare(
@@ -561,7 +556,7 @@ const holidays = (
     {
       after: count,
       name: "Schule",
-      date: dayAndMonth(resumes),
+      date: DateText.longDayMonth(resumes),
       brief: `${String(resumes.day)}.${String(resumes.month)}.`,
       sign: lesson?.mark ?? "calendar",
     },
@@ -593,7 +588,7 @@ const holidays = (
             ? []
             : [
                 {
-                  text: `Um ${clock(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
+                  text: `Um ${DateText.time(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
                 },
               ],
       };
@@ -602,7 +597,7 @@ const holidays = (
     return {
       kicker: (winter ? named.get(key(date)) : undefined) ?? DateText.long(date),
       title: `Noch ${String(left)} ${left === 1 ? "Tag" : "Tage"} frei`,
-      line: [{ text: `${name} bis ${dayAndMonth(until)}` }],
+      line: [{ text: `${name} bis ${DateText.longDayMonth(until)}` }],
     };
   };
 
@@ -626,7 +621,7 @@ export const unknown = (date: CivilTime.PlainDate): Day =>
   bare(
     {
       title: DateText.weekday(date),
-      line: [{ text: dayAndMonth(date) }],
+      line: [{ text: DateText.longDayMonth(date) }],
     },
     "bag",
   );

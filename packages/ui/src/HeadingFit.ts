@@ -33,14 +33,19 @@ const promised = 2;
 /** What is no larger than body text, as a room or a homework's title, gives way by less than a sixth. */
 const ofLabel = 0.85;
 
-const smallestOf = (size: number) => {
+/** The smallest a text of `size` gets where the reader's text is `fontScale` times its size. */
+export const smallest = (size: number, fontScale: number) => {
   const { size: body } = Tokens.type.body;
 
-  return size > body ? body * overBody : size * ofLabel;
+  return (size > body ? body * overBody : size * ofLabel) * Math.min(fontScale, promised);
 };
 
 /** A line breaks at a space and after a hyphen, as in "Politik-Wirtschaft". */
 const wordsOf = (text: string) => text.split(/[ \n]|(?<=-)/u);
+
+/** Words joined by a no-break space, as "25. Dezember", part where they `fit` no line together. */
+const parted = (text: string, fits: (word: string) => boolean) =>
+  text.replace(/[^ \n]+/gu, (word) => (fits(word) ? word : word.replaceAll("\u00A0", " ")));
 
 /**
  * Shrinks the heading as far as its longest word needs, but never close to body text, and a label only
@@ -48,16 +53,21 @@ const wordsOf = (text: string) => text.split(/[ \n]|(?<=-)/u);
  * at a syllable.
  */
 export const fit = (
-  written: string,
+  title: string,
   weight: TextWidth.Weight,
   { size, line, room, fontScale }: Frame,
 ): Fitted => {
-  const text = Syllables.whole(written);
   const wanted = size * fontScale;
-  const smallest = smallestOf(size) * Math.min(fontScale, promised);
+
+  const written = parted(
+    title,
+    (word) => TextWidth.width(Syllables.whole(word), weight) * wanted <= room,
+  );
+
+  const text = Syllables.whole(written);
   const widest = Math.max(...wordsOf(text).map((word) => TextWidth.width(word, weight)));
   // Whole points, because Android rounds a font's size up to the next pixel.
-  const points = Math.min(wanted, Math.max(smallest, Math.floor(room / widest)));
+  const points = Math.min(wanted, Math.max(smallest(size, fontScale), Math.floor(room / widest)));
 
   const hyphenated = widest * points > room;
 

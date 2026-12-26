@@ -10,6 +10,7 @@ import { useChanged } from "@stu/ui/useChanged";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import type { CivilTime } from "@stu/core";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
@@ -96,12 +97,26 @@ export function TickRow({
           {item.title}
         </HomeworkName>
         <View style={styles.due}>
-          {presses ? <View style={[styles.dot, { backgroundColor: color.panelMark }]} /> : null}
-          <Text variant="subhead" weight={presses ? "heavy" : "bold"} style={styles.white}>
-            {when === undefined ? item.short : `${item.short}, ${when}`}
-          </Text>
-          {more ? <Icon name="lines" color={white} size={18} /> : null}
-          {photos > 0 ? <Icon name="photo" color={white} size={18} /> : null}
+          <View style={styles.when}>
+            {presses ? (
+              <OnLine>
+                <View style={[styles.dot, { backgroundColor: color.panelMark }]} />
+              </OnLine>
+            ) : null}
+            <Text
+              variant="subhead"
+              weight={presses ? "heavy" : "bold"}
+              style={[styles.white, styles.whenWords]}
+            >
+              {when === undefined ? item.short : `${item.short}, ${when}`}
+            </Text>
+            {more || photos > 0 ? (
+              <OnLine last>
+                {more ? <Icon name="lines" color={white} size={18} /> : null}
+                {photos > 0 ? <Icon name="photo" color={white} size={18} /> : null}
+              </OnLine>
+            ) : null}
+          </View>
           {item.waiting ? (
             <View style={styles.waiting}>
               <StatusSticker status="waiting" size={18} />
@@ -163,6 +178,25 @@ export function TickRow({
         )}
       </View>
     </SwipeRow>
+  );
+}
+
+/** A mark beside words that may take two lines: in the middle of their first, or of their `last`. */
+function OnLine({
+  last = false,
+  children,
+}: {
+  readonly last?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View aria-hidden style={[styles.mark, last ? styles.atEnd : null]}>
+      {/* As tall as one line of the words, at any text size. */}
+      <Text variant="subhead" style={styles.noWidth}>
+        {" "}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -232,6 +266,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: Tokens.space.sm,
   },
+  // The dot and the signs belong to the words: where those take two lines, they stay beside them.
+  when: { flexDirection: "row", gap: Tokens.space.sm, maxWidth: "100%" },
+  mark: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Tokens.space.sm,
+  },
+  atEnd: { alignSelf: "flex-end" },
+  noWidth: { width: 0, marginRight: -Tokens.space.sm },
+  whenWords: { flexShrink: 1 },
   dot: { width: dot, height: dot, borderRadius: dot / 2 },
   waiting: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xxs },
   // Only the art: opacity would take the text below 4.5:1.

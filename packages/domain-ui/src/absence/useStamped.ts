@@ -69,7 +69,8 @@ export const first = ({ exams, unsigned, done }: Board): Board => ({
   done,
 });
 
-const all = (board: Board) => board;
+/** The board of a screen with room for every paper. */
+export const all = (board: Board) => board;
 
 const papersOf = ({ exams, unsigned }: Board) =>
   [...exams.map(examKey), "", ...unsigned.map(({ id }) => id)].join("\n");

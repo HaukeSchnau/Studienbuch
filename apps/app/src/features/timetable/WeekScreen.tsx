@@ -1,15 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { DayList } from "@stu/domain-ui/timetable/DayList";
 import { DaySwitch } from "@stu/domain-ui/timetable/DaySwitch";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
-import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
-import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Pill } from "@stu/ui/Pill";
-import { Heading } from "@stu/ui/Heading";
-import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -22,19 +18,21 @@ import { StyleSheet, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
+import { StickerLine } from "../../ui/StickerLine.tsx";
 import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { useOpenCourses } from "../term-change/useOpenCourses.ts";
-import { LessonFlight } from "./LessonFlight.ts";
+import { LessonBeside } from "./LessonBeside.tsx";
+import { useLessonBeside } from "./useLessonBeside.ts";
 import { WeekState } from "./WeekState.ts";
 
 /**
  * "Meine Woche": the grid of the shown week under its dates, with "KW 47, A-Woche" and arrows between
  * weeks, which also turn under the finger. A tapped weekday grows and shows everything. At large text
  * sizes a day list with a day switcher takes the grid's place. A lesson opens its sheet over the
- * week. A school without a timetable gets a card saying so.
+ * week. A school without a timetable gets a line saying so.
  */
 export function WeekScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -55,7 +53,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const { width } = Frame.useFrame();
   const list = useLargeText();
   const { ref: arrow, refocus: toArrow } = useRefocus();
-  const { perches, open } = LessonFlight.useLessonPlaces();
+  const { perches, open, chosen: lesson, lift, beside } = useLessonBeside();
   // The shown week and its chosen day, in the list or grown in the grid, live in the address:
   // `?kw=2026-W48&tag=2026-11-26`.
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
@@ -93,7 +91,8 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
 
   const chosen = gridOf(page)?.days.findIndex((day) => day.id === tag) ?? -1;
   const grown = chosen === -1 ? undefined : chosen;
-  const show = (day: string | undefined) => router.setParams({ tag: day });
+  // Its lessons move, so a sheet beside one goes.
+  const show = (day: string | undefined) => router.setParams({ tag: day, stunde: undefined });
 
   const listed = list && card._tag === "Week" ? card : undefined;
   const today = listed?.week.days.findIndex((day) => day.today) ?? -1;
@@ -107,115 +106,121 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
     router.setParams({
       kw: to === 0 ? undefined : weeks.get(to)?.id,
       tag: list || grown === undefined ? undefined : gridOf(to)?.days[grown]?.id,
+      stunde: undefined,
     });
   };
 
   return (
-    <HeroScreen
-      title={day?.date ?? heading}
-      dates
-      fill={grid}
-      subtitle={name}
-      maxWidth={Tokens.layout.weekMaxWidth}
-      status={<OfflineChip offline={offline} />}
-      refresh={refresh}
-      action={{
-        label: "Heute",
-        shown: page !== 0,
-        onPress: () => {
-          turn(0);
-          // "Heute" hides itself, and its focus would fall to the page.
-          toArrow();
-        },
-      }}
-      aside={
-        <View style={styles.arrows}>
-          <Pill
-            ref={arrow}
-            icon="back"
-            iconOnly
-            bare
-            label="Vorige Woche"
-            onPress={() => turn(page - 1)}
-          />
-          <Pill icon="chevron" iconOnly bare label="Nächste Woche" onPress={() => turn(page + 1)} />
-        </View>
-      }
-    >
-      <ArrowKeys left={() => turn(page - 1)} right={() => turn(page + 1)} />
-      <PerchesContext value={perches}>
-        <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
-          {grid ? (
-            <WeekGrid
-              page={page}
-              week={gridOf}
-              onTurn={turn}
-              hours={hours}
-              wide={wide}
-              grown={grown}
-              onGrow={(day) => {
-                haptic("tick");
-                show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
-              }}
-              stand={card._tag === "Week" ? card.stand : undefined}
-              lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
-              onAnswer={openCourses}
-              onOpen={(id) => {
-                const cell = gridOf(page)?.cells.find((each) => each.id === id);
-
-                if (cell !== undefined) open(cell);
-              }}
+    <View style={styles.blank}>
+      <HeroScreen
+        title={day?.date ?? heading}
+        dates
+        fill={grid}
+        subtitle={name}
+        maxWidth={Tokens.layout.weekMaxWidth}
+        status={<OfflineChip offline={offline} />}
+        refresh={refresh}
+        action={{
+          label: "Heute",
+          shown: page !== 0,
+          onPress: () => {
+            turn(0);
+            // "Heute" hides itself, and its focus would fall to the page.
+            toArrow();
+          },
+        }}
+        aside={
+          <View style={styles.arrows}>
+            <Pill
+              ref={arrow}
+              icon="back"
+              iconOnly
+              bare
+              label="Vorige Woche"
+              onPress={() => turn(page - 1)}
             />
-          ) : (
-            WeekState.Card.$match(card, {
-              Reading: () => null,
-              NoTimetable: () => <NoTimetable />,
-              Week: (shown) => (
-                <>
-                  <DaySwitch
-                    days={shown.week.days}
-                    selected={selected}
-                    onSelect={(index) => show(shown.week.days[index]?.id)}
-                  />
-                  <DayList
-                    items={day?.items ?? []}
-                    notice={day?.notice}
-                    stand={shown.stand}
-                    lastCourses={shown.lastCourses?.days[selected]}
-                    onAnswer={openCourses}
-                    onOpen={(id) => {
-                      const item = day?.items.find((each) => each.id === id);
+            <Pill
+              icon="chevron"
+              iconOnly
+              bare
+              label="Nächste Woche"
+              onPress={() => turn(page + 1)}
+            />
+          </View>
+        }
+      >
+        <ArrowKeys left={() => turn(page - 1)} right={() => turn(page + 1)} />
+        <PerchesContext value={perches}>
+          <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
+            {grid ? (
+              <WeekGrid
+                page={page}
+                week={gridOf}
+                onTurn={turn}
+                hours={hours}
+                wide={wide}
+                grown={grown}
+                onGrow={(day) => {
+                  haptic("tick");
+                  show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
+                }}
+                stand={card._tag === "Week" ? card.stand : undefined}
+                lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
+                onAnswer={openCourses}
+                chosen={lesson}
+                lift={lift}
+                onOpen={(id) => {
+                  const cell = gridOf(page)?.cells.find((each) => each.id === id);
 
-                      if (item?.kind === "lesson") open(item);
-                    }}
-                  />
-                </>
-              ),
-            })
-          )}
-        </Arrive>
-      </PerchesContext>
-    </HeroScreen>
+                  if (cell !== undefined) open(cell);
+                }}
+              />
+            ) : (
+              WeekState.Card.$match(card, {
+                Reading: () => null,
+                NoTimetable: () => <NoTimetable />,
+                Week: (shown) => (
+                  <>
+                    <DaySwitch
+                      days={shown.week.days}
+                      selected={selected}
+                      onSelect={(index) => show(shown.week.days[index]?.id)}
+                    />
+                    <DayList
+                      items={day?.items ?? []}
+                      notice={day?.notice}
+                      stand={shown.stand}
+                      lastCourses={shown.lastCourses?.days[selected]}
+                      onAnswer={openCourses}
+                      onOpen={(id) => {
+                        const item = day?.items.find((each) => each.id === id);
+
+                        if (item?.kind === "lesson") open(item);
+                      }}
+                    />
+                  </>
+                ),
+              })
+            )}
+          </Arrive>
+        </PerchesContext>
+      </HeroScreen>
+      <LessonBeside accountId={accountId} {...beside} />
+    </View>
   );
 }
 
-/** A school that hasn't brought its timetable into Studienbuch (D105, answer 5). */
+/**
+ * A school whose timetable isn't in Studienbuch, for whatever reason. Words approved by the legal
+ * thread on 26.12.2026.
+ */
 function NoTimetable() {
-  const { color, subject } = Theme.useTheme();
-
   return (
-    <Card style={styles.empty}>
-      <MarkerBlob tint={subject.green.tint} seed={1} size={64}>
-        <Icon name="calendar" color={subject.green.text} size={32} />
-      </MarkerBlob>
-      <Heading variant="title2" style={[styles.centred, { color: color.ink }]}>
-        Noch kein Stundenplan
-      </Heading>
-      <Text variant="callout" style={[styles.centred, { color: color.inkSoft }]}>
-        Deine Schule stellt ihren Stundenplan noch nicht in Studienbuch bereit. Sobald sie das tut,
-        stehen hier deine Stunden, mit Vertretungen und Ferien.
-      </Text>
-    </Card>
+    <StickerLine
+      drawing={DayArt.calendar}
+      text="Der Stundenplan deiner Schule steht noch nicht in Studienbuch bereit."
+      more="Sobald er da ist, stehen hier deine Stunden, mit Vertretungen und Ferien."
+    />
   );
 }
 
@@ -225,11 +230,4 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   band: { gap: Tokens.space.md },
   grow: { flexGrow: 1 },
-  empty: {
-    alignItems: "center",
-    gap: Tokens.space.sm,
-    paddingHorizontal: Tokens.space.xl,
-    paddingVertical: Tokens.space.xl,
-  },
-  centred: { textAlign: "center", width: "100%", maxWidth: 320 },
 });

@@ -63,7 +63,7 @@ it("a signature on a refused absence names its days, and the absence shows its r
     AbsenceRefused.kept(recorded),
     AbsenceRefused.kept({ args }),
   ]).toEqual([
-    "Unterschrift der Eltern: Fehlzeit Mo, 7.12.",
+    "Unterschrift der Eltern: Fehlzeit Mo,\u00A07.12.",
     "Zahnarzt, Attest liegt im Sekretariat",
     undefined,
   ]);
@@ -71,7 +71,7 @@ it("a signature on a refused absence names its days, and the absence shows its r
 
 // Another device deleted the absence while a parent signed it on this one.
 it.each([
-  ["still here", held, "Unterschrift der Eltern: Fehlzeit Mo, 7.12.", true],
+  ["still here", held, "Unterschrift der Eltern: Fehlzeit Mo,\u00A07.12.", true],
   ["deleted since", [], "Unterschrift der Eltern: eine Fehlzeit", false],
 ])("a refused signature on an absence %s", (_, absences, line, canRetry) => {
   const signed = { name: Absence.sign.name, args };

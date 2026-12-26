@@ -46,6 +46,24 @@ export function ConfirmSignIn(props: ConfirmProps) {
   );
 }
 
+/** `ConfirmSignIn` without its card, where it stands on the page from the start. */
+export function ConfirmSignInAbove(props: ConfirmProps) {
+  return (
+    <View style={styles.here}>
+      <Title />
+      <Ways {...props} />
+    </View>
+  );
+}
+
+function Title() {
+  return (
+    <Heading variant="title2" weight="black" accessibilityRole="header" aria-level={2}>
+      {title}
+    </Heading>
+  );
+}
+
 /**
  * `ConfirmSignIn` without its card, where it unfolds on the page in place of the button that was
  * pressed. Its title takes the focus that button had.
@@ -60,9 +78,7 @@ export function ConfirmSignInHere({
     <Fold open arrives>
       <View style={styles.here}>
         <View ref={heading} tabIndex={-1}>
-          <Heading variant="title2" weight="black" accessibilityRole="header" aria-level={2}>
-            {title}
-          </Heading>
+          <Title />
         </View>
         <Ways {...props} />
         <Link label="Abbrechen" onPress={onCancel} />

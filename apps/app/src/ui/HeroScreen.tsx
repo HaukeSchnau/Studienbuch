@@ -1,6 +1,7 @@
 import { Frame } from "@stu/ui/Frame";
 import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
+import { Pages } from "@stu/ui/Pages";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
@@ -30,7 +31,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { isIPad } from "./is-ipad.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
@@ -59,7 +59,7 @@ export interface HeroScreenProps {
   readonly sky?: ReactNode;
   /**
    * On a tablet and a wide page: the footer and the children side by side under the day, each as tall
-   * as its content.
+   * as its content. They meet at the window's middle, where a phone that opens like a book has its crease.
    */
   readonly columns?: boolean;
   /**
@@ -111,7 +111,7 @@ export interface HeroScreenProps {
   };
   /**
    * The page, or another step in the same place, has a text field of its own, not one in a sheet over
-   * it. Without this, an iPad's keyboard may cover that field.
+   * it. Without this, iOS's keyboard may cover that field.
    */
   readonly field?: boolean;
   readonly children?: ReactNode;
@@ -186,8 +186,8 @@ export function HeroScreen({
         scrollToOverflowEnabled={scroller !== undefined}
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
         // keyboard of a sheet would move the page behind it too, and React Native then leaves that
-        // page's title under the dots of an iPad's window.
-        automaticallyAdjustKeyboardInsets={field || !isIPad}
+        // page's title under the status bar.
+        automaticallyAdjustKeyboardInsets={field}
         keyboardShouldPersistTaps="handled"
         onScroll={wave ? cover.onScroll : scroller === undefined ? undefined : onScroll}
         scrollEventThrottle={16}
@@ -247,10 +247,7 @@ export function HeroScreen({
           </PageHeader>
         )}
         {columns ? (
-          <View style={styles.columns}>
-            <View style={styles.main}>{footer?.children}</View>
-            <View style={styles.side}>{children}</View>
-          </View>
+          <Columns main={footer?.children}>{children}</Columns>
         ) : footer === undefined ? (
           <View style={fill ? styles.endOfFill : styles.end} />
         ) : (
@@ -260,6 +257,27 @@ export function HeroScreen({
       {overCanvas && Platform.OS !== "web" ? (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
       ) : null}
+    </View>
+  );
+}
+
+function Columns({ main, children }: { readonly main: ReactNode; readonly children: ReactNode }) {
+  const frame = Frame.useFrame();
+  const { fontScale } = useWindowDimensions();
+  const { first } = Pages.split(frame, "Beside");
+  const { left, right } = useSafeAreaInsets();
+  const width = Math.max(first.width, headed * Math.max(1, fontScale));
+
+  return (
+    <View style={[styles.columns, { marginLeft: left, marginRight: right }]}>
+      <Frame.Provider value={{ width, height: frame.height }}>
+        <View style={[styles.main, { width: width - Tokens.layout.wideMargin - gap / 2 }]}>
+          {main}
+        </View>
+      </Frame.Provider>
+      <Frame.Provider value={{ width: frame.width - width, height: frame.height }}>
+        <View style={styles.side}>{children}</View>
+      </Frame.Provider>
     </View>
   );
 }
@@ -355,6 +373,15 @@ export const floatingBottom = (inset: number) =>
 const datesRoom = (width: number) =>
   width - Tokens.layout.margin - Tokens.space.xs - 2 * 44 - Tokens.space.sm;
 
+/** Between the two columns, with the window's middle in it. */
+const gap = Tokens.space.xxl;
+
+/**
+ * The first column at least, so "Hausaufgaben" and "12 offen" stand on one line. Only beside a rail and in
+ * a window just wide enough does that move the gap off the window's middle.
+ */
+const headed = 400;
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   grow: { flexGrow: 1 },
@@ -364,14 +391,17 @@ const styles = StyleSheet.create({
   columns: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: Tokens.layout.wideMargin,
-    paddingHorizontal: Tokens.layout.wideMargin,
     paddingTop: Tokens.space.xl,
     paddingBottom: Tokens.space.xxl,
   },
-  // The prototype's 1.5 to 1.
-  main: { flex: 3, borderRadius: Tokens.radius.panel, overflow: "hidden" },
-  side: { flex: 2 },
+  main: {
+    // On the line of the day's words above it.
+    marginLeft: Tokens.layout.wideMargin,
+    marginRight: gap / 2,
+    borderRadius: Tokens.radius.panel,
+    overflow: "hidden",
+  },
+  side: { flex: 1, paddingLeft: gap / 2, paddingRight: Tokens.layout.wideMargin },
   end: { height: Tokens.space.xxl },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },

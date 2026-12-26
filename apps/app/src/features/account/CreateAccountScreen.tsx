@@ -11,7 +11,8 @@ import { StyleSheet, View } from "react-native";
 import { publicComputer } from "../../infra/device/public-computer.ts";
 import { KeyRing } from "../../ui/KeyRing.tsx";
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
-import { Scene, SceneBody, SceneWait, SkyText } from "../../ui/Scene.tsx";
+import { Scene, SceneBody, SceneWait, SkyText, useShort } from "../../ui/Scene.tsx";
+import { SceneArt } from "../../ui/SceneArt.ts";
 import { Walk } from "../../ui/Walk.ts";
 import { WayArt } from "../../ui/WayArt.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
@@ -35,6 +36,7 @@ export function CreateAccountScreen() {
 }
 
 function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
+  const short = useShort();
   const offDevice = useAtomValue(publicComputer);
   const here = useAtomValue(AccountState.passkeysHere);
 
@@ -72,6 +74,9 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   // The step shows once the device answered, all at once, so nothing on it moves when it does.
   if (asking) return <SceneWait />;
 
+  // On a short screen it would push the ways out below the edge.
+  const hasLocker = !withPasskey && !short;
+
   const withCard = (
     <Button
       kind="secondary"
@@ -86,6 +91,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   return (
     <Scene
       step="account"
+      walks={!hasLocker}
       title={withPasskey ? "Dein Schlüssel" : "Konto anlegen"}
       lead={withPasskey ? "Du brauchst keine E-Mail-Adresse und kein Passwort." : undefined}
       problem={
@@ -137,7 +143,7 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
         )
       }
     >
-      <SceneBody>
+      <SceneBody art={hasLocker ? SceneArt.locker : undefined}>
         <SkyText>{AccessCode.describe(school)}</SkyText>
         {withPasskey ? (
           <>

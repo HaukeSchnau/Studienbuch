@@ -4,10 +4,9 @@ import { Keys } from "@stu/api/Keys";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
+import { EmailAddress } from "@stu/ui/EmailAddress";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
-import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -18,18 +17,21 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, Stack, useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 
 import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { StackOptions } from "../../ui/navigation/StackOptions.ts";
+import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { useWhileShown } from "../../ui/useWhileShown.ts";
-import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
+import { ConfirmSignInAbove } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { KeyStop } from "../keys/KeyStop.tsx";
 import { keyReasonOfExit } from "../keys/KeysUi.tsx";
@@ -162,9 +164,12 @@ const why = {
   remove: "Bevor du deine E-Mail-Adresse entfernst, bestätige kurz, dass du es bist.",
 };
 
+/** A step on the canvas, as every page behind Profil. */
 function Step({ title, children }: { readonly title: string; readonly children?: ReactNode }) {
   return (
-    <HeroScreen title={title} back="/profil" field>
+    <HeroScreen title={title} back="/profil" bar={{}} field>
+      {/* The new card's pages bring iOS's header (`Confirmed`), and this one has its own way back. */}
+      <Stack.Screen options={{ headerShown: false }} />
       {children}
     </HeroScreen>
   );
@@ -181,7 +186,7 @@ function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** Why the last run of a step failed, under its button. A sign-in it needs shows as its own card. */
+/** Why the last run of a step failed, under its button. A sign-in it needs shows by itself. */
 function Problem({ reason }: { readonly reason: Option.Option<Address.Reason> }) {
   return Option.match(
     Option.filter(reason, (found) => !Address.needsSignIn(found)),
@@ -229,19 +234,19 @@ function Unanswered({ accountId }: { readonly accountId: string }) {
   return (
     <Step title="E-Mail-Adresse">
       {ended ? (
-        <ConfirmSignIn
+        <ConfirmSignInAbove
           accountId={accountId}
           purpose="signs-in"
           why={why.add}
           onConfirmed={readAgain}
         />
       ) : (
-        <Card padded>
+        <>
           <Lead>
             <Text>{Address.sentence.offline}</Text>
           </Lead>
           <Link label="Noch einmal" onPress={readAgain} />
-        </Card>
+        </>
       )}
     </Step>
   );
@@ -253,16 +258,14 @@ function Removed({ staysBy }: { readonly staysBy: StaysBy }) {
   const text = `Deine E-Mail-Adresse ist entfernt. Du meldest dich jetzt ${staysBy} an. Vor einer Löschung wegen langer Nichtnutzung warnt dich jetzt nur noch die App.`;
 
   return (
-    <Card padded>
-      <Alert announcement={text} style={styles.removed}>
-        <StatusSticker status="confirmed" size={32} />
-        <View style={styles.grow}>
-          <Text variant="subhead" style={{ color: color.inkSoft }}>
-            {text}
-          </Text>
-        </View>
-      </Alert>
-    </Card>
+    <Alert announcement={text} style={styles.removed}>
+      <StatusSticker status="confirmed" size={32} />
+      <View style={styles.grow}>
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          {text}
+        </Text>
+      </View>
+    </Alert>
   );
 }
 
@@ -304,52 +307,50 @@ function NewAddress({
         onNone: () => null,
         onSome: (staysBy) => <Removed staysBy={staysBy} />,
       })}
-      <Card padded>
-        <Lead>
-          <Text>
-            Freiwillig. Mit einer E-Mail-Adresse meldest du dich auch mit Passwort an, setzt ein
-            vergessenes Passwort zurück, und wir schreiben dir, bevor wir ein Konto löschen, das 13
-            Monate niemand benutzt hat. Dein Notizbuch öffnet sie nicht. Dafür brauchst du weiter
-            deine Notfallkarte, einen Passkey oder ein Gerät.
-          </Text>
-        </Lead>
-        {Option.isSome(after) ? null : (
-          <>
-            <Field
-              label="E-Mail-Adresse"
-              value={email}
-              onChangeText={(text) => {
-                forget();
-                typed.setEmail(text);
-              }}
-              invalid={Option.contains(reasonOf(sent), "invalid-email")}
-              autoComplete="email"
-              textContentType="emailAddress"
-              keyboardType="email-address"
-              inputMode="email"
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="go"
-              onSubmitEditing={() => void submit()}
-            />
-            <Button
-              label="Code schicken"
-              block
-              disabled={email.trim() === ""}
-              busy={sent.waiting}
-              onPress={() => void submit()}
-            />
-            <Problem reason={reasonOf(sent)} />
-            {onCancel === undefined ? null : (
-              <View style={styles.links}>
-                <Link label="Abbrechen" variant="subhead" onPress={onCancel} />
-              </View>
-            )}
-          </>
-        )}
-      </Card>
+      <Lead>
+        <Text>
+          Freiwillig. Mit einer E-Mail-Adresse meldest du dich auch mit Passwort an, setzt ein
+          vergessenes Passwort zurück, und wir schreiben dir, bevor wir ein Konto löschen, das 13
+          Monate niemand benutzt hat. Dein Notizbuch öffnet sie nicht. Dafür brauchst du weiter
+          deine Notfallkarte, einen Passkey oder ein Gerät.
+        </Text>
+      </Lead>
+      {Option.isSome(after) ? null : (
+        <>
+          <Field
+            label="E-Mail-Adresse"
+            value={email}
+            onChangeText={(text) => {
+              forget();
+              typed.setEmail(text);
+            }}
+            invalid={Option.contains(reasonOf(sent), "invalid-email")}
+            autoComplete="email"
+            textContentType="emailAddress"
+            keyboardType="email-address"
+            inputMode="email"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+          <Button
+            label="Code schicken"
+            block
+            disabled={email.trim() === ""}
+            busy={sent.waiting}
+            onPress={() => void submit()}
+          />
+          <Problem reason={reasonOf(sent)} />
+          {onCancel === undefined ? null : (
+            <View style={styles.links}>
+              <Link label="Abbrechen" variant="subhead" onPress={onCancel} />
+            </View>
+          )}
+        </>
+      )}
       {Option.isSome(after) ? (
-        <ConfirmSignIn
+        <ConfirmSignInAbove
           accountId={accountId}
           purpose="address"
           why={reasonToConfirm}
@@ -431,7 +432,7 @@ function WaitingForCode({
   if (Option.isSome(after)) {
     return (
       <Step title="Schau in dein Postfach">
-        <ConfirmSignIn
+        <ConfirmSignInAbove
           accountId={accountId}
           // The code itself needs no fresh sign-in, only a session.
           purpose={after.value === "confirm" ? "signs-in" : "address"}
@@ -449,73 +450,71 @@ function WaitingForCode({
 
   return (
     <Step title="Schau in dein Postfach">
-      <Card padded>
-        <Lead>
-          <Text>
-            Wir haben einen Code an <Text weight="bold">{email}</Text> geschickt. Er gilt{" "}
-            {Accounts.codeMinutes} Minuten.
-          </Text>
-          <Text variant="subhead">{`Dein Code gilt bis ${Dates.time(Address.validUntil(waiting))}.`}</Text>
-        </Lead>
-        <CodeField value={code.value} onChangeText={code.set} />
-        {asksPassword ? (
-          <>
-            <SavedUnder email={email} />
-            <Field
-              label="Passwort"
-              hint={`Mindestens ${Accounts.minPasswordLength} Zeichen. Damit meldest du dich mit deiner E-Mail-Adresse an.`}
-              counter={
-                short && password.length > 0
-                  ? { count: password.length, limit: Accounts.minPasswordLength }
-                  : undefined
-              }
-              value={password}
-              onChangeText={(text) => {
-                forget();
-                setPassword(text);
-              }}
-              readOnly={result.waiting || Option.isSome(unanswered.sent)}
-              autoComplete="new-password"
-              textContentType="newPassword"
-              passwordRules={`minlength: ${Accounts.minPasswordLength};`}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="go"
-              onSubmitEditing={() => void submit()}
-            />
-          </>
-        ) : null}
-        <Button
-          label="Bestätigen"
-          block
-          disabled={!complete}
-          busy={result.waiting}
-          onPress={() => void submit()}
+      <Lead>
+        <Text>
+          Wir haben einen Code an <EmailAddress address={email} variant="body" weight="bold" />{" "}
+          geschickt. Er gilt {Accounts.codeMinutes} Minuten.
+        </Text>
+        <Text variant="subhead">{`Dein Code gilt bis ${Dates.time(Address.validUntil(waiting))}.`}</Text>
+      </Lead>
+      <CodeField value={code.value} onChangeText={code.set} ground="canvas" />
+      {asksPassword ? (
+        <>
+          <SavedUnder email={email} />
+          <Field
+            label="Passwort"
+            hint={`Mindestens ${Accounts.minPasswordLength} Zeichen. Damit meldest du dich mit deiner E-Mail-Adresse an.`}
+            counter={
+              short && password.length > 0
+                ? { count: password.length, limit: Accounts.minPasswordLength }
+                : undefined
+            }
+            value={password}
+            onChangeText={(text) => {
+              forget();
+              setPassword(text);
+            }}
+            readOnly={result.waiting || Option.isSome(unanswered.sent)}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            passwordRules={`minlength: ${Accounts.minPasswordLength};`}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+        </>
+      ) : null}
+      <Button
+        label="Bestätigen"
+        block
+        disabled={!complete}
+        busy={result.waiting}
+        onPress={() => void submit()}
+      />
+      <Problem reason={reasonOf(result)} />
+      <ResendCode result={resent} send={sendAgain} onSent={newCode} />
+      <Problem reason={reasonOf(resent)} />
+      <View style={styles.links}>
+        <Link
+          label="Andere Adresse"
+          variant="subhead"
+          onPress={() => {
+            typed.setEmail(email);
+            typed.replace();
+            cancel();
+          }}
         />
-        <Problem reason={reasonOf(result)} />
-        <ResendCode result={resent} send={sendAgain} onSent={newCode} />
-        <Problem reason={reasonOf(resent)} />
-        <View style={styles.links}>
-          <Link
-            label="Andere Adresse"
-            variant="subhead"
-            onPress={() => {
-              typed.setEmail(email);
-              typed.replace();
-              cancel();
-            }}
-          />
-          <Link
-            label="Abbrechen"
-            variant="subhead"
-            onPress={() => {
-              cancel();
-              Navigate.back(router, "/profil");
-            }}
-          />
-        </View>
-      </Card>
+        <Link
+          label="Abbrechen"
+          variant="subhead"
+          onPress={() => {
+            cancel();
+            Navigate.back(router, "/profil");
+          }}
+        />
+      </View>
     </Step>
   );
 }
@@ -712,65 +711,67 @@ function Confirmed({
     );
   };
 
+  const busy = asked.waiting || made.waiting || removed.waiting;
+
   if (Option.isSome(cardFirst)) {
     const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
-      <ReadBackCard
-        accountId={accountId}
-        text={text}
-        replaces={replaces}
-        again={again}
-        then={
-          replaces
-            ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
-            : "Dann entfernen wir deine E-Mail-Adresse."
-        }
-        onDone={() => {
-          setCardFirst(Option.none());
-          void go(Option.some({ email: agreedTo, left: "card" }));
-        }}
-      />
+      <>
+        <Stack.Screen options={StackOptions.overHero} />
+        <ReadBackCard
+          accountId={accountId}
+          text={text}
+          replaces={replaces}
+          again={again}
+          then={
+            replaces
+              ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
+              : "Dann entfernen wir deine E-Mail-Adresse."
+          }
+          onDone={() => {
+            setCardFirst(Option.none());
+            void go(Option.some({ email: agreedTo, left: "card" }));
+          }}
+        />
+      </>
     );
   }
 
   return (
     <Step title="E-Mail-Adresse">
-      <Card padded>
-        <Lead>
-          <Heading variant="title2" selectable>
-            {email}
-          </Heading>
-          <Text>
-            Damit meldest du dich auch mit Passwort an. Hast du dein Passwort vergessen, tipp bei
-            der Anmeldung auf „Passwort vergessen“. Vor einer Löschung wegen langer Nichtnutzung
-            schreiben wir dir.
-          </Text>
-        </Lead>
-        {Option.isSome(after) ? null : (
-          <>
-            <Button label="Ändern" kind="quiet" block onPress={onChange} />
-            <Button
-              label="Entfernen"
-              kind="danger"
-              block
-              busy={asked.waiting || made.waiting || removed.waiting}
+      <Lead>
+        <EmailAddress address={email} variant="title2" weight="black" alone />
+        <Text>
+          Damit meldest du dich auch mit Passwort an. Hast du dein Passwort vergessen, tipp bei der
+          Anmeldung auf „Passwort vergessen“. Vor einer Löschung wegen langer Nichtnutzung schreiben
+          wir dir.
+        </Text>
+      </Lead>
+      {Option.isSome(after) ? null : (
+        <>
+          <SettingsGroup>
+            <SettingsRow first art={WayArt.pencil} title="Ändern" onPress={onChange} />
+            <SettingsRow
+              art={WayArt.mailOff}
+              title="Entfernen"
+              busy={busy}
               onPress={() => void go(Option.none())}
             />
-            {Option.match(stopped, {
-              onNone: () => null,
-              onSome: (why) =>
-                why.at === "address" ? (
-                  <Problem reason={Option.some(why.reason)} />
-                ) : (
-                  <KeyStop accountId={accountId} reason={Option.some(why.reason)} />
-                ),
-            })}
-          </>
-        )}
-      </Card>
+          </SettingsGroup>
+          {Option.match(stopped, {
+            onNone: () => null,
+            onSome: (why) =>
+              why.at === "address" ? (
+                <Problem reason={Option.some(why.reason)} />
+              ) : (
+                <KeyStop accountId={accountId} reason={Option.some(why.reason)} />
+              ),
+          })}
+        </>
+      )}
       {Option.isSome(after) ? (
-        <ConfirmSignIn
+        <ConfirmSignInAbove
           accountId={accountId}
           purpose={byPasskey ? "renews" : "address"}
           why={why.remove}

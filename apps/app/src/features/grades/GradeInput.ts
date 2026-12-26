@@ -76,10 +76,13 @@ const fitted = (
   return takes(value) ? value : takes(whole) ? whole : null;
 };
 
+/** How long before the term's end a teacher announces what will stand in the Zeugnis. */
+const zeugnisDays = 28;
+
 /**
- * The sheet's values: the grade as it is now, or a new one dated `firstDay`, with what the student
- * touched over it, as far as that still fits: a draft can be older than a corrected Jahrgang or
- * another device's change. A new grade's kind stays unpicked, so a Mitarbeit isn't saved as a Klausur.
+ * The sheet's values: the grade as it is now, or a new one dated `firstDay` with no kind yet, and over
+ * it what the student touched, as far as that still fits a corrected Jahrgang or another device's
+ * change. An `Overall` they haven't placed is a Zwischenstand with a half or `zeugnisDays` before `end`.
  */
 export const values = (
   current: Current | undefined,
@@ -88,10 +91,13 @@ export const values = (
     scale,
     days,
     firstDay,
+    end,
   }: {
     readonly scale: Graded;
     readonly days: Pickable.Days;
     readonly firstDay: CivilTime.PlainDate;
+    /** The term's last school day (`Gradebook.TermBook.lastSchoolDay`). */
+    readonly end: CivilTime.PlainDate;
   },
 ): Values => {
   const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "replaces"]);
@@ -105,14 +111,21 @@ export const values = (
 
   const picks = value !== undefined && (picked === undefined || picked === scale);
 
-  return {
-    ...held,
-    value: fitted(scale, picks ? { ...held, value } : held),
-    date:
-      held.date !== null && Pickable.contains(days, held.date)
-        ? held.date
-        : (current?.date ?? firstDay),
-  };
+  const date =
+    held.date !== null && Pickable.contains(days, held.date)
+      ? held.date
+      : (current?.date ?? firstDay);
+
+  const entered = picks ? value : held.value;
+  const isWhole = entered === null || Number.isInteger(entered);
+
+  const placed =
+    current?.kind === "Overall" ? current.endOfTerm : CivilTime.daysUntil(date, end) <= zeugnisDays;
+
+  // A half the student picks wins over their own mark, which comes back once the half goes.
+  const endOfTerm = picks && !isWhole ? false : (touched.endOfTerm ?? (isWhole && placed));
+
+  return { ...held, date, endOfTerm, value: fitted(scale, { ...held, endOfTerm, value: entered }) };
 };
 
 /** The grade's text, which another device may have changed since the draft began. */
@@ -175,7 +188,7 @@ export interface Valid {
   readonly value: number;
   readonly date: CivilTime.PlainDate;
   readonly note: Grade.Note | undefined;
-  /** Only a Gesamtnote is a Zeugnisnote, and only one that is gets the mark. */
+  /** Only an `Overall` stands in the Zeugnis, and only one that does gets the mark. */
   readonly endOfTerm: true | undefined;
 }
 
@@ -229,7 +242,7 @@ export const changes = (valid: Valid, current: Current, touched: Draft) => {
     changed.note = valid.note ?? null;
   }
 
-  // A kind other than Gesamtnote drops the mark, so it may change without being touched.
+  // A kind other than `Overall` drops the mark, and a half too, so it may change without being touched.
   if ((valid.endOfTerm ?? false) !== current.endOfTerm)
     changed.endOfTerm = valid.endOfTerm ?? false;
 

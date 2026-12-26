@@ -10,13 +10,14 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 
 import { EngineScope } from "./EngineScope.ts";
 import { Kept } from "./Kept.ts";
 
 /** The scope a real engine gives its account's writes. */
-const engine = Layer.effect(EngineScope.Service, Effect.scope);
+const engine = Layer.merge(Layer.effect(EngineScope.Service, Effect.scope), Reactivity.layer);
 
 const Draft = Schema.Struct({ title: Schema.optionalKey(Schema.String) });
 
@@ -219,7 +220,7 @@ it.effect(
       const registry = AtomRegistry.make();
       yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
       const store = gated((value) => (value.includes("lang") ? full : Effect.void));
-      const services = yield* Layer.build(store);
+      const services = yield* Layer.build(Layer.merge(store, Reactivity.layer));
       const runtime = services.pipe(Layer.succeedContext, Layer.merge(engine), Atom.runtime);
       const draft = Kept.atom({ runtime, key: "draft", schema: Draft, empty: {} });
 

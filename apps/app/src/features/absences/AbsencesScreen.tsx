@@ -127,6 +127,9 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         term={shown}
         days={days}
         arrangement={arrangement}
+        saidBeside={
+          both && AbsenceBook.thisYear(books, today).every(({ absences }) => absences.length === 0)
+        }
         onChoose={(day) => {
           days.choose(day, both);
           // TalkBack's double tap comes without a touch, which `TwoPages` would hear.

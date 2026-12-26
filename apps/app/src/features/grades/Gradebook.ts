@@ -1,6 +1,7 @@
 import {
   Abitur,
   CivilTime,
+  type Closure,
   CourseHistory,
   type CourseOffering,
   Enrollment,
@@ -66,6 +67,8 @@ export interface Chosen {
 export interface Source {
   readonly settings: GradeRules.Settings;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
+  /** The school's Ferien and Feiertage. */
+  readonly closures: ReadonlyArray<Pick<Closure.Row, "dates">>;
   /** The Kurswahlen the notebook holds, one per term at most. */
   readonly enrollments: ReadonlyArray<Chosen>;
   /** The notebook's history: copies of Kurswahlen, and terms the student entered afterwards. */
@@ -115,6 +118,10 @@ export interface TermBook {
   readonly schoolYearId: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
+  /** Its school year, from the first of the year's terms to the last. */
+  readonly year: CivilTime.DateRange;
+  /** The last day before Ferien the term ends in, as in summer, when the Zeugnisse are out. */
+  readonly lastSchoolDay: CivilTime.PlainDate;
   readonly gradeLevel: number;
   /**
    * It is over and the notebook holds no Kurswahl for it, so the student may change its courses
@@ -301,6 +308,35 @@ const byTime: Order.Order<ExamLine> = Order.combine(
   Order.mapInput(Order.Number, (exam: ExamLine) => exam.start),
 );
 
+const lastSchoolDay = (
+  closures: Source["closures"],
+  end: CivilTime.PlainDate,
+): CivilTime.PlainDate =>
+  Arr.findFirst(
+    closures.flatMap(({ dates }) => dates),
+    (range) => CivilTime.contains(range, end),
+  ).pipe(
+    Option.match({
+      onNone: () => end,
+      onSome: ({ start }) => CivilTime.addDays(start, -1),
+    }),
+  );
+
+/** The dates of `term`'s school year, as far as the school published its terms. */
+const yearOf = (
+  terms: Source["terms"],
+  { row: { schoolYearId, dates } }: Tx.Entry<Term.Row>,
+): CivilTime.DateRange =>
+  terms
+    .filter(({ row }) => row.schoolYearId === schoolYearId)
+    .reduce(
+      ({ start, end }, { row }) => ({
+        start: CivilTime.order(row.dates.start, start) < 0 ? row.dates.start : start,
+        end: CivilTime.order(row.dates.end, end) > 0 ? row.dates.end : end,
+      }),
+      dates,
+    );
+
 const book = (
   source: Source,
   term: Tx.Entry<Term.Row>,
@@ -390,6 +426,8 @@ const book = (
     schoolYearId: term.row.schoolYearId,
     name: term.row.name,
     dates: term.row.dates,
+    year: yearOf(source.terms, term),
+    lastSchoolDay: lastSchoolDay(source.closures, term.row.dates.end),
     gradeLevel: enrollment.gradeLevel,
     editable: !holdsKurswahl(source, term.id) && Enrollment.endedBy(term.row, source.lastRead),
     rules,

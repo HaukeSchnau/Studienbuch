@@ -214,6 +214,36 @@ it.effect("doesn't repeat or tell of a save the server refused, and makes the ne
   }).pipe(Effect.scoped),
 );
 
+it.effect("a waiting save of its own is nothing the question before a sign-out counts", () =>
+  Effect.gen(function* () {
+    const { onEngine } = yield* engine;
+
+    const seen = yield* onEngine(
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+
+        yield* stand("2027-02-17T05:00:00.000Z", "2027-03-16");
+        const nothing = yield* AccountEngine.onlyHere.run();
+
+        yield* act({ kurswahl: Option.some(summer), ended: [] });
+        const own = yield* AccountEngine.onlyHere.run();
+
+        yield* sync.mutate(Enrollment.set, { notebook, ...summer });
+        const { count } = yield* AccountEngine.onlyHere.run();
+
+        return {
+          waiting: (yield* SyncClient.pending.run()).length,
+          own: own.count,
+          asks: AccountEngine.moreThan(own, nothing),
+          count,
+        };
+      }),
+    );
+
+    assert.deepStrictEqual(seen, { waiting: 2, own: 0, asks: false, count: 1 });
+  }).pipe(Effect.scoped),
+);
+
 it.effect(
   "saves by itself only while connected and right after a pull, and notes with the key",
   () =>

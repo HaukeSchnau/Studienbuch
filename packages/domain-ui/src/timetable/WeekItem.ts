@@ -87,7 +87,7 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
         from: index,
         to: index,
         name,
-        until: `bis ${String(until.day)}. ${DateText.month(until)}`,
+        until: `bis ${DateText.longDayMonth(until)}`,
         art: HolidayArt.of(name, Timetable.schoolWeek(date), until),
       }),
       Unpublished: (): Span => ({ kind: "unpublished", from: index, to: index }),
@@ -220,7 +220,7 @@ export const day = (
 
   if (column === undefined) return { date: "", items: [] };
 
-  const date = `${String(column.date.day)}. ${DateText.month(column.date)}`;
+  const date = DateText.longDayMonth(column.date);
 
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
@@ -250,7 +250,7 @@ export const day = (
     Closed: ({ name, until }) => ({
       date,
       items: [],
-      notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
+      notice: { title: name, lines: [`bis ${DateText.longDayMonth(until)}`] },
     }),
     Unpublished: () => ({
       date,

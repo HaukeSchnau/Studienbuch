@@ -65,7 +65,7 @@ export interface Counted {
   /** Each school day once (`Absence.days`). */
   readonly days: number;
   readonly lessons: number;
-  /** Absences that still need a signature (`Absence.excused`). */
+  /** What is still open (`openOf`), as the Übersicht counts it over the school year. */
   readonly open: number;
 }
 
@@ -118,8 +118,7 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
                 absences: absences.length,
                 days: Absence.days(absences),
                 lessons: Absence.lessonsOf(absences),
-                open: absences.filter((absence) => !Absence.excused(absence, rule(absence, source)))
-                  .length,
+                open: AbsenceText.openCount(openOf(absences, source)),
               },
             },
           ];
@@ -163,6 +162,20 @@ const rule = (
     enrollments.find(({ termId }) => termId === absence.termId)?.gradeLevel,
     ofAge,
   );
+
+/**
+ * What is still open about the absences: the ones someone has to sign, and each missed Klausur that
+ * isn't sorted out, signed or not. Every page and count asks here.
+ */
+const openOf = (
+  absences: ReadonlyArray<Stored>,
+  source: Pick<Source, "enrollments" | "school" | "ofAge">,
+) => ({
+  unsigned: absences.filter((absence) => !Absence.excused(absence, rule(absence, source))),
+  exams: absences.flatMap((absence) =>
+    (absence.exams ?? []).filter(({ settled }) => !settled).map((exam) => ({ absence, exam })),
+  ),
+});
 
 /** The parent, the class teacher, then the teachers by their course's name. */
 const signerLines = (absence: Stored, source: Lines): ReadonlyArray<SignerLine> => {
@@ -223,40 +236,54 @@ export const slip = (absence: Stored, source: Lines & Desk): Slip => {
 };
 
 /** The courses of the absences that still need something, whose teachers the papers name. */
-export const openCourses = (source: Source): ReadonlySet<string> =>
-  new Set(
-    source.absences
-      .filter(
-        (absence) =>
-          !Absence.excused(absence, rule(absence, source)) ||
-          absence.exams?.some(({ settled }) => !settled) === true,
-      )
-      .flatMap(({ courses }) => courses.map(({ courseId }) => courseId)),
+export const openCourses = (source: Source): ReadonlySet<string> => {
+  const { unsigned, exams } = openOf(source.absences, source);
+
+  return new Set(
+    [...unsigned, ...exams.map(({ absence }) => absence)].flatMap(({ courses }) =>
+      courses.map(({ courseId }) => courseId),
+    ),
   );
+};
 
 const briefOf = (source: Names & Pick<Desk, "looks">, id: string) =>
   source.looks.get(id)?.brief ?? courseName(source, id);
 
-/** The Klausuren an absence notes as missed. */
-const examsOf = (
-  absence: Stored,
-  source: Names & Pick<Desk, "looks"> & Partial<Pick<Desk, "teachers">>,
-): ReadonlyArray<MissedExam> =>
-  (absence.exams ?? []).map(({ courseId, date, kind, settled }) => {
-    const subject = courseName(source, courseId);
+type ExamNames = Names & Pick<Desk, "looks"> & Partial<Pick<Desk, "teachers">>;
 
-    return {
-      absence: absence.id,
-      courseId,
-      date,
-      name: ExamLine.short(ExamLine.name(kind === undefined ? {} : { kind })),
-      subject,
-      brief: briefOf(source, courseId),
-      mark: source.looks.get(courseId)?.mark ?? SubjectMark.ofCourse(subject),
-      teacher: source.teachers?.get(courseId),
-      settled,
-    };
-  });
+/** A Klausur an absence notes as missed, as its sheet. */
+const sheetOf = (
+  { id }: Stored,
+  { courseId, date, kind, settled }: Absence.NotedExam,
+  source: ExamNames,
+): MissedExam => {
+  const subject = courseName(source, courseId);
+
+  return {
+    absence: id,
+    courseId,
+    date,
+    name: ExamLine.short(ExamLine.name(kind === undefined ? {} : { kind })),
+    subject,
+    brief: briefOf(source, courseId),
+    mark: source.looks.get(courseId)?.mark ?? SubjectMark.ofCourse(subject),
+    teacher: source.teachers?.get(courseId),
+    settled,
+  };
+};
+
+const examsOf = (absence: Stored, source: ExamNames): ReadonlyArray<MissedExam> =>
+  (absence.exams ?? []).map((exam) => sheetOf(absence, exam, source));
+
+/** The terms of the school year that holds `today`. */
+export const thisYear = (
+  books: ReadonlyArray<TermAbsences>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<TermAbsences> => {
+  const year = Option.map(Term.shown(books, today, undefined), (term) => term.schoolYearId);
+
+  return books.filter((term) => Option.contains(year, term.schoolYearId));
+};
 
 const doneOn = (done: Done) => (done.kind === "exam" ? done.exam.date : done.slip.days.start);
 
@@ -266,31 +293,27 @@ const doneOn = (done: Done) => (done.kind === "exam" ? done.exam.date : done.sli
  * would stand above the new ones for good.
  */
 export const board = (source: Source & Desk, today: CivilTime.PlainDate): Board => {
-  const books = terms(source);
-  const year = Option.map(Term.shown(books, today, undefined), (term) => term.schoolYearId);
-
-  const absences = books
-    .filter((term) => Option.contains(year, term.schoolYearId))
+  const absences = thisYear(terms(source), today)
     .flatMap((term) => term.absences)
     .sort((a, b) => newestFirst(b, a));
 
-  const slips = absences.map((absence) => slip(absence, source));
-
-  const exams = Arr.sort(
-    absences.flatMap((absence) => examsOf(absence, source)),
-    Order.mapInput(CivilTime.order, (exam: MissedExam) => exam.date),
-  );
+  const open = openOf(absences, source);
 
   const done: ReadonlyArray<Done> = [
-    ...slips.flatMap((each): ReadonlyArray<Done> =>
-      each.excused ? [{ kind: "absence", slip: each }] : [],
-    ),
-    ...exams.flatMap((exam): ReadonlyArray<Done> => (exam.settled ? [{ kind: "exam", exam }] : [])),
+    ...absences
+      .filter((absence) => !open.unsigned.includes(absence))
+      .map((absence): Done => ({ kind: "absence", slip: slip(absence, source) })),
+    ...absences
+      .flatMap((absence) => examsOf(absence, source))
+      .flatMap((exam): ReadonlyArray<Done> => (exam.settled ? [{ kind: "exam", exam }] : [])),
   ];
 
   return {
-    exams: exams.filter((exam) => !exam.settled),
-    unsigned: slips.filter((each) => !each.excused),
+    exams: Arr.sort(
+      open.exams.map(({ absence, exam }) => sheetOf(absence, exam, source)),
+      Order.mapInput(CivilTime.order, (exam: MissedExam) => exam.date),
+    ),
+    unsigned: open.unsigned.map((absence) => slip(absence, source)),
     done: Arr.sort(done, Order.flip(Order.mapInput(CivilTime.order, doneOn))),
   };
 };
@@ -336,6 +359,7 @@ const missedOn = (
     lessons,
     inPart,
     open: each.some(({ open }) => open),
+    examOpen: absences.flatMap(examsOn).some(({ settled }) => !settled),
     exams: absences.flatMap(examsOn).map(({ name, subject }) => `${name} in ${subject} verpasst`),
   };
 };
@@ -382,6 +406,20 @@ export const calendar = (
 
   // A term that begins or ends on a weekend has no school day in that week.
   return all.filter(({ days }) => days.some(({ date }) => CivilTime.contains(term.dates, date)));
+};
+
+/** The calendar's missed days. */
+export const missedIn = (weeks: ReadonlyArray<Week>) =>
+  weeks.flatMap(({ days }) => days).filter(({ missed }) => missed !== undefined);
+
+/** The day the calendar opens on: the last one with something still open, else the last one missed. */
+export const opensOn = (weeks: ReadonlyArray<Week>): CivilTime.PlainDate | undefined => {
+  const missed = missedIn(weeks);
+
+  return (
+    missed.findLast((day) => day.missed?.open === true || day.missed?.examOpen === true) ??
+    missed.at(-1)
+  )?.date;
 };
 
 /** Whether anyone has signed it, also with a signature that no longer counts. */

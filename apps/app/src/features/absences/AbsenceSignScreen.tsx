@@ -228,6 +228,7 @@ function Signing({
   return (
     <>
       <FieldPage
+        ratio={Signature.box.width / Signature.box.height}
         field={
           <SignatureForm
             drawing={drawing}

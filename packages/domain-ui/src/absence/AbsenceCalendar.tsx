@@ -32,6 +32,8 @@ export interface MissedDay {
   readonly inPart: boolean;
   /** Someone still has to sign. */
   readonly open: boolean;
+  /** A missed Klausur isn't sorted out, also where everyone has signed. */
+  readonly examOpen: boolean;
   /** The Klausuren they missed, for a screen reader: "Klausur in Mathematik verpasst". */
   readonly exams: ReadonlyArray<string>;
 }
@@ -55,6 +57,8 @@ export interface AbsenceCalendarProps {
   readonly weeks: ReadonlyArray<Week>;
   /** The day whose words stand below. */
   readonly chosen: CivilTime.PlainDate | undefined;
+  /** The term has no absence yet, so the squares stand without their legend. */
+  readonly empty: boolean;
   /** The student chose it, so a screen reader hears its words. */
   readonly tapped: boolean;
   readonly onChoose: (date: CivilTime.PlainDate) => void;
@@ -86,10 +90,12 @@ const same = (a: CivilTime.PlainDate, b: CivilTime.PlainDate | undefined) =>
 /**
  * A Halbjahr as one square per school day and one column per week, in as many rows as the width needs.
  * A missed day is filled, halfway if only some lessons were missed. One that someone still has to sign
- * is yellow and carries a line to sign on, and a missed Klausur has its red mark.
+ * is yellow and carries a line to sign on, and a missed Klausur has its red mark. What the colours mean,
+ * and who decides about an excuse, comes with the first absence.
  */
 export function AbsenceCalendar({
   weeks,
+  empty,
   chosen,
   tapped,
   onChoose,
@@ -102,7 +108,9 @@ export function AbsenceCalendar({
   const size = grows ? grown(weeks.length, layout?.width ?? 0) : usual;
   const across = columns(weeks.length, layout?.width ?? 0, size);
 
-  const day = weeks.flatMap((week) => week.days).find((each) => same(each.date, chosen));
+  const all = weeks.flatMap((week) => week.days);
+  const day = all.find((each) => same(each.date, chosen));
+  const anyExam = all.some(({ missed }) => missed !== undefined && missed.exams.length > 0);
 
   const squares = (
     <View onLayout={onLayout} style={[styles.rows, aside === undefined ? null : styles.wider]}>
@@ -145,13 +153,26 @@ export function AbsenceCalendar({
       )}
       {/* Right below, so a tapped day's words show above the tab bar. */}
       {aside === undefined ? words : null}
-      <View style={styles.key}>
-        <Key open={false} text="entschuldigt" />
-        <Key open text="noch offen" />
-      </View>
-      <Text variant="footnote" style={{ color: color.inkSoft }}>
-        {AbsenceText.schoolDecides}
-      </Text>
+      {empty ? null : (
+        <>
+          <View style={styles.key}>
+            <Key text="entschuldigt">
+              <KeySquare open={false} />
+            </Key>
+            <Key text="noch offen">
+              <KeySquare open />
+            </Key>
+            {anyExam ? (
+              <Key text={AbsenceText.examMissed("Klausur")}>
+                <ExamMark />
+              </Key>
+            ) : null}
+          </View>
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {AbsenceText.schoolDecides}
+          </Text>
+        </>
+      )}
     </View>
   );
 }
@@ -204,7 +225,7 @@ function WeekColumn({
   return (
     <View
       role={any ? "group" : undefined}
-      aria-label={any ? `Woche vom ${dayAndMonth(week.monday)}` : undefined}
+      aria-label={any ? `Woche vom ${DateText.longDayMonth(week.monday)}` : undefined}
       style={[styles.week, { width: size }]}
     >
       <View aria-hidden style={{ height: monthLine * fontScale }}>
@@ -288,10 +309,8 @@ function Square({
     >
       <Fill inPart={missed.inPart} open={missed.open} size={size} />
       {missed.exams.length === 0 ? null : (
-        <View style={[styles.exam, { backgroundColor: color.examMark }]}>
-          <Text allowFontScaling={false} style={styles.mark}>
-            !
-          </Text>
+        <View style={styles.exam}>
+          <ExamMark />
         </View>
       )}
     </Press>
@@ -331,13 +350,34 @@ function Fill({
   );
 }
 
-function Key({ open, text }: { readonly open: boolean; readonly text: string }) {
+/** The red mark of a missed Klausur. */
+function ExamMark() {
+  const { color } = Theme.useTheme();
+
+  return (
+    <View style={[styles.examMark, { backgroundColor: color.examMark }]}>
+      <Text allowFontScaling={false} style={styles.mark}>
+        !
+      </Text>
+    </View>
+  );
+}
+
+function KeySquare({ open }: { readonly open: boolean }) {
+  return (
+    <View style={styles.keyFill}>
+      <Fill inPart={false} open={open} size={usual} />
+    </View>
+  );
+}
+
+function Key({ text, children }: { readonly text: string; readonly children: ReactNode }) {
   const { color } = Theme.useTheme();
 
   return (
     <View style={styles.keyPart}>
-      <View style={styles.keySquare}>
-        <Fill inPart={false} open={open} size={usual} />
+      <View aria-hidden style={styles.keyMark}>
+        {children}
       </View>
       <Text variant="footnote" weight="bold" style={{ color: color.inkSoft }}>
         {text}
@@ -365,7 +405,9 @@ function Chosen({
 
   // With the day, as two days can hold the same and the same words are read out once.
   useAnnounceStatus(
-    tapped ? `${dayAndMonth(date)}. ${absences.map(({ text }) => text).join(" ")}` : undefined,
+    tapped
+      ? `${DateText.longDayMonth(date)}. ${absences.map(({ text }) => text).join(" ")}`
+      : undefined,
   );
 
   return (
@@ -374,7 +416,7 @@ function Chosen({
         <Press
           key={absence}
           accessibilityRole="button"
-          accessibilityLabel={`${dayAndMonth(date)}, ${text}`}
+          accessibilityLabel={`${DateText.longDayMonth(date)}, ${text}`}
           onPress={() => onOpen(absence)}
           style={styles.chosen}
         >
@@ -382,7 +424,7 @@ function Chosen({
           <View style={styles.words}>
             {index === 0 ? (
               <Text variant="title3" weight="black">
-                {dayAndMonth(date)}
+                {DateText.longDayMonth(date)}
               </Text>
             ) : null}
             <Text variant="callout" weight="bold">
@@ -395,9 +437,6 @@ function Chosen({
     </View>
   );
 }
-
-/** "30. November" */
-const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
 
 const spoken = (date: CivilTime.PlainDate, { lessons, inPart, open, exams }: MissedDay) =>
   [
@@ -426,10 +465,8 @@ const styles = StyleSheet.create({
   dot: { width: 5, height: 5, borderRadius: 3 },
   fill: { flex: 1, overflow: "hidden" },
   unsigned: { position: "absolute", left: 5, right: 5, bottom: 5, height: 2, borderRadius: 1 },
-  exam: {
-    position: "absolute",
-    top: -7,
-    right: -6,
+  exam: { position: "absolute", top: -7, right: -6 },
+  examMark: {
     width: 16,
     height: 16,
     borderRadius: 8,
@@ -440,11 +477,13 @@ const styles = StyleSheet.create({
   key: {
     flexDirection: "row",
     flexWrap: "wrap",
-    columnGap: Tokens.layout.margin,
+    // All three on one line of a phone 390 points wide.
+    columnGap: Tokens.space.md,
     rowGap: Tokens.space.xs,
   },
-  keyPart: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
-  keySquare: { width: usual, height: usual },
+  keyPart: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xs },
+  keyMark: { height: usual, justifyContent: "center" },
+  keyFill: { width: usual, height: usual },
   chosen: {
     flexDirection: "row",
     alignItems: "center",
