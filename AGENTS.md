@@ -128,6 +128,7 @@ An empty database is a bad test.
 - Test behavior that can break: the sync engine (outbox, rebase, refusals, convergence), encryption formats and key handling, migrations, import parsing and projection, school rules, auth and membership guards, and the logic a bug fix changed. Leave out what types guarantee, trivial code, copy text, smoke runs and mock-call mirrors.
 - Extend before you add: when an existing test covers the behavior, add a row or an assertion there. Test at one layer, the lowest one that fails without your change.
 - Tests sit next to their module (`Homework.test.ts`), use `@effect/vitest`, and replace dependencies through Layers, never module mocks. A helper that several tests share is a `<Name>Testing.ts` module, which only tests may import.
+- Test data carries only ids a server could make: a course's space is never under the course's id. `PulledTesting` writes a device's rows and refuses the others, and so does the server tests' database.
 - `it.effect` runs on a `TestClock`. Await the `Deferred`, take from the `Queue` or drain the worker instead of waiting.
 - Every night CI's `test-clock-ahead` runs the Node test suites with Node's clock 60 days ahead, so a test that reads the real clock fails there before it fails pull requests. To reproduce a failure, run its suite with that step's environment from `.calder/ci.ts`; the dev shell sets `LIBFAKETIME`.
 - Proof for a bug fix depends on the bug. Logic, data, state and protocol bugs get a failing test first, then the fix. Visual bugs get before and after screenshots and no test.

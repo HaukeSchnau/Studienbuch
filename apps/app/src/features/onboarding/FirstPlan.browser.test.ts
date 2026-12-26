@@ -10,13 +10,12 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { FirstPlan } from "./FirstPlan.ts";
 
 const today = Schema.decodeSync(CivilTime.PlainDate)("2026-11-18");
-
-const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** At noon in Berlin. */
 const noon = Date.UTC(2026, 10, 18, 11);
@@ -136,17 +135,9 @@ it.effect.each<{
 
 /** The device pulls Mathematik's next lesson. */
 const pulls = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
   const reactivity = yield* Reactivity.Reactivity;
-  const [[space, table, id, data] = ["", "", "", {}]] = lesson("2026-11-19");
 
-  yield* reactivity.mutation(
-    [table],
-    sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `,
-  );
+  yield* reactivity.mutation(["Lesson"], PulledTesting.rows(lesson("2026-11-19")));
 });
 
 const loses = Effect.gen(function* () {

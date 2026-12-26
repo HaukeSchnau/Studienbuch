@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
@@ -31,29 +32,39 @@ const date = Schema.decodeSync(CivilTime.PlainDate);
 /** Lena chose Mathematik for the winter, and the school's offerings for the summer aren't here yet. */
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-  const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-  `;
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-      ('demo', 'Course', 'ma', 1, '{"name":"MA-1"}'),
-      ('demo', 'Term', 'winter', 1, '{"schoolYearId":"y","name":"Winter","dates":{"start":"2026-08-01","end":"2027-01-31"}}'),
-      ('demo', 'Term', 'summer', 1, '{"schoolYearId":"y","name":"Sommer","dates":{"start":"2027-02-01","end":"2027-07-31"}}'),
-      ('nb-lena', 'Enrollment', 'winter', 1, '{"termId":"winter","gradeLevel":11,"courseIds":["ma"]}')
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" });
+  yield* PulledTesting.rows([
+    ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+    ["demo", "Course", "ma", { name: "MA-1" }],
+    [
+      "demo",
+      "Term",
+      "winter",
+      { schoolYearId: "y", name: "Winter", dates: { start: "2026-08-01", end: "2027-01-31" } },
+    ],
+    [
+      "demo",
+      "Term",
+      "summer",
+      { schoolYearId: "y", name: "Sommer", dates: { start: "2027-02-01", end: "2027-07-31" } },
+    ],
+    ["nb-lena", "Enrollment", "winter", { termId: "winter", gradeLevel: 11, courseIds: ["ma"] }],
+  ]);
 });
 
 const offered = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('demo', 'CourseOffering', 'ma@summer', 2, '{"courseId":"ma","termId":"summer","gradeLevels":[11],"classIds":[],"groupKey":"ma"}')
-  `;
+  yield* PulledTesting.rows(
+    [
+      [
+        "demo",
+        "CourseOffering",
+        "ma@summer",
+        { courseId: "ma", termId: "summer", gradeLevels: [11], classIds: [], groupKey: "ma" },
+      ],
+    ],
+    2,
+  );
   yield* Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
     reactivity.invalidate(["CourseOffering"]),
   );
@@ -64,10 +75,17 @@ const yearOver = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`delete from base_row where tbl = 'Enrollment'`;
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'CourseHistory', 'course-history', 3, '{"enrollments":[{"termId":"winter","gradeLevel":11,"courseIds":["ma"]}]}')
-  `;
+  yield* PulledTesting.rows(
+    [
+      [
+        "nb-lena",
+        "CourseHistory",
+        "course-history",
+        { enrollments: [{ termId: "winter", gradeLevel: 11, courseIds: ["ma"] }] },
+      ],
+    ],
+    3,
+  );
   yield* Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
     reactivity.invalidate(["Enrollment", "CourseHistory"]),
   );

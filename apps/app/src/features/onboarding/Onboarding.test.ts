@@ -56,8 +56,8 @@ const choices: Onboarding.TermChoices = {
     offering("if", { groupKey: "informatik", classIds: [SchoolClass.Id.make("c2")] }),
     offering("ph", { gradeLevels: [11] }),
   ],
-  courses: new Map([["fr", { name: "FR2a", subjectId: Subject.Id.make("fr") }]]),
-  subjects: new Map([["fr", { name: "Französisch", shortName: "FR" }]]),
+  courses: new Map([["fr", { name: "FR2a", subjectId: Subject.Id.make("s-fr") }]]),
+  subjects: new Map([["s-fr", { name: "Französisch", shortName: "FR" }]]),
   teachers: new Map(),
   settings: {},
   published: true,
@@ -414,13 +414,13 @@ const school: Onboarding.SchoolRows = {
   ],
   courses: new Map([
     ...choices.courses,
-    ["ma", { name: "MA1", subjectId: Subject.Id.make("ma") }],
-    ["ku", { name: "KU1", subjectId: Subject.Id.make("ku") }],
+    ["ma", { name: "MA1", subjectId: Subject.Id.make("s-ma") }],
+    ["ku", { name: "KU1", subjectId: Subject.Id.make("s-ku") }],
   ]),
   subjects: new Map([
     ...choices.subjects,
-    ["ma", { name: "Mathematik", shortName: "MA" }],
-    ["ku", { name: "Kunst", shortName: "KU" }],
+    ["s-ma", { name: "Mathematik", shortName: "MA" }],
+    ["s-ku", { name: "Kunst", shortName: "KU" }],
   ]),
   teachers: choices.teachers,
   enrollments: [winterChoice],
@@ -629,12 +629,12 @@ it("names a course as the step does, by the student's own Jahrgang", () => {
       ...choices,
       offerings: [sport("sp", 9), sport("st", jahrgang)],
       courses: new Map([
-        ["sp", { name: "SP1", subjectId: Subject.Id.make("sp") }],
-        ["st", { name: "ST1", subjectId: Subject.Id.make("st") }],
+        ["sp", { name: "SP1", subjectId: Subject.Id.make("s-sp") }],
+        ["st", { name: "ST1", subjectId: Subject.Id.make("s-st") }],
       ]),
       subjects: new Map([
-        ["sp", { name: "Sport", shortName: "SP" }],
-        ["st", { name: "Sport", shortName: "ST" }],
+        ["s-sp", { name: "Sport", shortName: "SP" }],
+        ["s-st", { name: "Sport", shortName: "ST" }],
       ]),
       id: summer,
       previous: Option.some(winterChoice),
@@ -713,9 +713,9 @@ it("starts the new term from last term's class and the electives it still offers
 
 it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choice left out", () => {
   // Mia's 13/2: Biologie is her P3, offered as "Biologie oder Chemie".
-  const biology = Subject.Id.make("bi");
+  const biology = Subject.Id.make("s-bi");
 
-  const chemistry = Subject.Id.make("ch");
+  const chemistry = Subject.Id.make("s-ch");
 
   const offeredTo13 = (id: string, extra: Parameters<typeof offering>[1] = {}) =>
     offering(id, {
@@ -736,8 +736,8 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
       ["ch-1", { name: "CH1", subjectId: chemistry }],
     ]),
     subjects: new Map([
-      ["bi", { name: "Biologie", shortName: "BI", kind: "Biology" }],
-      ["bi12", { name: "Biologie", shortName: "BI1", kind: "Biology" }],
+      ["s-bi", { name: "Biologie", shortName: "BI", kind: "Biology" }],
+      ["s-bi12", { name: "Biologie", shortName: "BI1", kind: "Biology" }],
     ]),
     enrollments: [],
   };
@@ -833,7 +833,7 @@ it("keeps a Prüfungsfach's course chosen in Jahrgang 13, and shows one the choi
   );
 
   // Marked on Jahrgang 12's Biologie, Jahrgang 13's counts as the same Fach.
-  const markedIn12 = termWith([[Subject.Id.make("bi12"), 3]]);
+  const markedIn12 = termWith([[Subject.Id.make("s-bi12"), 3]]);
 
   assert.deepStrictEqual(press(markedIn12, withBio, "ch-1"), Option.none());
   assert.deepStrictEqual(Onboarding.leftOut(markedIn12, chooser, withBio), []);

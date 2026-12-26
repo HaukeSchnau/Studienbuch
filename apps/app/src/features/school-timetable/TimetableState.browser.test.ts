@@ -14,6 +14,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -21,44 +22,60 @@ import { TimetableState } from "./TimetableState.ts";
 
 // Browser tests only because the engine's imports need a browser: what they test isn't tied to one.
 
-const lesson = (courseId: string, date: string, start = 8) =>
-  JSON.stringify({
-    courseId,
-    date,
-    start: start * 3_600_000,
-    end: (start + 1.5) * 3_600_000,
-    teacherIds: [],
-    roomIds: [],
-    status: "Regular",
-  });
+const lesson = (courseId: string, date: string, start = 8) => ({
+  courseId,
+  date,
+  start: start * 3_600_000,
+  end: (start + 1.5) * 3_600_000,
+  teacherIds: [],
+  roomIds: [],
+  status: "Regular",
+});
+
+const maths = PulledTesting.courseSpace("c-ma");
+
+const spanish = PulledTesting.courseSpace("c-sp");
 
 /**
  * Lena chose Mathematik and Spanisch for the winter and dropped Spanisch for the summer, and the
  * device still holds Spanisch's Course space with its summer lessons, as `courseMembership` keeps it.
  */
 const seed = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  yield* PulledTesting.spaces({
+    "nb-lena": "notebook",
+    demo: "school",
+    [maths]: "course",
+    [spanish]: "course",
+  });
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1),
-      ('c-ma', 'course', 'reader', 1), ('c-sp', 'course', 'reader', 1)
-  `;
-
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
-      ('demo', 'Term', 'winter', 1, '{"schoolYearId":"y","name":"Winter","dates":{"start":"2026-08-01","end":"2027-01-31"}}'),
-      ('demo', 'WeekLabel', '2027-W05', 1, '{"label":"A"}'),
-      ('demo', 'Term', 'summer', 1, '{"schoolYearId":"y","name":"Sommer","dates":{"start":"2027-02-01","end":"2027-07-31"}}'),
-      ('nb-lena', 'Enrollment', 'winter', 1, '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-sp"]}'),
-      ('nb-lena', 'Enrollment', 'summer', 1, '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma"]}'),
-      ('c-sp', 'Lesson', 'sp-winter', 1, ${lesson("c-sp", "2027-01-29")}),
-      ('c-sp', 'Lesson', 'sp-summer', 1, ${lesson("c-sp", "2027-02-01")}),
-      ('c-ma', 'Lesson', 'ma-summer', 1, ${lesson("c-ma", "2027-02-01")}),
-      ('c-ma', 'Lesson', 'ma-summer-2', 1, ${lesson("c-ma", "2027-02-01", 9.5)})
-  `;
+  yield* PulledTesting.rows([
+    ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    [
+      "demo",
+      "Term",
+      "winter",
+      { schoolYearId: "y", name: "Winter", dates: { start: "2026-08-01", end: "2027-01-31" } },
+    ],
+    ["demo", "WeekLabel", "2027-W05", { label: "A" }],
+    [
+      "demo",
+      "Term",
+      "summer",
+      { schoolYearId: "y", name: "Sommer", dates: { start: "2027-02-01", end: "2027-07-31" } },
+    ],
+    [
+      "nb-lena",
+      "Enrollment",
+      "winter",
+      { termId: "winter", gradeLevel: 11, courseIds: ["c-ma", "c-sp"] },
+    ],
+    ["nb-lena", "Enrollment", "summer", { termId: "summer", gradeLevel: 11, courseIds: ["c-ma"] }],
+    [spanish, "Lesson", "sp-winter", lesson("c-sp", "2027-01-29")],
+    [spanish, "Lesson", "sp-summer", lesson("c-sp", "2027-02-01")],
+    [maths, "Lesson", "ma-summer", lesson("c-ma", "2027-02-01")],
+    [maths, "Lesson", "ma-summer-2", lesson("c-ma", "2027-02-01", 9.5)],
+  ]);
 });
 
 /** An account's engine that stays offline, on a public computer, so it keeps its data in memory. */
@@ -135,31 +152,73 @@ it.effect(
  * the next school year begins with Mathematik again.
  */
 const january = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  yield* PulledTesting.spaces(
+    { "nb-lena": "notebook", demo: "school", [maths]: "course", [spanish]: "course" },
+    { whole: true },
+  );
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
-      ('nb-lena', 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0),
-      ('c-ma', 'course', 'reader', 1, 0, 0), ('c-sp', 'course', 'reader', 1, 0, 0)
-  `;
-
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
-      ('demo', 'ImportStatus', 'demo', 1, '{"observedAt":"2027-01-29T06:00:00.000Z","coveredUntil":"2027-02-26"}'),
-      ('demo', 'Closure', 'ferien', 1, '{"name":"Halbjahresferien","dates":[{"start":"2027-02-01","end":"2027-02-02"}]}'),
-      ('demo', 'Term', 'winter', 1, '{"schoolYearId":"y","name":"Winter","dates":{"start":"2026-08-01","end":"2027-01-31"}}'),
-      ('demo', 'Term', 'summer', 1, '{"schoolYearId":"y","name":"Sommer","dates":{"start":"2027-02-01","end":"2027-07-31"}}'),
-      ('demo', 'Term', 'next-winter', 1, '{"schoolYearId":"y2","name":"Winter","dates":{"start":"2027-08-01","end":"2028-01-31"}}'),
-      ('demo', 'CourseOffering', 'c-ma@summer', 1, '{"courseId":"c-ma","termId":"summer","gradeLevels":[11],"classIds":[],"groupKey":"ma"}'),
-      ('demo', 'CourseOffering', 'c-ma@next-winter', 1, '{"courseId":"c-ma","termId":"next-winter","gradeLevels":[11,12],"classIds":[],"groupKey":"ma"}'),
-      ('nb-lena', 'Enrollment', 'winter', 1, '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-sp"]}'),
-      ('c-ma', 'Lesson', 'ma-january', 1, ${lesson("c-ma", "2027-01-29")}),
-      ('c-ma', 'Lesson', 'ma-february', 1, ${lesson("c-ma", "2027-02-03")}),
-      ('c-sp', 'Lesson', 'sp-february', 1, ${lesson("c-sp", "2027-02-03", 10)}),
-      ('c-ma', 'Lesson', 'ma-august', 1, ${lesson("c-ma", "2027-08-25")})
-  `;
+  yield* PulledTesting.rows([
+    ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    [
+      "demo",
+      "ImportStatus",
+      "demo",
+      { observedAt: "2027-01-29T06:00:00.000Z", coveredUntil: "2027-02-26" },
+    ],
+    [
+      "demo",
+      "Closure",
+      "ferien",
+      { name: "Halbjahresferien", dates: [{ start: "2027-02-01", end: "2027-02-02" }] },
+    ],
+    [
+      "demo",
+      "Term",
+      "winter",
+      { schoolYearId: "y", name: "Winter", dates: { start: "2026-08-01", end: "2027-01-31" } },
+    ],
+    [
+      "demo",
+      "Term",
+      "summer",
+      { schoolYearId: "y", name: "Sommer", dates: { start: "2027-02-01", end: "2027-07-31" } },
+    ],
+    [
+      "demo",
+      "Term",
+      "next-winter",
+      { schoolYearId: "y2", name: "Winter", dates: { start: "2027-08-01", end: "2028-01-31" } },
+    ],
+    [
+      "demo",
+      "CourseOffering",
+      "c-ma@summer",
+      { courseId: "c-ma", termId: "summer", gradeLevels: [11], classIds: [], groupKey: "ma" },
+    ],
+    [
+      "demo",
+      "CourseOffering",
+      "c-ma@next-winter",
+      {
+        courseId: "c-ma",
+        termId: "next-winter",
+        gradeLevels: [11, 12],
+        classIds: [],
+        groupKey: "ma",
+      },
+    ],
+    [
+      "nb-lena",
+      "Enrollment",
+      "winter",
+      { termId: "winter", gradeLevel: 11, courseIds: ["c-ma", "c-sp"] },
+    ],
+    [maths, "Lesson", "ma-january", lesson("c-ma", "2027-01-29")],
+    [maths, "Lesson", "ma-february", lesson("c-ma", "2027-02-03")],
+    [spanish, "Lesson", "sp-february", lesson("c-sp", "2027-02-03", 10)],
+    [maths, "Lesson", "ma-august", lesson("c-ma", "2027-08-25")],
+  ]);
 });
 
 const decodeDate = Schema.decodeSync(CivilTime.PlainDate);
@@ -209,7 +268,9 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
 
     /** The timetable from the last week of January on, after `change`. */
     const after = (
-      change: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+      change: (
+        sql: SqlClient.SqlClient,
+      ) => Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
     ) =>
       onEngine(
         SqlClient.SqlClient.pipe(
@@ -230,11 +291,15 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
     expect(yield* after(() => Effect.void)).toEqual(february);
 
     expect(
-      yield* after(
-        (sql) => sql`
-          insert into base_row (space, tbl, id, version, data) values
-            ('demo', 'CourseOffering', 'c-projekt@summer', 1, '{"courseId":"c-projekt","termId":"summer","gradeLevels":[11],"classIds":[]}')
-        `,
+      yield* after(() =>
+        PulledTesting.rows([
+          [
+            "demo",
+            "CourseOffering",
+            "c-projekt@summer",
+            { courseId: "c-projekt", termId: "summer", gradeLevels: [11], classIds: [] },
+          ],
+        ]),
       ),
       "with project days for the whole Jahrgang",
     ).toEqual({ ...february, carried: [["summer", "2027-02-01", true]] });
@@ -252,11 +317,15 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
     });
 
     expect(
-      yield* after(
-        (sql) => sql`
-          insert into base_row (space, tbl, id, version, data) values
-            ('nb-lena', 'Enrollment', 'summer', 1, '{"termId":"summer","gradeLevel":11,"courseIds":["c-sp"]}')
-        `,
+      yield* after(() =>
+        PulledTesting.rows([
+          [
+            "nb-lena",
+            "Enrollment",
+            "summer",
+            { termId: "summer", gradeLevel: 11, courseIds: ["c-sp"] },
+          ],
+        ]),
       ),
       "with a Kurswahl of its own",
     ).toEqual({
@@ -310,7 +379,9 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
     yield* onEngine(january);
 
     const ungranted = (
-      statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+      statement: (
+        sql: SqlClient.SqlClient,
+      ) => Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>,
     ) =>
       onEngine(
         SqlClient.SqlClient.pipe(
@@ -325,39 +396,36 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
         ),
       );
 
-    const chosen = '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu"]}';
+    const chosen = { termId: "summer", gradeLevel: 11, courseIds: ["c-ma", "c-mu"] };
 
-    const offline = yield* ungranted((sql) =>
+    const offline = yield* ungranted(() =>
       Effect.andThen(
-        sql`
-          insert into base_row (space, tbl, id, version, data) values
-            ('demo', 'Subject', 'mu', 1, '{"name":"Musik","shortName":"MU"}'),
-            ('demo', 'Course', 'c-mu', 1, '{"name":"MU-1","subjectId":"mu"}')
-        `,
-        sql`
-          insert into pending_row (space, tbl, id, data)
-          values ('nb-lena', 'Enrollment', 'summer', ${chosen})
-        `,
+        PulledTesting.rows([
+          ["demo", "Subject", "mu", { name: "Musik", shortName: "MU" }],
+          ["demo", "Course", "c-mu", { name: "MU-1", subjectId: "mu" }],
+        ]),
+        PulledTesting.waiting([["nb-lena", "Enrollment", "summer", chosen]]),
       ),
     );
 
     const confirmed = yield* ungranted((sql) =>
       Effect.andThen(
         sql`delete from pending_row`,
-        sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('nb-lena', 'Enrollment', 'summer', 2, ${chosen})
-        `,
+        PulledTesting.rows([["nb-lena", "Enrollment", "summer", chosen]], 2),
       ),
     );
 
-    const project = yield* ungranted((sql) =>
+    const project = yield* ungranted(() =>
       Effect.andThen(
-        sql`insert into base_row (space, tbl, id, version, data) values ('demo', 'Course', 'c-pj', 1, '{"name":"Projekttage"}')`,
-        sql`
-          insert into pending_row (space, tbl, id, data)
-          values ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu","c-pj"]}')
-        `,
+        PulledTesting.rows([["demo", "Course", "c-pj", { name: "Projekttage" }]]),
+        PulledTesting.waiting([
+          [
+            "nb-lena",
+            "Enrollment",
+            "summer",
+            { termId: "summer", gradeLevel: 11, courseIds: ["c-ma", "c-mu", "c-pj"] },
+          ],
+        ]),
       ),
     );
 
@@ -378,7 +446,7 @@ it.effect("is unsure of a Halbjahr until the lessons of every chosen course have
 
     const unsure = (
       ...statements: ReadonlyArray<
-        (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>
+        (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError, SqlClient.SqlClient>
       >
     ) =>
       onEngine(
@@ -393,49 +461,58 @@ it.effect("is unsure of a Halbjahr until the lessons of every chosen course have
         }),
       );
 
-    const all = yield* unsure(
-      (sql) => sql`update sync_space set id = 'space-' || id where kind = 'course'`,
-      (sql) => sql`update base_row set space = 'space-' || space where space in ('c-ma', 'c-sp')`,
-    );
+    const all = yield* unsure();
 
     const cut = yield* unsure(
       (sql) =>
-        sql`update sync_space set synced_at = null, first_synced_at = null where id = 'space-c-sp'`,
+        sql`update sync_space set synced_at = null, first_synced_at = null where id = ${spanish}`,
     );
 
     const whole = yield* unsure(
-      (sql) =>
-        sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = 'space-c-sp'`,
+      (sql) => sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = ${spanish}`,
     );
 
     // The rows come again, as after a restore of the server, and the old ones stay so long.
     const again = yield* unsure(
-      (sql) => sql`update sync_space set synced_at = null where id = 'space-c-sp'`,
+      (sql) => sql`update sync_space set synced_at = null where id = ${spanish}`,
     );
 
     // Chosen while the outbox waits: the lessons of Musik can't be here yet.
-    const chosen = yield* unsure(
-      (sql) => sql`
-        insert into pending_row (space, tbl, id, data) values
-          ('nb-lena', 'Enrollment', 'winter', '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-mu"]}')
-      `,
+    const chosen = yield* unsure(() =>
+      PulledTesting.waiting([
+        [
+          "nb-lena",
+          "Enrollment",
+          "winter",
+          { termId: "winter", gradeLevel: 11, courseIds: ["c-ma", "c-mu"] },
+        ],
+      ]),
     );
 
     // The summer has no choice of its own and goes on with the winter's, Musik included.
-    const carried = yield* unsure(
-      (sql) => sql`
-        insert into base_row (space, tbl, id, version, data)
-        values ('demo', 'CourseOffering', 'c-mu@summer', 1, '{"courseId":"c-mu","termId":"summer","gradeLevels":[11],"classIds":[],"groupKey":"mu"}')
-      `,
+    const carried = yield* unsure(() =>
+      PulledTesting.rows([
+        [
+          "demo",
+          "CourseOffering",
+          "c-mu@summer",
+          { courseId: "c-mu", termId: "summer", gradeLevels: [11], classIds: [], groupKey: "mu" },
+        ],
+      ]),
     );
 
     // What the summer adds for everybody waits for an answer, which is no lesson on its way.
     const added = yield* unsure(
       (sql) => sql`delete from pending_row`,
-      (sql) => sql`
-        insert into base_row (space, tbl, id, version, data)
-        values ('demo', 'CourseOffering', 'c-pj@summer', 1, '{"courseId":"c-pj","termId":"summer","gradeLevels":[11],"classIds":[]}')
-      `,
+      () =>
+        PulledTesting.rows([
+          [
+            "demo",
+            "CourseOffering",
+            "c-pj@summer",
+            { courseId: "c-pj", termId: "summer", gradeLevels: [11], classIds: [] },
+          ],
+        ]),
     );
 
     const winter = ["2026-08-01", "2027-01-31"];
@@ -480,13 +557,7 @@ it.effect("is sure as soon as the last space has arrived, without another change
     const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient | Reactivity.Reactivity>) =>
       AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
 
-    yield* run(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`insert into sync_space (id, kind, role, version) values ('space-ma', 'course', 'reader', 1)`,
-      ),
-    );
+    yield* run(PulledTesting.spaces({ [maths]: "course" }));
 
     const reading = TimetableState.reading({ accountId: account, from: "2027-01-25" });
     registry.mount(reading);
@@ -521,11 +592,15 @@ it.effect("is unsure of every published day while it holds no lesson of the chos
     // Beside a choice for the summer that waits, which alone would leave January sure.
     const waiting = yield* onEngine(
       SqlClient.SqlClient.pipe(
-        Effect.flatMap(
-          (sql) => sql`
-            insert into pending_row (space, tbl, id, data) values
-              ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-mu"]}')
-          `,
+        Effect.flatMap(() =>
+          PulledTesting.waiting([
+            [
+              "nb-lena",
+              "Enrollment",
+              "summer",
+              { termId: "summer", gradeLevel: 11, courseIds: ["c-mu"] },
+            ],
+          ]),
         ),
         Effect.andThen(TimetableState.query.run("2027-01-25")),
       ),

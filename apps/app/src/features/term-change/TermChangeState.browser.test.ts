@@ -12,6 +12,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { NextTermPlan } from "../course-history/NextTermPlan.ts";
@@ -27,12 +28,8 @@ const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 /** The year is over on Lena's device, and she never answered for its summer. */
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-  const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" });
 
   const rows = [
     ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
@@ -57,12 +54,7 @@ const seed = Effect.gen(function* () {
     ],
   ] as const;
 
-  for (const [space, table, id, data] of rows) {
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `;
-  }
+  yield* PulledTesting.rows(rows);
 });
 
 const summer: Enrollment.Row = {
@@ -142,14 +134,10 @@ it.effect("a late save of its own leaves the answer from another device, without
 
     const seen = yield* onEngine(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         const answer = { termId: "summer", gradeLevel: 11, courseIds: ["mu"] };
 
         yield* stand("2027-02-17T05:00:00.000Z", "2027-03-16");
-        yield* sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('nb-lena', 'Enrollment', 'summer', 2, ${json(answer)})
-        `;
+        yield* PulledTesting.rows([["nb-lena", "Enrollment", "summer", answer]], 2);
         yield* act({ kurswahl: Option.some(summer), ended: [] });
 
         const held = yield* OnboardingState.query.run();

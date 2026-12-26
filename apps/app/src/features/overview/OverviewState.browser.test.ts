@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -40,17 +41,18 @@ const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" });
 
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
-      ('nb-lena', 'Homework', ${homeworkId}, 1, '{"courseId":"c-1","title":"Vokabeln","dueOn":"2026-11-20"}')
-  `;
+  yield* PulledTesting.rows([
+    ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    [
+      "nb-lena",
+      "Homework",
+      homeworkId,
+      { courseId: "c-1", title: "Vokabeln", dueOn: "2026-11-20" },
+    ],
+  ]);
 
   yield* sql`
     insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
@@ -207,13 +209,9 @@ it.effect(
 
       // A lesson row that lacks what every lesson has.
       yield* onEngine(
-        Effect.flatMap(
-          SqlClient.SqlClient,
-          (sql) => sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('demo', 'Lesson', 'broken', 1, '{"date":"2026-11-16"}')
-        `,
-        ),
+        PulledTesting.rows([
+          [PulledTesting.courseSpace("c-1"), "Lesson", "broken", { date: "2026-11-16" }],
+        ]),
       );
 
       yield* AtomRegistry.toStream(registry, OverviewState.overview("reads-tom")).pipe(
@@ -259,12 +257,7 @@ it.effect.each([
           yield* secrets.set("root-key", new Uint8Array(32).fill(7));
         }
 
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('demo', 'SchoolEnd', 'demo', 1, '{"endsOn":"1969-07-31"}')
-        `;
+        yield* PulledTesting.rows([["demo", "SchoolEnd", "demo", { endsOn: "1969-07-31" }]]);
       }),
     );
 

@@ -132,6 +132,73 @@ export const stalled = Layer.unwrap(
   }),
 );
 
+const schoolTables = [
+  "School",
+  "SchoolYear",
+  "Term",
+  "Subject",
+  "SchoolClass",
+  "Course",
+  "CourseOffering",
+  "Teacher",
+  "Room",
+  "Closure",
+  "WeekLabel",
+  "ImportStatus",
+  "SchoolEnd",
+];
+
+/**
+ * Refuses the spaces and rows that a test makes by hand and no server could: a course's space under
+ * a made-up id, a row in the space of another kind, and one id for two different things. Such an id
+ * once hid a fault from every test, since a course's space and the course had the same one.
+ */
+const refuseImpossible = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  // The tables whose rows carry another's id on purpose.
+  const whose = (table: string) => `case ${table}
+    when 'ImportStatus' then 'School' when 'SchoolEnd' then 'School'
+    when 'NotebookProfile' then 'Notebook' when 'Enrollment' then 'Term' else ${table} end`;
+
+  const listed = schoolTables.map((table) => `'${table}'`).join(", ");
+
+  yield* sql.unsafe(`create index test_row_id on sync_row (id)`);
+  yield* sql.unsafe(`
+    create function test_space() returns trigger language plpgsql as $$ begin
+      if new.kind = 'course' and (new.key is null or new.id !~ '^course-[0-9a-f]{32}$') then
+        raise exception 'No server makes the course space %: use Schools.courseSpace', new.id;
+      end if;
+      return new;
+    end $$
+  `);
+  yield* sql.unsafe(`
+    create trigger test_space before insert on space for each row execute function test_space()
+  `);
+  yield* sql.unsafe(`
+    create function test_row() returns trigger language plpgsql as $$ declare
+      held text := (select kind from space where id = new.space_id);
+      wanted text := case when new.tbl in (${listed}) then 'school'
+        when new.tbl in ('Lesson', 'Exam') then 'course' else 'notebook' end;
+      other text := (select tbl from sync_row where id = new.id and tbl ~ '^[A-Z]'
+        and ${whose("tbl")} <> ${whose("new.tbl")} limit 1);
+    begin
+      if new.tbl !~ '^[A-Z]' or held not in ('school', 'course', 'notebook') then return new; end if;
+      if held <> wanted then
+        raise exception 'No server puts the % % in a %''s space', new.tbl, new.id, held;
+      end if;
+      if other is not null or (${whose("new.tbl")} not in ('School', 'Notebook')
+        and exists (select 1 from space where id = new.id)) then
+        raise exception 'No server gives the % % the id of a %', new.tbl, new.id, coalesce(other, 'space');
+      end if;
+      return new;
+    end $$
+  `);
+  yield* sql.unsafe(`
+    create trigger test_row before insert on sync_row for each row execute function test_row()
+  `);
+});
+
 /**
  * A fresh database on the test run's PostgreSQL 18 at the release's schema, as `prepare` leaves it
  * before any seed. Each build is a database of its own.
@@ -142,6 +209,7 @@ export const prepared = Layer.effectDiscard(
     yield* Migrations.apply(
       yield* Migrations.read(path.join(import.meta.dirname, "../../../migrations")),
     );
+    yield* refuseImpossible;
     yield* SyncEpoch.start(Option.none());
   }),
 ).pipe(Layer.provideMerge(Postgres18.database(Postgres18.socket ?? "")));

@@ -20,6 +20,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -35,27 +36,23 @@ const notebook = Notebook.Id.make("nb-lena");
 
 const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 
-const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-
 /** The notebook and its school, pulled. Lena chose Kunst in the first Halbjahr. Both halves offer Mathe to grade 9, and Kunst or Musik. */
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-  const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
-      ('nb-lena', 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0)
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" }, { whole: true });
 
-  const offerings = ["2026-1", "2026-2"].flatMap((term) => [
-    [`ma-${term}`, { courseId: "ma", termId: term, gradeLevels: [9], classIds: [] }],
-    ...["ku", "mu"].map((course) => [
-      `${course}-${term}`,
-      { courseId: course, termId: term, gradeLevels: [9], classIds: [], groupKey: "ku-mu" },
-    ]),
-  ]);
+  const offerings = ["2026-1", "2026-2"].flatMap(
+    (term): ReadonlyArray<readonly [string, object]> => [
+      [`ma-${term}`, { courseId: "ma", termId: term, gradeLevels: [9], classIds: [] }],
+      ...["ku", "mu"].map((course): readonly [string, object] => [
+        `${course}-${term}`,
+        { courseId: course, termId: term, gradeLevels: [9], classIds: [], groupKey: "ku-mu" },
+      ]),
+    ],
+  );
 
-  const rows = [
+  const rows: ReadonlyArray<PulledTesting.Row> = [
     ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
     ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
     ["demo", "SchoolClass", "9a", { schoolYearId: "2026", name: "9a", gradeLevel: 9 }],
@@ -63,18 +60,18 @@ const seed = Effect.gen(function* () {
     ...[
       ["2026-1", "2026-08-01", "2027-01-31"],
       ["2026-2", "2027-02-01", "2027-07-31"],
-    ].map(([id = "", start, end]) => [
+    ].map(([id = "", start, end]): PulledTesting.Row => [
       "demo",
       "Term",
       id,
       { schoolYearId: "2026", name: id, dates: { start, end } },
     ]),
-    ...offerings.map(([id, row]) => ["demo", "CourseOffering", id, row]),
+    ...offerings.map(([id, row]): PulledTesting.Row => ["demo", "CourseOffering", id, row]),
     // The summer's plan holds no lesson of the winter's courses, so nothing goes on by itself.
-    ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
-    ["demo", "Subject", "ku", { name: "Kunst", shortName: "KU" }],
-    ["demo", "Course", "ma", { name: "MA", subjectId: "ma" }],
-    ["demo", "Course", "ku", { name: "KU", subjectId: "ku" }],
+    ["demo", "Subject", "s-ma", { name: "Mathematik", shortName: "MA" }],
+    ["demo", "Subject", "s-ku", { name: "Kunst", shortName: "KU" }],
+    ["demo", "Course", "ma", { name: "MA", subjectId: "s-ma" }],
+    ["demo", "Course", "ku", { name: "KU", subjectId: "s-ku" }],
     [
       "demo",
       "ImportStatus",
@@ -87,14 +84,9 @@ const seed = Effect.gen(function* () {
       "2026-1",
       { termId: "2026-1", gradeLevel: 9, classId: "9b", courseIds: ["ku", "ma"] },
     ],
-  ] as const;
+  ];
 
-  for (const [space, table, id, data] of rows) {
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `;
-  }
+  yield* PulledTesting.rows(rows);
 });
 
 /** Lena's name, written on this device. */
@@ -167,8 +159,11 @@ it.effect("waits until the device can tell whether the student has a school and 
         ),
       );
 
-    const sql = <A>(statement: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError.SqlError>) =>
-      onEngine(Effect.flatMap(SqlClient.SqlClient, statement));
+    const sql = <A>(
+      statement: (
+        sql: SqlClient.SqlClient,
+      ) => Effect.Effect<A, SqlError.SqlError, SqlClient.SqlClient>,
+    ) => onEngine(Effect.flatMap(SqlClient.SqlClient, statement));
 
     yield* onEngine(Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true)));
     const beforePull = yield* held();
@@ -178,10 +173,7 @@ it.effect("waits until the device can tell whether the student has a school and 
     const noSpaces = yield* held();
 
     // The first page lists the notebook before it brings its rows.
-    yield* sql(
-      (sql) =>
-        sql`insert into sync_space (id, kind, role) values (${notebook}, 'notebook', 'owner')`,
-    );
+    yield* onEngine(PulledTesting.spaces({ [notebook]: "notebook" }));
     const listed = yield* held();
 
     yield* sql((sql) => sql`delete from sync_space`);
