@@ -57,6 +57,15 @@ export const sum = (
       : `${name(start)}, ${String(missed)} von ${lessons(all)}`;
 };
 
+/** How many papers lie open, a missed Klausur and a slip to sign alike: what every "offen" counts. */
+export const openCount = ({
+  exams,
+  unsigned,
+}: {
+  readonly exams: ReadonlyArray<unknown>;
+  readonly unsigned: ReadonlyArray<unknown>;
+}) => exams.length + unsigned.length;
+
 /** "Klausur verpasst", with the school's word for it. */
 export const examMissed = (name: string) => `${name} verpasst`;
 

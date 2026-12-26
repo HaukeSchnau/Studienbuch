@@ -1,5 +1,6 @@
 import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
+import { EmailAddress } from "@stu/ui/EmailAddress";
 import { Link, type LinkProps } from "@stu/ui/Link";
 import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
@@ -15,7 +16,7 @@ import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
-import { SkyText } from "../../ui/Scene.tsx";
+import { skyColumn, SkyText } from "../../ui/Scene.tsx";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
@@ -35,9 +36,25 @@ export function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** A word in a lead that matters, such as the address a code went to. Everything on the green is white, so a line under it marks it. */
-export function SkyStrong({ children }: { readonly children: string }) {
-  return <SkyText style={styles.skyStrong}>{children}</SkyText>;
+/** The address a code went to, in a lead. Everything on the green is white, so a line under it marks it. */
+export function SkyAddress({
+  children,
+  after,
+}: {
+  readonly children: string;
+  /** The sign that follows it. */
+  readonly after?: string;
+}) {
+  return (
+    <EmailAddress
+      address={children}
+      variant="sky"
+      weight="heavy"
+      after={after}
+      column={skyColumn}
+      style={styles.skyAddress}
+    />
+  );
 }
 
 /** What a step asks for or explains in small text, on a sheet of paper on the green. */
@@ -194,7 +211,7 @@ const styles = StyleSheet.create({
   problemText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   withLink: { gap: Tokens.space.sm },
   centred: { alignItems: "center" },
-  skyStrong: { textDecorationLine: "underline" },
+  skyAddress: { color: "#FFFFFF", textDecorationLine: "underline" },
   sheet: { gap: Tokens.space.lg },
   skyWay: {
     flexDirection: "row",

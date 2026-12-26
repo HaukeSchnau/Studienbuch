@@ -33,10 +33,11 @@ const promised = 2;
 /** What is no larger than body text, as a room or a homework's title, gives way by less than a sixth. */
 const ofLabel = 0.85;
 
-const smallestOf = (size: number) => {
+/** The smallest a text of `size` gets where the reader's text is `fontScale` times its size. */
+export const smallest = (size: number, fontScale: number) => {
   const { size: body } = Tokens.type.body;
 
-  return size > body ? body * overBody : size * ofLabel;
+  return (size > body ? body * overBody : size * ofLabel) * Math.min(fontScale, promised);
 };
 
 /** A line breaks at a space and after a hyphen, as in "Politik-Wirtschaft". */
@@ -64,10 +65,9 @@ export const fit = (
   );
 
   const text = Syllables.whole(written);
-  const smallest = smallestOf(size) * Math.min(fontScale, promised);
   const widest = Math.max(...wordsOf(text).map((word) => TextWidth.width(word, weight)));
   // Whole points, because Android rounds a font's size up to the next pixel.
-  const points = Math.min(wanted, Math.max(smallest, Math.floor(room / widest)));
+  const points = Math.min(wanted, Math.max(smallest(size, fontScale), Math.floor(room / widest)));
 
   const hyphenated = widest * points > room;
 
