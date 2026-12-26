@@ -20,3 +20,10 @@ export const revealed = ({ field, content, room }: Measured): number => {
 
   return Math.max(0, Math.min(content - room, above), below - room);
 };
+
+/**
+ * Whether something opened in a part that was `before` points high and is `now`. The phones round each
+ * height, so one that stayed can differ by a fraction.
+ */
+export const grew = (before: number | undefined, now: number): boolean =>
+  before !== undefined && now >= before + 1;

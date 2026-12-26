@@ -139,6 +139,49 @@ it("what opens at a sheet's end comes into view, also where the heading scrolls 
   await page.viewport(phone.width, phone.height);
 });
 
+it("a heading that grows while it scrolls along is nothing that opened", async () => {
+  await page.viewport(320, 200);
+  const picked = Atom.make(false);
+
+  const Picks = () => {
+    const [on, setOn] = useAtom(picked);
+    const leave = { label: "Verwerfen", onPress: () => undefined };
+
+    return (
+      <Sheet
+        label="Note eintragen"
+        // Beside the word that drops it, it takes a line more.
+        heading={{ heading: "Note in Darstellendes Spiel", leave: on ? leave : undefined }}
+        onClose={() => undefined}
+        footer={<Button block label="Klausur" onPress={() => setOn(true)} />}
+      >
+        <View style={{ height: 600 }} />
+        <Text>Ganz unten</Text>
+      </Sheet>
+    );
+  };
+
+  await using _view = await render(
+    <RegistryProvider>
+      <Picks />
+    </RegistryProvider>,
+  );
+
+  const press = () => userEvent.click(page.getByRole("button", { name: "Klausur" }));
+
+  await expect.element(page.getByRole("heading")).toBeInViewport();
+  await press();
+  await expect.element(page.getByText("Verwerfen")).toBeInViewport();
+  using record = recordScrolls();
+
+  // Two more clicks take the browser many frames, in which a scroll to the end would go on.
+  await press();
+  await press();
+  expect(record.scrolled).toHaveLength(0);
+  await expect.element(page.getByRole("heading")).toBeInViewport();
+  await page.viewport(phone.width, phone.height);
+});
+
 it("a wide window's sheet closes from its cross, which a phone's doesn't have", async () => {
   await using _still = await reduceMotion();
   const cross = page.getByRole("button", { name: "Schließen" });

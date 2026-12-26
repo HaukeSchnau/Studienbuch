@@ -9,22 +9,20 @@ import {
   type View,
 } from "react-native";
 
-import { revealed } from "./revealing.ts";
+import { grew, revealed } from "./revealing.ts";
 
 /**
  * Keeps the field the keyboard types into in view, with what follows it (`revealed`), and what opens at
- * the end while nothing is typed, unless the content is `steady`. `scroll` goes to the scroll view and
- * `content` to the view with all of it. `follows`: a sheet's heading stands in there and tells its
- * height to `onHeading`. That it moves in or grows is nothing that opened.
+ * the end while nothing is typed, unless the content is `steady`. `scroll` goes to the scroll view,
+ * `content` to the view with all of it, and `opens` to the one in there where something can open: not
+ * around a heading, which may move in or grow.
  */
-export function useRevealFocused(steady: boolean, follows: boolean) {
+export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
   const whole = useRef(0);
-  const heading = useRef(0);
-  // The content's height without its heading.
-  const rest = useRef(0);
+  const before = useRef<number>(undefined);
   // Where it stands, or is on its way to.
   const at = useRef(0);
   // Something opened at the end under the keyboard, to be shown once that has gone.
@@ -56,7 +54,7 @@ export function useRevealFocused(steady: boolean, follows: boolean) {
     if (at.current > end()) go(end());
   };
 
-  const rests = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const rest = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     at.current = nativeEvent.contentOffset.y;
   };
 
@@ -82,25 +80,29 @@ export function useRevealFocused(steady: boolean, follows: boolean) {
         else settle();
       },
       onContentSizeChange: (_width: number, height: number) => {
-        const without = height - (follows ? heading.current : 0);
-        const grew = rest.current > 0 && without > rest.current;
-
         whole.current = height;
-        rest.current = without;
 
         if (isTyping()) reveal();
-        else if (!grew || steady) settle();
-        // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
-        // one before it moved.
-        else if (Keyboard.isVisible()) opened.current = true;
-        else go(end());
+        else settle();
       },
-      onScrollEndDrag: rests,
-      onMomentumScrollEnd: rests,
+      onScrollEndDrag: rest,
+      onMomentumScrollEnd: rest,
     },
     content: { ref: content, onFocus: reveal },
-    onHeading: (height: number) => {
-      heading.current = height;
+    opens: {
+      // React Native tells it after the content's new size, so the end is the new one.
+      onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+        const opens = grew(before.current, layout.height);
+
+        before.current = layout.height;
+
+        if (!opens || steady || isTyping()) return;
+
+        // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
+        // one before it moved.
+        if (Keyboard.isVisible()) opened.current = true;
+        else go(end());
+      },
     },
   };
 }

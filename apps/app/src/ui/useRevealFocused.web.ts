@@ -1,21 +1,19 @@
 /// <reference lib="dom" />
 import { useRef, type ComponentRef } from "react";
-import type { ScrollView, View } from "react-native";
+import type { LayoutChangeEvent, ScrollView, View } from "react-native";
 
-import { revealed } from "./revealing.ts";
+import { grew, revealed } from "./revealing.ts";
 
 /**
  * useRevealFocused.ts on the web. The browser shows a field that takes the focus by itself, but not what
  * follows it, nor a field whose scroll view shrinks afterwards.
  */
-export function useRevealFocused(steady: boolean, follows: boolean) {
+export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
-  const heading = useRef(0);
-  // The content's height without its heading.
-  const rest = useRef(0);
+  const before = useRef<number>(undefined);
 
-  const show = (grew: boolean) => {
+  const show = (opens: boolean) => {
     const all: unknown = content.current;
     const field = document.activeElement;
 
@@ -39,7 +37,7 @@ export function useRevealFocused(steady: boolean, follows: boolean) {
         }),
         animated: false,
       });
-    } else if (grew && !steady) {
+    } else if (opens && !steady) {
       scroll.current?.scrollToEnd({ animated: true });
     }
   };
@@ -48,17 +46,16 @@ export function useRevealFocused(steady: boolean, follows: boolean) {
     scroll: {
       ref: scroll,
       onLayout: () => show(false),
-      onContentSizeChange: (_width: number, height: number) => {
-        const without = height - (follows ? heading.current : 0);
-        const grew = rest.current > 0 && without > rest.current;
-
-        rest.current = without;
-        show(grew);
-      },
+      onContentSizeChange: () => show(false),
     },
     content: { ref: content, onFocus: () => show(false) },
-    onHeading: (height: number) => {
-      heading.current = height;
+    opens: {
+      onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+        const opens = grew(before.current, layout.height);
+
+        before.current = layout.height;
+        show(opens);
+      },
     },
   };
 }

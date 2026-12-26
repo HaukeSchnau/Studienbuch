@@ -39,7 +39,7 @@ export function SheetBody({
   readonly onContent?: (height: number) => void;
   readonly onFooter?: (height: number) => void;
 }) {
-  const reveal = useRevealFocused(steady, !standing.stands);
+  const reveal = useRevealFocused(steady);
   const { scrolled, onScroll } = useScrolled();
   // It takes the first focus, which would otherwise be on the word that drops a kept draft.
   const title = useFocusOnMount(standing.settled);
@@ -48,10 +48,7 @@ export function SheetBody({
     heading === undefined ? null : (
       <View
         collapsable={false}
-        onLayout={({ nativeEvent: { layout } }) => {
-          reveal.onHeading(layout.height);
-          standing.onHeading(layout.height);
-        }}
+        onLayout={({ nativeEvent: { layout } }) => standing.onHeading(layout.height)}
         style={[
           standing.stands ? styles.standing : null,
           onCross === undefined ? null : styles.besideCross,
@@ -78,8 +75,7 @@ export function SheetBody({
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          // Also where the heading scrolls along, so the content's height tells what opened.
-          head === null ? null : styles.belowHeading,
+          head !== null && standing.stands ? styles.belowHeading : null,
         ]}
         keyboardShouldPersistTaps="handled"
         // Off by default on Android, where a drag on scrolled content would then pull the sheet away.
@@ -87,7 +83,9 @@ export function SheetBody({
       >
         <View {...reveal.content} collapsable={false}>
           {standing.stands ? null : head}
-          {children}
+          <View {...reveal.opens} collapsable={false}>
+            {children}
+          </View>
         </View>
       </ScrollView>
       <View
