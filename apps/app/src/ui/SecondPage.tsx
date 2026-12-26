@@ -5,7 +5,6 @@ import { Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { HeroScreenProps } from "./HeroScreen.tsx";
-import { isIPad } from "./is-ipad.ts";
 import type { TwoPagesProps } from "./TwoPages.tsx";
 import { useClearTop } from "./useClearTop.ts";
 import { useHeroTop } from "./useHeroTop.ts";
@@ -60,7 +59,7 @@ export function SecondPage({
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingTop: top }]}
         // Both as HeroScreen has them, the first for a page with a form.
-        automaticallyAdjustKeyboardInsets={field || !isIPad}
+        automaticallyAdjustKeyboardInsets={field}
         scrollsToTop={line === undefined}
         keyboardShouldPersistTaps="handled"
         refreshControl={
