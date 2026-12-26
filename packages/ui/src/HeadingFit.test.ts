@@ -58,6 +58,26 @@ describe("HeadingFit", () => {
     expect(fitted.size?.points ?? screen.size * fontScale).toBe(points);
   });
 
+  it("lets joined words part before it shrinks for them", () => {
+    const week = "21. bis 25.\u00A0Dezember";
+
+    const at = (fontScale: number) =>
+      HeadingFit.fit(week, "900", { size: 26, line: 32, room: 250, fontScale });
+
+    expect(at(1.4)).toEqual({ text: week, hyphenated: false, size: undefined });
+    expect(at(1.9)).toEqual({ text: "21. bis 25. Dezember", hyphenated: false, size: undefined });
+
+    // As small as "Dezember" alone needs.
+    expect(at(3)).toEqual(
+      HeadingFit.fit("21. bis 25. Dezember", "900", {
+        size: 26,
+        line: 32,
+        room: 250,
+        fontScale: 3,
+      }),
+    );
+  });
+
   it("breaks a word where it says, and only once it must", () => {
     const title = "Haus\u00ADaufgaben";
     const frame = { size: 26, line: 32, fontScale: 2 };
