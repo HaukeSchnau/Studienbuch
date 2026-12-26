@@ -818,18 +818,23 @@ export const cardSaved = Atom.family((accountId: string) =>
 
 /**
  * A new sign-in with the typed card: "Kurz bestätigen" by Notfallkarte. The card joins the key
- * state, which finds the server holds it.
+ * state, which finds the server holds it. Another card that stays there says itself what it waits for.
  */
 export const withCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
     (typed, get) =>
       Effect.gen(function* () {
+        const code = yield* NotebookKeys.typedCard(typed);
         yield* Account.attemptHere(
           Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
         );
-        const settled = yield* NotebookKeys.settle;
+        const settled = yield* NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false });
+        const held = yield* NotebookKeys.pendingCard;
 
-        if (Option.isSome(settled.card)) {
+        if (
+          Option.isSome(settled.card) &&
+          Option.exists(held, (each) => NotebookKeys.sameCard(each.code, code))
+        ) {
           return yield* NotebookKeys.Problem.make({ reason: settled.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
