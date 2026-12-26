@@ -75,8 +75,9 @@ it.effect("nothing deletes the account while the file of its entries is being ma
 
     registry.mount(EntriesState.source(accountId));
     registry.mount(PdfFile.writer);
+    // The account's engine and the PDF's module load first, which takes seconds on a busy host.
     yield* Effect.promise(() =>
-      expect.poll(() => EntriesState.isReady(registry, accountId)).toBe(true),
+      expect.poll(() => EntriesState.isReady(registry, accountId), { timeout: 15_000 }).toBe(true),
     );
 
     // The file notes in the account's database what it lacks, and something else holds that for the
