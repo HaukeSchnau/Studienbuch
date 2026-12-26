@@ -30,7 +30,8 @@ import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { SecondHead, type SecondHeadProps } from "../../ui/SecondHead.tsx";
 import { StickerLine } from "../../ui/StickerLine.tsx";
-import { SecondPage, TwoPages, usePages } from "../../ui/TwoPages.tsx";
+import { SecondPage } from "../../ui/SecondPage.tsx";
+import { TwoPages, usePages } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -150,8 +151,6 @@ function Grades({
   const arrangement = chosen === undefined ? "One" : pages;
   const both = arrangement !== "One";
   const low = arrangement === "Below";
-  // Below the list nothing else says that another page begins.
-  const sheet = low;
 
   // Above the course it has more room than a phone, once its page is wider than one.
   const above =
@@ -234,14 +233,13 @@ function Grades({
   return (
     <TwoPages
       arrangement={arrangement}
-      sheet={sheet}
+      sheet
       onTouch={touch}
       first={first}
       second={
         chosen === undefined ? null : (
-          <SecondPage arrangement={arrangement} sheet={sheet}>
+          <SecondPage arrangement={arrangement} sheet above={above ? scale : undefined}>
             <View style={styles.second}>
-              {above ? scale : null}
               <CourseBeside
                 key={chosen}
                 accountId={accountId}

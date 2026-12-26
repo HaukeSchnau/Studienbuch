@@ -1,6 +1,6 @@
 import { useAtomMount } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router";
 
 import { SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { WayArt } from "../../ui/WayArt.ts";
@@ -13,8 +13,14 @@ import { AddressState } from "./AddressState.ts";
  * (`AddressScreen`). It asks the server each time Profil comes to the front, so an address another
  * device added or removed shows here.
  */
-export function AddressRow({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
+export function AddressRow({
+  accountId,
+  ...row
+}: {
+  readonly accountId: string;
+  /** Opens `AddressScreen`. */
+  readonly onPress: () => void;
+} & Pick<SettingsRowProps, "chosen">) {
   const access = AccountState.useAccess();
   const standing = AddressState.useStanding(accountId);
 
@@ -25,7 +31,7 @@ export function AddressRow({ accountId }: { readonly accountId: string }) {
         art={WayArt.mail}
         title="E-Mail-Adresse"
         {...stateOf(standing, access === "ended")}
-        onPress={() => router.push("/e-mail-adresse")}
+        {...row}
       />
     </>
   );

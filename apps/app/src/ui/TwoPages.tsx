@@ -4,10 +4,10 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { type Scroller, useHeroTop } from "./HeroScreen.tsx";
+import type { Scroller } from "./HeroScreen.tsx";
 
 export interface TwoPagesProps {
   /** `Pages.usePages`, or "One" while there is no second page. */
@@ -24,10 +24,12 @@ export interface TwoPagesProps {
   /** The pages' ground, such as homework's blue. The canvas unless said. */
   readonly ground?: string | undefined;
   /**
-   * The second page is a white sheet over the first, whose content runs under its edge. For one on the
-   * same ground as the first, where nothing else says that another page begins. Give `SecondPage` the same.
+   * The second page is a white sheet, and below the first one its content runs under the sheet's edge. For
+   * pages on the same ground, where nothing else says that another begins. Give `SecondPage` the same.
    */
   readonly sheet?: boolean;
+  /** The second page takes the first one's place too, on any window (`OnSecondPage.useWhole`). */
+  readonly whole?: boolean;
 }
 
 /** One page, or two at once, each with the frame it stands in (new look, round eight). */
@@ -38,6 +40,7 @@ export function TwoPages({
   onTouch,
   ground,
   sheet = false,
+  whole = false,
 }: TwoPagesProps) {
   const frame = Frame.useFrame();
   const halves = arrangement === "One" ? undefined : Pages.split(frame, arrangement);
@@ -66,18 +69,25 @@ export function TwoPages({
       <View
         {...(halves === undefined ? null : touched("First"))}
         style={
-          halves === undefined
-            ? styles.rest
-            : beside
-              ? { width: halves.first.width }
-              : { height: halves.first.height }
+          whole
+            ? styles.away
+            : halves === undefined
+              ? styles.rest
+              : beside
+                ? { width: halves.first.width }
+                : { height: halves.first.height }
         }
       >
         <Frame.Provider value={halves?.first ?? frame}>{first}</Frame.Provider>
       </View>
-      {halves === undefined ? null : (
-        <View {...touched("Second")} style={[styles.rest, sheet && !beside ? styles.over : null]}>
-          <Frame.Provider value={halves.second}>{second}</Frame.Provider>
+      {halves === undefined && !whole ? null : (
+        <View
+          {...touched("Second")}
+          style={[styles.rest, sheet && !beside && !whole ? styles.over : null]}
+        >
+          <Frame.Provider value={whole ? frame : (halves?.second ?? frame)}>
+            {second}
+          </Frame.Provider>
         </View>
       )}
     </View>
@@ -115,64 +125,12 @@ export function usePlaces(
   }, [scroller, view, arrangement]);
 }
 
-/** The second page's own scroll view. It has no title: the first page has the way back and names both. */
-export function SecondPage({
-  arrangement,
-  ground,
-  sheet = false,
-  children,
-}: Pick<TwoPagesProps, "arrangement" | "ground" | "sheet"> & { readonly children: ReactNode }) {
-  const { color, elevation } = Theme.useTheme();
-  const { top: statusBar } = useSafeAreaInsets();
-  const backgroundColor = sheet ? color.sheet : (ground ?? color.canvas);
-  // Beside the first it starts on the line of that page's bar. Below it nothing covers its top.
-  const beside = useHeroTop(Tokens.space.lg);
-  const top = arrangement === "Beside" ? beside : sheet ? Tokens.space.lg : Tokens.space.md;
-
-  return (
-    <View
-      style={[
-        styles.rest,
-        { backgroundColor },
-        sheet
-          ? [
-              styles.sheet,
-              arrangement === "Beside" ? styles.sheetBeside : styles.sheetBelow,
-              { boxShadow: elevation.float },
-            ]
-          : null,
-      ]}
-    >
-      {/* A second press on the tab scrolls the first page alone. */}
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, { paddingTop: top }]}
-      >
-        {children}
-      </ScrollView>
-      {arrangement === "Beside" && Platform.OS !== "web" ? (
-        <View style={[styles.statusStrip, { height: statusBar, backgroundColor }]} />
-      ) : null}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   both: { flex: 1 },
   beside: { flexDirection: "row" },
   // Takes what the first leaves, also where its content is wider or taller.
   rest: { flex: 1, minWidth: 0, minHeight: 0 },
+  away: { display: "none" },
   // By the sheet's corners, so the first page shows in them.
   over: { marginTop: -Tokens.radius.card },
-  sheet: { overflow: "hidden" },
-  sheetBelow: {
-    borderTopLeftRadius: Tokens.radius.card,
-    borderTopRightRadius: Tokens.radius.card,
-  },
-  sheetBeside: {
-    borderTopLeftRadius: Tokens.radius.card,
-    borderBottomLeftRadius: Tokens.radius.card,
-  },
-  content: { paddingHorizontal: Tokens.layout.margin, paddingBottom: Tokens.space.xxl },
-  statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
 });

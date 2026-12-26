@@ -2,6 +2,7 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import { type Href, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 
+import { OnSecondPage } from "./OnSecondPage.ts";
 import { usePages } from "./TwoPages.tsx";
 import { useWayBack } from "./useWayBack.ts";
 
@@ -16,12 +17,14 @@ export interface SecondOptions {
   readonly chosen: string | undefined;
   /** It is no longer there, so a phone that closes doesn't show it. */
   readonly gone?: boolean;
+  /** It holds the whole page, so a phone that closes leaves it where it is. */
+  readonly whole?: boolean;
   /** The page a tap opens on a phone. */
   readonly detail: (id: string) => Href;
 }
 
 /** The second page beside or below a list, for the list's screen. */
-export function useSecond({ param, chosen, gone = false, detail }: SecondOptions) {
+export function useSecond({ param, chosen, gone = false, whole = false, detail }: SecondOptions) {
   const router = useRouter();
   const pages = usePages();
   const focused = useIsFocused();
@@ -45,11 +48,11 @@ export function useSecond({ param, chosen, gone = false, detail }: SecondOptions
   const drop = useStableCallback(forget);
 
   useEffect(() => {
-    if (!focused || pages !== "One" || chosen === undefined) return;
+    if (!focused || pages !== "One" || chosen === undefined || whole) return;
 
     if (gone) drop();
     else if (front) fold(chosen);
-  }, [focused, front, gone, pages, chosen, drop, fold]);
+  }, [focused, front, gone, whole, pages, chosen, drop, fold]);
 
   return {
     /** The second page was touched last. */
@@ -87,7 +90,9 @@ export const beside = (param: string, id: string) => ({ [param]: id, ansicht: pa
 export function useLeadsBeside(listed: boolean, lead: () => void) {
   const pages = usePages();
   const focused = useIsFocused();
-  const leads = listed && focused && pages !== "One";
+  // It may stand beside that list already, on half a page that is as wide as two.
+  const own = OnSecondPage.use() === undefined;
+  const leads = listed && own && focused && pages !== "One";
   const go = useStableCallback(lead);
 
   useEffect(() => {

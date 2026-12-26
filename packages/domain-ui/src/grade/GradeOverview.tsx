@@ -1,3 +1,4 @@
+import { ChosenGround } from "@stu/ui/ChosenGround";
 import { Press } from "@stu/ui/Press";
 import type { Standing } from "@stu/core";
 import { type CivilTime, DateText, type GradeRules } from "@stu/core";
@@ -123,9 +124,7 @@ function CourseRow({
         pressed ? styles.pressed : null,
       ]}
     >
-      {chosen === true ? (
-        <View style={[styles.chosen, { backgroundColor: color.railPill }]} />
-      ) : null}
+      {chosen === true ? <ChosenGround /> : null}
       <StackingRow
         fitsNarrow
         lead={<Subject mark={course.mark} size={40} />}
@@ -174,15 +173,6 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   pressed: { opacity: 0.7 },
-  // Over the lines above and below it, and past the content's margin.
-  chosen: {
-    position: "absolute",
-    top: -1,
-    bottom: -1,
-    left: -Tokens.space.md,
-    right: -Tokens.space.md,
-    borderRadius: Tokens.radius.lesson,
-  },
   detail: { fontSize: 14, lineHeight: 19 },
   stand: { flexDirection: "row", alignItems: "baseline", gap: Tokens.space.xxs },
   number: { fontVariant: ["tabular-nums"] },

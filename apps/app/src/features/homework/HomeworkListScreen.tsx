@@ -17,10 +17,11 @@ import { useRouter } from "expo-router";
 import { FlatList, StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { useHeroTop } from "../../ui/HeroScreen.tsx";
+import { useHeroTop } from "../../ui/useHeroTop.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
-import { SecondPage, TwoPages, usePages } from "../../ui/TwoPages.tsx";
+import { SecondPage } from "../../ui/SecondPage.tsx";
+import { TwoPages, usePages } from "../../ui/TwoPages.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";

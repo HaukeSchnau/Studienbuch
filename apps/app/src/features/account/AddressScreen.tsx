@@ -18,13 +18,13 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { Redirect, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 
 import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { Navigate } from "../../ui/navigation/Navigate.ts";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useRunning } from "../../ui/useRunning.ts";
@@ -374,7 +374,7 @@ function WaitingForCode({
   readonly asksPassword: boolean;
   readonly typed: Typed;
 }) {
-  const router = useRouter();
+  const leave = OnSecondPage.useLeave("/profil");
   const { email } = waiting;
   const steps = useWaitSteps();
   const [result, confirm] = useAtom(steps.confirm, { mode: "promiseExit" });
@@ -511,7 +511,7 @@ function WaitingForCode({
             variant="subhead"
             onPress={() => {
               cancel();
-              Navigate.back(router, "/profil");
+              leave();
             }}
           />
         </View>
