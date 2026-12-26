@@ -29,6 +29,8 @@ export interface CoursePageInput {
   /** The Halbjahr it was opened from, else the one Noten would show. */
   readonly termId: string | undefined;
   readonly screen: GradesState.Screen;
+  /** The page is as low as half of a small window, so the curve leaves room for the first grades. */
+  readonly low?: boolean;
 }
 
 /**
@@ -36,7 +38,13 @@ export interface CoursePageInput {
  * grade newest first. A grade opens the sheet to correct or delete it. For a page of its own or beside
  * the list, whose head each draws from `course`, `term` and `action`.
  */
-export function useCoursePage({ accountId, courseId, termId, screen }: CoursePageInput) {
+export function useCoursePage({
+  accountId,
+  courseId,
+  termId,
+  screen,
+  low = false,
+}: CoursePageInput) {
   const router = useRouter();
   const { color } = Theme.useTheme();
   const mark = useAtomSet(GradesState.markExamSubject(accountId));
@@ -105,7 +113,7 @@ export function useCoursePage({ accountId, courseId, termId, screen }: CoursePag
       />
     )
   ) : (
-    <View style={styles.content}>
+    <View style={low ? styles.close : styles.content}>
       {Option.match(scale, {
         onNone: () => null,
         onSome: (each) => (
@@ -122,6 +130,7 @@ export function useCoursePage({ accountId, courseId, termId, screen }: CoursePag
                 grades={course.value.entries}
                 dates={term.value.dates}
                 slot={course.value.mark.slot}
+                low={low}
               />
             )}
           </>
@@ -189,6 +198,7 @@ const examSubjects: ReadonlyArray<{
 
 const styles = StyleSheet.create({
   content: { gap: Tokens.space.xl },
+  close: { gap: Tokens.space.md },
   action: { alignItems: "flex-start", marginTop: Tokens.space.sm },
   examSubject: { gap: Tokens.space.sm },
 });

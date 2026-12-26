@@ -23,10 +23,22 @@ export interface TwoPagesProps {
   readonly onTouch: (page: "First" | "Second") => void;
   /** The pages' ground, such as homework's blue. The canvas unless said. */
   readonly ground?: string | undefined;
+  /**
+   * The second page is a white sheet over the first, whose content runs under its edge. For one on the
+   * same ground as the first, where nothing else says that another page begins. Give `SecondPage` the same.
+   */
+  readonly sheet?: boolean;
 }
 
 /** One page, or two at once, each with the frame it stands in (new look, round eight). */
-export function TwoPages({ arrangement, first, second, onTouch, ground }: TwoPagesProps) {
+export function TwoPages({
+  arrangement,
+  first,
+  second,
+  onTouch,
+  ground,
+  sheet = false,
+}: TwoPagesProps) {
   const frame = Frame.useFrame();
   const halves = arrangement === "One" ? undefined : Pages.split(frame, arrangement);
   const beside = arrangement === "Beside";
@@ -64,7 +76,7 @@ export function TwoPages({ arrangement, first, second, onTouch, ground }: TwoPag
         <Frame.Provider value={halves?.first ?? frame}>{first}</Frame.Provider>
       </View>
       {halves === undefined ? null : (
-        <View {...touched("Second")} style={styles.rest}>
+        <View {...touched("Second")} style={[styles.rest, sheet && !beside ? styles.over : null]}>
           <Frame.Provider value={halves.second}>{second}</Frame.Provider>
         </View>
       )}
@@ -107,17 +119,30 @@ export function usePlaces(
 export function SecondPage({
   arrangement,
   ground,
+  sheet = false,
   children,
-}: Pick<TwoPagesProps, "arrangement" | "ground"> & { readonly children: ReactNode }) {
-  const { color } = Theme.useTheme();
+}: Pick<TwoPagesProps, "arrangement" | "ground" | "sheet"> & { readonly children: ReactNode }) {
+  const { color, elevation } = Theme.useTheme();
   const { top: statusBar } = useSafeAreaInsets();
-  const backgroundColor = ground ?? color.canvas;
+  const backgroundColor = sheet ? color.sheet : (ground ?? color.canvas);
   // Beside the first it starts on the line of that page's bar. Below it nothing covers its top.
   const beside = useHeroTop(Tokens.space.lg);
-  const top = arrangement === "Beside" ? beside : Tokens.space.md;
+  const top = arrangement === "Beside" ? beside : sheet ? Tokens.space.lg : Tokens.space.md;
 
   return (
-    <View style={[styles.rest, { backgroundColor }]}>
+    <View
+      style={[
+        styles.rest,
+        { backgroundColor },
+        sheet
+          ? [
+              styles.sheet,
+              arrangement === "Beside" ? styles.sheetBeside : styles.sheetBelow,
+              { boxShadow: elevation.float },
+            ]
+          : null,
+      ]}
+    >
       {/* A second press on the tab scrolls the first page alone. */}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -137,6 +162,17 @@ const styles = StyleSheet.create({
   beside: { flexDirection: "row" },
   // Takes what the first leaves, also where its content is wider or taller.
   rest: { flex: 1, minWidth: 0, minHeight: 0 },
+  // By the sheet's corners, so the first page shows in them.
+  over: { marginTop: -Tokens.radius.card },
+  sheet: { overflow: "hidden" },
+  sheetBelow: {
+    borderTopLeftRadius: Tokens.radius.card,
+    borderTopRightRadius: Tokens.radius.card,
+  },
+  sheetBeside: {
+    borderTopLeftRadius: Tokens.radius.card,
+    borderBottomLeftRadius: Tokens.radius.card,
+  },
   content: { paddingHorizontal: Tokens.layout.margin, paddingBottom: Tokens.space.xxl },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
 });

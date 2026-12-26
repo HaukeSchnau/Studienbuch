@@ -150,6 +150,8 @@ function Grades({
   const arrangement = chosen === undefined ? "One" : pages;
   const both = arrangement !== "One";
   const low = arrangement === "Below";
+  // Below the list nothing else says that another page begins.
+  const sheet = low;
 
   // Above the course it has more room than a phone, once its page is wider than one.
   const above =
@@ -232,11 +234,12 @@ function Grades({
   return (
     <TwoPages
       arrangement={arrangement}
+      sheet={sheet}
       onTouch={touch}
       first={first}
       second={
         chosen === undefined ? null : (
-          <SecondPage arrangement={arrangement}>
+          <SecondPage arrangement={arrangement} sheet={sheet}>
             <View style={styles.second}>
               {above ? scale : null}
               <CourseBeside
@@ -257,16 +260,18 @@ function Grades({
 
 /** The chosen course on the second page. */
 function CourseBeside({ focuses, ...input }: CoursePageInput & Pick<SecondHeadProps, "focuses">) {
-  const { course, term, content, action } = useCoursePage(input);
+  // Half of a phone that opens, where half of a tablet has room for the whole curve.
+  const low = Frame.useFrame().height < 540;
+  const { course, term, content, action } = useCoursePage({ ...input, low });
 
   return Option.match(course, {
     onNone: () => null,
     onSome: ({ subject, mark }) => (
-      <View style={styles.course}>
+      <View style={low ? styles.close : styles.course}>
         <SecondHead
           leading={
             <View aria-hidden>
-              <Subject mark={mark} size={64} />
+              <Subject mark={mark} size={low ? 56 : 64} />
             </View>
           }
           title={subject}
@@ -492,6 +497,7 @@ const styles = StyleSheet.create({
     gap: Tokens.space.lg,
   },
   course: { gap: Tokens.space.lg },
+  close: { gap: Tokens.space.md },
   switch: { width: 260 },
   beside: { flexDirection: "row", alignItems: "flex-end", gap: Tokens.space.xl },
   figures: { maxWidth: "45%" },
