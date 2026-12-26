@@ -2345,25 +2345,34 @@ const settleNow = Effect.gen(function* () {
  */
 export const settle = guarded(settleNow);
 
+/** Whether the device holds this card, and not another one. */
+export const holds = (code: Redacted.Redacted<Uint8Array>) =>
+  Effect.map(
+    pendingCard,
+    Option.exists((held) => sameCard(held.code, code)),
+  );
+
 /**
  * Takes in the card of a sign-in (`holdCard`) and settles at once. Where another card stays, this one
- * opens the notebook as on the unlock page. If it can't, the sign-in stands all the same.
+ * opens the notebook as on the unlock page, and `card` says why it couldn't.
  */
 export const takeCard = (card: CardIn) =>
   guarded(
     Effect.gen(function* () {
       yield* holdCard(card);
 
-      if (!Option.exists(yield* pendingCard, (held) => sameCard(held.code, card.code))) {
-        yield* unlockWith(card.code).pipe(
-          Effect.catchTags({
-            "NotebookKeys.Problem": ({ reason }) =>
-              Effect.logInfo("The card signed in but didn't unlock", { reason }),
-          }),
-        );
-      }
+      const refused = (yield* holds(card.code))
+        ? Option.none<Reason>()
+        : yield* unlockWith(card.code).pipe(
+            Effect.as(Option.none<Reason>()),
+            Effect.catchTags({
+              "NotebookKeys.Problem": ({ reason }) => Effect.succeedSome(reason),
+            }),
+          );
 
-      return yield* settleNow;
+      const settled = yield* settleNow;
+
+      return { ...settled, card: Option.orElse(refused, () => settled.card) } satisfies Settled;
     }),
   );
 

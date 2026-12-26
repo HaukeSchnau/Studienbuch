@@ -191,6 +191,66 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
+// `Account.keep` hands the card over before it stores the session, so the first try may still ask with
+// the one that ended. Another card has the device's place, so this one was gone after that try.
+it.effect("a card that signed in beside another one is tried until the server answers", () =>
+  Effect.gen(function* () {
+    let answers = false;
+    let asked = 0;
+
+    const server = Layer.effect(KeyServer.Service)(
+      Effect.map(KeyServer.Service, (inner) =>
+        KeyServer.Service.of({
+          ...inner,
+          state: Effect.suspend(() => (answers ? inner.state : Keys.SignedOut.make())),
+          fetchSeals: (method) => {
+            asked += 1;
+
+            return inner.fetchSeals(method);
+          },
+        }),
+      ),
+    ).pipe(Layer.provideMerge(locked));
+
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [KeysState.runtime(accountId).layer, server],
+        [AccountState.current, signedIn, { skipInitialRun: true }],
+      ],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const code = Redacted.make(new Uint8Array(16).fill(8));
+    yield* AtomRegistry.getResult(
+      registry,
+      KeysState.runtime(accountId).atom(
+        NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true }),
+      ),
+    );
+
+    card(registry);
+    const status = KeysState.status(accountId);
+    registry.mount(status);
+
+    const settled = Effect.map(
+      AtomRegistry.getResult(registry, status, { suspendOnWaiting: true }),
+      ({ _tag }) => ({ status: _tag, asked, offered: Option.isSome(registry.get(Offered.card)) }),
+    );
+
+    const signingIn = yield* settled;
+    answers = true;
+    registry.refresh(status);
+
+    assert.deepStrictEqual(
+      { signingIn, signedIn: yield* settled },
+      {
+        signingIn: { status: "Unanswered", asked: 0, offered: true },
+        signedIn: { status: "Locked", asked: 1, offered: false },
+      },
+    );
+  }).pipe(Effect.scoped),
+);
+
 // Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
 // above the tabs would stand for as long as it stays online.
 it.effect.each([
