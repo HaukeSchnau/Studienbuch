@@ -279,7 +279,8 @@ const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: (mail: str
           mail = [];
           socket.write("250 Queued\r\n");
         } else {
-          mail.push(line);
+          // SMTP doubles a dot that starts a line (RFC 5321, 4.5.2).
+          mail.push(line.startsWith("..") ? line.slice(1) : line);
         }
       } else if (line.startsWith("DATA")) {
         inData = true;
