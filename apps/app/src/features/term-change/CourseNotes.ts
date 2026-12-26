@@ -21,20 +21,22 @@ export interface CourseNotes {
 /**
  * The notes for what the device holds of the timetable. Online, a new course's lessons arrive within
  * a second, so only a `disconnected` device names them. What only an answer brings, a Halbjahr says
- * until it is over by `today`: nobody can answer for it then.
+ * until it is over by `today`: nobody can answer for it then. `onSlip`: the slip on the same page says
+ * what the lines about the last courses would.
  */
 export const of = (
   { carried, ungranted }: Pick<TimetableState.Reading, "carried" | "ungranted">,
   student: AsyncResult.AsyncResult<Onboarding.Reading, unknown>,
   disconnected: boolean,
   today: CivilTime.PlainDate,
+  onSlip = false,
 ): CourseNotes => ({
   notes: [
     // Project days have no subject to name.
     ...(disconnected ? ungranted : []).flatMap(({ dates, subjects }) =>
       subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects) }],
     ),
-    ...carried.map(({ termId, dates, hasMore }) =>
+    ...(onSlip ? [] : carried).map(({ termId, dates, hasMore }) =>
       hasMore && CivilTime.order(today, dates.end) <= 0
         ? { dates, text: TermText.more, answers: termId, explains: true }
         : { dates, text: AgendaItem.lastCoursesLine },

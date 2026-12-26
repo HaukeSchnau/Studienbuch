@@ -1,7 +1,8 @@
 /**
  * Kurswahl: the courses a student takes in one term, with every required course of their class,
  * which the server keeps current as offerings change. It stays readable, because the server
- * derives course memberships from it, so `enrollment.set` is the one mutator it runs again.
+ * derives course memberships from it, so `enrollment.set` and `enrollment.carry` are the mutators it runs
+ * again.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";

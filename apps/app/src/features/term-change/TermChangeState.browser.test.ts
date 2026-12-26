@@ -169,29 +169,48 @@ const ended = Schema.encodeSync(Enrollment.carry.refusal)(
   Enrollment.TermEnded.make({ termId: summer.termId }),
 );
 
-it.effect("doesn't repeat a save of its own that the server refused, nor tell of it", () =>
+// The import may change what the Halbjahr offers, and another save is owed then.
+it.effect("doesn't repeat or tell of a save the server refused, and makes the next one", () =>
   Effect.gen(function* () {
     const { onEngine } = yield* engine;
 
+    const waiting = Effect.map(SyncClient.pending.run(), (commands) =>
+      commands.map(({ name }) => name),
+    );
+
+    const refuse = (courseIds: ReadonlyArray<string>) =>
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) => sql`
+          insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+          values ('c', ${courseIds.length}, ${Enrollment.carry.name}, 1,
+            ${json({ notebook, ...summer, classId: null, courseIds })}, 0, ${json(ended)})
+        `,
+      );
+
     const seen = yield* onEngine(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
         yield* stand("2027-02-17T05:00:00.000Z", "2027-03-16");
-        yield* sql`
-          insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
-          values ('c', 1, ${Enrollment.carry.name}, 1, ${json({ notebook, ...summer })}, 0,
-            ${json(ended)})
-        `;
+        yield* refuse(["ma"]);
         yield* act({ kurswahl: Option.some(summer), ended: [] });
-
+        const repeated = yield* waiting;
         const { count, refusals } = yield* AccountEngine.onlyHere.run();
 
-        return { listed: (yield* SyncClient.refusals.run()).length, count, refusals };
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from sync_rejected_command`;
+        yield* refuse(["ma", "old"]);
+        yield* act({ kurswahl: Option.some(summer), ended: [] });
+
+        return { repeated, count, refusals, next: yield* waiting };
       }),
     );
 
-    assert.deepStrictEqual(seen, { listed: 1, count: 0, refusals: [] });
+    assert.deepStrictEqual(seen, {
+      repeated: [],
+      count: 0,
+      refusals: [],
+      next: [Enrollment.carry.name],
+    });
   }).pipe(Effect.scoped),
 );
 

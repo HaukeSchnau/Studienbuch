@@ -1,4 +1,4 @@
-import { CivilTime, Enrollment, Notebook, Studienbuch, Term } from "@stu/core";
+import { CivilTime, CourseHistory, Enrollment, Notebook, Studienbuch } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -93,7 +93,11 @@ export const owed = Atom.family((accountId: string) =>
 /** How old a pull may be for the app to act on it, in milliseconds. */
 const fresh = 60_000;
 
-const decodeTerm = Schema.decodeUnknownOption(Schema.Struct({ termId: Term.Id }));
+// As the outbox stores a command's arguments. `courseHistory.note` takes the same.
+const decodeArgs = Schema.decodeUnknownOption(Schema.toCodecJson(Enrollment.carry.args));
+
+const commandOf = (name: string, { termId, gradeLevel, classId, courseIds }: Enrollment.Row) =>
+  [name, termId, gradeLevel, classId, ...courseIds].join(" ");
 
 /**
  * Writes what is owed, right after a pull and while connected. Both commands write only where nothing
@@ -108,14 +112,17 @@ export const write = Effect.fn("TermChangeState.write")(function* (
 
   if (connection !== "online" || (yield* Clock.currentTimeMillis) - syncedAt > fresh) return;
 
-  const refused = (yield* SyncClient.refusals.run())
-    .filter(Studienbuch.shownIn("automatic"))
-    .flatMap(({ args }) => Option.toArray(decodeTerm(args)));
+  // The server would only refuse the same once more. After a pull something else may be owed.
+  const refused = new Set(
+    (yield* SyncClient.refusals.run()).flatMap(({ name, args }) =>
+      Studienbuch.shownIn("automatic")({ name })
+        ? Option.toArray(Option.map(decodeArgs(args), (row) => commandOf(name, row)))
+        : [],
+    ),
+  );
 
-  // No screen shows such a refusal, and trying again would only repeat it.
-  const isOpen = ({ termId }: Enrollment.Row) => !refused.some((each) => each.termId === termId);
-
-  const unanswered = Option.filter(kurswahl, isOpen);
+  const isNew = (name: string) => (row: Enrollment.Row) => !refused.has(commandOf(name, row));
+  const unanswered = Option.filter(kurswahl, isNew(Enrollment.carry.name));
 
   if (Option.isSome(unanswered)) {
     yield* sync
@@ -129,7 +136,7 @@ export const write = Effect.fn("TermChangeState.write")(function* (
 
   if (!unlocked) return;
 
-  yield* OnboardingState.note(notebook, ended.filter(isOpen));
+  yield* OnboardingState.note(notebook, ended.filter(isNew(CourseHistory.note.name)));
 });
 
 /** Writes what the app owes ({@link write}) after each pull, while the account is signed in. */

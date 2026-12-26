@@ -32,20 +32,27 @@ it("says under an unanswered Halbjahr's days what only an answer brings, and ope
 // The project days may fall into any gap, or on a day without another lesson.
 it("calls no gap free while something for the whole Jahrgang is missing", () => {
   const lacking = (
-    carried: ReadonlyArray<{ termId: string; dates: CivilTime.DateRange; hasMore: boolean }>,
+    carried: Parameters<typeof CourseNotes.of>[0]["carried"],
     subjects?: ReadonlyArray<string>,
+    onSlip = false,
   ) =>
     CourseNotes.of(
       { carried, ungranted: subjects === undefined ? [] : [{ dates: summer, subjects }] },
       student,
       true,
       date("2027-03-31"),
+      onSlip,
     );
 
   const carried = { termId: "summer", dates: summer };
 
   expect(lacking([{ ...carried, hasMore: true }]).lacking).toEqual(summer);
   expect(lacking([{ ...carried, hasMore: false }]).lacking).toBeUndefined();
+  // The slip on the Übersicht says it, and the gaps there stay open all the same.
+  expect(lacking([{ ...carried, hasMore: true }], undefined, true)).toEqual({
+    notes: [],
+    lacking: summer,
+  });
   // Answered offline: nothing to name, as a project has no subject.
   expect(lacking([], [])).toEqual({ notes: [], lacking: summer });
 });

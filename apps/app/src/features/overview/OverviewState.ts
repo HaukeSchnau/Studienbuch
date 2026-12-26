@@ -107,11 +107,11 @@ export const agenda = Atom.family((accountId: string) =>
               disconnected,
               Option.match(reading, { onNone: () => [], onSome: ({ homework }) => homework }),
               CourseNotes.of(
-                // The slip below says that these are the last courses.
-                Onboarding.asksOnSlip(student) ? { ...value, carried: [] } : value,
+                value,
                 student,
                 disconnected,
                 now.value.date,
+                Onboarding.asksOnSlip(student),
               ),
             ),
         }),
