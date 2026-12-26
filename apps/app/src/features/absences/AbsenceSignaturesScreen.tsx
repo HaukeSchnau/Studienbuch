@@ -5,7 +5,6 @@ import { AbsenceSignatures } from "@stu/domain-ui/absence/AbsenceSignatures";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
-import { Theme } from "@stu/ui/Theme";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -36,11 +35,10 @@ export function AbsenceSignaturesScreen() {
 
 function AccountSignatures({ accountId, id }: { readonly accountId: string; readonly id: string }) {
   const router = useRouter();
-  const { color } = Theme.useTheme();
   const status = useAtomValue(AbsencesState.screen(accountId));
 
   if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
+    return <HeroScreen title="Unterschriften" back={AbsencesRoutes.list} bar={{}} />;
   }
 
   const { today, offline, reading, readable } = status.value;
@@ -175,6 +173,5 @@ const removeQuestion = (
 });
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   delete: { flexDirection: "row" },
 });

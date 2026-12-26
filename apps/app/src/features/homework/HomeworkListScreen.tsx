@@ -69,8 +69,10 @@ function Homework({
   const homework = HomeworkState.known(screen);
   const chosen = useChosen(homework, screen.today);
   const pages = usePages();
-  const arrangement = homework === undefined ? "One" : pages;
-  const both = arrangement !== "One" && chosen.chosen !== undefined;
+  // Two pages also while the homework is read, so the title stays where it is.
+  const reading = Option.isNone(screen.reading) && !screen.locked;
+  const arrangement = reading || homework !== undefined ? pages : "One";
+  const both = arrangement !== "One" && (reading || chosen.chosen !== undefined);
 
   return (
     <TwoPages

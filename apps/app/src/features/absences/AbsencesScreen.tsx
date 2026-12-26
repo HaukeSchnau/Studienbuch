@@ -84,8 +84,16 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
 
   usePlaces(scroller, { view: both ? "offen" : view, arrangement });
 
+  // On the page it will have with content, so the title stays where it is.
   if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
+    return (
+      <TwoPages
+        arrangement={pages}
+        onTouch={() => {}}
+        first={<HeroScreen title="Fehlzeiten" back="/" bar={{ titled: pages === "Below" }} />}
+        second={null}
+      />
+    );
   }
 
   const { today, offline, reading, readable } = status.value;
@@ -301,6 +309,5 @@ function OpenAbsences({
 }
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   content: { gap: Tokens.space.lg },
 });

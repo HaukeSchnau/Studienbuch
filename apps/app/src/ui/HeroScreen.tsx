@@ -49,6 +49,7 @@ export interface Scroller {
 
 export interface HeroScreenProps {
   readonly scroller?: Ref<Scroller> | undefined;
+  /** Empty only until the page has read what it is called, as a course's. */
   readonly title: string;
   /**
    * The day on the green hero's wave, in place of the subtitle. Only the Übersicht has it; every other

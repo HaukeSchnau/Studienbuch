@@ -56,15 +56,12 @@ export function GradesScreen() {
 
 function AccountGrades({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
-  const { color } = Theme.useTheme();
   const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(GradesState.screen(accountId));
   const startPast = useAtomSet(OnboardingState.pastDraft(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
 
-  if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
-  }
+  if (Option.isNone(status)) return <HeroScreen title="Noten" />;
 
   const { today, offline, reading } = status.value;
 
@@ -330,7 +327,6 @@ function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
 }
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   content: { gap: Tokens.space.xl },
   courses: { gap: Tokens.space.sm },
   section: {

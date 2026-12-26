@@ -36,7 +36,7 @@ export function CourseGradesScreen() {
   const { courseId, halbjahr } = useLocalSearchParams<{ courseId: string; halbjahr?: string }>();
 
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Noten" back={GradesRoutes.tab} bar={{}} />,
+    onNone: () => <HeroScreen title="" back={GradesRoutes.tab} bar={{}} />,
     onSome: (accountId) => (
       <AccountCourse accountId={accountId} courseId={courseId} termId={halbjahr} />
     ),
@@ -61,9 +61,8 @@ function AccountCourse({
   // Its six parts are too narrow for "Nein" on the narrowest phone too.
   const ExamSubjectChoice = useLargeText() ? PillChoice : Segments;
 
-  if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
-  }
+  // Its name stands in the notebook.
+  if (Option.isNone(status)) return <HeroScreen title="" back={GradesRoutes.tab} bar={{}} />;
 
   const { today, offline, reading } = status.value;
 
@@ -239,7 +238,6 @@ const examSubjects: ReadonlyArray<{
 ];
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   content: { gap: Tokens.space.xl },
   action: { alignItems: "flex-start", marginTop: Tokens.space.sm },
   examSubject: { gap: Tokens.space.sm },

@@ -18,6 +18,7 @@ declare module "react-native" {
 }
 
 export interface PageHeaderProps {
+  /** Empty only until the page has read what it is called. */
   readonly title: string;
   /** `back` shows the title on its own line (`PageBar`), so it isn't here as well. */
   readonly titled?: boolean | undefined;
@@ -86,7 +87,7 @@ export function PageHeader({
   return (
     <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      {titled ? (
+      {titled || title === "" ? (
         status
       ) : (
         <View
