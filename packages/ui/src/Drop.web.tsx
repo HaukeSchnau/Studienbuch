@@ -3,6 +3,8 @@ import { StyleSheet, View } from "react-native";
 import type { DropProps } from "./Drop.tsx";
 import { falling, useDrop } from "./useDrop.ts";
 
+export type { Way } from "./Drop.tsx";
+
 /** Drop.tsx on the web, as a CSS animation through React Native for the web. */
 export function Drop({ style, children, ...drops }: DropProps) {
   const seen = useDrop(drops);
@@ -38,8 +40,8 @@ const ways = StyleSheet.create({
       },
     ],
   },
-  down: {
-    ...goes("down"),
+  off: {
+    ...goes("off"),
     animationKeyframes: [
       {
         "0%": { opacity: 1, transform: "none" },
@@ -49,6 +51,14 @@ const ways = StyleSheet.create({
         "100%": { opacity: 0, transform: "translate(40px, 460px) rotate(70deg)" },
       },
     ],
+  },
+  right: {
+    ...goes("right"),
+    animationKeyframes: [{ "100%": { transform: "translate(620px, 60px) rotate(16deg)" } }],
+  },
+  below: {
+    ...goes("below"),
+    animationKeyframes: [{ "100%": { transform: "translate(60px, 620px) rotate(12deg)" } }],
   },
   away: {
     ...goes("away"),

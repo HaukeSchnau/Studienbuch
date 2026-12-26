@@ -43,25 +43,31 @@ import { useEntered } from "../../ui/useEntered.ts";
  * an app the system ended opens again as it was.
  */
 export function HomeworkSheetScreen() {
-  const { id, ...params } = useLocalSearchParams<{
+  const { id, aus, ...params } = useLocalSearchParams<{
     id?: string;
+    aus?: string;
     courseId?: string;
     givenOn?: string;
   }>();
 
   return Option.match(KeysState.useAccountId(), {
     onNone: () => null,
-    onSome: (accountId) => <AccountSheet accountId={accountId} id={id} params={params} />,
+    onSome: (accountId) => (
+      <AccountSheet accountId={accountId} id={id} from={aus} params={params} />
+    ),
   });
 }
 
 function AccountSheet({
   accountId,
   id,
+  from,
   params,
 }: {
   readonly accountId: string;
   readonly id: string | undefined;
+  /** What opened an edit (`HomeworkRoutes.afterEdit`). */
+  readonly from: string | undefined;
   readonly params: HomeworkInput.Params;
 }) {
   const router = useRouter();
@@ -75,14 +81,15 @@ function AccountSheet({
   const running = useRunning(HomeworkState.save(accountId));
   const discard = useAtomSet(HomeworkState.discard(accountId));
 
-  // An edit ends on the homework's page, also when the sheet was opened by its address.
+  // An edit ends on the homework's page or beside the list, wherever it began, also when the sheet was
+  // opened by its address.
   const close = () => {
     // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
     // the closing sheet save again.
     if (!running()) reset(Atom.Reset);
 
     if (id === undefined) Navigate.back(router, HomeworkRoutes.list);
-    else router.dismissTo(HomeworkRoutes.detail(id));
+    else router.dismissTo(HomeworkRoutes.afterEdit(id, from));
   };
 
   const reading = Option.flatMap(status, (current) =>

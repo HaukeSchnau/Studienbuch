@@ -9,6 +9,7 @@ import { Figures } from "@stu/domain-ui/grade/Figures";
 import { CourseRows } from "@stu/domain-ui/grade/GradeOverview";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
+import { Frame } from "@stu/ui/Frame";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Heading } from "@stu/ui/Heading";
@@ -19,7 +20,7 @@ import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
@@ -217,7 +218,7 @@ function TermGrades({
   readonly onChange: () => void;
 }) {
   const { color } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = Frame.useFrame().width >= Tokens.layout.widePage;
   const large = useLargeFont();
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { Blobs } from "./Blobs.ts";
 import { Drift } from "./Drift.tsx";
 import { Theme } from "./Theme.ts";
@@ -20,7 +21,7 @@ export interface AuthBackdropProps {
  */
 export function AuthBackdrop({ children }: AuthBackdropProps) {
   const { color } = Theme.useTheme();
-  const large = useWindowDimensions().width >= wide;
+  const large = Frame.useFrame().width >= wide;
 
   return (
     <View style={[styles.canvas, { backgroundColor: color.accentTint }]}>

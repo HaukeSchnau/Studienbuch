@@ -5,7 +5,7 @@ import { useReducedMotion } from "./useReducedMotion.ts";
 import { useStableCallback } from "./useStableCallback.ts";
 
 /** Milliseconds a thing takes to get out of sight, by the way it goes. */
-export const falling = { aside: 480, down: 420, away: 140 } as const;
+export const falling = { aside: 480, off: 420, right: 480, below: 480, away: 140 } as const;
 
 /** Says when a `Drop` is gone, and whether it is seen falling, which it isn't with reduced motion. */
 export function useDrop({

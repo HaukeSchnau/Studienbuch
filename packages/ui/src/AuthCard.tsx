@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { Arrive } from "./Arrive.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
@@ -21,7 +22,7 @@ export interface AuthCardProps {
  */
 export function AuthCard({ above, below, children }: AuthCardProps) {
   const { color, elevation } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
 
   return (
     <>

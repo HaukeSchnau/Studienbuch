@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 
+import { Heading } from "./Heading.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Press } from "./Press.tsx";
 import { Tokens } from "./Tokens.ts";
@@ -8,6 +9,10 @@ export interface PageBarProps {
   /** The glyphs' colour: the accent on the canvas, white on homework's blue. */
   readonly color: string;
   readonly onBack: () => void;
+  /** The page's title on the bar's own line, for a page as low as half a window. */
+  readonly title?: string | undefined;
+  /** The title's own colour, white on homework's blue. */
+  readonly titleColor?: string | undefined;
   /** The page's one thing to do, at the right, such as "Note eintragen". */
   readonly action?:
     | { readonly label: string; readonly icon: IconName; readonly onPress: () => void }
@@ -19,10 +24,22 @@ export interface PageBarProps {
  * thing to do. Its route hides the system's header; the phones' back gestures work as everywhere else.
  * It stands on the content's margin, which the glyphs' targets reach past.
  */
-export function PageBar({ color, onBack, action }: PageBarProps) {
+export function PageBar({ color, onBack, title, titleColor, action }: PageBarProps) {
   return (
     <View style={styles.bar}>
       <Glyph label="Zurück" icon="back" color={color} onPress={onBack} />
+      {title === undefined ? null : (
+        <View style={styles.title}>
+          <Heading
+            variant="title1"
+            weight="black"
+            accessibilityRole="header"
+            style={titleColor === undefined ? null : { color: titleColor }}
+          >
+            {title}
+          </Heading>
+        </View>
+      )}
       {action === undefined ? null : <Glyph {...action} color={color} />}
     </View>
   );
@@ -59,6 +76,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginHorizontal: -Tokens.space.md,
   },
+  title: { flex: 1, justifyContent: "center" },
   glyph: {
     width: Tokens.layout.minTarget,
     height: Tokens.layout.minTarget,

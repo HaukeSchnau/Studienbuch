@@ -25,6 +25,8 @@ export interface HomeworkLineProps extends Lines.Shown {
   readonly onPass: (past: boolean) => void;
   /** Opens a homework's page, if there is one. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** `TickRowProps.chosen` */
+  readonly chosen?: boolean | undefined;
   /**
    * On a list a ticked homework leaves for good, what takes the keyboard focus after its last row,
    * such as the list's heading (`useFocusGoesOn`). A function, because the props are compared by
@@ -44,6 +46,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
   onTick,
   onPass,
   onOpen,
+  chosen,
   focusAfter,
 }: HomeworkLineProps) {
   const leaves = motion === "leaves";
@@ -82,6 +85,7 @@ export const HomeworkLine = memoByValue(function HomeworkLine({
               onTick={onTick}
               onPass={onPass}
               onOpen={onOpen}
+              chosen={chosen}
             />
           ),
           AllDone: () => <AllDone evening={evening} arrives={motion === "arrives"} />,

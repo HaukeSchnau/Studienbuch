@@ -4,7 +4,7 @@ import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
@@ -57,7 +57,7 @@ export function AbsenceGlance({
   onSettle,
 }: AbsenceGlanceProps) {
   const { color } = Theme.useTheme();
-  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const { width } = Frame.useFrame();
   const { layout, onLayout } = useLayout();
   const { shown, release } = useStamped(board ?? nothing, visible, landed, first);
   const { exams, unsigned, done } = shown;
