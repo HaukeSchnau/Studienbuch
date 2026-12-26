@@ -12,7 +12,8 @@ import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { StatusArt } from "../status/StatusArt.ts";
-import { belowLine, type SignatureDrawing } from "./useSignatureDrawing.ts";
+import { SignatureSteps } from "./SignatureSteps.ts";
+import type { SignatureDrawing } from "./useSignatureDrawing.ts";
 
 declare module "react-native" {
   interface ViewStyle {
@@ -156,7 +157,7 @@ export function useGrownFrom(from: number | undefined) {
 
       const { bottom } = ref.current.getBoundingClientRect();
 
-      setBy(from - (bottom - belowLine));
+      setBy(from - (bottom - SignatureSteps.belowLine));
     },
   };
 }
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: belowLine,
+    height: SignatureSteps.belowLine,
     pointerEvents: "none",
   },
   line: {
@@ -200,7 +201,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: 0,
-    bottom: belowLine,
+    bottom: SignatureSteps.belowLine,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -36,7 +36,7 @@ export const maxLength = 6144;
  * The pad takes no stroke after this many, so that a drawing always fits `room` characters: a stroke's two
  * ends take 20 at most, and {@link fromPoints} leaves out what lies between them if it must.
  */
-export const strokesIn = (room: number) => Math.min(36, Math.floor(room / 20));
+export const strokesIn = (room: number) => Math.max(1, Math.min(36, Math.floor(room / 20)));
 
 /**
  * SVG path data on {@link box}: per stroke an absolute move, then relative lines in whole units,
