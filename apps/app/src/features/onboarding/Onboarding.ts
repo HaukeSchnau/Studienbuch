@@ -579,13 +579,19 @@ export const next = (reading: Reading): Step => {
 
 /**
  * Whether a Kurswahl was saved while its Jahrgang had no course yet, and by now has one to choose. It
- * keeps the Jahrgang and class, by which the server adds the required courses. Nobody leaves it empty
- * on purpose: the course step waits for a subject where none is required.
+ * keeps the Jahrgang and class, by which the server adds the required courses, so it holds those or
+ * none. Nobody leaves it so on purpose: the course step waits for each group with a choice that must be
+ * made, and for a subject where none is required.
  */
-const neverAsked = (term: TermChoices, chosen: Enrollment.Row) =>
-  chosen.courseIds.length === 0 &&
-  electiveGroups(term, chooser(term, chosen.gradeLevel, Option.fromNullishOr(chosen.classId)))
-    .length > 0;
+const neverAsked = (term: TermChoices, chosen: Enrollment.Row) => {
+  const of = chooser(term, chosen.gradeLevel, Option.fromNullishOr(chosen.classId));
+
+  if (chosen.courseIds.length === 0) return electiveGroups(term, of).length > 0;
+
+  const added = new Set(Enrollment.courses(term.offerings, of, new Set()));
+
+  return chosen.courseIds.every((id) => added.has(id)) && missing(term, chosen).length > 0;
+};
 
 /**
  * Whether the first start asks about a Notfallkarte before the name (D39). A student with a name,
