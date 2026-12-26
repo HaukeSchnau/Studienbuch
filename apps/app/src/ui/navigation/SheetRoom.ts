@@ -1,4 +1,7 @@
-import { createContext, useContext } from "react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import * as Atom from "effect/reactivity/Atom";
+import { useIsFocused } from "expo-router";
+import { createContext, useContext, useEffect } from "react";
 
 export * as SheetRoom from "./SheetRoom.ts";
 
@@ -30,3 +33,22 @@ export const TakenByBanner = ByBanner.Provider;
 
 /** What the banners above took, nothing without one. */
 export const useTakenByBanner = () => useContext(ByBanner);
+
+const open = Atom.make(0);
+
+/** Counts a sheet as open while it is in front. Android's tabs stay in reach below it. */
+export function useStandsInFront() {
+  const count = useAtomSet(open);
+  const focused = useIsFocused();
+
+  useEffect(() => {
+    if (!focused) return;
+
+    count((sheets) => sheets + 1);
+
+    return () => count((sheets) => sheets - 1);
+  }, [count, focused]);
+}
+
+/** Whether a sheet that may hold a field is in front. */
+export const useSheetInFront = () => useAtomValue(open) > 0;
