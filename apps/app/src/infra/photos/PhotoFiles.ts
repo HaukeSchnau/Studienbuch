@@ -28,6 +28,9 @@ export interface Read {
   readonly again: boolean;
 }
 
+/** For a PDF that goes without its photos, which are then never read. */
+export const leftOut = { found: new Map<string, Pdf.Image>(), asked: false, leftOut: true };
+
 /**
  * The photos of `refs` for a PDF, by their blob. One the device lacks is fetched while it has a
  * connection, `within` that time. Whatever else is wrong with a photo, it is only left out.

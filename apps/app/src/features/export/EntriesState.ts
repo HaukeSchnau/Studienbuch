@@ -3,6 +3,7 @@ import { Course, Lesson, Notebook, Subject, Teacher } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
+import type * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -161,24 +162,61 @@ export const lacking = Atom.family((accountId: string) =>
   }),
 );
 
+/**
+ * The PDF didn't reach the student. `photos`: it held some, or was to go without them, so "Ohne Fotos
+ * sichern" is a way on.
+ */
+export class NotSaved extends Schema.TaggedError<NotSaved, { readonly brand: unique symbol }>()(
+  "EntriesState.NotSaved",
+  { photos: Schema.Boolean },
+) {}
+
+/** Also when making the file broke, as without the memory for it: the student has none either way. */
+const orNotSaved = (photos: boolean) =>
+  Effect.catchCause((cause: Cause.Cause<unknown>) =>
+    Effect.andThen(
+      Effect.logWarning("The entries weren't saved", cause),
+      Effect.fail(NotSaved.make({ photos })),
+    ),
+  );
+
 /** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
 export const save = Atom.family((accountId: string) =>
-  runtime(accountId).fn((_: void, get) =>
+  runtime(accountId).fn((which: "with-photos" | "without-photos", get) =>
     Effect.flatMap(
       get.result(source(accountId)),
       Option.match({
         onNone: () => Effect.void,
         onSome: (held) =>
           Effect.gen(function* () {
-            const refs = Entries.photosOf(held);
-            const photos = yield* PhotoFiles.read(refs);
+            const hand = (photos: Entries.Photos) =>
+              Effect.suspend(() =>
+                PdfFile.save(get, Entries.fileName(held.now), Entries.document(held, photos)),
+              );
 
+            // The student chose it, so no note says what it lacks, and one from before stays.
+            if (which === "without-photos") {
+              return yield* hand(PhotoFiles.leftOut).pipe(orNotSaved(true));
+            }
+
+            const refs = Entries.photosOf(held);
+            const photos = yield* PhotoFiles.read(refs).pipe(orNotSaved(refs.length > 0));
+            const note = lacking(accountId);
+            const before = yield* Effect.option(get.result(note));
             const lacks = { missing: refs.length - photos.found.size, again: photos.again };
 
             // Before the file, which may take the page away. A device that can't keep the note still
-            // gets the file.
-            yield* Effect.ignore(lacking(accountId).put(get.registry, lacks));
-            yield* PdfFile.save(get, Entries.fileName(held.now), Entries.document(held, photos));
+            // gets the file, and a file nobody got leaves the note about the last one.
+            yield* Effect.ignore(note.put(get.registry, lacks));
+            yield* hand(photos).pipe(
+              orNotSaved(photos.found.size > 0),
+              Effect.tapError(() =>
+                Option.match(before, {
+                  onNone: () => Effect.void,
+                  onSome: (was) => Effect.ignore(note.put(get.registry, was)),
+                }),
+              ),
+            );
           }),
       }),
     ),
@@ -223,7 +261,7 @@ export const usePress = (accountId: string): Press => {
     case "Reload":
       return Press.Reload({ run: reload });
     case "Save":
-      return Press.Save({ run: () => run() });
+      return Press.Save({ run: () => run("with-photos") });
     case "Loading":
       return Press.Loading();
   }

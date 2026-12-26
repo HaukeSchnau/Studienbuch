@@ -19,15 +19,18 @@ export const writer = Logging.runtime
   .atom(Effect.promise(() => import("./PdfWriter.ts")))
   .pipe(Atom.keepAlive);
 
+/** `download`, as an atom so that a test can have a print view that doesn't open. */
+export const handOver = Atom.make(() => download).pipe(Atom.keepAlive);
+
 /**
  * Writes `document` and hands it to the student as `name`, where the platform can (`download`): a
  * download on the web, the print sheet on phones.
  */
 export const save = (get: Atom.FnContext, name: string, document: Pdf.Document) =>
-  Option.match(download, {
+  Option.match(get.registry.get(handOver), {
     onNone: () => Effect.void,
-    onSome: (handOver) =>
+    onSome: (hand) =>
       Effect.flatMap(get.result(writer), ({ PdfWriter }) =>
-        handOver({ name, type: "application/pdf", bytes: PdfWriter.make(document) }),
+        hand({ name, type: "application/pdf", bytes: PdfWriter.make(document) }),
       ),
   });

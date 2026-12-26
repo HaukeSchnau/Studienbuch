@@ -29,6 +29,9 @@ Each keeps its copy for one last step: "Studienbuch ist an deiner
 Schule beendet. Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von
 diesem Gerät gelöscht." The step stands in place of the whole app and comes back
 after a restart, a crash or in flight mode. "Einträge sichern" makes the PDF without the server.
+Where the phone's print view doesn't open, as without the memory for many photos, the step says that
+nothing was saved and offers "Ohne Fotos sichern", and "Weiter" asks "Einträge löschen?" first, until
+a print view opened.
 Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The app lock stands before
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
 device learns from the server that the school's end was the reason, also one that was off since before
@@ -85,6 +88,7 @@ gelöscht."
 | Only the school's end gets the last step         | `SchoolEndedScreen.browser.test.tsx`: "the entries wait for the last step only at the school's end", one row per case                                                                                                                                                                                                                                                                                                          |
 | Only "Weiter" leads past the step                | `SchoolEndedScreen.browser.test.tsx`: "the step comes back after a restart with everything, and its wipe leaves nothing", "a keychain that refuses for a while neither wipes the entries nor opens the app"; `Deletion.test.ts` (app): "an account held at its school's end is never asked about, nor left"; `Account.test.ts`: "refuses another account while the device holds one whose session ended"; `school-exit.e2e.ts` |
 | The step saves the entries without a session     | `SchoolEndedScreen.browser.test.tsx`: "the step stands in for the app, saves the entries without a session, then wipes"; `school-exit.e2e.ts`                                                                                                                                                                                                                                                                                  |
+| A failed save never passes for a saved one       | `SchoolEndedScreen.browser.test.tsx`: "a save that failed says so, goes without the photos, and has \"Weiter\" ask first"                                                                                                                                                                                                                                                                                                      |
 | The app lock stands before the step              | `SchoolEndedScreen.browser.test.tsx`: "the app lock stands before the step, and opens on it"                                                                                                                                                                                                                                                                                                                                   |
 
 `school-exit.e2e.ts` records, cancels and deletes through the `Dev` RPCs, which call the console's

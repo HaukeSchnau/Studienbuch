@@ -8,8 +8,8 @@ import { SettingsRow } from "../../ui/SettingsRow.tsx";
 import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { EntriesNotes } from "./EntriesNotes.tsx";
 import { EntriesState } from "./EntriesState.ts";
-import { LackingPhotos } from "./LackingPhotos.tsx";
 
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
@@ -72,7 +72,7 @@ export function EntriesRow({
         pending={!ready}
         {...(ready ? { onPress: press.run } : { disabled: true as const })}
       />
-      <LackingPhotos accountId={accountId} />
+      <EntriesNotes accountId={accountId} />
     </>
   );
 }

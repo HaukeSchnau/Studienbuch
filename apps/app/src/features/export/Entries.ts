@@ -217,15 +217,16 @@ const examSubjects = (source: Source): ReadonlyArray<Pdf.Block> => {
 
 const byDue = Order.mapInput(CivilTime.order, (item: HomeworkState.Stored) => item.dueOn);
 
-type Photos = PhotoFiles.Read["found"];
+/** The photos a PDF shows. `leftOut`: the student wanted it without them. */
+export type Photos = Pick<PhotoFiles.Read, "found" | "asked"> & { readonly leftOut?: boolean };
 
 /** `blocks` with the photos of `refs` under the last of them, and a note for those that lack. */
 const withPhotos = (
   blocks: Arr.NonEmptyReadonlyArray<Pdf.Block>,
   refs: HomeworkState.Stored["photos"],
-  photos: Photos,
+  { found, leftOut = false }: Photos,
 ): ReadonlyArray<Pdf.Block> => {
-  const images = refs.flatMap(({ blob }) => Option.toArray(Option.fromNullishOr(photos.get(blob))));
+  const images = refs.flatMap(({ blob }) => Option.toArray(Option.fromNullishOr(found.get(blob))));
   const missing = refs.length - images.length;
 
   return [
@@ -236,9 +237,13 @@ const withPhotos = (
       : [
           block(
             "note",
-            missing === 1
-              ? "Ein Foto fehlt. Es war nicht auf diesem Gerät."
-              : `${String(missing)} Fotos fehlen. Sie waren nicht auf diesem Gerät.`,
+            leftOut
+              ? missing === 1
+                ? "Ein Foto ist nicht in dieser PDF."
+                : `${String(missing)} Fotos sind nicht in dieser PDF.`
+              : missing === 1
+                ? "Ein Foto fehlt. Es war nicht auf diesem Gerät."
+                : `${String(missing)} Fotos fehlen. Sie waren nicht auf diesem Gerät.`,
             1,
           ),
         ]),
@@ -401,15 +406,22 @@ export const lacking = (missing: number, again: boolean) => {
   ].join(" ");
 };
 
+/**
+ * What the screen says when the print view didn't open. Words approved by the legal thread on
+ * 26.12.2026. `last` is the last step at a school's end.
+ */
+export const notSaved = (last: boolean) =>
+  [
+    "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal.",
+    ...(last ? ["Tipp erst auf „Weiter“, wenn du die PDF hast."] : []),
+  ].join(" ");
+
 /** The file's name, with the day it was made. */
 export const fileName = (now: School.Now) =>
   `Studienbuch-Eintraege-${CivilTime.format(now.date)}.pdf`;
 
 /** The PDF of everything the device holds of the notebook. */
-export const document = (
-  source: Source,
-  { found: photos, asked }: Pick<PhotoFiles.Read, "found" | "asked">,
-): Pdf.Document => {
+export const document = (source: Source, photos: Photos): Pdf.Document => {
   const placement = [
     ...Option.toArray(source.facts.name),
     ...Option.toArray(Profile.placement(source.facts)),
@@ -419,7 +431,7 @@ export const document = (
   const books = Gradebook.terms(source.grades, source.now.date);
 
   const footer = [
-    `Erstellt am ${moment(source.now)} auf diesem Gerät${asked ? "" : "; dabei wurde nichts gesendet"}.`,
+    `Erstellt am ${moment(source.now)} auf diesem Gerät${photos.asked ? "" : "; dabei wurde nichts gesendet"}.`,
     Option.match(source.synced, {
       onNone: () => "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.",
       onSome: (at) =>

@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
+import { Course, Homework, Notebook } from "@stu/core";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -22,9 +23,13 @@ import { Text } from "react-native";
 import RootLayout from "../../app/_layout.tsx";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
+import { HandOver } from "../../infra/device/HandOver.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
+import { PdfFile } from "../../infra/pdf/PdfFile.ts";
+import { JpegTesting } from "../../infra/photos/JpegTesting.ts";
+import { Photos } from "../../infra/photos/Photos.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -558,11 +563,12 @@ it.effect('"Weiter" waits for a file being made', () =>
 
     yield* Deferred.await(busy);
     registry.mount(EntriesState.save(accountId));
-    registry.set(EntriesState.save(accountId), undefined);
+    registry.set(EntriesState.save(accountId), "with-photos");
     const view = yield* step(registry, accountId);
 
-    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
-    expect(registry.get(AccountState.leaveSchool)).toEqual(AsyncResult.initial());
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("button", { name: "Weiter" })).toBeDisabled(),
+    );
   }).pipe(Effect.scoped),
 );
 
@@ -620,5 +626,106 @@ it.effect("what the last file lacks stands without the app's memory, until one i
     yield* save([elsewhere], false);
     yield* save([], true);
     yield* save([], false);
+  }).pipe(Effect.scoped),
+);
+
+const withPhoto = Schema.decodeSync(Homework.create.args)({
+  notebook: Notebook.Id.make("nb-lena"),
+  id: Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff"),
+  courseId: Course.Id.make("c-1"),
+  title: "Siehe Foto",
+  dueOn: "2026-11-20",
+});
+
+// An Android phone without the memory for the photos opens no print view, and "Weiter" would delete
+// entries the student takes for saved.
+it.effect('a save that failed says so, goes without the photos, and has "Weiter" ask first', () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-refused";
+    const files: Array<HandOver.File> = [];
+    let opens = true;
+
+    const print = HandOver.printed((file) => {
+      // oxlint-disable-next-line schnau/no-throwing-errors -- the print view refuses as the native module does
+      if (!opens) return Promise.reject(new Error("No memory left"));
+      files.push(file);
+
+      return Promise.resolve();
+    });
+
+    const { registry, result } = yield* AccountEngineTesting.offline(
+      accountId,
+      [],
+      [[PdfFile.handOver, Option.some(print)]],
+    );
+
+    const run = <A, E>(effect: Effect.Effect<A, E, AccountEngine.Running>) =>
+      result(Atom.runtime(AccountEngine.app(accountId)).atom(effect));
+
+    const { ref, ct } = yield* run(
+      Photos.seal({ jpeg: JpegTesting.photo(2, 3), width: 16, height: 24 }),
+    );
+
+    const { notebook, id } = withPhoto;
+
+    yield* run(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.mutateAll([
+          SyncClient.call(Homework.create, withPhoto),
+          SyncClient.call(
+            Homework.addPhoto,
+            { notebook, id, photo: ref },
+            { blobs: [{ hash: ref.blob, key: ref.key, ct }] },
+          ),
+          SyncClient.call(Homework.addPhoto, { notebook, id, photo: { ...ref, ...elsewhere } }),
+        ]),
+      ),
+    );
+
+    const view = yield* step(registry, accountId);
+
+    const press = (name: string) =>
+      Effect.promise(() => view.getByRole("button", { name, exact: true }).click());
+
+    const lacking = view.getByText(/^In der PDF fehlt ein Foto/u);
+
+    const failed = view.getByText(
+      "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal. Tipp erst auf „Weiter“, wenn du die PDF hast.",
+    );
+
+    const question = view.getByRole("heading", { name: "Einträge löschen?" });
+
+    yield* press("Einträge sichern");
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+    yield* Effect.promise(() => expect.element(failed).not.toBeInTheDocument());
+
+    // The next file would hold every photo, and it never reaches the student.
+    yield* run(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.mutate(Homework.removePhoto, { notebook, id, blob: elsewhere.blob }),
+      ),
+    );
+    opens = false;
+    yield* press("Einträge sichern");
+    yield* Effect.promise(() => expect.element(failed).toBeVisible());
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+
+    yield* press("Weiter");
+    yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* press("Noch einmal sichern");
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    yield* Effect.promise(() => expect.element(failed).toBeVisible());
+    expect(registry.get(AccountState.leaveSchool)).toEqual(AsyncResult.initial());
+
+    opens = true;
+    yield* press("Ohne Fotos sichern");
+    yield* Effect.promise(() => expect.element(failed).not.toBeInTheDocument());
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+    const text = (file: HandOver.File) => new TextDecoder("latin1").decode(file.bytes);
+    expect(files.map((file) => text(file).includes("/DCTDecode"))).toEqual([true, false]);
+
+    yield* press("Weiter");
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
   }).pipe(Effect.scoped),
 );

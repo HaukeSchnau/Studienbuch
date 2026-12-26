@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { Pdf } from "../../infra/pdf/Pdf.ts";
+import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
 import type { Gradebook } from "../grades/Gradebook.ts";
 import { Entries } from "./Entries.ts";
 
@@ -417,20 +418,19 @@ it("shows each homework's photos under it, says how many the device lacks, and t
     ],
   };
 
+  const shown = (document: Pdf.Document) =>
+    (document._tag === "Flow" ? document.blocks : []).flatMap(({ text, images = [] }) =>
+      images.length > 0 || /fehl|nicht in dieser PDF/u.test(text)
+        ? [[text, images.map(({ jpeg }) => new TextDecoder().decode(jpeg)).join("")]]
+        : [],
+    );
+
   const document = Entries.document(held, {
     found: new Map(["a", "b", "d", "g"].map((letter) => [ref(letter).blob, image(letter)])),
     asked: true,
   });
 
-  const blocks = document._tag === "Flow" ? document.blocks : [];
-
-  const shown = blocks.flatMap(({ text, images = [] }) =>
-    images.length > 0 || text.includes("fehl")
-      ? [[text, images.map(({ jpeg }) => new TextDecoder().decode(jpeg)).join("")]]
-      : [],
-  );
-
-  assert.deepStrictEqual(shown, [
+  assert.deepStrictEqual(shown(document), [
     ["Siehe Foto", "ab"],
     ["Ein Foto fehlt. Es war nicht auf diesem Gerät.", ""],
     ["Gedicht lernen", "d"],
@@ -438,4 +438,11 @@ it("shows each homework's photos under it, says how many the device lacks, and t
     ["Aufsatz", "g"],
   ]);
   assert.strictEqual(Entries.photosOf(held).length, 7);
+
+  assert.deepStrictEqual(shown(Entries.document(held, PhotoFiles.leftOut)), [
+    ["2 Fotos sind nicht in dieser PDF.", ""],
+    ["Ein Foto ist nicht in dieser PDF.", ""],
+    ["3 Fotos sind nicht in dieser PDF.", ""],
+    ["Ein Foto ist nicht in dieser PDF.", ""],
+  ]);
 });

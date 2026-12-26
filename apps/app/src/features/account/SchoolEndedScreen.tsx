@@ -6,12 +6,14 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { GateShell } from "../../ui/AuthShell.tsx";
+import { useConfirm } from "../../ui/useConfirm.tsx";
+import { EntriesNotes } from "../export/EntriesNotes.tsx";
 import { EntriesState } from "../export/EntriesState.ts";
-import { LackingPhotos } from "../export/LackingPhotos.tsx";
 import { ProblemBox } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
@@ -26,10 +28,32 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const router = useRouter();
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
-  // The file with its photos takes a moment, and "Weiter" would delete them under it.
-  const saving = useAtomValue(EntriesState.save(accountId)).waiting;
+  const saving = useAtomValue(EntriesState.save(accountId));
+  const confirm = useConfirm();
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
   const problem = useAtomValue(AccountState.deletionProblem);
+
+  const next = async () => {
+    if (AsyncResult.isFailure(saving)) {
+      const answer = await confirm.ask({
+        title: "Einträge löschen?",
+        paragraphs: [
+          "Das Sichern hat gerade nicht geklappt. Wenn du sie jetzt löschst, sind sie auf diesem Gerät weg, und wir können sie nicht zurückholen.",
+        ],
+        instead: "Noch einmal sichern",
+        proceed: "Löschen",
+      });
+
+      if (answer === "instead" && press._tag !== "Loading") press.run();
+
+      if (answer !== "proceed") return;
+    }
+
+    // As this step took the routes away, the router left the browser an address none of them
+    // has. A tab reloaded since would go on to "Seite nicht gefunden".
+    router.replace("/");
+    leave(accountId);
+  };
 
   return (
     <GateShell>
@@ -64,23 +88,18 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
               {EntriesState.reloads}
             </Text>
           ) : null}
-          <LackingPhotos accountId={accountId} last />
+          <EntriesNotes accountId={accountId} last />
           <Button
             kind="secondary"
             label="Weiter"
             block
-            busy={leaving.waiting}
-            onPress={() => {
-              if (saving) return;
-
-              // As this step took the routes away, the router left the browser an address none of them
-              // has. A tab reloaded since would go on to "Seite nicht gefunden".
-              router.replace("/");
-              leave(accountId);
-            }}
+            // The file with its photos takes a moment, and this would delete them under it.
+            busy={leaving.waiting || saving.waiting}
+            onPress={() => void next()}
           />
         </View>
       </View>
+      {confirm.dialog}
     </GateShell>
   );
 }

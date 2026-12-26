@@ -141,7 +141,7 @@ function SignOut({
       if (offer === "entries" && readable && EntriesState.isReady(registry, accountId)) {
         return {
           label: "Einträge sichern",
-          go: () => registry.set(EntriesState.save(accountId), undefined),
+          go: () => registry.set(EntriesState.save(accountId), "with-photos"),
         };
       }
 
