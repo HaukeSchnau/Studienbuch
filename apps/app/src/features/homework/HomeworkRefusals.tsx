@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { RefusedPhoto } from "@stu/domain-ui/homework/RefusedPhoto";
+import { NotePhotos } from "@stu/domain-ui/homework/NotePhotos";
 import type { Attachments } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Option from "effect/Option";
@@ -35,7 +35,7 @@ export function HomeworkRefusals({
           picture: (rejected) =>
             Option.getOrUndefined(
               Option.map(Refused.photo(rejected), (photo) => (
-                <Photo accountId={accountId} photo={photo} />
+                <Photos accountId={accountId} refs={[photo]} />
               )),
             ),
           canRetry: (rejected) => Refused.canRetry(rejected, titles),
@@ -44,24 +44,28 @@ export function HomeworkRefusals({
           settles: Refused.settles,
         }}
       />
-      <ReplacedCards accountId={accountId} cards={HomeworkReplaced.all(reading)} />
+      <ReplacedCards
+        accountId={accountId}
+        cards={HomeworkReplaced.all(reading)}
+        pictures={(photos) =>
+          photos.length === 0 ? null : <Photos accountId={accountId} refs={photos} />
+        }
+      />
     </>
   );
 }
 
-/** The photo of a refused change, which the device still holds. */
-function Photo({
+/** The photos of a refused change, which the device still holds, or of a replaced homework. */
+function Photos({
   accountId,
-  photo,
+  refs,
 }: {
   readonly accountId: string;
-  readonly photo: Attachments.Ref;
+  readonly refs: ReadonlyArray<Attachments.Ref>;
 }) {
-  const [shown] = useAtomValue(HomeworkPhotos.shown({ accountId, refs: [photo] }));
+  const photos = useAtomValue(HomeworkPhotos.shown({ accountId, refs }));
   const insets = useWindowInsets();
   const onFeel = useHaptics();
 
-  return shown === undefined ? null : (
-    <RefusedPhoto photo={shown} insets={insets} onFeel={onFeel} />
-  );
+  return <NotePhotos photos={photos} insets={insets} onFeel={onFeel} />;
 }
