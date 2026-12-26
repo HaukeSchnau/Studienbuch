@@ -419,7 +419,8 @@ export function Datenschutz() {
           Die Antworten des Stundenplansystems auf unsere Abrufe löschen wir täglich, sobald sie
           mehr als 35&nbsp;Tage alt sind. Länger behalten wir nur die jeweils neueste Antwort auf
           Abrufe, die nicht nach Tagen gegliedert sind, etwa die Angaben zur Schule mit ihren Ferien
-          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren.
+          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren sowie,
+          ohne Namen, der Schülerinnen und Schüler.
         </li>
       </ul>
 
