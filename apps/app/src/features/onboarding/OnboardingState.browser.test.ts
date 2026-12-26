@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { AccountState } from "../account/AccountState.ts";
 import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
 
@@ -339,6 +340,52 @@ const courses = {
 } as const;
 
 /** What `useIsOpen` answers once the sheet has gone. */
+// The first start keeps its step before anything is answered. Once another device finished it, no step
+// shows this device's answers again, and "Abmelden" would ask about them for good.
+it.effect("the first start's answers count at sign-out until some device finished it", () =>
+  Effect.gen(function* () {
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 12));
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+
+    const { registry, onEngine } = yield* engine;
+    yield* onEngine(seed);
+
+    const draft = OnboardingState.draft(accountId);
+    registry.mount(draft);
+    registry.mount(OnboardingState.dropOutlived(accountId));
+
+    const loses = (count: number) =>
+      AtomRegistry.toStreamResult(registry, AccountState.unsent(accountId)).pipe(
+        Stream.filter(({ drafts }) => drafts.length === count),
+        Stream.runHead,
+      );
+
+    registry.mount(AccountState.unsent(accountId));
+    yield* AtomRegistry.getResult(registry, draft);
+
+    const step = { ...OnboardingState.emptyDraft, step: "who" as const, termId: "2026-1" };
+    registry.set(draft, step);
+
+    yield* onEngine(
+      Effect.flatMap(SqlClient.SqlClient, (sql) => sql`select id from effect_key_value_store`).pipe(
+        Effect.repeat({ until: (rows) => rows.length > 0 }),
+      ),
+    );
+    yield* loses(0);
+
+    registry.set(draft, { ...step, name: "Lena" });
+    yield* loses(1);
+
+    yield* onEngine(named);
+    yield* loses(0);
+
+    assert.deepStrictEqual(
+      yield* AtomRegistry.getResult(registry, draft),
+      OnboardingState.emptyDraft,
+    );
+  }).pipe(Effect.scoped),
+);
+
 const gone = () => false;
 
 const closing: ReadonlyArray<
