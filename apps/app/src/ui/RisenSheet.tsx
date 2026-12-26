@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { HeadedSheetProps } from "./HeadedSheet.tsx";
 import { Grabber } from "./SheetBody.tsx";
-import { useRise } from "./useRise.ts";
+import { strip, useRise } from "./useRise.ts";
 
 export interface RisenSheetProps extends Omit<HeadedSheetProps, "holds"> {
   /** Where it stands across the page. */
@@ -49,7 +49,7 @@ export function RisenSheet({
   // Only iOS draws its tab bar over the page. Android's page ends above it.
   const below = Platform.OS === "ios" ? insets.bottom : 0;
   const { height } = Frame.useFrame();
-  const { ref, pan, moves, scrolls, onLayout, onSizes } = useRise(sheet, tallest);
+  const { ref, pan, window, moves, scrolls, onLayout, onSizes } = useRise(sheet, tallest);
 
   return (
     <View pointerEvents="box-none" style={styles.page}>
@@ -62,7 +62,7 @@ export function RisenSheet({
         style={[styles.place, { left: insets.left + place.left, width: place.width }]}
       >
         <GestureDetector gesture={pan}>
-          <Animated.View style={[{ maxHeight: tallest }, moves]}>
+          <Animated.View style={[{ maxHeight: tallest }, moves]} {...window}>
             <View
               role="region"
               aria-label={label}
@@ -79,7 +79,10 @@ export function RisenSheet({
                   {children(close)}
                 </Frame.Provider>
               </ScrollView>
-              <Grabber />
+              {/* Over the scroll view, which would take the finger for itself. */}
+              <View collapsable={false} style={styles.strip}>
+                <Grabber />
+              </View>
             </View>
             <View pointerEvents="none" style={styles.head}>
               {head}
@@ -101,6 +104,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Tokens.radius.card,
     borderTopRightRadius: Tokens.radius.card,
   },
-  content: { padding: Tokens.layout.margin, paddingTop: Tokens.space.xl },
+  content: { padding: Tokens.layout.margin, paddingTop: strip },
+  strip: { position: "absolute", top: 0, left: 0, right: 0, height: strip },
   head: { position: "absolute", left, top: 0, width: size, height: size },
 });

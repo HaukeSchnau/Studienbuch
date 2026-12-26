@@ -39,6 +39,8 @@ export interface WeekDaysProps {
   readonly chosen?: string | undefined;
   /** `WeekGridProps.lift`: the days' names stay where they are. */
   readonly lift?: number | undefined;
+  /** The lessons are up under the names, or on their way. */
+  readonly covers: boolean;
 }
 
 /** From this width on, a column writes a lesson's full name, room and teacher beside the sticker. */
@@ -68,6 +70,7 @@ export const WeekDays = memoByValue(function WeekDays({
   onOpen,
   chosen,
   lift,
+  covers,
 }: WeekDaysProps) {
   const gap = wide ? Tokens.space.sm : 5;
   const count = week.days.length;
@@ -136,6 +139,7 @@ export const WeekDays = memoByValue(function WeekDays({
               onOpen={onOpen}
               chosen={chosen}
               lift={lift}
+              covers={covers}
             />
           </Stretch>,
         ];
@@ -159,6 +163,7 @@ function Day({
   onOpen,
   chosen,
   lift,
+  covers,
 }: {
   readonly day: WeekItem.Day;
   readonly slots: ReadonlyArray<WeekLayout.Slot>;
@@ -174,6 +179,7 @@ function Day({
   readonly onOpen: ((id: string) => void) | undefined;
   readonly chosen: string | undefined;
   readonly lift: number | undefined;
+  readonly covers: boolean;
 }) {
   const { color } = Theme.useTheme();
   const { ref: head, refocus: toHead } = useRefocus();
@@ -181,9 +187,7 @@ function Day({
   return (
     <>
       <Glide y={lift ?? 0} spring="sheetOpen" style={styles.names}>
-        {lift === undefined ? null : (
-          <View style={[styles.ground, { backgroundColor: color.canvas }]} />
-        )}
+        {!covers ? null : <View style={[styles.ground, { backgroundColor: color.canvas }]} />}
         <DayHead ref={head} day={day} grown={grown} words={words} height={heads} onPress={onGrow} />
       </Glide>
       {slots.map((slot) =>

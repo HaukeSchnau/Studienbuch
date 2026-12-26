@@ -4,7 +4,7 @@ import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { useSpring } from "@stu/ui/useSpring";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import type { LayoutChangeEvent, View } from "react-native";
+import type { GestureResponderEvent, LayoutChangeEvent, View } from "react-native";
 import { usePanGesture } from "react-native-gesture-handler";
 import { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -17,8 +17,8 @@ const { left, over, size } = Tokens.layout.sheetHead;
 /** Milliseconds until the sheet is out of sight. Its spring only settles after that. */
 const gone = 260;
 
-/** Where a finger pulls a sheet whose content scrolls: its head and the strip with the grabber. */
-const strip = over + Tokens.space.xl;
+/** The strip with the grabber above the content, by which a finger pulls a sheet that scrolls. */
+export const strip = Tokens.space.xl;
 
 /**
  * How the phones' `RisenSheet` moves and what it tells of its head's flight. Pass `ref` and `onLayout` to
@@ -54,7 +54,10 @@ export function useRise(
   const scrolls = sizes.content > sizes.room + 1;
   // How far below its place it is. Until it is laid out it waits below the page's edge.
   const y = useSharedValue(replaces ? 0 : tallest);
+  // Where it was as the finger took it, which may be on its way up.
+  const from = useSharedValue(0);
   const height = useSharedValue(0);
+  const going = useSharedValue(false);
   const pulled = useRef(false);
   const opening = useStableCallback(onOpening);
   const close = useStableCallback(onClose);
@@ -83,37 +86,48 @@ export function useRise(
 
     if (!pulled.current) {
       closing();
+      going.set(true);
       y.set(spring("sheetClose", height.get()));
     }
 
     const timer = setTimeout(close, still ? 0 : gone);
 
     return () => clearTimeout(timer);
-  }, [leaves, still, closing, close, spring, y, height]);
+  }, [leaves, still, closing, close, spring, y, height, going]);
 
   const pan = usePanGesture({
     enabled: !leaves,
     activeOffsetY: [-grip, grip],
     failOffsetX: [-grip, grip],
-    ...(scrolls ? { hitSlop: { top: 0, height: strip } } : null),
+    ...(scrolls ? { hitSlop: { top: 0, height: over + strip } } : null),
+    onActivate: () => {
+      "worklet";
+
+      from.set(y.get());
+    },
     onUpdate: ({ translationY }) => {
       "worklet";
 
-      y.set(pull(translationY));
+      y.set(pull(from.get() + translationY));
     },
     onDeactivate: ({ translationY, velocityY, canceled }) => {
       "worklet";
 
-      const tall = height.get();
+      // Something else closed it under the finger.
+      if (going.get()) return;
 
-      if (canceled || !lets(translationY, velocityY, tall)) {
+      const tall = height.get();
+      const by = from.get() + translationY;
+
+      if (canceled || !lets(by, velocityY, tall)) {
         y.set(spring("sheetOpen", 0));
 
         return;
       }
 
       y.set(spring("sheetClose", tall, velocityY));
-      scheduleOnRN(letGo, translationY, Math.max(0, velocityY));
+      going.set(true);
+      scheduleOnRN(letGo, by, Math.max(0, velocityY));
     },
   });
 
@@ -122,6 +136,15 @@ export function useRise(
     pan,
     /** Whether its content is taller than the sheet. */
     scrolls,
+    /** For the view around the sheet's buttons. */
+    window: {
+      // A button gives up its press as the finger takes the sheet, as a lesson does in usePaging.ts.
+      onMoveShouldSetResponderCapture: ({ nativeEvent, touchHistory }: GestureResponderEvent) => {
+        const start = touchHistory.touchBank[nativeEvent.identifier]?.startPageY;
+
+        return !scrolls && start !== undefined && Math.abs(nativeEvent.pageY - start) > grip;
+      },
+    },
     moves: useAnimatedStyle(() => ({ transform: [{ translateY: y.get() }] })),
     onSizes: {
       onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) =>

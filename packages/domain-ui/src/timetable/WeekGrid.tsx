@@ -2,6 +2,7 @@ import { Pager } from "@stu/ui/Pager";
 import { Glide } from "@stu/ui/Glide";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { Springs } from "@stu/ui/Springs";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -119,6 +120,10 @@ export function WeekGrid({
     Tokens.type.caption.maxScale,
   );
 
+  // Until the lessons are back in their place, the names have a ground to hide them. At rest it would cut
+  // the red clock and now's dot, which stand higher than their minute.
+  const [rested] = useSettled(lift ?? 0, Springs.takes("sheetOpen"));
+  const covers = (lift ?? 0) > 0 || rested > 0;
   const shown = week(page);
 
   // The neighbours count too, so nothing moves as one of them becomes the shown week.
@@ -162,6 +167,7 @@ export function WeekGrid({
           onOpen={onOpen === undefined ? undefined : open}
           chosen={chosen}
           lift={lift}
+          covers={covers}
         />
       </View>
     );
@@ -198,12 +204,12 @@ export function WeekGrid({
               scale={scale}
               sizes={wide ? sizes.wide : sizes.phone}
             />
-            {lift === undefined ? null : (
-              // The times go under it as the lessons go under the days' names.
-              <Glide y={lift} spring="sheetOpen" style={styles.corner}>
+            {/* The times go under it as the lessons go under the days' names. */}
+            <Glide y={lift ?? 0} spring="sheetOpen" style={styles.corner}>
+              {covers ? (
                 <View style={{ width: rail, height: heads, backgroundColor: color.canvas }} />
-              </Glide>
-            )}
+              ) : null}
+            </Glide>
           </Glide>
         )}
       </View>
