@@ -241,7 +241,7 @@ export const day = (
     Closed: ({ name, until }) => ({
       date,
       items: [],
-      notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
+      notice: { title: name, lines: [`bis ${DateText.longDayMonth(until)}`] },
     }),
     Unpublished: () => ({
       date,

@@ -1,5 +1,11 @@
+import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
-import { Text as NativeText, StyleSheet, type TextProps as NativeTextProps } from "react-native";
+import {
+  Text as NativeText,
+  StyleSheet,
+  type TextProps as NativeTextProps,
+  useWindowDimensions,
+} from "react-native";
 
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
@@ -24,13 +30,19 @@ export interface TextProps extends NativeTextProps {
 }
 
 /**
- * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
- * style, so a large title grows less than body text; Android scales `sp` the same way by itself.
- * Android hyphenates a word too long for its line, as "Mathematik" at large text, where it would
- * otherwise break it at any letter.
+ * From this text size on, "Do, 24. Dezember" may be wider than a phone's line, which would then break it
+ * at any letter. So words joined by a no-break space part again.
  */
-export function Text({ variant = "body", weight, style, ...props }: TextProps) {
+const loosens = 1.5;
+
+/**
+ * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
+ * style, so a large title grows less than body text; Android scales `sp` the same way by itself, and
+ * hyphenates "Mathematik" where it would otherwise break at any letter.
+ */
+export function Text({ variant = "body", weight, style, children, ...props }: TextProps) {
   const { color } = Theme.useTheme();
+  const { fontScale } = useWindowDimensions();
   const token: (typeof Tokens.type)[Variant] = Tokens.type[variant];
 
   return (
@@ -45,7 +57,11 @@ export function Text({ variant = "body", weight, style, ...props }: TextProps) {
         style,
       ]}
       {...props}
-    />
+    >
+      {Predicate.isString(children) && fontScale >= loosens
+        ? children.replaceAll("\u00A0", " ")
+        : children}
+    </NativeText>
   );
 }
 
