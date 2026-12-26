@@ -105,9 +105,14 @@ export function Datenschutz() {
       <p>
         Was Sie selbst in Ihr Studienbuch eintragen, wird auf Ihrem Gerät verschlüsselt, bevor es
         das Gerät verlässt: Noten, Unterschriften, Fehlzeiten mit ihren Gründen, Hausaufgaben, Fotos
-        und Ihr Profil mit Ihrem Namen. Auf unseren Servern liegen diese Inhalte nur verschlüsselt.
-        Öffnen können sie nur Ihre Geräte, Ihr Passkey und Ihre Notfallkarte. Wir können diese
-        Inhalte weder lesen noch herausgeben oder wiederherstellen.
+        und Ihr Profil mit Ihrem Namen. Auf unseren Servern und bei unseren Dienstleistern liegen
+        diese Inhalte nur verschlüsselt. Öffnen können sie nur Ihre Geräte, Ihr Passkey und Ihre
+        Notfallkarte. Wir können diese Inhalte weder lesen noch herausgeben oder wiederherstellen.
+      </p>
+      <p>
+        Fotos verkleinert die App vor dem Verschlüsseln und entfernt Zusatzdaten wie den
+        Aufnahmeort. Manche Kamera-Apps speichern zusätzlich eine eigene Kopie in der Galerie Ihres
+        Geräts. Darauf hat Studienbuch keinen Einfluss.
       </p>
       <p>
         Den Grund einer Fehlzeit können Sie angeben, müssen es aber nicht. Ein Wort wie „krank“ ist
@@ -198,6 +203,10 @@ export function Datenschutz() {
         <li>
           die ungefähre Größe Ihrer verschlüsselten Einträge, die wir auf feste Stufen aufgefüllt
           speichern
+        </li>
+        <li>
+          zu Ihren Fotos: wie viele zu einem Eintrag gehören, ihre auf feste Stufen aufgefüllte
+          Größe und wann Ihr Konto sie hochgeladen hat
         </li>
         <li>
           verschlüsselte Sicherungen Ihrer Schlüssel, die sich nur mit Ihrem Passkey, einem Ihrer
@@ -345,17 +354,20 @@ export function Datenschutz() {
         ))}
       </ul>
       <p>
-        Unsere Server stehen bei einem deutschen Anbieter in Deutschland. Datensicherungen speichern
-        wir bei Backblaze in einem Rechenzentrum in Amsterdam, und zwar nur verschlüsselt, mit einem
-        Schlüssel, der nur bei uns liegt. Cloudflare beantwortet nur die DNS-Anfragen für unsere
-        Domain; Ihre Anfragen an die App und Ihre Einträge laufen nicht über Cloudflare. Backblaze,
-        Inc. und Cloudflare, Inc. haben ihren Sitz in den USA; ein Zugriff von dort ist rechtlich
-        nicht auszuschließen. Die Übermittlung an diese beiden Unternehmen in den USA stützen wir
-        auf den Angemessenheitsbeschluss der EU-Kommission zum EU-US Data Privacy Framework
-        (Artikel&nbsp;45 DSGVO), unter dem beide zertifiziert sind. Soweit Cloudflare DNS-Anfragen
-        in Rechenzentren in Ländern ohne Angemessenheitsbeschluss beantwortet, gelten die
-        Standardvertragsklauseln der EU-Kommission (Artikel&nbsp;46 Absatz&nbsp;2 Buchstabe&nbsp;c
-        DSGVO) aus Cloudflares Auftragsverarbeitungsvertrag.
+        Unsere Server stehen bei einem deutschen Anbieter in Deutschland. Fotos, die Sie an
+        Hausaufgaben anhängen, speichern wir verschlüsselt bei Scaleway in Paris. Sie laufen immer
+        über unseren Server; Scaleway erhält dabei weder den Schlüssel noch Angaben zu Ihrem Konto
+        oder Ihre IP-Adresse. Datensicherungen speichern wir bei Backblaze in einem Rechenzentrum in
+        Amsterdam, und zwar nur verschlüsselt, mit einem Schlüssel, der nur bei uns liegt.
+        Cloudflare beantwortet nur die DNS-Anfragen für unsere Domain; Ihre Anfragen an die App und
+        Ihre Einträge laufen nicht über Cloudflare. Backblaze, Inc. und Cloudflare, Inc. haben ihren
+        Sitz in den USA; ein Zugriff von dort ist rechtlich nicht auszuschließen. Die Übermittlung
+        an diese beiden Unternehmen in den USA stützen wir auf den Angemessenheitsbeschluss der
+        EU-Kommission zum EU-US Data Privacy Framework (Artikel&nbsp;45 DSGVO), unter dem beide
+        zertifiziert sind. Soweit Cloudflare DNS-Anfragen in Rechenzentren in Ländern ohne
+        Angemessenheitsbeschluss beantwortet, gelten die Standardvertragsklauseln der EU-Kommission
+        (Artikel&nbsp;46 Absatz&nbsp;2 Buchstabe&nbsp;c DSGVO) aus Cloudflares
+        Auftragsverarbeitungsvertrag.
       </p>
 
       <h2>5. Speicherdauer</h2>
@@ -476,6 +488,10 @@ export function Datenschutz() {
           so lange nicht abgeglichen haben.
         </li>
       </ul>
+      <p>
+        Löschen Sie ein Foto, den Eintrag mit dem Foto oder Ihr Konto, löschen wir die
+        verschlüsselte Bilddatei spätestens 35&nbsp;Tage danach.
+      </p>
       <p>
         Löschen Sie etwas ohne Internetverbindung, erreicht uns die Löschung erst, wenn sich Ihr
         Gerät wieder verbindet. Erst dann beginnen die in diesem Abschnitt genannten Fristen.

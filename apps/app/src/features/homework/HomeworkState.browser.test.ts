@@ -45,6 +45,7 @@ const held: HomeworkState.Reading = {
       course: "MA23",
       courseId: "c-1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],

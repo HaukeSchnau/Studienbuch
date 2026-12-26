@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { Refusal } from "../protocol/Refusal.ts";
 import { BlobCache } from "./BlobCache.ts";
 import { Devices } from "./fixture/Devices.ts";
 import { Outbox } from "./Outbox.ts";
@@ -70,7 +71,7 @@ const device = (changes: Partial<Transfers.Device> = {}): Transfers.Device => ({
   downloads: "all",
   quiet: Effect.void,
   uploaded: BlobCache.uploaded,
-  quotaFull: () => Effect.void,
+  refused: () => Effect.void,
   arrived: Effect.void,
   ...changes,
 });
@@ -220,6 +221,37 @@ describe("Transfers", () => {
       yield* TestClock.adjust(0);
       assert.isFalse(yield* waits);
     }).pipe(Effect.scoped, Effect.provide(provided)),
+  );
+
+  // After a restore of the server that lost the photo, a new title is the first to name it again.
+  it.effect("only the command that brought a photo is undone with it, not a text beside it", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { hash } = yield* photo("board");
+      const draft = (data: string) => JSON.stringify([{ space: "nb-lena", id: "n1", data }]);
+
+      const refusedAs = Effect.fnUntraced(function* (args: string) {
+        yield* sql`delete from sync_outbox`;
+
+        for (const [mutationId, data] of [`{"attachments":${named(hash)}}`, "{}"].entries()) {
+          yield* sql`
+            insert into sync_outbox (mutation_id, name, version, args, at, mode, writes)
+            values (${mutationId + 1}, 'note.any', 1, ${args}, 7, 'Seal', ${draft(data)})
+          `;
+        }
+
+        yield* BlobCache.refuse(hash, { _tag: Refusal.BlobQuotaFull.make()._tag }, false);
+
+        const [first] = yield* sql<{ readonly refused: string }>`
+          select refused from sync_outbox where mutation_id = 1
+        `;
+
+        return first?.refused;
+      });
+
+      assert.include(yield* refusedAs(`{"photo":{"blob":"${hash}"}}`), Outbox.undone);
+      assert.notInclude(yield* refusedAs(`{"title":"Tafelbild"}`), Outbox.undone);
+    }).pipe(Effect.provide(provided)),
   );
 
   // The longest wait after a failure is 5 minutes.

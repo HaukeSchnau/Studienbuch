@@ -47,8 +47,12 @@ const engine = (seed: string, holdsKey = true, options?: SyncClient.Options) =>
   );
 
 /** One of Lena's devices: the engine on its own database. */
-const device = (driver: Devices.Driver, seed: string, holdsKey = true) =>
-  engine(seed, holdsKey).pipe(Layer.provideMerge(Devices.database(driver)));
+const device = (
+  driver: Devices.Driver,
+  seed: string,
+  holdsKey = true,
+  options?: SyncClient.Options,
+) => engine(seed, holdsKey, options).pipe(Layer.provideMerge(Devices.database(driver)));
 
 const renameArgs = Schema.Struct({
   notebook: Schema.String,
@@ -142,6 +146,10 @@ const notebook = (version: number, keyEpoch: number | null) => [
 const notes = Effect.flatMap(DeviceDatabase.make, (db) =>
   db.select().from(NotesDevice.Note).orderBy(NotesDevice.Note.id),
 );
+
+/** The device `a`, which counts in `lost` what it reports as a photo it lost. */
+const counting = (driver: Devices.Driver, lost: Array<Devices.Driver>) =>
+  device(driver, "a", true, { blobLost: Effect.sync(() => void lost.push(driver)) });
 
 const replicate = (remote: Parameters<SyncClient.Interface["replicate"]>[0]) =>
   Effect.flatMap(SyncClient.Service, (sync) => sync.replicate(remote));
@@ -3380,10 +3388,28 @@ describe("a value a rerun takes away unseen", () => {
     ),
   );
 
-  // The server deletes a photo no entry names after 32 days, and a card waits for up to 90.
-  it.effect("an entry comes back with its text and the photos there still are", () =>
+  // It waits for up to 90 days, and a photo the student removes meanwhile goes in 35.
+  it.effect("a text's card holds no photos, so it brings none back that was removed", () =>
     onEachDriver((driver) =>
       Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        yield* meets(rename("n1", "Hier"), yield* encodeJson({ ...photographed, title: "Dort" }));
+        const kept = yield* once(yield* keptNow);
+        expect([kept.part, kept.row], driver).toEqual([["title"], { title: "Dort" }]);
+
+        yield* remove("n1");
+        yield* sync.restore(kept);
+        expect(yield* rowNow, driver).toEqual([{ data: '{"title":"Dort"}' }]);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // The server deletes a photo no entry names after 32 days, and a card waits for up to 90.
+  it.effect("an entry comes back with its text and the photos there still are", () =>
+    onEachDriver((driver) => {
+      const lost: Array<Devices.Driver> = [];
+
+      return Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
         yield* meets(remove("n1"), yield* encodeJson(photographed));
         yield* BlobCache.keep({ hash: held.blob, ct: new Uint8Array([1]) }, "downloaded");
@@ -3407,15 +3433,19 @@ describe("a value a rerun takes away unseen", () => {
           { data: yield* encodeJson({ ...photographed, attachments: [held] }) },
         ]);
         expect([yield* Outbox.pending, yield* Outbox.rejected], driver).toEqual([[], []]);
-      }).pipe(Effect.provide(device(driver, "a"))),
-    ),
+        // The server deleted it in time, which is no bug to report.
+        expect(lost, driver).toEqual([]);
+      }).pipe(Effect.provide(counting(driver, lost)));
+    }),
   );
 
   // As after a server restored without the photo: its own row still names it, so leaving it out of
   // what comes back changes nothing.
   it.effect("a text taken back beside a photo the server lost is refused, not sent for ever", () =>
-    onEachDriver((driver) =>
-      Effect.gen(function* () {
+    onEachDriver((driver) => {
+      const lost: Array<Devices.Driver> = [];
+
+      return Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
         yield* meets(rename("n1", "Hier"), yield* encodeJson({ ...photographed, title: "Dort" }));
         yield* sync.restore(yield* once(yield* keptNow));
@@ -3434,8 +3464,9 @@ describe("a value a rerun takes away unseen", () => {
         yield* replicate(server.remote);
         const refused = (yield* Outbox.rejected).map(({ reason }) => reason._tag);
         expect([refused, yield* Outbox.pending], driver).toEqual([["SyncClient.BlobLost"], []]);
-      }).pipe(Effect.provide(device(driver, "a"))),
-    ),
+        expect(lost, driver).toEqual([driver]);
+      }).pipe(Effect.provide(counting(driver, lost)));
+    }),
   );
 
   it.effect("forgetting drops the value and changes nothing", () =>

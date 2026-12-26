@@ -17,6 +17,7 @@ import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
 import { Due } from "./Due.ts";
 import { HomeworkItem } from "./HomeworkItem.ts";
+import { HomeworkPhoto } from "./HomeworkPhoto.ts";
 import type { From } from "./useHomeworkList.tsx";
 
 export interface TickRowProps {
@@ -60,6 +61,7 @@ export function TickRow({
   const item = HomeworkItem.make(source, today);
   const hops = useChanged(item.done) && item.done;
   const more = source.description !== undefined;
+  const photos = source.photos?.length ?? 0;
   // A row that was just ticked keeps its words until it leaves.
   const open = group !== "Erledigt" || source.doneOn === undefined;
   const presses = open && Due.isPressing(source.dueOn, today);
@@ -102,6 +104,7 @@ export function TickRow({
             {when === undefined ? item.short : `${item.short}, ${when}`}
           </Text>
           {more ? <Icon name="lines" color={white} size={18} /> : null}
+          {photos > 0 ? <Icon name="photo" color={white} size={18} /> : null}
           {item.waiting ? (
             <View style={styles.waiting}>
               <StatusSticker status="waiting" size={18} />
@@ -147,7 +150,7 @@ export function TickRow({
         ) : (
           <Press
             accessibilityRole="button"
-            accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}`}
+            accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}${HomeworkPhoto.spoken(photos)}`}
             onPress={() => onOpen(item.id)}
             style={[styles.open, styles.press, large ? styles.stacked : null]}
           >

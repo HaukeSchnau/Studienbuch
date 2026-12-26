@@ -1,5 +1,6 @@
 import { Studienbuch } from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
+import { Refusal } from "@stu/sync";
 import {
   type Outbox,
   Ports,
@@ -24,6 +25,7 @@ import type * as SqlError from "effect/sql/SqlError";
 import { ApiProtocol } from "../api/ApiProtocol.ts";
 import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
+import { CrashReports } from "../crashes/CrashReports.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
 import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
@@ -59,7 +61,8 @@ export const layer = (
 /**
  * The engine, which asks for the device's own seal (`Keys.ownSeal`) when the account renewed its
  * root key elsewhere. No answer counts as no seal, and the engine asks again on its next round. A
- * public computer keeps files in memory, so it fetches only those a screen opens.
+ * public computer keeps files in memory, so it fetches only those a screen opens. A file of its own
+ * that a device lost is a bug, which a crash report counts by its class alone.
  */
 const engine = (publicComputer: boolean) =>
   Layer.unwrap(
@@ -67,6 +70,9 @@ const engine = (publicComputer: boolean) =>
       SyncClient.layer(Studienbuch.schema, {
         ownSeal,
         downloads: publicComputer ? "opened" : "all",
+        blobLost: Effect.sync(() =>
+          CrashReports.device.caught("js-error", Refusal.BlobLost.make()),
+        ),
       }),
     ),
   ).pipe(
@@ -316,6 +322,7 @@ export const engines = Layer.effect(Engines)(
                   mutate: (mutator, args, options) => gated(sync.mutate(mutator, args, options)),
                   mutateOrFile: (mutator, args, filing) =>
                     gated(sync.mutateOrFile(mutator, args, filing)),
+                  mutateAllOrFile: (calls, filing) => gated(sync.mutateAllOrFile(calls, filing)),
                   mutateAll: (calls) => gated(sync.mutateAll(calls)),
                   redo: (rejected) => gated(sync.redo(rejected)),
                   restore: (replaced) => gated(sync.restore(replaced)),

@@ -17,7 +17,8 @@ export const Ticket = Schema.Struct({ ticket: Schema.String });
 
 /**
  * A blob by its hash, 503 without a bucket. `PUT`, with `Upload` in the query, stores it: 204, or
- * 400 for other bytes, 403 outside the space, 413 past `SealedBlob.maxSealed`, 507 past the quota.
+ * 400 for other bytes, 403 outside the space, 413 past `SealedBlob.maxSealed`, 423 from an account
+ * that may store none, 507 past the quota.
  * `GET` answers a member of a space whose live row names the blob, and 404 to everyone else.
  */
 export const blobPath = "/api/blobs/:hash";

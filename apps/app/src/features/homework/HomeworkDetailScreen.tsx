@@ -1,8 +1,11 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { Notebook } from "@stu/core";
 import { HomeworkDetail } from "@stu/domain-ui/homework/HomeworkDetail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkNote } from "@stu/domain-ui/homework/HomeworkNote";
+import { HomeworkPhoto } from "@stu/domain-ui/homework/HomeworkPhoto";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
+import { PagePhotos } from "@stu/domain-ui/homework/PagePhotos";
 import { Button } from "@stu/ui/Button";
 import { PageBar } from "@stu/ui/PageBar";
 import { Theme } from "@stu/ui/Theme";
@@ -20,12 +23,16 @@ import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { useKept } from "../../ui/useKept.ts";
+import { useWindowInsets } from "../../ui/useWindowInsets.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { RefusedEntries } from "../refusals/RefusedEntries.ts";
+import { HomeworkPhotos } from "./HomeworkPhotos.ts";
 import { HomeworkRefusals } from "./HomeworkRefusals.tsx";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
+import { usePhotos } from "./usePhotos.ts";
 import { useSheetExit } from "./useSheetExit.ts";
 import { useToggle } from "./useToggle.ts";
 
@@ -66,7 +73,7 @@ function Page({
   readonly screen: HomeworkState.Screen;
 }) {
   const { today, locked, readable, offline, reading } = screen;
-  const { color } = Theme.useTheme();
+  const { color, subject } = Theme.useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const top = useHeroTop(Tokens.space.lg);
@@ -77,6 +84,8 @@ function Page({
   const confirm = useConfirm(readable);
   const back = () => Navigate.back(router, HomeworkRoutes.list);
   const homework = HomeworkState.known(screen)?.find((each) => each.id === id);
+  // Its photos fall with the sheet of a deleted one, which the list no longer has.
+  const lying = useKept(Option.fromUndefinedOr(homework));
 
   const exit = useSheetExit({
     back,
@@ -101,6 +110,7 @@ function Page({
 
     onFeel("firm");
     exit.fall(shown);
+    lying.keep();
     remove({ notebook: notebook.value, id });
   };
 
@@ -144,7 +154,17 @@ function Page({
       onDelete={() => void askToDelete(detail)}
       falls={exit.falling !== undefined}
       onGone={exit.onGone}
-    />
+    >
+      {Option.isNone(lying.value) || Option.isNone(notebook) ? null : (
+        <Photos
+          accountId={accountId}
+          notebook={notebook.value}
+          homework={lying.value.value}
+          clip={subject[detail.mark.slot].text}
+          ask={async (question) => (await confirm.ask(question)) === "proceed" && isHeld()}
+        />
+      )}
+    </HomeworkDetail>
   );
 
   return (
@@ -189,12 +209,58 @@ function Page({
   );
 }
 
+/** The homework's photos, and the way to another. */
+function Photos({
+  accountId,
+  notebook,
+  homework: { id, photos: refs },
+  clip,
+  ask,
+}: {
+  readonly accountId: string;
+  readonly notebook: Notebook.Id;
+  readonly homework: HomeworkState.Stored;
+  readonly clip: string;
+  /** Whether the student said yes, with the homework still there. */
+  readonly ask: (question: Question) => Promise<boolean>;
+}) {
+  const insets = useWindowInsets();
+  const onFeel = useHaptics();
+  const photos = usePhotos({ accountId, place: { notebook, id }, refs });
+  const send = useAtomSet(HomeworkPhotos.remove(accountId));
+  const remove = (blob: string) => send({ notebook, id, blob });
+
+  const removeUnseen = async (blob: string) => {
+    if (!(await ask(removeQuestion))) return;
+
+    onFeel("firm");
+    remove(blob);
+  };
+
+  return (
+    <PagePhotos
+      {...photos}
+      clip={clip}
+      insets={insets}
+      onRemove={remove}
+      onRemoveUnseen={(blob) => void removeUnseen(blob)}
+      onFeel={onFeel}
+    />
+  );
+}
+
 // It names no homework: the student is on its page, and the phones' system alert, which the app
 // can't close, would otherwise keep its title on screen after the notebook locks.
 const deleteQuestion: Question = {
   title: "Hausaufgabe löschen?",
   paragraphs: ["Sie verschwindet auf allen deinen Geräten."],
   proceed: "Löschen",
+};
+
+const removeQuestion: Question = {
+  title: HomeworkPhoto.removal.title,
+  paragraphs: [HomeworkPhoto.removal.text],
+  proceed: HomeworkPhoto.removal.proceed,
 };
 
 // The blue is dark in both schemes, so its text is white.

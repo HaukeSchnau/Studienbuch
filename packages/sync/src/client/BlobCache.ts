@@ -27,9 +27,10 @@ const files = (sql: SqlClient.SqlClient, json: "data" | "draft") =>
 const named = (sql: SqlClient.SqlClient) =>
   sql`case when file.type = 'object' then file.value ->> '$.blob' end`;
 
-/** The waiting commands and the blobs the rows of their last run name, each with the row's space. */
+/** The waiting commands and the blobs the rows of their last run name, each with that row. */
 const waiting = (sql: SqlClient.SqlClient) => sql`
-  select outbox.mutation_id, outbox.at, draft.value ->> '$.space' as space, ${named(sql)} as hash
+  select outbox.mutation_id, outbox.at, draft.value ->> '$.space' as space,
+    draft.value ->> '$.id' as id, ${named(sql)} as hash
   from sync_outbox as outbox, json_each(outbox.writes) as draft, ${files(sql, "draft")}
 `;
 
@@ -118,13 +119,14 @@ const decodeRestore = Schema.decodeUnknownOption(Schema.fromJsonString(Restore.A
 
 /**
  * Refuses the oldest waiting command whose rows name a blob the server will never have, and drops
- * what the push sealed from there on, for the caller's replay. Whether there was such a command.
- * A `Restore` goes on without a `lost` blob: the server deletes a file weeks before its card ends.
+ * what the push sealed from there on, for the caller's replay. `none` without such a command.
+ * A `Restore` goes on `without` a blob the user took off again or that is `gone`, one that neither the
+ * server nor another try brings back: the server deletes a file weeks before its card ends.
  */
 export const refuse = Effect.fnUntraced(function* (
   hash: string,
   reason: Refusal.Reason,
-  lost: boolean,
+  gone: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -139,17 +141,45 @@ export const refuse = Effect.fnUntraced(function* (
     )
   `;
 
-  if (command === undefined) return false;
+  if (command === undefined) return "none" as const;
 
-  const restored =
-    lost && Restore.isOne(command.name) ? decodeRestore(command.args) : Option.none();
+  // Those that a later change of the user's own took off the row again, or that went with the row.
+  const undone = (yield* sql<{ readonly hash: string }>`
+    select named.hash from (${waiting(sql)}) as named
+    where named.mutation_id = ${command.mutation_id} and exists (
+      select 1 from sync_outbox as later, json_each(later.writes) as draft
+      where draft.value ->> '$.space' = named.space and draft.value ->> '$.id' = named.id
+        and later.mutation_id > (
+          select max(mutation_id) from (${waiting(sql)}) as last
+          where last.hash = named.hash and last.space = named.space and last.id = named.id
+        )
+    )
+  `).map((row) => row.hash);
 
-  if (Option.exists(restored, ({ row }) => Attachments.without(row, hash) !== row)) {
-    const { row, ...args } = Option.getOrThrow(restored);
-    yield* Outbox.amend(command.mutation_id, { ...args, row: Attachments.without(row, hash) });
-  } else yield* Outbox.refuse(command.mutation_id, reason);
+  const restored = Restore.isOne(command.name) ? decodeRestore(command.args) : Option.none();
 
-  return true;
+  if (Option.isSome(restored)) {
+    const { row, ...args } = restored.value;
+
+    // All of them at once: what a refused command still names comes back with a retry.
+    const left = [...undone, ...(gone ? [hash] : [])].reduce(Attachments.without, row);
+
+    if (left !== row) {
+      yield* Outbox.amend(command.mutation_id, { ...args, row: left });
+
+      return "without" as const;
+    }
+  }
+
+  // Its arguments name the blob it brought. Another's text would be gone with it, without a word.
+  const isUndone = undone.includes(hash) && command.args.includes(hash);
+
+  yield* Outbox.refuse(
+    command.mutation_id,
+    isUndone ? { ...reason, [Outbox.undone]: true } : reason,
+  );
+
+  return "refused" as const;
 });
 
 const isHash = Schema.is(Attachments.Ref.fields.blob);

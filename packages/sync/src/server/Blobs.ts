@@ -52,6 +52,12 @@ export class QuotaFull extends Schema.TaggedError<QuotaFull, { readonly brand: u
   {},
 ) {}
 
+/** `Ports.BlobQuota` lets the account store nothing. */
+export class NotAllowed extends Schema.TaggedError<NotAllowed, { readonly brand: unique symbol }>()(
+  "Blobs.NotAllowed",
+  {},
+) {}
+
 /** The account isn't in the space it uploads for, as after a school left. */
 export class NotMember extends Schema.TaggedError<NotMember, { readonly brand: unique symbol }>()(
   "Blobs.NotMember",
@@ -151,7 +157,7 @@ export const put = Effect.fn("Blobs.put")(function* (
       if (member.length === 0) return yield* NotMember.make();
 
       // Before the bucket: a device tries again while that is unavailable, and sends nothing else.
-      if (ct.length > quota) return yield* QuotaFull.make();
+      if (quota === 0) return yield* NotAllowed.make();
 
       if (Option.isNone(store)) return yield* Ports.BucketUnavailable.make();
       yield* lock([hash]);

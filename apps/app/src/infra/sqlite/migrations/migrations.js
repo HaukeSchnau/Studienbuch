@@ -24,6 +24,7 @@ import m0020 from "./20261212143950_first_synced/migration.sql";
 import m0021 from "./20261225082714_blobs/migration.sql";
 import m0022 from "./20261225125139_refusals_beside_the_engines/migration.sql";
 import m0023 from "./20261225163632_replaced/migration.sql";
+import m0024 from "./20261225184259_homework_draft_photo/migration.sql";
 
 export default {
   migrations: {
@@ -51,5 +52,6 @@ export default {
     "20261225082714_blobs": m0021,
     "20261225125139_refusals_beside_the_engines": m0022,
     "20261225163632_replaced": m0023,
+    "20261225184259_homework_draft_photo": m0024,
   },
 };

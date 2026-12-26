@@ -10,6 +10,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
 import { keepFocusFor } from "@stu/ui/useKeptFocus";
 import { useLargeFont } from "@stu/ui/useLargeText";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
@@ -37,6 +38,8 @@ export interface HomeworkDetailProps {
   readonly falls: boolean;
   /** The sheet has fallen. */
   readonly onGone: () => void;
+  /** Its photos, between the text and the box. */
+  readonly children?: ReactNode;
 }
 
 /**
@@ -51,6 +54,7 @@ export function HomeworkDetail({
   onDelete,
   falls,
   onGone,
+  children,
 }: HomeworkDetailProps) {
   const { box, mark, layer } = useMarking({ detail, onMark, onFeel });
   const { lean, onLayout } = useLean();
@@ -74,6 +78,7 @@ export function HomeworkDetail({
                 height={detail.description === undefined ? 340 : undefined}
               >
                 <Words detail={detail} />
+                {children}
                 <View style={styles.rest} />
                 <DoneBox
                   box={box}

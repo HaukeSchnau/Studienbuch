@@ -130,11 +130,20 @@ export const offer = (
   };
 };
 
+/** The line of a homework whose photo says it all. Ordinary text, which older apps show too. */
+export const seePhoto = "Siehe Foto";
+
 /**
  * The sheet's values: the homework as it is now, or a new one as `offer` starts it, with what the
- * student touched over it. A new one without a date is due in its course's next lesson.
+ * student touched over it. A new one without a date is due in its course's next lesson, and one with
+ * `photos` needs no typed line: `seePhoto` stands there until the student writes, or the last one goes.
  */
-export const values = (current: Current | undefined, touched: Draft, offer: Offer): Values => {
+export const values = (
+  current: Current | undefined,
+  touched: Draft,
+  offer: Offer,
+  photos = 0,
+): Values => {
   const typed = Struct.omit(touched, ["base"]);
 
   if (current !== undefined) return { ...fromCurrent(current), ...typed };
@@ -143,6 +152,7 @@ export const values = (current: Current | undefined, touched: Draft, offer: Offe
 
   return {
     ...empty,
+    title: photos > 0 ? seePhoto : "",
     dueOn: (courseId === null ? undefined : offer.next.get(courseId)) ?? null,
     ...typed,
     courseId,
@@ -182,9 +192,16 @@ export const dueNext = (
 export const nextLesson = (offer: Offer, { courseId }: Pick<Values, "courseId">) =>
   courseId !== null ? offer.next.get(courseId) : offer.next.size > 0 ? "any" : undefined;
 
-/** Whether the student wrote something, so that the draft is worth keeping and dropping. */
-export const isWritten = ({ title = "", description = "" }: Draft): boolean =>
-  title.trim() !== "" || description.trim() !== "";
+/** Whether the student wrote something or chose a photo, so the draft is worth keeping and dropping. */
+export const isWritten = ({ title = "", description = "" }: Draft, photos = 0): boolean =>
+  photos > 0 || title.trim() !== "" || description.trim() !== "";
+
+/** The draft as a photo is chosen: an empty line is `seePhoto`'s, and the course stays the one shown. */
+export const withPhoto = (touched: Draft, shown: Values): Draft => {
+  const kept = touch(touched, {}, shown, undefined);
+
+  return kept.title?.trim() === "" ? Struct.omit(kept, ["title"]) : kept;
+};
 
 /** An enrollment as the device holds it: the courses chosen in one term. */
 export interface Chosen {

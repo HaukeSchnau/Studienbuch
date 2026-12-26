@@ -443,6 +443,9 @@ export const keepSealed = Effect.fnUntraced(function* (seal: Wire.Seal) {
   yield* sql`update sync_outbox set sealed = ${text} where mutation_id = ${seal.mutationId}`;
 });
 
+/** In a refusal's reason: a later command undid what this one did, so `settle` files no refusal. */
+export const undone = "undone";
+
 /**
  * Refuses a waiting command for good, and forgets what the push sent of it and of those after it,
  * which the server took none of. The caller replays the outbox without its effect.
@@ -569,7 +572,7 @@ export interface Settled {
 
 /**
  * Takes every command up to `lastMutationId` but those in `keep` out of the outbox: the refused
- * ones into `sync_rejected_command` with their reasons, the others into `sync_settled_command` and
+ * ones into `sync_rejected_command` with their reasons, but for those `undone` since, the others into `sync_settled_command` and
  * what they took away into `sync_replaced`, and forgets settled commands older than
  * {@link keepSettledFor}. Kept ones stay for a new client id.
  */
@@ -617,13 +620,16 @@ export const settle = Effect.fnUntraced(function* (
   });
 
   for (const { mutationId, reason } of refused) {
-    const text = yield* CanonicalJson.encode(reason).pipe(Effect.fromResult, Effect.orDie);
+    if (reason[undone] !== true) {
+      const text = yield* CanonicalJson.encode(reason).pipe(Effect.fromResult, Effect.orDie);
 
-    yield* sql`
-      insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
-      select ${clientId}, mutation_id, name, version, args, at, ${text} from sync_outbox
-      where mutation_id = ${mutationId}
-    `;
+      yield* sql`
+        insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+        select ${clientId}, mutation_id, name, version, args, at, ${text} from sync_outbox
+        where mutation_id = ${mutationId}
+      `;
+    }
+
     yield* sql`delete from sync_outbox where mutation_id = ${mutationId}`;
   }
 

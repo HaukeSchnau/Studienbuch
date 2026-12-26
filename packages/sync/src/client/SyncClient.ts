@@ -31,7 +31,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { Attachments } from "../definition/Attachments.ts";
+import { Attachments } from "../definition/Attachments.ts";
 import { Restore } from "../definition/Restore.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Bounds } from "../protocol/Bounds.ts";
@@ -243,6 +243,15 @@ export interface Interface {
     args: Args,
     filing: Filing,
   ) => Effect.Effect<Option.Option<Mutation>, MutateError<E>>;
+  /**
+   * `mutateOrFile` for a change of several commands, such as a homework and its photos, in one local
+   * transaction. Once the form has gone, each refused one is filed alone, with its new files, and
+   * the others are queued. The answers are in the calls' order.
+   */
+  readonly mutateAllOrFile: <C extends Call<{ readonly _tag: string }>>(
+    calls: ReadonlyArray<C>,
+    filing: Pick<Filing, "open">,
+  ) => Effect.Effect<ReadonlyArray<Option.Option<Mutation>>, MutateError<CallError<C>>>;
   /**
    * Queues several commands in one local transaction, in order: all of them, or none when one fails
    * or the app stops first. The screens read again once. From then on each command settles or is
@@ -561,6 +570,8 @@ export interface Options {
    * `opened` by a screen, on a public computer, which keeps them in memory.
    */
   readonly downloads?: Transfers.Downloads;
+  /** Runs each time the device refuses a command for a blob it lost (`Refusal.BlobLost`), a bug. */
+  readonly blobLost?: Effect.Effect<void>;
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -628,12 +639,15 @@ export const make = Effect.fnUntraced(function* (
   const waiterKey = (clientId: string, mutationId: number) => `${mutationId} ${clientId}`;
 
   /**
-   * Runs the commands in order on the device's rows and queues them, inside the caller's
-   * transaction. Each one's declared spaces must be valid ids the device knows, its mutator must
-   * succeed, and the account's role must allow each row it wrote (`Sync.mayWrite`), as the server
-   * checks. What they share is read once, so the time per command doesn't grow with their number.
+   * Runs the commands in order and queues them, inside the caller's transaction, as the server would
+   * take them: spaces the device knows, a mutator that succeeds, a role that may write each row
+   * (`Sync.mayWrite`). What they share is read once, so the time per command doesn't grow with their
+   * number. `onRun` hears each command before it runs, so its caller knows which was refused.
    */
-  const queue = Effect.fnUntraced(function* <E>(commands: Arr.NonEmptyReadonlyArray<Bound<E>>) {
+  const queue = Effect.fnUntraced(function* <E>(
+    commands: Arr.NonEmptyReadonlyArray<Bound<E>>,
+    onRun?: (command: Bound<E>) => void,
+  ) {
     const at = yield* Clock.currentTimeMillis;
     const { lastMutationId } = yield* Outbox.meta;
     const blobs = commands.flatMap((each) => each.blobs);
@@ -644,6 +658,7 @@ export const make = Effect.fnUntraced(function* (
 
     const run = Effect.fnUntraced(function* (command: Bound<E>, index: number) {
       const { mutator, version, args } = command;
+      onRun?.(command);
 
       if (!command.spaces.every(isId)) {
         return yield* Refusal.InvalidArgs.make({ mutator: mutator.name, version });
@@ -1080,18 +1095,31 @@ export const make = Effect.fnUntraced(function* (
     );
 
   /** Refuses the command that brought a blob the server will never have, and runs the rest again. */
-  const refuseBlob = (hash: string, refusal: Refusal.BlobLost | Refusal.BlobQuotaFull) =>
+  const refuseBlob = (
+    hash: string,
+    refusal: Refusal.BlobLost | Refusal.BlobQuotaFull | Refusal.BlobNotAllowed,
+  ) =>
     commit(
       Effect.gen(function* () {
         const reason = yield* Effect.orDie(encodeRefusal(refusal));
 
         const lost = refusal._tag === "SyncClient.BlobLost";
 
-        if (!(yield* BlobCache.refuse(hash, reason, lost))) return { tables: [] };
+        // Only a full storage has room again once the user deletes something.
+        const gone = refusal._tag !== "SyncClient.BlobQuotaFull";
+        const came = yield* BlobCache.refuse(hash, reason, gone);
 
-        return { tables: [...(yield* Rebase.replay(definition, actor)), keys.outbox] };
+        return {
+          tables:
+            came === "none" ? [] : [...(yield* Rebase.replay(definition, actor)), keys.outbox],
+          isBug: lost && came === "refused",
+        };
       }),
-    ).pipe(Effect.andThen(PubSub.publish(writes, undefined)), Effect.asVoid);
+    ).pipe(
+      Effect.tap(({ isBug }) => (isBug ? (options.blobLost ?? Effect.void) : Effect.void)),
+      Effect.andThen(PubSub.publish(writes, undefined)),
+      Effect.asVoid,
+    );
 
   const transfers = yield* Transfers.make({
     downloads: options.downloads ?? "all",
@@ -1104,7 +1132,11 @@ export const make = Effect.fnUntraced(function* (
       Effect.andThen(BlobCache.uploaded(hash), PubSub.publish(writes, undefined)).pipe(
         Effect.asVoid,
       ),
-    quotaFull: (hash) => refuseBlob(hash, Refusal.BlobQuotaFull.make()),
+    refused: (hash, why) =>
+      refuseBlob(
+        hash,
+        why === "quota-full" ? Refusal.BlobQuotaFull.make() : Refusal.BlobNotAllowed.make(),
+      ),
     arrived: reactivity.invalidate([keys.blobs]),
   });
 
@@ -1185,6 +1217,14 @@ export const make = Effect.fnUntraced(function* (
         : Effect.die(`${mutator.name} isn't a mutator of the engine's definition`),
     );
 
+  const allBound = <C extends Call<{ readonly _tag: string }>>(calls: ReadonlyArray<C>) => {
+    // A call is a `Call` of its own error, which TypeScript doesn't follow through `infer`.
+    // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above
+    const typed = calls as unknown as ReadonlyArray<Call<CallError<C>>>;
+
+    return Effect.forEach(typed, bound, { concurrency: 1 });
+  };
+
   const mutate = Effect.fn("SyncClient.mutate")(function* <
     Args,
     E extends { readonly _tag: string },
@@ -1196,59 +1236,110 @@ export const make = Effect.fnUntraced(function* (
     return Arr.headNonEmpty(mutations);
   });
 
+  /**
+   * Queues the commands in one transaction, and files those this device refuses once their form has
+   * gone. A refusal rolls the round back, and the next one runs without that command. No savepoints:
+   * after SQLite rolls back by itself, as on a full disk, one ends with a defect, and the student
+   * would read nothing.
+   */
+  const queueOrFile = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
+    commands: ReadonlyArray<Bound<E>>,
+    { open, entry }: Filing,
+  ) {
+    const refused = new Map<Bound<E>, Refusal.Reason>();
+    // One key and a number each, so the refusals of one call keep its order.
+    const key = entry ?? (yield* withSuite(Ids.random));
+    let running = commands[0];
+
+    const fileAt = Effect.fnUntraced(function* (command: Bound<E>, reason: Refusal.Reason) {
+      const { mutator, version, args, blobs } = command;
+
+      yield* Outbox.file({
+        clientId: Outbox.filedAt(mutator.name, key).clientId,
+        mutationId: commands.indexOf(command) + 1,
+        name: mutator.name,
+        version,
+        args,
+        at: yield* Clock.currentTimeMillis,
+        reason,
+      });
+
+      for (const blob of blobs) yield* BlobCache.keep(blob, "made");
+    });
+
+    const round = Effect.gen(function* () {
+      const tables = new Set<string>(refused.size === 0 ? [] : [keys.refusals, keys.blobs]);
+      const mutations = new Map<Bound<E>, Mutation>();
+      const going = commands.filter((command) => !refused.has(command));
+
+      if (Arr.isReadonlyArrayNonEmpty(going)) {
+        const queued = yield* queue(going, (command) => {
+          running = command;
+        });
+
+        for (const [command, mutation] of Arr.zip(going, queued.mutations)) {
+          mutations.set(command, mutation);
+
+          if (entry === undefined) continue;
+          const { clientId, mutationId } = Outbox.filedAt(command.mutator.name, entry);
+
+          if (Option.isSome(yield* Outbox.take(clientId, mutationId))) tables.add(keys.refusals);
+        }
+
+        for (const table of queued.tables) tables.add(table);
+      }
+
+      for (const [command, reason] of refused) yield* fileAt(command, reason);
+
+      return {
+        tables,
+        answers: commands.map((each) => Option.fromUndefinedOr(mutations.get(each))),
+      };
+    });
+
+    const settle: Effect.Effect<ReadonlyArray<Option.Option<Mutation>>, MutateError<E>> = commit(
+      round,
+    ).pipe(
+      Effect.map(({ answers }) => answers),
+      Effect.catch((error: MutateError<E>) =>
+        Effect.gen(function* () {
+          if (running === undefined || open(error)) return yield* Effect.fail(error);
+          const reason = yield* Sync.verdict(running.mutator, running.version, Cause.fail(error));
+
+          if (Option.isNone(reason)) return yield* Effect.fail(error);
+          refused.set(running, reason.value);
+
+          return yield* settle;
+        }),
+      ),
+    );
+
+    const answers = yield* settle;
+    yield* PubSub.publish(writes, undefined);
+
+    return answers;
+  });
+
   const mutateOrFile = Effect.fn("SyncClient.mutateOrFile")(function* <
     Args,
     E extends { readonly _tag: string },
     Writes extends ReadonlyArray<Sync.Any>,
-  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, { open, entry }: Filing) {
-    const command = yield* bound(call(mutator, args));
+  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, filing: Filing) {
+    const answers = yield* queueOrFile([yield* bound(call(mutator, args))], filing);
 
-    const run = Effect.gen(function* () {
-      const { mutations, tables } = yield* queue([command]);
-      const mutation = Option.some(Arr.headNonEmpty(mutations));
+    return Option.flatten(Arr.head(answers));
+  });
 
-      if (entry === undefined) return { mutation, tables };
-      const { clientId, mutationId } = Outbox.filedAt(mutator.name, entry);
-      const earlier = yield* Outbox.take(clientId, mutationId);
-
-      return { mutation, tables: Option.isSome(earlier) ? [...tables, keys.refusals] : tables };
-    });
-
-    const fileRefused = Effect.fnUntraced(function* (refused: MutateError<E>) {
-      if (open(refused)) return yield* Effect.fail(refused);
-      const { version } = command;
-      const reason = yield* Sync.verdict(mutator, version, Cause.fail(refused));
-
-      if (Option.isNone(reason)) return yield* Effect.fail(refused);
-
-      yield* commit(
-        Outbox.file({
-          ...Outbox.filedAt(mutator.name, entry ?? (yield* withSuite(Ids.random))),
-          name: mutator.name,
-          version,
-          args: command.args,
-          at: yield* Clock.currentTimeMillis,
-          reason: reason.value,
-        }).pipe(Effect.as({ tables: [keys.refusals] })),
-      );
-
-      return Option.none<Mutation>();
-    });
-
-    return yield* commit(run).pipe(
-      Effect.map(({ mutation }) => mutation),
-      Effect.tap(() => PubSub.publish(writes, undefined)),
-      Effect.catch(fileRefused),
-    );
+  const mutateAllOrFile = Effect.fn("SyncClient.mutateAllOrFile")(function* <
+    C extends Call<{ readonly _tag: string }>,
+  >(calls: ReadonlyArray<C>, filing: Pick<Filing, "open">) {
+    return yield* queueOrFile(yield* allBound(calls), filing);
   });
 
   const mutateAll = Effect.fn("SyncClient.mutateAll")(function* <
     C extends Call<{ readonly _tag: string }>,
   >(calls: ReadonlyArray<C>) {
-    // A call is a `Call` of its own error, which TypeScript doesn't follow through `infer`.
-    // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above
-    const typed = calls as unknown as ReadonlyArray<Call<CallError<C>>>;
-    const commands = yield* Effect.forEach(typed, bound, { concurrency: 1 });
+    const commands = yield* allBound(calls);
 
     if (!Arr.isReadonlyArrayNonEmpty(commands)) return [];
     const { mutations } = yield* commit(queue(commands));
@@ -1333,14 +1424,31 @@ export const make = Effect.fnUntraced(function* (
     again(
       keys.replaced,
       Effect.gen(function* () {
-        const whole = replaced.part.length === 0;
+        const isBack = (yield* Replaced.entry(replaced)) !== null;
 
-        if (whole && (yield* Replaced.entry(replaced)) !== null) return Option.none();
+        if (replaced.part.length === 0 && isBack) return Option.none();
+        const taken = yield* Replaced.take(replaced);
 
-        return Option.map(yield* Replaced.take(replaced), ({ space, table, id, part, row }) => ({
+        // A deleted entry comes back with its files, which only its own version holds.
+        const whole = isBack
+          ? Option.none()
+          : Arr.findFirst(
+              yield* Replaced.list,
+              (each) => each.part.length === 0 && Replaced.sameRow(each, replaced),
+            );
+
+        return Option.map(taken, ({ space, table, id, part, row }) => ({
           name: Restore.nameOf(table),
           version: 1,
-          args: { space, id, part, row },
+          args: {
+            space,
+            id,
+            part,
+            row: Option.match(whole, {
+              onNone: () => row,
+              onSome: (deleted) => Attachments.joined(row, deleted.row),
+            }),
+          },
         }));
       }),
     );
@@ -1407,6 +1515,7 @@ export const make = Effect.fnUntraced(function* (
   return Service.of({
     mutate,
     mutateOrFile,
+    mutateAllOrFile,
     mutateAll,
     file,
     redo,

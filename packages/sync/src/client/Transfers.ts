@@ -28,7 +28,11 @@ export interface Device {
   readonly quiet: Effect.Effect<void>;
   /** The server took a blob, so the command that waited for it can go. */
   readonly uploaded: (hash: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
-  readonly quotaFull: (hash: string) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
+  /** The server takes the blob neither now nor later, so its command is refused. */
+  readonly refused: (
+    hash: string,
+    why: "quota-full" | "not-allowed",
+  ) => Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>;
   /** A blob is in the cache now, known to be missing, or no longer known to be. */
   readonly arrived: Effect.Effect<void>;
 }
@@ -116,10 +120,12 @@ export const make = Effect.fnUntraced(function* (device: Device) {
       Effect.andThen(device.uploaded(hash)),
       Effect.catchTags({
         "Transport.TransferFailed": (error) => {
-          if (error.reason === "quota-full") return device.quotaFull(hash);
+          if (error.reason === "unreachable") return Effect.fail(error);
 
           // The command goes without its blob, and the server refuses it for its space.
-          return error.reason === "not-member" ? device.uploaded(hash) : Effect.fail(error);
+          return error.reason === "not-member"
+            ? device.uploaded(hash)
+            : device.refused(hash, error.reason);
         },
       }),
     );
