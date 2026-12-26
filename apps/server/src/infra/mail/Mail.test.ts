@@ -88,6 +88,27 @@ describe("Mail", () => {
     ),
   );
 
+  it.live("ends a mail with where to ask, as nobody reads a reply", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const server = yield* smtpServer(() => "accept");
+
+        yield* send(server);
+
+        const [headers = "", ...body] = (server.mails[0] ?? "").split("\r\n\r\n");
+
+        assert.deepStrictEqual(
+          {
+            // Quoted-printable breaks a long line behind a "=".
+            text: body.join("\n\n").replaceAll("=\r\n", "").trim(),
+            replyTo: /^reply-to:/imu.test(headers),
+          },
+          { text: `Test\n\n${Mail.footer}`, replyTo: false },
+        );
+      }),
+    ),
+  );
+
   // Better Auth's address for an account without one, and any other address nobody can receive.
   it.live("never connects for an address under .invalid", () =>
     Effect.scoped(
@@ -188,11 +209,12 @@ const decodeAddress = Schema.decodeUnknownEffect(Schema.Struct({ port: Schema.In
 /**
  * An SMTP server on a free local port. `greet` decides per connection, counted from 1: answer
  * `421` and hang up, take one mail, refuse its sender, answer its recipient with a given reply, or
- * greet and never answer. `closed` completes when the
- * client hangs up a connection.
+ * greet and never answer. `mails` holds what it took, and `closed` completes when the client hangs
+ * up a connection.
  */
 const smtpServer = Effect.fnUntraced(function* (greet: (connection: number) => Greeting) {
   const seen = { connections: 0, delivered: 0 };
+  const mails: Array<string> = [];
   const sockets = new Set<NodeNet.Socket>();
   const clientClosed = Deferred.makeUnsafe<void>();
 
@@ -202,7 +224,10 @@ const smtpServer = Effect.fnUntraced(function* (greet: (connection: number) => G
         seen.connections += 1;
         sockets.add(socket);
         socket.on("close", () => Deferred.doneUnsafe(clientClosed, Effect.void));
-        speak(socket, greet(seen.connections), () => (seen.delivered += 1));
+        speak(socket, greet(seen.connections), (mail) => {
+          seen.delivered += 1;
+          mails.push(mail);
+        });
       });
 
       listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
@@ -217,11 +242,11 @@ const smtpServer = Effect.fnUntraced(function* (greet: (connection: number) => G
 
   const { port } = yield* decodeAddress(server.address()).pipe(Effect.orDie);
 
-  return { url: `smtp://127.0.0.1:${port}`, seen, closed: Deferred.await(clientClosed) };
+  return { url: `smtp://127.0.0.1:${port}`, seen, mails, closed: Deferred.await(clientClosed) };
 });
 
 /** Just enough SMTP for nodemailer to hand over one mail without TLS or a login. */
-const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: () => void) => {
+const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: (mail: string) => void) => {
   if (greeting === "busy") {
     socket.end("421 Too busy\r\n");
 
@@ -239,6 +264,7 @@ const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: () => void
 
   let buffered = "";
   let inData = false;
+  let mail: Array<string> = [];
 
   socket.on("data", (chunk) => {
     buffered += chunk.toString("latin1");
@@ -249,8 +275,11 @@ const speak = (socket: NodeNet.Socket, greeting: Greeting, delivered: () => void
       if (inData) {
         if (line === ".") {
           inData = false;
-          delivered();
+          delivered(mail.join("\r\n"));
+          mail = [];
           socket.write("250 Queued\r\n");
+        } else {
+          mail.push(line);
         }
       } else if (line.startsWith("DATA")) {
         inData = true;

@@ -20,7 +20,7 @@ import { MailTables } from "./MailTables.ts";
 
 export * as Mail from "./Mail.ts";
 
-/** One plain-text mail. Its content never reaches a log. */
+/** One plain-text mail, without the `footer`. Its content never reaches a log. */
 export interface Message {
   readonly to: string;
   readonly subject: string;
@@ -68,16 +68,21 @@ export class Service extends Context.Service<
   { readonly send: (message: Message) => Effect.Effect<void, SendFailed> }
 >()("@stu/server/infra/mail/Mail/Service") {}
 
+/** What every mail ends with, in the legal thread's words: nobody reads a reply to our sender. */
+export const footer =
+  "Antworten auf diese Mail liest niemand. Bei Fragen hilft dir deine Schule, oder du schreibst an info@urbs.one.";
+
 /**
- * Every layer's `send`. An account without an address has a placeholder under `.invalid`, and no
- * path, present or future, may hand one to the mail provider, so it fails as `placeholder`.
+ * Every layer's `send`, which puts the `footer` under each mail. An account without an address has
+ * a placeholder under `.invalid`, and no path, present or future, may hand one to the mail
+ * provider, so it fails as `placeholder`.
  */
 const make = (send: (message: Message) => Effect.Effect<void, SendFailed>) =>
   Service.of({
     send: (message) =>
       Accounts.isPlaceholder(message.to)
         ? Effect.fail(SendFailed.make({ code: "placeholder" }))
-        : send(message),
+        : send({ ...message, text: `${message.text}\n\n${footer}` }),
   });
 
 /** Keeps each mail in `captured_mail` instead of sending it. */
