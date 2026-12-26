@@ -1,3 +1,4 @@
+import { vi } from "@effect/vitest";
 import { type ErrorBoundaryProps, ExpoRoot, Slot } from "expo-router";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -50,6 +51,26 @@ function routeContext(
 }
 
 /**
+ * The steps back the router asks the browser for from now on. The browser takes them a moment later,
+ * and one that came after its test had ended would close a page of the next one.
+ */
+function browserSteps() {
+  const asked = vi.spyOn(window.history, "go");
+  let taken = 0;
+  const take = () => (taken += 1);
+
+  window.addEventListener("popstate", take);
+
+  return {
+    allTaken: () => vi.waitUntil(() => taken >= asked.mock.calls.length, { timeout: 5000 }),
+    [Symbol.dispose]: () => {
+      window.removeEventListener("popstate", take);
+      asked.mockRestore();
+    },
+  };
+}
+
+/**
  * Renders `ui` as the app's "/" for one test, under expo-router. Acquire it with `await using` so
  * the tree unmounts, and the frame's address comes back, when the test ends, pass or fail.
  */
@@ -60,6 +81,7 @@ export async function render(
   const address = window.location.href;
   const container = document.createElement("div");
   const pageLoads: Array<string> = [];
+  const steps = browserSteps();
 
   document.body.append(container);
 
@@ -85,9 +107,14 @@ export async function render(
     locator: page.elementLocator(container),
     pageLoads,
     [Symbol.asyncDispose]: async () => {
-      root.unmount();
-      container.remove();
-      window.history.replaceState(null, "", address);
+      try {
+        await steps.allTaken();
+      } finally {
+        steps[Symbol.dispose]();
+        root.unmount();
+        container.remove();
+        window.history.replaceState(null, "", address);
+      }
     },
   };
 }
