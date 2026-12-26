@@ -113,6 +113,17 @@ const signsUpByCard = Effect.fnUntraced(function* (account: string, device: Devi
   return { text: RecoveryCode.text(code) };
 });
 
+/** Signs in with the code of `card`, as for "Kurz bestätigen" (`KeysState.withCard`). */
+const signsInWith = Effect.fnUntraced(function* (
+  device: Device,
+  session: string,
+  card: Pick<NotebookKeys.NewCard, "text">,
+) {
+  const code = yield* NotebookKeys.typedCard(Redacted.value(card.text));
+  yield* device.confirm(session);
+  yield* device.run(NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false }));
+});
+
 /** What Better Auth and `onPasswordReset` do, before the sign-in with the new password. */
 const resetsPassword = Effect.fnUntraced(function* (account: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -297,15 +308,48 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         // No press yet: the page says so once the device has the renewed key and asked the server.
         yield* phone.settled;
         yield* phone.run(NotebookKeys.settle);
+        const says = yield* cardStep(phone);
+        // The student hasn't read it yet, and signs in with the card that counts.
+        yield* signsInWith(phone, yield* KeyStoreTesting.signedIn("ilka", 0), older);
         const named = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
 
         expect({
           typed,
-          says: yield* cardStep(phone),
+          says,
+          still: yield* cardStep(phone),
           names: Redacted.value(named.text) === Redacted.value(newer.text),
           older: yield* opensElsewhere("ilka", 2, older),
           newer: yield* opensElsewhere("ilka", 1, newer),
-        }).toEqual({ typed: opened, says: "replaced", names: true, older: opened, newer: closed });
+        }).toEqual({
+          typed: opened,
+          says: "replaced",
+          still: "replaced",
+          names: true,
+          older: opened,
+          newer: closed,
+        });
+      }),
+    );
+
+    // "Kurz bestätigen" on the way to the press took the code of an older slip, and the new card was
+    // gone from the device without a word, while the older one counted.
+    it.effect("stays the one the page is about when the student signs in with an older one", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("ilva");
+        yield* sql`update auth_user set email = ${WithoutAddress.placeholder()} where id = 'ilva'`;
+        const phone = yield* started("ilva", yield* signedIn("ilva", 5));
+        const older = yield* phone.run(NotebookKeys.replaceCard);
+        const newer = yield* phone.run(NotebookKeys.replaceCard);
+        yield* signsInWith(phone, yield* KeyStoreTesting.signedIn("ilva", 0), older);
+        const shows = yield* cardStep(phone);
+        yield* phone.run(NotebookKeys.cardSaved(newer.text));
+
+        expect({
+          shows,
+          newer: yield* opensElsewhere("ilva", 2, newer),
+          older: yield* opensElsewhere("ilva", 1, older),
+        }).toEqual({ shows: "the code", newer: opened, older: closed });
       }),
     );
 
@@ -442,60 +486,73 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
 
     // Without an address every card signs in, so the server only stages a second one. A press took over
     // the sign-in with it, though such a card counts only once it is typed back (ADR 0035).
-    it.effect("a locked device kept takes over the sign-in only once it is typed back", () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* AppServerTesting.student("xandra");
-        yield* sql`update auth_user set email = ${WithoutAddress.placeholder()} where id = 'xandra'`;
-        const phone = yield* onAndOff("xandra", 1);
-        yield* phone.offline(true);
-        const code = (yield* RecoveryCode.generate).bytes;
-        const slip = { text: RecoveryCode.text(code) };
-        yield* phone.run(NotebookKeys.takeCard({ code, endsAtSaved: true, unsaved: true }));
-        yield* phone.run(NotebookKeysTesting.cardSaved);
-        const tablet = yield* signedIn("xandra", 0);
-        yield* tablet.run(NotebookKeys.settle);
-        yield* tablet.settled;
-        const own = yield* tablet.run(NotebookKeys.replaceCard);
-        yield* tablet.run(NotebookKeysTesting.cardSaved);
-        yield* phone.offline(false);
-        yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
-        yield* phone.run(NotebookKeys.settle);
+    it.effect.each([
+      { account: "xandra", unlocks: "on the unlock page" },
+      { account: "xaver", unlocks: "by a sign-in with it" },
+    ])(
+      "a locked device kept takes over the sign-in only once it is typed back, where the other card unlocks $unlocks",
+      ({ account, unlocks }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* AppServerTesting.student(account);
+          yield* sql`update auth_user set email = ${WithoutAddress.placeholder()} where id = ${account}`;
+          const phone = yield* onAndOff(account, 1);
+          yield* phone.offline(true);
+          const code = (yield* RecoveryCode.generate).bytes;
+          const slip = { text: RecoveryCode.text(code) };
+          yield* phone.run(NotebookKeys.takeCard({ code, endsAtSaved: true, unsaved: true }));
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          const tablet = yield* signedIn(account, 0);
+          yield* tablet.run(NotebookKeys.settle);
+          yield* tablet.settled;
+          const own = yield* tablet.run(NotebookKeys.replaceCard);
+          yield* tablet.run(NotebookKeysTesting.cardSaved);
+          yield* phone.offline(false);
 
-        const stands = Effect.gen(function* () {
-          const login = yield* phone.run(NotebookKeys.cardLogin(code));
+          if (unlocks === "on the unlock page") {
+            yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
+            yield* phone.run(NotebookKeys.settle);
+          } else yield* signsInWith(phone, yield* KeyStoreTesting.signedIn(account, 5), own);
 
-          return {
-            late: Option.exists(yield* phone.run(NotebookKeys.pendingCard), (card) => card.late),
-            signsIn: Option.isSome(yield* CardLogins.owner(Redacted.value(login))),
-          };
-        });
+          const stands = Effect.gen(function* () {
+            const login = yield* phone.run(NotebookKeys.cardLogin(code));
 
-        const unlocked = yield* stands;
-        const asks = (yield* phone.run(LateCard.again)).readBack ? "the read-back" : "a press";
-        yield* phone.run(NotebookKeysTesting.cardSaved);
-        const pressed = yield* stands;
-        const newer = (yield* opensElsewhere("xandra", 3, own)).said;
-        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(slip.text)));
+            return {
+              late: Option.exists(yield* phone.run(NotebookKeys.pendingCard), (card) => card.late),
+              signsIn: Option.isSome(yield* CardLogins.owner(Redacted.value(login))),
+            };
+          });
 
-        expect({
-          unlocked,
-          asks,
-          pressed,
-          newer,
-          typed: yield* stands,
-          slip: (yield* opensElsewhere("xandra", 4, slip)).said,
-          after: (yield* opensElsewhere("xandra", 2, own)).said,
-        }).toEqual({
-          unlocked: { late: true, signsIn: false },
-          asks: "the read-back",
-          pressed: { late: true, signsIn: false },
-          newer: "done",
-          typed: { late: false, signsIn: true },
-          slip: "done",
-          after: "no-match",
-        });
-      }),
+          const unlocked = yield* stands;
+          const asks = (yield* phone.run(LateCard.again)).readBack ? "the read-back" : "a press";
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          const pressed = yield* stands;
+          // "Kurz bestätigen" with the card that counts, before the read-back.
+          yield* signsInWith(phone, yield* KeyStoreTesting.signedIn(account, 6), own);
+          const confirmed = yield* stands;
+          const newer = (yield* opensElsewhere(account, 3, own)).said;
+          yield* phone.run(NotebookKeys.confirmCard(Redacted.value(slip.text)));
+
+          expect({
+            unlocked,
+            asks,
+            pressed,
+            confirmed,
+            newer,
+            typed: yield* stands,
+            slip: (yield* opensElsewhere(account, 4, slip)).said,
+            after: (yield* opensElsewhere(account, 2, own)).said,
+          }).toEqual({
+            unlocked: { late: true, signsIn: false },
+            asks: "the read-back",
+            pressed: { late: true, signsIn: false },
+            confirmed: { late: true, signsIn: false },
+            newer: "done",
+            typed: { late: false, signsIn: true },
+            slip: "done",
+            after: "no-match",
+          });
+        }),
     );
 
     // Two rules meet: a locked device keeps its card, and a word ends with the sign-in it was given in.

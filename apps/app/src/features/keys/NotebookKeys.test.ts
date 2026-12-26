@@ -2487,6 +2487,48 @@ describe("NotebookKeys", () => {
       }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 
+  // A renewal or a restore took the card between the device's look and its word. That says nothing
+  // about the card, which the device called replaced.
+  it.effect("a card the server doesn't have to confirm stays, and goes out again", () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const gone = yield* Ref.make(true);
+
+      const phone = yield* device({
+        ...server,
+        server: KeyServer.Service.of({
+          ...server.server,
+          confirmCard: (login) =>
+            Effect.flatMap(Ref.get(gone), (now) =>
+              now ? Keys.Invalid.make({ reason: "unstaged" }) : server.server.confirmCard(login),
+            ),
+        }),
+      });
+
+      yield* phone.run(NotebookKeys.status);
+      yield* phone.run(NotebookKeys.replaceCard);
+      yield* phone.run(NotebookKeysTesting.cardSaved);
+
+      const held = Effect.map(
+        phone.run(NotebookKeys.pendingCard),
+        Option.map((card) => (card.replaced ? "replaced" : "waits")),
+      );
+
+      const pressed = yield* held;
+      yield* Ref.set(gone, false);
+      yield* phone.run(NotebookKeys.settle);
+
+      assert.deepStrictEqual(
+        {
+          pressed,
+          next: yield* held,
+          counts: NotebookKeys.holdsCard(yield* phone.run(NotebookKeys.summary)),
+        },
+        { pressed: Option.some("waits"), next: Option.none(), counts: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+  );
+
   it.effect(
     "a new device makes no second key when the server lost the records of a sealed notebook",
     () =>
