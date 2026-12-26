@@ -13,13 +13,20 @@ export function useReadOnReturn(accountId: string, stands: boolean) {
   // Not `useAtomRefresh`, which mounts the list and so asks the server at once.
   const registry = use(RegistryContext);
   const focused = useIsFocused();
-  const last = useRef(focused);
+  // The tab may be built before its first visit, which reads the list by itself.
+  const visited = useRef(false);
+  const left = useRef(false);
 
   useEffect(() => {
-    const returned = focused && !last.current;
+    if (!focused) {
+      left.current = visited.current;
 
-    last.current = focused;
+      return;
+    }
 
-    if (returned && stands) registry.refresh(WaysInState.listed(accountId));
+    if (left.current && stands) registry.refresh(WaysInState.listed(accountId));
+
+    visited.current = true;
+    left.current = false;
   }, [registry, accountId, focused, stands]);
 }

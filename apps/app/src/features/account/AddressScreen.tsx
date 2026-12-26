@@ -575,7 +575,7 @@ export function useRemoval() {
   const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
   const [after, setAfter] = useState(Option.none<{ readonly agreed: Option.Option<Agreed> }>());
   const [stopped, setStopped] = useState(Option.none<Stopped>());
-  // The new card is written down, and the address still has to go.
+  // The new card is written down, and the address still has to go, maybe after "Kurz bestätigen".
   const [ending, setEnding] = useState(false);
 
   return {
@@ -649,7 +649,12 @@ function Confirmed({
     (waits) => waits.byPasskey,
   );
 
-  const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
+  const halt = (why: Stopped) => {
+    setEnding(false);
+    setStopped(Option.some(why));
+  };
+
+  const stop = (reason: Address.Reason) => halt({ at: "address", reason });
 
   /** "Kurz bestätigen" where `exit` asks for it, and then on, or why it stops here. */
   const failed = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<Agreed>) => {
@@ -663,7 +668,7 @@ function Confirmed({
             Option.getOrElse(() => "failed" as const),
           ),
         ),
-      onSome: (reason) => setStopped(Option.some({ at: "card", reason })),
+      onSome: (reason) => halt({ at: "card", reason }),
     });
   };
 
@@ -699,7 +704,7 @@ function Confirmed({
 
     const agreed = Option.exists(earlier, (yes) => yes.left === left) ? earlier : await agree(left);
 
-    if (Option.isNone(agreed)) return;
+    if (Option.isNone(agreed)) return setEnding(false);
 
     if (!needsCard(left)) {
       const gone = await remove(agreed.value.email);
@@ -727,14 +732,6 @@ function Confirmed({
 
   const busy = asked.waiting || made.waiting || removed.waiting;
 
-  /** The card promised that the address goes next. */
-  const end = async (agreed: Agreed) => {
-    setEnding(true);
-    setCardFirst(Option.none());
-    await go(Option.some(agreed));
-    setEnding(false);
-  };
-
   // The new card shows here alone, and a press on Profil's list would take it away, or end what follows.
   OnSecondPage.useWhole(Option.isSome(cardFirst) || ending);
 
@@ -754,7 +751,12 @@ function Confirmed({
               ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
               : "Dann entfernen wir deine E-Mail-Adresse."
           }
-          onDone={() => void end({ email: agreedTo, left: "card" })}
+          onDone={() => {
+            // The card promised that the address goes next.
+            setEnding(true);
+            setCardFirst(Option.none());
+            void go(Option.some({ email: agreedTo, left: "card" }));
+          }}
         />
       </>
     );
