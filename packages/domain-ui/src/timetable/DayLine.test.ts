@@ -337,6 +337,53 @@ describe("DayLine", () => {
     ]);
   });
 
+  // Whoever reads only this line must not miss the exam, so it goes before the room.
+  it("names the exam of the lesson to come instead of its room", () => {
+    const written = (day: string, subject: keyof typeof subjects, times: string, kind?: string) => {
+      const row = lesson(day, subject, times);
+
+      return { ...row, exam: { ...row, kind } };
+    };
+
+    const klausur = written(wednesday, "de", "8:00-9:30", "Klausur Sek2");
+    const later = written(wednesday, "ma", "11:40-13:10", "Lernkontrolle");
+    const thursday = written("2026-12-17", "bi", "8:00-9:30");
+    const free = lesson(friday, "sp", "9:50-11:20");
+    const january = written("2027-01-11", "ma", "8:00-9:30", "Klausur");
+
+    const on = (lessons: ReadonlyArray<AgendaItem.Source>, time: string) =>
+      read(dayAt(lessons, wednesday, time).rest);
+
+    const holidays = dayAt([january], "2026-12-28", "10:00", {
+      closures: [
+        {
+          name: "Weihnachtsferien",
+          dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
+        },
+      ],
+    });
+
+    const reformation = dayAt([thursday], wednesday, "10:00", {
+      closures: [{ name: "Feiertag", dates: [{ start: date(wednesday), end: date(wednesday) }] }],
+    });
+
+    expect([
+      on([klausur, later], "7:20"),
+      on([klausur, later], "9:40"),
+      on([klausur, later, free], "10:24"),
+      on([klausur, thursday], "14:00"),
+      ...holidays.parts.slice(-1).map(({ words }) => read(words)),
+      read(reformation.rest),
+    ]).toEqual([
+      "Los geht’s um 8:00 | Guten Morgen | Mit Deutsch, Klausur",
+      "Pause bis 11:40 | Durchatmen | Dann Mathematik, Lernkontrolle",
+      "Bis 11:40 | Freistunde | Dann Mathematik, Lernkontrolle",
+      "Geschafft um 9:30 | Feierabend! | Morgen um 8:00 Biologie, Klausur",
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
+      "Heute frei | Feiertag | Morgen um 8:00 Biologie, Klausur",
+    ]);
+  });
+
   // Without a lesson, and in one that is off, a Klausur between two lessons is no break and not free.
   it.each([
     { name: "no lesson holds", isHeld: false },

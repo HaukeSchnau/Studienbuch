@@ -284,6 +284,19 @@ const onDay = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return word === "heute" || word === "morgen" ? word : `am ${word}`;
 };
 
+/** Where a lesson is, which nobody says of the exam in one that is off. */
+export const held = ({ off, room }: Pick<Lesson, "off" | "room">) =>
+  off === undefined ? (room?.now ?? "") : "";
+
+/** A lesson ahead in a sentence: "Biologie, Raum NW3", or "Mathematik, Klausur", so nobody misses it. */
+export const toCome = (ahead: Pick<Lesson, "subject" | "exam" | "off" | "room">) => {
+  if (ahead.exam !== undefined) return `${ahead.subject}, ${ExamLine.short(ahead.exam)}`;
+
+  const room = held(ahead);
+
+  return room === "" ? ahead.subject : `${ahead.subject}, ${roomName(room)}`;
+};
+
 /**
  * "Für Montag steht hier noch nichts." The import reads four weeks ahead, so a later day says nothing
  * about what the school has published.
@@ -315,12 +328,11 @@ export const agenda = (
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
 
-      const firstLesson = Option.map(first, (each) => {
-        const { subject } = SubjectMark.named(each.course, each.subject);
-        const room = named(each.roomIds, [], names.rooms)?.now ?? "";
-
-        return `Um ${DateText.time(each.start)} ${opens ? "mit " : ""}${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
-      });
+      const firstLesson = Option.map(
+        first,
+        (each) =>
+          `Um ${DateText.time(each.start)} ${opens ? "mit " : ""}${toCome(lesson(each, names, now, []))}.`,
+      );
 
       return {
         heading: undefined,

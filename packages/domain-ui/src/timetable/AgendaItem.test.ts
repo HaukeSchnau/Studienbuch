@@ -384,6 +384,13 @@ describe("AgendaItem", () => {
         .card?.notice?.lines,
     ).toEqual(["Weiter geht’s morgen.", "Um 9:50 Mathematik, Raum\u00A0A101."]);
 
+    const written = { ...lesson({}), exam: { ...lesson({}), kind: "Klausur Sek2" } };
+
+    expect(
+      closed(wednesday, "Buß- und Bettag", wednesday, "2026-11-19", Option.some(written)).card
+        ?.notice?.lines,
+    ).toEqual(["Weiter geht’s morgen.", "Um 9:50 mit Mathematik, Klausur."]);
+
     // Not yet published: when, but not with what.
     expect(
       closed("2026-12-28", "Weihnachtsferien", "2027-01-08", "2027-01-11", Option.none()).card
