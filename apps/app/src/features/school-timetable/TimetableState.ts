@@ -56,8 +56,8 @@ export interface Reading {
     readonly hasMore: boolean;
   }>;
   /**
-   * The terms with subjects the student just chose and the server hasn't confirmed, whose lessons the
-   * device can't have yet (`Enrollment.courseMembership`).
+   * The terms with courses the student just chose and the server hasn't confirmed, whose lessons the
+   * device can't have yet (`Enrollment.courseMembership`), by their subjects. Project days have none.
    */
   readonly ungranted: ReadonlyArray<{
     readonly dates: CivilTime.DateRange;
@@ -142,10 +142,13 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
-  // For most of the year no lesson falls in such a term.
+  // For most of the year the plan doesn't reach such a term, or it is over.
   const carried = yield* CarriedCourses.read(
     { schoolId: notebook.schoolId, chosen: enrollments, terms },
-    ({ dates }) => lessons.some(({ date }) => CivilTime.contains(dates, date)),
+    ({ dates }) =>
+      CivilTime.format(dates.end) >= from &&
+      status?.coveredUntil !== undefined &&
+      CivilTime.order(dates.start, status.coveredUntil) <= 0,
   );
 
   const taken = [...enrollments, ...carried];
@@ -155,12 +158,12 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const written = exams.filter(chosen);
 
-  const named = new Map(courses.map((course) => [course.id, course]));
+  const byId = new Map(courses.map((course) => [course.id, course]));
 
   return Option.some<Reading>({
     plan: {
       lessons: lessons.filter(chosen).map((lesson) => {
-        const course = named.get(lesson.courseId);
+        const course = byId.get(lesson.courseId);
 
         return {
           ...lesson,
@@ -195,12 +198,13 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     ),
     ungranted: terms.flatMap(({ id, row }) => {
       const chosen = enrollments.find(({ termId }) => termId === id)?.courseIds ?? [];
+      const waiting = chosen.filter((courseId) => !granted.has(courseId));
 
-      const waiting = chosen.flatMap((courseId) => {
-        const course = named.get(courseId);
+      const named = waiting.flatMap((courseId) => {
+        const course = byId.get(courseId);
         const subject = subjects.get(course?.subjectId ?? "");
 
-        return granted.has(courseId) || course === undefined || subject === undefined
+        return course === undefined || subject === undefined
           ? []
           : [SubjectMark.named(course.name, Option.some(subject)).subject];
       });
@@ -210,7 +214,7 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
         : [
             {
               dates: row.dates,
-              subjects: Arr.dedupe(waiting).sort((a, b) => a.localeCompare(b, "de")),
+              subjects: Arr.dedupe(named).sort((a, b) => a.localeCompare(b, "de")),
             },
           ];
     }),

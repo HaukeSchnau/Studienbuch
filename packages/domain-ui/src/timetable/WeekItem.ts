@@ -205,7 +205,7 @@ export interface DayList {
   /** "16. Dezember" */
   readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
-  readonly notice?: AgendaItem.Notice;
+  readonly notice?: AgendaItem.Notice | undefined;
 }
 
 /** The day list of the week's column `index`, with the notebook's `homework`. */
@@ -225,7 +225,15 @@ export const day = (
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? {
+            date,
+            items: [],
+            // One of a missing course may still come.
+            notice:
+              shown.lacking !== undefined && CivilTime.contains(shown.lacking, column.date)
+                ? undefined
+                : { lines: ["Kein Unterricht."] },
+          }
         : {
             date,
             items: AgendaItem.items(

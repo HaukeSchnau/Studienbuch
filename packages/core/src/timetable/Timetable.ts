@@ -268,8 +268,8 @@ export interface Plan<A extends Timed> {
   /** `ImportStatus.coveredUntil`, absent while the school has no Stand. */
   readonly coveredUntil: CivilTime.PlainDate | undefined;
   /**
-   * The Halbjahr in which one of the student's courses is missing (`TermChange`). A gap there may be
-   * that course's lesson, so it is no free period.
+   * The Halbjahr in which one of the student's courses is missing (`TermChange`), or something for their
+   * Jahrgang. A gap there may be its lesson, so it is no free period, and no day is called free.
    */
   readonly lacking?: CivilTime.DateRange | undefined;
 }

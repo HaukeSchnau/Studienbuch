@@ -29,6 +29,27 @@ it("says under an unanswered Halbjahr's days what only an answer brings, and ope
   expect(line(true, "2027-08-01")).toEqual([last]);
 });
 
+// The project days may fall into any gap, or on a day without another lesson.
+it("calls no gap free while something for the whole Jahrgang is missing", () => {
+  const lacking = (
+    carried: ReadonlyArray<{ termId: string; dates: CivilTime.DateRange; hasMore: boolean }>,
+    subjects?: ReadonlyArray<string>,
+  ) =>
+    CourseNotes.of(
+      { carried, ungranted: subjects === undefined ? [] : [{ dates: summer, subjects }] },
+      student,
+      true,
+      date("2027-03-31"),
+    );
+
+  const carried = { termId: "summer", dates: summer };
+
+  expect(lacking([{ ...carried, hasMore: true }]).lacking).toEqual(summer);
+  expect(lacking([{ ...carried, hasMore: false }]).lacking).toBeUndefined();
+  // Answered offline: nothing to name, as a project has no subject.
+  expect(lacking([], [])).toEqual({ notes: [], lacking: summer });
+});
+
 it("names a course chosen offline only while offline, and calls no gap free until it is there", () => {
   const held = { carried: [], ungranted: [{ dates: summer, subjects: ["Musik"] }] };
   const offline = CourseNotes.of(held, student, true, date("2027-02-03"));

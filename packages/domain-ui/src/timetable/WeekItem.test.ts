@@ -257,6 +257,24 @@ describe("WeekItem words", () => {
   });
 });
 
+it("says that a day has no lessons only where no course of it may be missing", () => {
+  const notice = (lacking?: CivilTime.DateRange) => {
+    const shown = Timetable.week(
+      {
+        ...plan({ lessons: [lesson("2027-02-03 08:00-09:30")], coveredUntil: date("2027-02-26") }),
+        lacking,
+      },
+      date("2027-02-01"),
+      date("2027-01-30"),
+    );
+
+    return WeekItem.day(shown, 1, names, { date: date("2027-01-30"), time: 0 }, []).notice;
+  };
+
+  expect(notice()).toEqual({ lines: ["Kein Unterricht."] });
+  expect(notice({ start: date("2027-02-01"), end: date("2027-07-31") })).toBeUndefined();
+});
+
 describe("WeekItem.lastCourses", () => {
   const summer = [
     {

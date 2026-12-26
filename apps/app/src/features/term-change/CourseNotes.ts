@@ -30,13 +30,13 @@ export const of = (
   today: CivilTime.PlainDate,
 ): CourseNotes => ({
   notes: [
-    ...(disconnected ? ungranted : []).map(({ dates, subjects }) => ({
-      dates,
-      text: AgendaItem.awaited(subjects),
-    })),
+    // Project days have no subject to name.
+    ...(disconnected ? ungranted : []).flatMap(({ dates, subjects }) =>
+      subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects) }],
+    ),
     ...carried.map(({ termId, dates, hasMore }) =>
       hasMore && CivilTime.order(today, dates.end) <= 0
-        ? { dates, text: TermText.more, answers: termId }
+        ? { dates, text: TermText.more, answers: termId, explains: true }
         : { dates, text: AgendaItem.lastCoursesLine },
     ),
     ...Option.toArray(Onboarding.unchosen(student)).map((dates) => ({
@@ -45,5 +45,8 @@ export const of = (
       explains: true,
     })),
   ],
-  lacking: Onboarding.lacking(student) ?? ungranted[0]?.dates,
+  lacking:
+    Onboarding.lacking(student) ??
+    ungranted[0]?.dates ??
+    carried.find(({ hasMore }) => hasMore)?.dates,
 });

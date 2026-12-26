@@ -265,6 +265,40 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
   }).pipe(Effect.scoped),
 );
 
+// In April the lessons of a Jahrgang may be over, and only the project days are still to come.
+it.effect(
+  "reads a Halbjahr without a lesson left with the last courses, as far as the plan reaches",
+  () =>
+    Effect.gen(function* () {
+      const onEngine = yield* device("timetable-april");
+
+      yield* onEngine(january);
+
+      const from = (day: string, coveredUntil: string) =>
+        onEngine(
+          SqlClient.SqlClient.pipe(
+            Effect.flatMap((sql) =>
+              Effect.andThen(
+                sql`delete from base_row where tbl = 'Lesson'`,
+                sql`
+                update base_row set data = ${JSON.stringify({ observedAt: "2027-01-29T06:00:00.000Z", coveredUntil })}
+                where tbl = 'ImportStatus'
+              `,
+              ),
+            ),
+            Effect.andThen(TimetableState.query.run(day)),
+            Effect.map((held) => Option.getOrThrow(held).carried.map(({ termId }) => termId)),
+          ),
+        );
+
+      expect([
+        yield* from("2027-04-12", "2027-05-09"),
+        yield* from("2026-11-16", "2026-12-13"),
+        yield* from("2027-08-09", "2027-09-05"),
+      ]).toEqual([["summer"], [], []]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("names a subject chosen offline until the server confirmed the choice", () =>
   Effect.gen(function* () {
     const onEngine = yield* device("timetable-ungranted");
@@ -313,8 +347,20 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
       ),
     );
 
+    const project = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`insert into base_row (space, tbl, id, version, data) values ('demo', 'Course', 'c-pj', 1, '{"name":"Projekttage"}')`,
+        sql`
+          insert into pending_row (space, tbl, id, data)
+          values ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu","c-pj"]}')
+        `,
+      ),
+    );
+
     // The last courses' lessons are on the device already, so only the new one is named.
     expect(offline).toEqual([["2027-02-01", "Musik"]]);
     expect(confirmed).toEqual([]);
+    // Project days have no subject to name, and their lessons are missing all the same.
+    expect(project).toEqual([["2027-02-01"]]);
   }).pipe(Effect.scoped),
 );
