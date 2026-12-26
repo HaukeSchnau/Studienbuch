@@ -597,9 +597,14 @@ export function Datenschutz() {
         verknüpft. Weder Ihre Schule noch wir erheben zusätzliche Daten, nur um es einer Person
         zuzuordnen (Artikel&nbsp;11 Absatz&nbsp;1 DSGVO). Ihre Rechte üben Sie deshalb am
         einfachsten in der App aus: Dort sehen Sie Ihre Einträge vollständig und können Ihr Konto
-        löschen. Wenden Sie sich auf anderem Weg an uns, brauchen wir einen Nachweis, dass das Konto
-        Ihnen gehört, etwa eine Anmeldung mit Ihrer Notfallkarte oder Ihrem Passkey (Artikel&nbsp;12
-        Absatz&nbsp;6 DSGVO).
+        löschen. Können Sie sich nicht mehr anmelden und hat Ihr Konto eine E-Mail-Adresse, kommen
+        Sie über „Passwort vergessen“ wieder hinein. Sonst wenden Sie sich an Ihre Schule. Sie
+        prüft, ob das Konto Ihnen gehört (Artikel&nbsp;12 Absatz&nbsp;6 DSGVO), und weist uns an.
+        Dafür braucht sie die Konto-ID. Die App zeigt sie unter Profil, Diagnose auf jedem Gerät,
+        das Ihr Konto noch kennt, auch wenn Ihre Anmeldung dort abgelaufen ist, aber nicht mehr,
+        wenn Sie sich abgemeldet haben. Kennt kein Gerät mehr Ihr Konto, können wir es Ihnen nicht
+        sicher zuordnen (Artikel&nbsp;11 DSGVO). Wir löschen es dann 13&nbsp;Monate nach der letzten
+        Nutzung (Abschnitt&nbsp;5).
       </p>
 
       <h2>7. Beschwerderecht</h2>
