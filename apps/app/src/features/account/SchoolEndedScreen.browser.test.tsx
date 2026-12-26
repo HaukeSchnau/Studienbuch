@@ -755,6 +755,8 @@ it.effect('a save that failed says so, goes without the photos, and has "Weiter"
 );
 
 const notSaved = /^Deine Einträge wurden gerade nicht gesichert/u;
+const maybeSaved = /^Dieses Gerät weiß nicht, ob deine Einträge gesichert wurden\./u;
+const maybeWorked = /^Dieses Gerät weiß nicht, ob das Sichern geklappt hat\./u;
 
 /** This tab's own device at its school's end, whose platform hands files over with `print`. */
 const heldWith = Effect.fn("Test.heldWith")(function* (
@@ -824,28 +826,31 @@ it.effect("a save the app never finished counts as failed once it runs again", (
     );
 
     const view = yield* step(registry, accountId);
-    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
 
     yield* Effect.promise(() =>
       expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
     );
     yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
 
-    yield* Effect.promise(() =>
-      expect.element(view.getByRole("heading", { name: "Einträge löschen?" })).toBeVisible(),
-    );
+    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
   }).pipe(Effect.scoped),
 );
 
 // iOS says what became of the file only as its print sheet closes, and might never.
-it.effect("a print view that says nothing yet is no success, and no failure to tell of", () =>
+it.effect("a print view that says nothing yet is no success and no failure", () =>
   Effect.gen(function* () {
     const accountId = "last-step-silent";
-    const closes = Promise.withResolvers<void>();
+    let closes = Promise.withResolvers<void>();
+    let opens = true;
 
     const registry = yield* heldWith(
       accountId,
-      HandOver.printed(() => closes.promise, Duration.millis(100)),
+      HandOver.printed(
+        // oxlint-disable-next-line schnau/no-throwing-errors -- the print view refuses as the native module does
+        () => (opens ? closes.promise : Promise.reject(new Error("No memory left"))),
+        Duration.millis(100),
+      ),
     );
 
     const view = yield* step(registry, accountId);
@@ -854,13 +859,32 @@ it.effect("a print view that says nothing yet is no success, and no failure to t
     yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
     yield* Effect.promise(() => expect.element(next).toBeDisabled());
     yield* Effect.promise(() => expect.element(next).toBeEnabled());
-    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).not.toBeInTheDocument());
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
+    );
 
     yield* Effect.promise(() => next.click());
     yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
     yield* Effect.promise(() => view.getByRole("button", { name: "Abbrechen" }).click());
 
+    // A later save fails, and the older one's word comes only then.
+    opens = false;
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
     closes.resolve();
+    yield* TestClock.withLive(Effect.sleep("200 millis"));
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+
+    const last = Promise.withResolvers<void>();
+    closes = last;
+    opens = true;
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+    last.resolve();
 
     yield* Effect.promise(() =>
       expect
@@ -897,8 +921,6 @@ it.effect('"Weiter" asks where the device can\'t read whether the last save fail
     const view = yield* step(registry, accountId);
     yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
 
-    yield* Effect.promise(() =>
-      expect.element(view.getByRole("heading", { name: "Einträge löschen?" })).toBeVisible(),
-    );
+    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
   }).pipe(Effect.scoped),
 );

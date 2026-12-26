@@ -31,7 +31,8 @@ diesem Gerät gelöscht." The step stands in place of the whole app and comes ba
 after a restart, a crash or in flight mode. "Einträge sichern" makes the PDF without the server.
 Where the phone's print view doesn't open, as without the memory for many photos, the step says that
 nothing was saved and offers "Ohne Fotos sichern", and "Weiter" asks "Einträge löschen?" first, until
-a print view opened. The same holds after a restart when the app ended while it made the file.
+a print view opened. After a restart in the middle, or while the print view
+hasn't answered, it says instead that the device doesn't know whether the entries were saved.
 Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The app lock stands before
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
 device learns from the server that the school's end was the reason, also one that was off since before

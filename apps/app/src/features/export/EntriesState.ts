@@ -7,6 +7,7 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as MutableRef from "effect/MutableRef";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -162,25 +163,31 @@ export const lacking = Atom.family((accountId: string) =>
 );
 
 /**
- * A file that was begun and, as far as the device knows, never reached the student. `photos`: the
- * entries have some, so "Ohne Fotos sichern" is a way on.
+ * A file that was begun and, as far as the device knows, never reached the student. `refused`: it saw
+ * that fail. `photos`: the entries have some. A build that keeps another form must still read this one,
+ * as `Kept` takes what it can't read for nothing kept, and "Weiter" would delete unasked.
  */
-const Unfinished = Schema.Struct({ begun: Schema.Boolean, photos: Schema.Boolean });
+const Unfinished = Schema.Struct({
+  begun: Schema.Boolean,
+  refused: Schema.Boolean,
+  photos: Schema.Boolean,
+});
+
+type Unfinished = typeof Unfinished.Type;
+
+const finished: Unfinished = { begun: false, refused: false, photos: false };
 
 const unfinished = Atom.family((accountId: string) =>
   Kept.atom({
     runtime: runtime(accountId),
     key: "entries-unfinished",
     schema: Unfinished,
-    empty: { begun: false, photos: false },
+    empty: finished,
   }),
 );
 
-/**
- * The platform hasn't said within its time what became of the last file, as while iOS's print sheet
- * stays open. Memory only: after a restart nothing will say it any more.
- */
-const silent = Atom.family((_accountId: string) => Atom.make(false));
+/** The newest save, so that a platform's late word on an older one changes nothing. */
+const newest = MutableRef.make(0);
 
 /** "Einträge sichern": the PDF of what the device holds, handed over (`HandOver`). */
 export const save = Atom.family((accountId: string) =>
@@ -195,15 +202,26 @@ export const save = Atom.family((accountId: string) =>
       const { give, tellsWithin } = platform.value;
       const refs = Entries.photosOf(held);
 
-      const quiet = (now: boolean) => Effect.sync(() => get.registry.set(silent(accountId), now));
+      const turn = MutableRef.incrementAndGet(newest);
+      const ifNewest = Effect.when(Effect.sync(() => MutableRef.get(newest) === turn));
+      const begun = { begun: true, refused: false, photos: refs.length > 0 };
 
       // A device too full to keep a note still gets the file, its only way to save anything.
-      const note = (begun: boolean) =>
-        Effect.ignore(
-          unfinished(accountId).put(get.registry, { begun, photos: begun && refs.length > 0 }),
+      const note = (now: Unfinished) =>
+        Effect.ignore(unfinished(accountId).put(get.registry, now)).pipe(ifNewest);
+
+      const orRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.tapCause(effect, (cause) =>
+          Effect.andThen(
+            Effect.logWarning("The entries weren't saved", cause),
+            note({ ...begun, refused: true }),
+          ),
         );
 
-      const make = Effect.gen(function* () {
+      // Before the file: for want of memory Android may end the app, and nobody could note it then.
+      if (tellsWithin !== undefined) yield* note(begun);
+
+      const { file, lacks } = yield* Effect.gen(function* () {
         const read =
           which === "with-photos" ? Option.some(yield* PhotoFiles.read(refs)) : Option.none();
 
@@ -215,40 +233,36 @@ export const save = Atom.family((accountId: string) =>
           Entries.document(held, photos),
         );
 
+        return {
+          file,
+          lacks: Option.map(read, ({ found: here, again }) => ({
+            missing: refs.length - here.size,
+            again,
+          })),
+        };
+      }).pipe(orRefused);
+
+      const settled = Effect.andThen(
         // Without the photos the student chose it, so no note says what the file lacks.
-        const lacks = Option.match(read, {
+        Option.match(lacks, {
           onNone: () => Effect.void,
-          onSome: ({ found: here, again }) =>
-            Effect.ignore(
-              lacking(accountId).put(get.registry, { missing: refs.length - here.size, again }),
-            ),
-        });
+          onSome: (now) => Effect.ignore(lacking(accountId).put(get.registry, now)).pipe(ifNewest),
+        }),
+        note(finished),
+      );
 
-        const settled = Effect.andThen(lacks, note(false));
+      // The iPhone's Safari takes the page away with the file. A phone says whether the student got it,
+      // and nothing is noted about a file nobody has.
+      if (tellsWithin === undefined) {
+        return yield* orRefused(Effect.andThen(settled, give(file)));
+      }
 
-        // The iPhone's Safari takes the page away with the file. A phone says whether the student got
-        // it, and nothing is noted about a file nobody has.
-        if (tellsWithin === undefined) return yield* Effect.andThen(settled, give(file));
-
-        const answered = yield* give(file).pipe(
-          Effect.andThen(settled),
-          Effect.ensuring(quiet(false)),
-          AccountEngine.inEngineScope,
-          Effect.timeoutOption(tellsWithin),
-        );
-
-        if (Option.isNone(answered)) yield* quiet(true);
-      });
-
-      // Before the file: for want of memory Android may end the app, and nobody could note it then.
-      yield* quiet(false);
-
-      if (tellsWithin !== undefined) yield* note(true);
-
-      yield* make.pipe(
-        Effect.tapCause((cause) =>
-          Effect.andThen(Effect.logWarning("The entries weren't saved", cause), note(true)),
-        ),
+      // The platform may still say it once this no longer waits.
+      yield* give(file).pipe(
+        Effect.andThen(settled),
+        orRefused,
+        AccountEngine.inEngineScope,
+        Effect.timeoutOption(tellsWithin),
       );
     }),
   ),
@@ -256,16 +270,15 @@ export const save = Atom.family((accountId: string) =>
 
 /**
  * Whether the last file never reached the student, as far as the device knows, until the next press.
- * Also after the app ended while it made the file. `silent`: the platform may still say that it did.
- * Unknown until the device has read its note.
+ * `known`: the device saw it fail. Without an answer, as after the app ended midway, it can't tell.
+ * Nothing until the device has read its note.
  */
 export const failed = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const { waiting } = get(save(accountId));
-    const quiet = get(silent(accountId));
 
-    return AsyncResult.map(get(unfinished(accountId)), ({ begun, photos }) =>
-      begun && !waiting ? Option.some({ photos, silent: quiet }) : Option.none(),
+    return AsyncResult.map(get(unfinished(accountId)), ({ begun, refused, photos }) =>
+      begun && !waiting ? Option.some({ photos, known: refused }) : Option.none(),
     );
   }),
 );

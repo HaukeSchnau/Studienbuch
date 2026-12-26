@@ -32,14 +32,7 @@ export function EntriesNotes({
   readonly tooLate?: boolean;
 }) {
   const [saving, save] = useAtom(EntriesState.save(accountId));
-
-  // Nothing to say while the print sheet may still be open over this.
-  const failed = useAtomValue(EntriesState.failed(accountId)).pipe(
-    AsyncResult.value,
-    Option.flatten,
-    Option.filter(({ silent }) => !silent),
-  );
-
+  const failed = Option.flatten(AsyncResult.value(useAtomValue(EntriesState.failed(accountId))));
   // The button may stand at the screen's foot, and the note below it.
   const shown = useShown(Option.isSome(failed), arrives);
 
@@ -52,7 +45,7 @@ export function EntriesNotes({
   return (
     <View ref={shown} style={styles.notes}>
       {Option.isSome(failed) ? (
-        <Said text={Entries.notSaved(last)}>
+        <Said text={Entries.notSaved(failed.value.known, last)}>
           {failed.value.photos ? (
             <View style={styles.way}>
               <Button

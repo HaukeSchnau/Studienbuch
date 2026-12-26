@@ -18,6 +18,12 @@ import { ProblemBox } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
 
+const didNotWork = "Das Sichern hat gerade nicht geklappt.";
+const mayNotHaveWorked = "Dieses Gerät weiß nicht, ob das Sichern geklappt hat.";
+
+const gone =
+  "Wenn du sie jetzt löschst, sind sie auf diesem Gerät weg, und wir können sie nicht zurückholen.";
+
 /**
  * The last step of an account that went with its school (`AccountState.heldAtSchoolEnd`): the
  * entries this device still holds, as a PDF, and "Weiter", which wipes them. The PDF needs neither
@@ -28,28 +34,28 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const router = useRouter();
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
-  const saving = useAtomValue(EntriesState.save(accountId));
+  const [saving, save] = useAtom(EntriesState.save(accountId));
   const failed = useAtomValue(EntriesState.failed(accountId));
   const confirm = useConfirm();
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
   const problem = useAtomValue(AccountState.deletionProblem);
 
   const next = async () => {
+    const last = failed.pipe(AsyncResult.value, Option.flatten);
+
     // A device that can't read its note can't tell, and this can't be taken back.
-    if (
-      AsyncResult.isFailure(failed) ||
-      failed.pipe(AsyncResult.value, Option.flatten, Option.isSome)
-    ) {
+    if (AsyncResult.isFailure(failed) || Option.isSome(last)) {
+      const known = Option.exists(last, (each) => each.known);
+
       const answer = await confirm.ask({
         title: "Einträge löschen?",
-        paragraphs: [
-          "Das Sichern hat gerade nicht geklappt. Wenn du sie jetzt löschst, sind sie auf diesem Gerät weg, und wir können sie nicht zurückholen.",
-        ],
+        paragraphs: [`${known ? didNotWork : mayNotHaveWorked} ${gone}`],
         instead: "Noch einmal sichern",
         proceed: "Löschen",
       });
 
-      if (answer === "instead" && press._tag !== "Loading") press.run();
+      // It waits by itself for what the button waits for, as right after a restart.
+      if (answer === "instead") save("with-photos");
 
       if (answer !== "proceed") return;
     }

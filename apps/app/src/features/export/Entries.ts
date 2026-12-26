@@ -407,12 +407,14 @@ export const lacking = (missing: number, again: boolean) => {
 };
 
 /**
- * What the screen says when the print view didn't open. Words approved by the legal thread on
- * 26.12.2026. `last` is the last step at a school's end.
+ * What the screen says after a save that failed, or of which the device doesn't know (`known`). `last` is
+ * the last step at a school's end. Words approved by the legal thread on 26.12.2026.
  */
-export const notSaved = (last: boolean) =>
+export const notSaved = (known: boolean, last: boolean) =>
   [
-    "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal.",
+    known
+      ? "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal."
+      : "Dieses Gerät weiß nicht, ob deine Einträge gesichert wurden. Schau nach, ob du die PDF hast. Versuch es sonst noch einmal.",
     ...(last ? ["Tipp erst auf „Weiter“, wenn du die PDF hast."] : []),
   ].join(" ");
 
