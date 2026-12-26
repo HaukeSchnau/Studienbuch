@@ -1,4 +1,4 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
 import { Alert } from "@stu/ui/Alert";
 import { HoldButton } from "@stu/ui/HoldButton";
 import { Text } from "@stu/ui/Text";
@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { Redirect } from "expo-router";
-import { useState } from "react";
+import { use, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
@@ -54,6 +54,7 @@ const gone =
   "Dein Konto, dein Notizbuch und alle Wege hinein sind dann weg. Niemand kann sie zurückholen, auch Studienbuch nicht.";
 
 function DeleteAccount({ accountId }: { readonly accountId: string }) {
+  const registry = use(RegistryContext);
   const confirm = useConfirm();
   const haptic = useHaptics();
   const [waiting, setWaiting] = useWaitingForSignIn();
@@ -63,8 +64,9 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const ended = AccountState.useAccess() === "ended";
   const problem = useAtomValue(AccountState.deletionProblem);
   const reader = useAtomValue(screenReaderOn);
-  // The print sheet of "Einträge vorher sichern" comes over the button while the finger may rest on it.
-  const saving = useAtomValue(EntriesState.save(accountId)).waiting;
+  // The file is made of what the button deletes, with photos that may still come from the server. Its
+  // print sheet also comes over the button while the finger may rest on it.
+  const making = useAtomValue(EntriesState.making(accountId));
 
   const away: Option.Option<Deletion.Reason> = ended
     ? Option.some("signed-out")
@@ -81,6 +83,9 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const isGone = Option.exists(blocked, (reason) => reason !== "demo" && Deletion.isFinal(reason));
 
   const run = async () => {
+    // The student can start the file while they sign in again. The button then stands there and waits.
+    if (registry.get(EntriesState.making(accountId))) return;
+
     const exit = await deleteAccount();
 
     const stale =
@@ -105,7 +110,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 
   return (
     <HeroScreen title="Konto löschen" back="/profil" bar={{}} field>
-      {isGone ? null : <What accountId={accountId} />}
+      {isGone ? null : <What accountId={accountId} deleting={deleted.waiting} />}
       {waiting ? (
         <ConfirmSignInHere
           accountId={accountId}
@@ -127,7 +132,8 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
                 holdingLabel="Weiter halten …"
                 hint="Du kannst nicht halten? Tipp kurz, dann fragen wir noch einmal nach."
                 busy={deleted.waiting}
-                onlyAsks={reader || saving}
+                waits={making}
+                onlyAsks={reader}
                 onTake={() => haptic("light")}
                 onHeld={() => {
                   haptic("firm");
@@ -149,7 +155,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 }
 
 /** What goes and what stays, and the way to keep the entries. */
-function What({ accountId }: { readonly accountId: string }) {
+function What({ accountId, deleting }: { readonly accountId: string; readonly deleting: boolean }) {
   const { color } = Theme.useTheme();
 
   return (
@@ -169,7 +175,7 @@ function What({ accountId }: { readonly accountId: string }) {
           verschlüsselt.
         </Text>
       </View>
-      <EntriesRow accountId={accountId} title="Einträge vorher sichern" />
+      <EntriesRow accountId={accountId} title="Einträge vorher sichern" tooLate={deleting} />
     </>
   );
 }

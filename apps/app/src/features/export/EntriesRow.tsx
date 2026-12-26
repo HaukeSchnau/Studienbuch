@@ -20,9 +20,12 @@ import { LackingPhotos } from "./LackingPhotos.tsx";
 export function EntriesRow({
   accountId,
   title = "Einträge sichern",
+  tooLate = false,
 }: {
   readonly accountId: string;
   readonly title?: string;
+  /** The entries are being deleted, which would cut off a file begun now. */
+  readonly tooLate?: boolean;
 }) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
@@ -58,7 +61,8 @@ export function EntriesRow({
     return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  const ready = status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+  const ready =
+    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
     <>

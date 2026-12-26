@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it, vi } from "@effect/vitest";
 import { Ports } from "@stu/sync/client";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -10,6 +11,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
@@ -174,7 +176,8 @@ it.effect.each([
       const { registry, result } = yield* AccountEngineTesting.offline(
         accountId,
         [["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }]],
-        [[AccountState.keepsNothing, AsyncResult.success(publicComputer)]],
+        [],
+        publicComputer,
       );
 
       yield* result(
@@ -222,4 +225,78 @@ it.effect.each([
         );
       }
     }).pipe(Effect.scoped),
+);
+
+// The file is made from the entries, and its photos still come with the session. A failure gives the
+// button back, so nobody is kept signed in by a file that can't be made.
+it.effect.each([
+  { ends: "is handed over", fails: false },
+  { ends: "fails", fails: true },
+])("waits until a file being made $ends, also for one begun while it checks", ({ fails }) =>
+  Effect.gen(function* () {
+    const accountId = `sign-out-saving-${fails ? "fails" : "ends"}`;
+
+    const { registry } = yield* AccountEngineTesting.offline(accountId, [
+      ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    ]);
+
+    yield* AtomRegistry.getResult(registry, AccountState.current);
+
+    const handOver = vi.spyOn(URL, "createObjectURL").mockImplementation(() => {
+      // oxlint-disable-next-line schnau/no-throwing-errors -- the file that can't be made is the test's subject
+      if (fails) throw new Error("No room");
+
+      return "blob:entries";
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => handOver.mockRestore()));
+
+    const screen = yield* shown(registry, true);
+    const button = screen.getByRole("button", { name: "Abmelden" });
+    yield* AtomRegistry.getResult(registry, AccountState.unsent(accountId));
+    registry.mount(KeysState.status(accountId));
+    yield* AtomRegistry.getResult(registry, KeysState.status(accountId));
+    registry.mount(EntriesState.save(accountId));
+    registry.mount(EntriesState.source(accountId));
+    registry.mount(PdfFile.writer);
+    yield* Effect.promise(() =>
+      expect.poll(() => EntriesState.isReady(registry, accountId)).toBe(true),
+    );
+
+    // The file notes in the account's database what it lacks, and something else holds that until the
+    // test lets go.
+    const holds = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+
+    registry.mount(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          sql.withTransaction(
+            Effect.andThen(Deferred.succeed(holds, undefined), Deferred.await(release)),
+          ),
+        ),
+      ),
+    );
+
+    yield* Deferred.await(holds);
+
+    const pressed = button.element();
+
+    if (pressed instanceof HTMLElement) pressed.click();
+    registry.set(EntriesState.save(accountId), undefined);
+
+    yield* Effect.promise(() => expect.element(button).toBeDisabled());
+    yield* AtomRegistry.getResult(registry, KeysState.checkSignOut(accountId));
+    expect(registry.get(AccountState.signOut)).toEqual(AsyncResult.initial());
+
+    yield* Deferred.succeed(release, undefined);
+    yield* Effect.promise(() => expect.poll(() => handOver.mock.calls.length).toBe(1));
+    yield* Effect.promise(() => expect.element(button).toBeEnabled());
+    expect(registry.get(AccountState.signOut)).toEqual(AsyncResult.initial());
+
+    yield* Effect.promise(() => button.click());
+    yield* Effect.promise(() =>
+      expect.poll(() => AsyncResult.isSuccess(registry.get(AccountState.signOut))).toBe(true),
+    );
+  }).pipe(Effect.scoped),
 );

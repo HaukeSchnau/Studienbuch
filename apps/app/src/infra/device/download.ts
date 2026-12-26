@@ -1,3 +1,4 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { fromByteArray } from "react-native-quick-base64";
@@ -18,6 +19,12 @@ export interface File {
 
 export type Download = (file: File) => Effect.Effect<void>;
 
+/**
+ * How long the hand-over waits for the print sheet to close, which iOS might never say. The sheet holds
+ * the whole file by then, so what waits for it, such as "Abmelden", may go on.
+ */
+const patience = Duration.minutes(1);
+
 /** Where this platform can hand a file to the student, if it can. */
 export const download = Option.map(
   native,
@@ -25,5 +32,7 @@ export const download = Option.map(
     (file) =>
       Effect.tryPromise(() => module.print(fromByteArray(file.bytes), file.name)).pipe(
         Effect.catch((error) => Effect.logWarning("The print sheet didn't open", error)),
+        Effect.timeoutOption(patience),
+        Effect.asVoid,
       ),
 );

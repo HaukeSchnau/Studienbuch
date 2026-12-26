@@ -40,7 +40,8 @@ function Page({
           holdingLabel="Weiter halten …"
           hint="Tipp kurz."
           busy={false}
-          onlyAsks={onlyAsks || isCovered}
+          waits={isCovered}
+          onlyAsks={onlyAsks}
           onTake={() => said.push("taken")}
           onHeld={() => said.push("held")}
           onAsk={() => {
@@ -284,7 +285,7 @@ it("ends the hold when something of the app's own comes over the button", async 
   expect(page.said).toEqual(["taken"]);
 
   await page.up();
-  expect(page.said).toEqual(["taken", "asked"]);
+  expect(page.said).toEqual(["taken"]);
 });
 
 it.each([
