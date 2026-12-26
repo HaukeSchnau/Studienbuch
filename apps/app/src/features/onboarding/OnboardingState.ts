@@ -303,23 +303,28 @@ const kept = (key: string) =>
 export const draft = kept("onboarding-draft");
 
 /**
- * Empties the first start's draft once there is no first start to finish, as after another device
- * finished it. No step would show it again, and "Abmelden" would ask about it. The gate mounts it.
+ * Whether some device finished the steps of today's Halbjahr. `Onboarding.next` alone also says "done"
+ * for a moment while a course's lessons arrive, with the student still choosing.
+ */
+const isFinished = (now: Onboarding.Reading) =>
+  now._tag === "Ready" &&
+  Onboarding.next(now) === "done" &&
+  Option.exists(now.snapshot.term, (term) => Option.isSome(term.enrollment));
+
+/**
+ * Empties the first start's draft once another device finished the steps. No step would show it again,
+ * and "Abmelden" would ask about it. The gate mounts it.
  */
 export const dropOutlived = Atom.family((accountId: string) =>
   runtime(accountId).atom((get) =>
-    get.streamResult(reading(accountId)).pipe(
-      Stream.filter((now) => now._tag === "Ready" && Onboarding.next(now) === "done"),
-      Stream.runForEach(() =>
-        Effect.sync(() => {
-          const left = AsyncResult.value(get.registry.get(draft(accountId)));
+    Effect.gen(function* () {
+      const now = yield* get.result(reading(accountId));
+      const left = yield* get.result(draft(accountId));
 
-          if (Option.exists(left, (now) => !Equal.equals(now, emptyDraft))) {
-            get.registry.set(draft(accountId), emptyDraft);
-          }
-        }),
-      ),
-    ),
+      if (isFinished(now) && !Equal.equals(left, emptyDraft)) {
+        get.registry.set(draft(accountId), emptyDraft);
+      }
+    }),
   ),
 );
 
