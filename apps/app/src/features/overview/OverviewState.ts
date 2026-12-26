@@ -162,8 +162,9 @@ export const shower = Atom.make<Shower.Shower>({ ...Shower.initial });
 export const overview = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Overview> => {
     const name = Onboarding.greeting(get(OnboardingState.reading(accountId)));
-    const current = get(HomeworkState.screen(accountId));
+    // Before the homework, as the device answers one read after the other: the page waits for its day.
     const lessons = get(timetable(accountId));
+    const current = get(HomeworkState.screen(accountId));
 
     if (Option.isNone(name) || Option.isNone(current) || Option.isNone(lessons)) {
       return Option.none();
