@@ -589,6 +589,8 @@ describe("NotebookKeys", () => {
           unsaved: true,
           replacing: false,
           replaced: false,
+          late: false,
+          typed: false,
         };
 
         assert.deepStrictEqual(
@@ -2474,10 +2476,10 @@ describe("NotebookKeys", () => {
             ),
           },
           {
-            unsaved: Option.some("no-match"),
+            unsaved: Option.some("retired"),
             keptForTheStep: true,
             afterWeiter: true,
-            saved: Option.some("no-match"),
+            saved: Option.some("retired"),
             again: false,
             tabletSays: Option.some(true),
           },
@@ -3366,3 +3368,136 @@ describe("the device's pin", () => {
     }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
   );
 });
+
+// A key that doesn't check out here, or one a newer app wrote, says nothing about the card. The device
+// forgot it all the same.
+it.effect.each([{ stands: "locked" }, { stands: "behind" }] as const)(
+  "a $stands device keeps a card whose key it can't accept",
+  ({ stands }) =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const phone = yield* device(server);
+      // A public computer has no seal of its own, so a renewal elsewhere leaves it behind.
+      const other = yield* device(server, { publicComputer: stands === "behind" });
+      yield* phone.run(NotebookKeys.status);
+      const text = yield* phone.run(createCard);
+      const code = yield* NotebookKeys.typedCard(Redacted.value(text));
+
+      if (stands === "behind") {
+        yield* other.run(NotebookKeys.unlockWithCode(Redacted.value(text)));
+        yield* Ref.set(server.due, true);
+        yield* phone.run(NotebookKeys.reconcile);
+      }
+
+      const { wrappers } = yield* Ref.get(server.stored);
+      const card = wrappers.find(({ statement }) => statement.kind === Wrapper.kindByte.code);
+
+      if (card === undefined) return yield* Effect.die("The card wasn't stored");
+
+      const planted = yield* AccountKey.derive(
+        Redacted.make(new Uint8Array(32).fill(66)),
+        account,
+        0,
+      );
+
+      const { seal } = yield* Wrapper.create(
+        { id: card.statement.id, kind: "code", place: "card", credentialId: "" },
+        code,
+        planted,
+      );
+
+      yield* Ref.set(
+        server.seals,
+        Option.some([Keys.Sealed.make({ statement: card.statement, seal })]),
+      );
+
+      yield* other.run(typed(code));
+      const refused = (yield* other.run(NotebookKeys.settle)).card;
+
+      assert.deepStrictEqual(
+        { refused, kept: Option.isSome(yield* other.run(NotebookKeys.pendingCard)) },
+        { refused: Option.some("untrusted"), kept: true },
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+// The card opened the notebook, and the student's word that they have it got no answer.
+it.effect("a card stays until the server answered that it counts", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    const laptop = yield* device(server);
+    yield* phone.run(NotebookKeys.status);
+    const { text } = yield* phone.run(NotebookKeys.replaceCard);
+    const held = Effect.map(laptop.run(NotebookKeys.pendingCard), Option.isSome);
+    yield* Ref.set(server.loseAnswer, true);
+    const code = yield* NotebookKeys.typedCard(Redacted.value(text));
+    yield* laptop.run(typed(code));
+    const opened = (yield* laptop.run(NotebookKeys.status))._tag;
+    const unanswered = yield* held;
+    yield* laptop.run(NotebookKeys.settle);
+
+    assert.deepStrictEqual(
+      { opened, unanswered, answered: yield* held },
+      { opened: "Unlocked", unanswered: true, answered: false },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+// The release before this one stored the mark too, by the server's word only.
+it.effect("a retired card an earlier release stored still says so, and ends with the student", () =>
+  Effect.gen(function* () {
+    const phone = yield* device(yield* fakeServer);
+    const code = (yield* RecoveryCode.generate).bytes;
+    const [endsAtSaved, replaced] = [1, 8];
+
+    yield* phone.run(
+      Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+        secrets.set(
+          "pending-card",
+          new Uint8Array([...Redacted.value(code), endsAtSaved + replaced]),
+        ),
+      ),
+    );
+
+    yield* phone.run(NotebookKeys.settle);
+    const card = Option.getOrThrow(yield* phone.run(NotebookKeys.pendingCard));
+    yield* phone.run(NotebookKeys.leaveCard(code));
+
+    assert.deepStrictEqual(
+      {
+        says: card.replaced && NotebookKeys.inCardStep(card),
+        late: card.late,
+        left: Option.isSome(yield* phone.run(NotebookKeys.pendingCard)),
+      },
+      { says: true, late: false, left: false },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);
+
+// Signing out forgets the card with the device, and the server may never have got it.
+it.effect("signing out of a locked device takes a card that waits there", () =>
+  Effect.gen(function* () {
+    const server = yield* fakeServer;
+    const phone = yield* device(server);
+    yield* phone.run(NotebookKeys.status);
+    const text = yield* phone.run(createCard);
+
+    const asks = (endsAtSaved: boolean) =>
+      Effect.gen(function* () {
+        const laptop = yield* device(server);
+        yield* laptop.run(fresh((yield* RecoveryCode.generate).bytes, endsAtSaved));
+        const shown = yield* laptop.run(NotebookKeys.atSignOut);
+        yield* laptop.run(NotebookKeysTesting.cardSaved);
+        const saved = yield* laptop.run(NotebookKeys.atSignOut);
+        yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(text)));
+
+        return [shown, saved, yield* laptop.run(NotebookKeys.atSignOut)];
+      });
+
+    assert.deepStrictEqual(
+      { login: yield* asks(false), card: yield* asks(true) },
+      { login: ["code", "login-waits", "kept"], card: ["code", "card-waits", "kept"] },
+    );
+  }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("NotebookKeys.test"))),
+);

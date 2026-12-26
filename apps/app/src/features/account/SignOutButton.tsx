@@ -31,9 +31,16 @@ const pages = [
 const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
   pages.find(([area]) => refusals.some(Studienbuch.shownIn(area)))?.[1];
 
+/** What the question offers in place of signing out (`Account.SignOutWarning`). */
+const instead = {
+  card: "Notfallkarte erstellen",
+  code: "Code ansehen",
+  nothing: undefined,
+} as const;
+
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
- * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
+ * device's account. `offerCard` is false where no page for a card can open, as behind the app lock.
  * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
  */
 export function SignOutButton({
@@ -95,7 +102,7 @@ function SignOut({
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
-    const warning = Account.signOutWarning(unsent, notebook);
+    const warning = Account.signOutWarning(unsent, notebook, !offerCard);
 
     // A locked notebook's pages show no refused changes. Read only at a press inside the tabs, as
     // reading the status starts work on the key, which waits behind the app lock.
@@ -111,21 +118,19 @@ function SignOut({
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
-      onSome: ({ paragraphs, offerCard: cardHelps }) =>
+      onSome: ({ paragraphs, offer }) =>
         confirm.ask({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: Option.isSome(page)
-            ? "Ansehen"
-            : offerCard && cardHelps
-              ? "Notfallkarte erstellen"
-              : undefined,
+          instead: Option.isSome(page) ? "Ansehen" : offerCard ? instead[offer] : undefined,
         }),
     });
 
     if (answer === "instead") {
-      router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
+      // The card step stands in place of the tabs and shows the code.
+      if (Option.exists(warning, ({ offer }) => offer === "code")) router.dismissTo("/");
+      else router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
     }
 
     if (answer !== "proceed") return;

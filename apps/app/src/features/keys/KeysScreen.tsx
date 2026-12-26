@@ -205,11 +205,15 @@ function Overview({
   };
 
   // The list needs the server, so this says what only the device knows.
-  const unheard = useAtomValue(KeysState.pendingCard(accountId)).pipe(
+  const pending = useAtomValue(KeysState.pendingCard(accountId)).pipe(
     AsyncResult.value,
     Option.flatten,
-    Option.exists(NotebookKeys.isUnheard),
+    Option.filter(NotebookKeys.isUnheard),
   );
+
+  // Entries that wait for "Kurz bestätigen" ask for it first.
+  const others = WaysInState.confirmsFirst.has(useAtomValue(KeysState.stands));
+  const unheard = others ? Option.none() : pending;
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =
@@ -244,7 +248,18 @@ function Overview({
       back="/profil"
       field
     >
-      {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
+      {Option.match(unheard, {
+        onNone: () => null,
+        onSome: ({ late }) =>
+          late ? (
+            <LateCard
+              accountId={accountId}
+              onShown={(card) => whileShown(() => screen.setCard(Option.some(card)))()}
+            />
+          ) : (
+            <UnheardCard accountId={accountId} replaces={screen.replaces} />
+          ),
+      })}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
       <ConfirmWaysIn accountId={accountId}>
@@ -378,6 +393,34 @@ function Overview({
   );
 }
 
+/** A card whose word came too late: "Kurz bestätigen" shows its code again (`LateCard.again`). */
+function LateCard({
+  accountId,
+  onShown,
+}: {
+  readonly accountId: string;
+  readonly onShown: (card: NotebookKeys.NewCard) => void;
+}) {
+  const [shown, show] = useAtom(WaysInState.lateCard(accountId), { mode: "promiseExit" });
+
+  return (
+    <>
+      <Card padded>
+        <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
+        <KeyProblem reason={keyReasonOf(shown)} />
+      </Card>
+      <ConfirmSignIn
+        accountId={accountId}
+        purpose="adds"
+        why={whyAdds}
+        onConfirmed={() =>
+          void show().then((exit) => (Exit.isSuccess(exit) ? onShown(exit.value) : undefined))
+        }
+      />
+    </>
+  );
+}
+
 /**
  * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
  * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
@@ -391,20 +434,25 @@ export function UnheardCard({
 }) {
   const reason = useAtomValue(KeysState.cardProblem);
   const again = useAtomRefresh(KeysState.status(accountId));
-  const waits = "Deine neue Notfallkarte ist noch nicht bestätigt.";
 
   if (Option.contains(reason, "not-fresh")) {
     return (
       <>
         <Card padded>
-          <Text variant="subhead">{waits}</Text>
+          <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
         </Card>
         <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={again} />
       </>
     );
   }
 
-  const until = Option.filter(reason, (each) => each === "busy" || each === "server-error").pipe(
+  // On a locked device the card opens nothing yet, and goes out once the notebook is open.
+  const why = Option.map(reason, (each) => (each === "no-match" ? "locked" : each));
+
+  const until = Option.filter(
+    why,
+    (each) => each === "busy" || each === "server-error" || each === "locked",
+  ).pipe(
     Option.match({
       onNone: () => "Das passiert von selbst, sobald dieses Gerät den Server erreicht.",
       onSome: (each) => NotebookKeys.sentence[each],
@@ -414,7 +462,11 @@ export function UnheardCard({
   return (
     <Card padded>
       <Text variant="subhead">
-        {[waits, until, ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : [])].join(" ")}
+        {[
+          NotebookKeys.unconfirmedCard,
+          until,
+          ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : []),
+        ].join(" ")}
       </Text>
     </Card>
   );

@@ -355,9 +355,17 @@ export const device = Effect.fnUntraced(function* (
   /** Why the engine holds what waits back. */
   const held = Effect.map(status, (now) => now.held);
 
+  // `Account.keep` reads the device's keychain, and a public computer has its card in memory only.
+  const endWord = run(
+    Effect.flatMap(Device.PublicComputer, (publicComputer) =>
+      publicComputer ? Effect.void : NotebookKeys.endWord,
+    ),
+  );
+
   /** "Kurz bestätigen" as `Account.keep` does it: a new session, then the old one signs out. */
   const confirm = Effect.fnUntraced(function* (next: string) {
     const token = yield* tokenOf(next);
+    yield* endWord;
     const old = yield* SubscriptionRef.getAndSet(tokens, token);
     yield* run(
       Effect.flatMap(AuthApi.Service, (api) =>
@@ -368,7 +376,10 @@ export const device = Effect.fnUntraced(function* (
 
   /** A new sign-in after the session ended, which leaves nothing to sign out. */
   const signInAgain = (next: string) =>
-    Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token));
+    Effect.andThen(
+      endWord,
+      Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token)),
+    );
 
   return { confirm, signInAgain, run, online, latch, settled, write, homework, waiting, held };
 });

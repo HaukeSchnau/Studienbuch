@@ -426,6 +426,32 @@ describe.skipIf((Postgres18.socket ?? null) === null)("After a new notebook key"
       }),
     );
 
+    // The passkey confirms the sign-in there and brings no key, so the typed card is all that opens.
+    it.effect(
+      "a card typed on a public computer after a reset counts once a passkey confirmed",
+      () =>
+        Effect.gen(function* () {
+          const phone = yield* withPhone("gil", ["own"]);
+          const code = yield* cardFrom(phone);
+          yield* resetPassword("gil");
+          const library = yield* signedIn("gil", 1, { publicComputer: true });
+          yield* library.run(NotebookKeys.unlockWithCode(code));
+          const waits = yield* library.settled;
+          yield* library.confirm(yield* KeyStoreTesting.signsIn("gil", "again", "passkey"));
+          yield* library.run(NotebookKeys.afterConfirmation("gil-cred-own", Option.none()));
+          const confirmed = yield* library.settled;
+          const next = yield* signedIn("gil", 2);
+          yield* next.run(NotebookKeys.unlockWithCode(code));
+          yield* next.settled;
+
+          expect({ waits, confirmed, homework: yield* next.homework }).toEqual({
+            waits: "unconfirmed",
+            confirmed: "current",
+            homework: ["Seite 42"],
+          });
+        }),
+    );
+
     // Building a renewal waits for a sync round, and somebody else may have signed in by then.
     it.effect("a renewal links no passkey of a sign-in that another one replaced meanwhile", () =>
       Effect.gen(function* () {

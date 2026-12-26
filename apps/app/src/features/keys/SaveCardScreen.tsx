@@ -236,6 +236,20 @@ function ShowCard({
   const router = useRouter();
   const notFresh = Option.contains(keyReasonOf(sent), "not-fresh");
 
+  // On a locked device the card opens nothing yet. It goes out once the notebook is open, and only the
+  // server's word ends a card (`replaced`), so nothing here says that this one is worthless. A status
+  // without an answer doesn't take the way on.
+  const status = useAtomValue(KeysState.status(accountId));
+
+  const locked =
+    Option.contains(keyReasonOf(sent), "no-match") &&
+    !Option.contains(NotebookKeys.unlocked(status), true);
+
+  // The account's renewed key reaches this device only once the student unlocks here.
+  const behind =
+    Option.contains(KeysState.useHeld(accountId), "keys-behind") &&
+    Option.contains(keyReasonOf(sent), "renewal-due");
+
   const leaveFor = (next: (() => void) | undefined) =>
     void leave(card).then((exit) => (Exit.isSuccess(exit) ? next?.() : undefined));
 
@@ -311,8 +325,14 @@ function ShowCard({
       problem={
         <>
           <KeyProblemBox
-            reason={Option.filter(keyReasonOf(sent), (reason) => reason !== "not-fresh")}
+            reason={Option.filter(
+              keyReasonOf(sent),
+              (reason) => !behind && reason !== "not-fresh" && reason !== "no-match",
+            )}
           />
+          {locked || behind ? (
+            <KeyStop accountId={accountId} reason={Option.some("locked")} />
+          ) : null}
           {/* A card-only account's stale sign-in signs in again with the card, which can fail too. */}
           <ProblemText reason={reasonOf(sent)} />
           {notFresh ? (

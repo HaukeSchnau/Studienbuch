@@ -59,8 +59,8 @@ const sessionsOn = (keychain: Layer.Layer<Keychain.Store>) =>
     Layer.provide(Layer.mergeAll(keychain, phone, server)),
   );
 
-const storeOn = (keychain: Layer.Layer<Keychain.Store>) =>
-  Layer.merge(sessionsOn(keychain), nothingUnfinished);
+const storeOn = (keychain: Layer.Layer<Keychain.Store>, turns = nothingUnfinished) =>
+  Layer.mergeAll(sessionsOn(keychain), turns, keychain, phone, server);
 
 /** As `Engines.keep` runs them: one turn at a time, which reads the keychain first. */
 const oneTurnAtATime = Layer.effect(Forgetting.Service)(
@@ -336,7 +336,7 @@ describe("Account", () => {
           yield* Fiber.join(tom),
           yield* DeviceSessions.Service.use((each) => each.all),
         ] as const;
-      }).pipe(Effect.provide([sessionsOn(MemoryKeychain.layer()), oneTurnAtATime, api]));
+      }).pipe(Effect.provide([storeOn(MemoryKeychain.layer(), oneTurnAtATime), api]));
 
       // Whichever fiber's turn came first won; the other ended its own session only.
       const [winner, loser] = lena._tag === "Success" ? ["lena", "tom"] : ["tom", "lena"];
@@ -1039,6 +1039,42 @@ describe("Account", () => {
           afterRestart: { account: Option.none(), card: false },
         },
       );
+    }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
+  );
+
+  // Offline the server heard no word on a card, and the student confirms one within a fresh sign-in.
+  it.effect("asks again for a card's word that the last sign-in left unheard", () =>
+    Effect.gen(function* () {
+      const phone = yield* device;
+      const code = Redacted.make(new Uint8Array(16).fill(8));
+
+      const api = AuthApiTesting.layer({
+        signIn: () => Effect.succeed(signedIn("mia", "mia-2")),
+        signOut: () => Effect.void,
+      });
+
+      const late = yield* phone.run(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore.Service;
+          const secrets = Keychain.accountSecrets("mia");
+          yield* sessions.signedIn({ ...signedIn("mia", "mia-1"), demo: false }, false);
+
+          yield* Effect.provide(
+            NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: false }),
+            secrets,
+          );
+
+          yield* Account.signIn("mia@example.org", "ein-langes-passwort-1", false);
+
+          return Option.map(
+            yield* Effect.provide(NotebookKeys.pendingCard, secrets),
+            (card) => card.late,
+          );
+        }),
+        api,
+      );
+
+      assert.deepStrictEqual(late, Option.some(true));
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
   );
 
@@ -1890,14 +1926,17 @@ describe("Account", () => {
         [changes(2, 1), lost],
         [changes(0), AsyncResult.success("devices" as const)],
         [changes(0), AsyncResult.success("unknown" as const)],
+        [changes(2), AsyncResult.success("code" as const)],
+        [changes(0), AsyncResult.success("card-waits" as const)],
+        [changes(0), AsyncResult.success("login-waits" as const)],
         [changes(0), AsyncResult.initial()],
         [changes(0), failed],
       ] as const
     ).map(([unsent, notebook]) =>
       Option.match(Account.signOutWarning(unsent, notebook), {
         onNone: () => "no",
-        onSome: ({ paragraphs, offerCard }) =>
-          `${String(paragraphs.length)}${offerCard ? " with card" : ""}`,
+        onSome: ({ paragraphs, offer }) =>
+          `${String(paragraphs.length)}${offer === "nothing" ? "" : ` with ${offer}`}`,
       }),
     );
 
@@ -1913,8 +1952,48 @@ describe("Account", () => {
       "3 with card",
       "1 with card",
       "1",
+      "2 with code",
+      "1",
+      "1",
       "1",
       "1",
     ]);
+  });
+
+  // Words approved by the legal thread. Behind the app lock no page opens, so they say what comes first.
+  it("a card that waits on a locked device says what signing out takes", () => {
+    const nothing = AsyncResult.success({ count: 0, refusals: [] });
+
+    const says = (notebook: NotebookKeys.AtSignOut, behindLock: boolean) =>
+      Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), behindLock), {
+        onNone: () => "",
+        onSome: ({ paragraphs }) => paragraphs.join(" / "),
+      });
+
+    const waits =
+      "Deine neue Notfallkarte ist noch nicht bestätigt. Meldest du dich jetzt ab, öffnet sie dein Notizbuch nicht.";
+
+    const code =
+      "Der Code deiner Notfallkarte steht noch auf diesem Gerät. Nach dem Abmelden ist er hier weg. Hast du ihn nicht aufgeschrieben, kommst du vielleicht nicht mehr in dein Konto.";
+
+    const login = "Wirf sie aber nicht weg: Mit ihr meldest du dich an.";
+
+    assert.deepStrictEqual(
+      (["code", "card-waits", "login-waits"] as const).map((each) => [
+        says(each, false),
+        says(each, true),
+      ]),
+      [
+        [code, `${code} Entsperre die App, wenn du den Code noch ansehen willst.`],
+        [
+          `${waits} Entsperre vorher dein Notizbuch.`,
+          `${waits} Entsperre vorher die App und dann dein Notizbuch.`,
+        ],
+        [
+          `${waits} Entsperre vorher dein Notizbuch. ${login}`,
+          `${waits} Entsperre vorher die App und dann dein Notizbuch. ${login}`,
+        ],
+      ],
+    );
   });
 });
