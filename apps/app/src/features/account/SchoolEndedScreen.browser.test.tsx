@@ -3,6 +3,7 @@ import { expect, it } from "@effect/vitest";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -26,6 +27,7 @@ import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { AppLockState } from "../app-lock/AppLockState.ts";
 import { EntriesState } from "../export/EntriesState.ts";
@@ -33,6 +35,7 @@ import { SchoolEndedGate } from "./AccountGates.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
 import { DeletionServer } from "./DeletionServer.ts";
+import { SchoolEndedScreen } from "./SchoolEndedScreen.tsx";
 
 // The last step of a student whose school left Studienbuch while the phone was off: the device
 // keeps the entries for the PDF until "Weiter" (docs/product/scenarios/school-exit.md).
@@ -333,6 +336,27 @@ it.effect("a keychain that refuses for a while neither wipes the entries nor ope
   }),
 );
 
+/** The last step as `registry` shows it. */
+const step = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
+  Effect.acquireDisposable(
+    Effect.promise(() =>
+      render(
+        <RegistryContext.Provider value={registry}>
+          <SchoolEndedScreen accountId={accountId} />
+        </RegistryContext.Provider>,
+      ),
+    ),
+  );
+
+/** A photo this device never got. */
+const elsewhere = {
+  blob: "a".repeat(64),
+  key: "A".repeat(43),
+  type: "image/jpeg",
+  width: 2,
+  height: 3,
+};
+
 /** The next file the page hands to the browser, as `download.web.ts` does. */
 const nextDownload = Effect.fn("Test.nextDownload")(function* () {
   const file = Promise.withResolvers<{ readonly name: string; readonly bytes: Uint8Array }>();
@@ -513,5 +537,88 @@ it.effect("the app lock stands before the step, and opens on it", () =>
         .poll(shown)
         .toEqual(["Studienbuch ist an deiner Schule beendet.", "Einträge sichern", "Weiter"]),
     );
+  }).pipe(Effect.scoped),
+);
+
+// With many photos the file takes a moment, and "Weiter" deletes what it is made from.
+it.effect('"Weiter" waits for a file being made', () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-saving";
+    const { registry } = yield* AccountEngineTesting.offline(accountId, []);
+    const busy = yield* Deferred.make<void>();
+
+    // The file reads the account's database, which something else holds for the whole test.
+    registry.mount(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(SqlClient.SqlClient, (sql) =>
+          sql.withTransaction(Effect.andThen(Deferred.succeed(busy, undefined), Effect.never)),
+        ),
+      ),
+    );
+
+    yield* Deferred.await(busy);
+    registry.mount(EntriesState.save(accountId));
+    registry.set(EntriesState.save(accountId), undefined);
+    const view = yield* step(registry, accountId);
+
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+    expect(registry.get(AccountState.leaveSchool)).toEqual(AsyncResult.initial());
+  }).pipe(Effect.scoped),
+);
+
+// The iPhone's Safari opens the file in the app's own tab, and coming back loads the app anew, with
+// only what the device stored.
+it.effect("what the last file lacks stands without the app's memory, until one is complete", () =>
+  Effect.gen(function* () {
+    const registry = AtomRegistry.make();
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const accountId = "last-step-lacking";
+    const lacking = EntriesState.lacking(accountId);
+    // The account's database stays open while no screen shows.
+    registry.mount(Atom.runtime(AccountEngine.device));
+    yield* heldHere(registry, accountId);
+
+    const note =
+      "In der PDF fehlt ein Foto, weil es nicht auf diesem Gerät ist. Vielleicht ist es noch auf einem anderen Gerät.";
+
+    /** Opens the step with these photos in the homework, saves the file and closes it again. */
+    const save = Effect.fn("Test.save")(function* (
+      attachments: ReadonlyArray<typeof elsewhere>,
+      noted: boolean,
+    ) {
+      yield* here(
+        registry,
+        Effect.flatMap(
+          engineOf(accountId),
+          (engine) => Context.get(engine, SqlClient.SqlClient)`
+            update base_row set data = json_set(data, '$.attachments', json(${json(attachments)}))
+            where tbl = 'Homework'
+          `,
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const { file } = yield* nextDownload();
+        const view = yield* step(registry, accountId);
+        const button = view.getByRole("button", { name: "Einträge sichern" });
+        yield* Effect.promise(() => expect.element(button).toBeEnabled());
+        yield* AtomRegistry.getResult(registry, lacking);
+
+        yield* Effect.promise(() =>
+          noted
+            ? expect.element(view.getByText(note)).toBeVisible()
+            : expect.element(view.getByText(note)).not.toBeInTheDocument(),
+        );
+
+        yield* Effect.promise(() => button.click());
+        yield* file;
+      }).pipe(Effect.scoped);
+
+      yield* Effect.promise(() => expect.poll(() => registry.getNodes().has(lacking)).toBe(false));
+    });
+
+    yield* save([elsewhere], false);
+    yield* save([], true);
+    yield* save([], false);
   }).pipe(Effect.scoped),
 );
