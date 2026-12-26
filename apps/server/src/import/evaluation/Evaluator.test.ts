@@ -882,7 +882,7 @@ describe("Evaluator", () => {
         reads: new Map([...TinySchool.corpus.reads].filter(([path]) => path !== read)),
       }).pipe(Effect.flip);
 
-      // Every captured day has a run of its own, which reads from that day on.
+      // One read covers weeks, and a missing one is named for each captured day it would cover.
       const monday = yield* decodeDate("2026-10-26");
 
       const days = Array.from({ length: 5 * 7 }, (_, index) =>
