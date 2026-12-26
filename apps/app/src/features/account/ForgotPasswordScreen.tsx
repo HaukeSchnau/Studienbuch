@@ -12,6 +12,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { SceneArt } from "../../ui/SceneArt.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
@@ -162,7 +163,7 @@ function Address({ back }: { readonly back: ReactNode }) {
         />
       }
     >
-      <SceneBody>
+      <SceneBody art={SceneArt.sieve}>
         <Sheet>
           <Field
             line

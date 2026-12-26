@@ -1,4 +1,3 @@
-import { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { useRouter } from "expo-router";
@@ -10,6 +9,7 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { Links } from "../../ui/Links.ts";
 import { WayArt } from "../../ui/WayArt.ts";
+import { ProfileArt } from "./ProfileArt.ts";
 import { Licenses } from "./Licenses.ts";
 
 const legalArt = { "/impressum": WayArt.sheet, "/datenschutz": WayArt.safe } as const;
@@ -45,7 +45,7 @@ export function AboutScreen() {
         ))}
         <SettingsRow
           first={Links.legal.length === 0}
-          art={SubjectArt.drawings.german}
+          art={ProfileArt.sealed}
           title="Open-Source-Lizenzen"
           detail={`${String(Licenses.all.length)} Pakete, auf denen die App aufbaut`}
           onPress={() => router.push("/lizenzen")}

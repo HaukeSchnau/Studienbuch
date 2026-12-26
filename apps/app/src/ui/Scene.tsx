@@ -138,10 +138,17 @@ export function Scene({
             ? null
             : { height: content.layout.y + content.layout.height },
         ]}
-        contentContainerStyle={corner === undefined ? styles.content : styles.belowCorner}
+        contentContainerStyle={[
+          styles.fills,
+          corner === undefined ? styles.content : styles.belowCorner,
+        ]}
         keyboardShouldPersistTaps="handled"
       >
-        <View role={inMain ? undefined : "main"} onLayout={content.onLayout} style={styles.column}>
+        <View
+          role={inMain ? undefined : "main"}
+          onLayout={content.onLayout}
+          style={[styles.column, extra === undefined ? styles.fills : null]}
+        >
           {back ? <BackButton onPress={() => router.back()} /> : null}
           {named ? <Named /> : null}
           {title === undefined ? null : <Title>{title}</Title>}
@@ -288,6 +295,7 @@ function Title({ children }: { readonly children: string }) {
       accessibilityRole="header"
       accessibilityLabel={children}
       tabIndex={-1}
+      style={styles.titled}
     >
       <Heading variant="step" style={[styles.title, width < narrow ? styles.narrowTitle : null]}>
         {children}
@@ -306,12 +314,38 @@ function Named() {
   );
 }
 
-/** The step's content, coming in from the right, as the way goes on there. */
-export function SceneBody({ children }: { readonly children: ReactNode }) {
+/**
+ * The step's content, coming in from the right, as the way goes on there. With an `art`, such as
+ * `SceneArt.plane`, it stands in the middle of the sky under that drawing, for a step with little to say.
+ */
+export function SceneBody({
+  art,
+  children,
+}: {
+  readonly art?: string | undefined;
+  readonly children: ReactNode;
+}) {
   return (
-    <Arrive from="side" duration={380} delay={60} style={styles.body}>
+    <Arrive
+      from="side"
+      duration={380}
+      delay={60}
+      style={[styles.body, art === undefined ? null : styles.middle]}
+    >
+      {art === undefined ? null : <Art xml={art} />}
       {children}
     </Arrive>
+  );
+}
+
+/** A decoration, so on a short screen it gives way to the words, as `KeyRing` does. */
+function Art({ xml }: { readonly xml: string }) {
+  const short = useShort();
+
+  return useVeryShort() ? null : (
+    <View style={styles.art}>
+      <Drawing xml={xml} size={short ? 88 : 168} />
+    </View>
   );
 }
 
@@ -372,6 +406,8 @@ const styles = StyleSheet.create({
   scene: { flex: 1 },
   // As tall as its content where there is room, and it scrolls once the wave gave all it can.
   sky: { flexGrow: 1, flexShrink: 1, flexBasis: "auto" },
+  // As tall as the sky, so a step can let something grow into what its text leaves.
+  fills: { flexGrow: 1 },
   content: { paddingTop: Tokens.space.lg },
   // The room `SkyFade` needs, or it would lie over the title before anything scrolled.
   belowCorner: { paddingTop: Tokens.space.md },
@@ -390,10 +426,14 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     paddingBottom: Tokens.space.lg + Tokens.space.xs,
   },
+  middle: { flexGrow: 1, justifyContent: "center" },
+  art: { alignItems: "center" },
   // Behind the backpack, so it disappears into it.
   got: StyleSheet.absoluteFill,
   ground: { paddingTop: Tokens.space.sm },
   white: { color: "#FFFFFF" },
+  // Room for the words' own box, so the browser's focus ring is one shape (`SheetHeading`).
+  titled: { paddingVertical: Tokens.space.xs, marginVertical: -Tokens.space.xs },
   // The drawing's spacing, with which "Was hast du gewählt?" is one line at 390 points.
   title: { color: "#FFFFFF", letterSpacing: -0.8 },
   narrowTitle: { fontSize: 26, lineHeight: 34 },
