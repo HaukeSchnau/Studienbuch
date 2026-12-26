@@ -9,6 +9,7 @@ import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { EntriesState } from "./EntriesState.ts";
+import { LackingPhotos } from "./LackingPhotos.tsx";
 
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
@@ -60,11 +61,14 @@ export function EntriesRow({
   const ready = status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
-    <SettingsRow
-      {...row}
-      detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
-      pending={!ready}
-      {...(ready ? { onPress: press.run } : { disabled: true as const })}
-    />
+    <>
+      <SettingsRow
+        {...row}
+        detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
+        pending={!ready}
+        {...(ready ? { onPress: press.run } : { disabled: true as const })}
+      />
+      <LackingPhotos accountId={accountId} />
+    </>
   );
 }

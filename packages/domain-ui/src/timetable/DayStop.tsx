@@ -161,9 +161,10 @@ const labelOf = (
               : [line(moved ? "note" : "plain", place.now)]),
             ...(taught ? [line("note", teacher.now)] : []),
             ...word,
-            ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
           ]
         : [line("off", off)]),
+      // A lesson may be off because of its exam.
+      ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
     ],
   };
 };

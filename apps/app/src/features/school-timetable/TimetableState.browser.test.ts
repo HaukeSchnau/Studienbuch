@@ -369,6 +369,34 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
   }).pipe(Effect.scoped),
 );
 
+// The wave names no start that lies after one, also where its lesson is off or there is none.
+it.effect("hands over the exams of the chosen courses, with or without a lesson", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-exams");
+
+    yield* onEngine(january);
+
+    const held = yield* onEngine(
+      SqlClient.SqlClient.pipe(
+        Effect.flatMap(
+          (sql) => sql`
+            insert into base_row (space, tbl, id, version, data) values
+              ('c-ma', 'Exam', 'e-ma', 1, '{"courseId":"c-ma","date":"2027-01-28","start":28800000,"end":34200000}'),
+              ('c-ku', 'Exam', 'e-ku', 1, '{"courseId":"c-ku","date":"2027-01-28","start":28800000,"end":34200000}')
+          `,
+        ),
+        Effect.andThen(TimetableState.query.run("2027-01-25")),
+      ),
+    );
+
+    const { exams = [] } = Option.getOrThrow(held).plan;
+
+    expect(exams.map((exam) => [exam.courseId, CivilTime.format(exam.date)])).toEqual([
+      ["c-ma", "2027-01-28"],
+    ]);
+  }).pipe(Effect.scoped),
+);
+
 // The server gives a course's space an id of its own, and the course is only its key there.
 it.effect("is unsure of a Halbjahr until the lessons of every chosen course have arrived", () =>
   Effect.gen(function* () {

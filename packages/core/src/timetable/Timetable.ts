@@ -282,6 +282,8 @@ export interface Plan<A extends Timed> {
    * which it holds none of any course. What it holds is true, but not that nothing else takes place.
    */
   readonly unsure?: CivilTime.DateRange | undefined;
+  /** Every exam of the student's courses, also one that no lesson holds. */
+  readonly exams?: ReadonlyArray<Written>;
 }
 
 // From 18:00 on no lesson of the day is left. The lessons held here can't tell: a later one may be missing.
@@ -395,6 +397,28 @@ export const span = (
             end: CivilTime.order(each.end, all.end) > 0 ? each.end : all.end,
           },
     undefined,
+  );
+
+/** The exams of `date`: those the plan knows, in a lesson or without one. */
+export const examsOn = (
+  { exams = [], lessons }: Pick<Plan<Timed>, "exams" | "lessons">,
+  date: CivilTime.PlainDate,
+): ReadonlyArray<Written> =>
+  [...exams, ...lessons.flatMap(({ exam }) => exam ?? [])].filter((exam) =>
+    sameDate(exam.date, date),
+  );
+
+// What a school writes beside a lesson that is off and means only that. "Aufgaben" or "Klausur" don't.
+const plain: ReadonlySet<string> = new Set(["Entfall", "Ausfall", "Freisetzung"]);
+
+/** A lesson of `date` is off with a word that may still need the student, such as "Aufgaben". */
+export const asksOn = ({ lessons }: Pick<Plan<Timed>, "lessons">, date: CivilTime.PlainDate) =>
+  lessons.some(
+    ({ change, ...lesson }) =>
+      sameDate(lesson.date, date) &&
+      isOff({ ...lesson, change }) &&
+      change?.text !== undefined &&
+      !plain.has(change.text),
   );
 
 /** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
@@ -526,7 +550,11 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
       resumes,
       first:
         covered(plan, resumes) && !mayMiss(plan, resumes, resumes)
-          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson))
+          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson)).pipe(
+              Option.filter(
+                (lesson) => !examsOn(plan, resumes).some((exam) => exam.start < lesson.start),
+              ),
+            )
           : Option.none(),
     });
   }

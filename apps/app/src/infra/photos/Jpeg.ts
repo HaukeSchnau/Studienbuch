@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -93,6 +94,48 @@ export const strip = (jpeg: Uint8Array): Result.Result<Uint8Array<ArrayBuffer>, 
     parts.push(...kept(code, jpeg.subarray(at, end)));
     at = end;
   }
+};
+
+/** A picture as its frame describes it. */
+export interface Frame {
+  readonly width: number;
+  readonly height: number;
+  /** 3 for colour, 1 for grey. */
+  readonly components: number;
+}
+
+/** Whether a segment is a frame, whichever way it was coded, rather than a table between them. */
+const isFrame = (code: number) =>
+  code >= 0xc0 && code <= 0xcf && code !== 0xc4 && code !== 0xc8 && code !== 0xcc;
+
+/** The frame of a JPEG, `None` for bytes that hold none before their first scan. */
+export const frameOf = (jpeg: Uint8Array): Option.Option<Frame> => {
+  const number = (at: number) => (jpeg[at] ?? 0) * 256 + (jpeg[at + 1] ?? 0);
+  let at = 2;
+
+  while (jpeg[at] === 0xff && at < jpeg.length) {
+    const code = jpeg[at + 1] ?? 0;
+
+    if (isFrame(code)) {
+      const frame = {
+        width: number(at + 7),
+        height: number(at + 5),
+        components: jpeg[at + 9] ?? 0,
+      };
+
+      return Option.some(frame).pipe(
+        Option.filter(
+          ({ width, height, components }) =>
+            width > 0 && height > 0 && (components === 1 || components === 3),
+        ),
+      );
+    }
+
+    if (code === marker.scan || isAlone(code)) break;
+    at += code === 0xff ? 1 : 2 + number(at + 2);
+  }
+
+  return Option.none();
 };
 
 const joined = (parts: ReadonlyArray<Uint8Array>) => {

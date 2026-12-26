@@ -48,7 +48,7 @@ export function SheetBody({
     heading === undefined ? null : (
       <View
         collapsable={false}
-        onLayout={(event) => standing.onHeading(event.nativeEvent.layout.height)}
+        onLayout={({ nativeEvent: { layout } }) => standing.onHeading(layout.height)}
         style={[
           standing.stands ? styles.standing : null,
           onCross === undefined ? null : styles.besideCross,
@@ -83,7 +83,9 @@ export function SheetBody({
       >
         <View {...reveal.content} collapsable={false}>
           {standing.stands ? null : head}
-          {children}
+          <View {...reveal.opens} collapsable={false}>
+            {children}
+          </View>
         </View>
       </ScrollView>
       <View
