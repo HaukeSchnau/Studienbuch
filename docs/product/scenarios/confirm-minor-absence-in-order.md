@@ -32,7 +32,7 @@ Then the absence is no longer excused, and the teachers have to sign again
 | All signatures complete the journey       | The slip gets its stamp `entschuldigt`, then stands under `Erledigt`, also after a relaunch, and every signature can be seen |
 | The class teacher signs below the limit   | An absence in a Halbjahr of Jahrgang 10 lacks the signature of the `Klassenlehrkraft`, and one of theirs excuses it          |
 | A changed parent signature reopens it     | Once the parent's signature is removed, the teachers' count no more, also when two devices did both at once                  |
-| A deleted absence says so                 | Whoever is signing sees `Diese Fehlzeit wurde auf einem anderen Gerät gelöscht.` and only the way back                       |
+| A deleted absence says so                 | Whoever is signing sees `Diese Fehlzeit gibt es nicht mehr` and only the way to `Alle Fehlzeiten`                            |
 
 ## State
 

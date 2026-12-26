@@ -72,12 +72,13 @@ RunSchool.test(
     await b.getByRole("button", { name: "Fehlzeit löschen" }).click();
     await b.getByRole("dialog").getByRole("button", { name: "Löschen" }).click();
 
+    // The slip's page behind says the same.
     await expect(
-      a.getByText("Diese Fehlzeit wurde auf einem anderen Gerät gelöscht."),
-    ).toBeVisible();
+      a.getByText("Diese Fehlzeit gibt es nicht mehr").filter({ visible: true }),
+    ).toHaveCount(1);
     await expect(a.getByRole("button", { name: "Speichern" })).toHaveCount(0);
 
-    await a.getByRole("button", { name: "Schließen" }).click();
+    await a.getByRole("button", { name: "Alle Fehlzeiten" }).filter({ visible: true }).click();
     await expect(a).toHaveURL(/\/fehlzeiten(\?|$)/);
 
     await other.close();

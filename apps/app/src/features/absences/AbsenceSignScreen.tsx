@@ -31,6 +31,7 @@ import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceGone } from "./AbsenceGone.tsx";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
@@ -79,8 +80,8 @@ function AccountSign({
     slip: AbsenceBook.largeSlip(absence, read),
   }));
 
-  // Another device deleted it while somebody was signing. The page stays and says so.
-  const deleted = Option.flatMap(held, (read) =>
+  // It went while somebody was signing, as when another device deletes it. The page stays and says so.
+  const gone = Option.flatMap(held, (read) =>
     Option.isNone(here) && last !== undefined
       ? Option.some(AbsenceBook.largeSlip(last, read))
       : Option.none(),
@@ -98,7 +99,7 @@ function AccountSign({
   );
 
   const back = () =>
-    Option.isSome(deleted)
+    Option.isSome(gone)
       ? router.dismissTo(AbsencesRoutes.list)
       : Navigate.back(router, AbsencesRoutes.signatures(id));
 
@@ -112,20 +113,19 @@ function AccountSign({
             <Notice {...locked("Deine Fehlzeiten")} />
           ) : null}
           {Option.match(
-            Option.orElse(deleted, () => Option.map(page, ({ slip }) => slip)),
+            Option.orElse(gone, () => Option.map(page, ({ slip }) => slip)),
             {
               onNone: () => null,
               onSome: (slip) => <LargeSlip slip={slip} least={closedSlip} />,
             },
           )}
-          {Option.isSome(deleted) ? (
-            <FormProblem
-              problem={RefusalText.sentence(Absence.NotFound.make({ id: Absence.Id.make(id) }))}
-            />
-          ) : null}
-          <View style={styles.leave}>
-            <Button small kind="secondary" label="Schließen" onPress={back} />
-          </View>
+          {Option.isSome(gone) ? (
+            <AbsenceGone />
+          ) : (
+            <View style={styles.leave}>
+              <Button small kind="secondary" label="Schließen" onPress={back} />
+            </View>
+          )}
         </View>
       </FieldPage>
     ),
@@ -141,7 +141,7 @@ function AccountSign({
   });
 }
 
-/** The absence as it was when the device last held it, once another device has deleted it. */
+/** The absence as it was when the device last held it, for a page that outlives it. */
 export function useLastHere(absence: AbsenceBook.Stored | undefined) {
   const [last, setLast] = useState(absence);
 

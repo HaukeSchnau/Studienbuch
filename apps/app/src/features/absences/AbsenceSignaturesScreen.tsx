@@ -4,7 +4,6 @@ import type { SignerLine } from "@stu/domain-ui/absence/AbsenceSlip";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { LargeSlip, SlipLines, slipWidth, useUncovered } from "@stu/domain-ui/absence/LargeSlip";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
-import { Button } from "@stu/ui/Button";
 import { Frame } from "@stu/ui/Frame";
 import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
@@ -25,6 +24,7 @@ import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
+import { AbsenceGone } from "./AbsenceGone.tsx";
 import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
@@ -42,7 +42,6 @@ export function AbsenceSignaturesScreen() {
 }
 
 function AccountSignatures({ accountId, id }: { readonly accountId: string; readonly id: string }) {
-  const router = useRouter();
   const { color } = Theme.useTheme();
   const status = useAtomValue(AbsencesState.screen(accountId));
 
@@ -80,18 +79,7 @@ function AccountSignatures({ accountId, id }: { readonly accountId: string; read
       {status.value.locked ? (
         <Notice {...locked("Deine Fehlzeiten")} />
       ) : !readable || Option.isNone(reading) ? null : (
-        <Notice
-          title="Diese Fehlzeit gibt es nicht mehr"
-          text="Vielleicht wurde sie auf einem anderen Gerät gelöscht."
-          action={
-            <Button
-              small
-              kind="action"
-              label="Alle Fehlzeiten"
-              onPress={() => router.replace(AbsencesRoutes.list)}
-            />
-          }
-        />
+        <AbsenceGone />
       )}
     </HeroScreen>
   );
