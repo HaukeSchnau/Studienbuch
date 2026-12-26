@@ -35,14 +35,16 @@ const insert = Effect.fnUntraced(function* (rows: ReadonlyArray<Pulled>) {
 });
 
 /**
- * `accountId` signed in on a public computer, so its engine keeps its data in memory, offline, with
- * the notebook `nb-lena` and `rows` pulled. `initialValues` go to the registry, as for a phone's own
- * services.
+ * `accountId` signed in, offline, with the notebook `nb-lena` and `rows` pulled. It is on a public
+ * computer, so its engine keeps its data in memory, unless the test is about a device of the
+ * student's own. `initialValues` go to the registry, as for a phone's own services. An atom that
+ * reads others works out its own value again as soon as one of them changes, such as at the sign-in.
  */
 export const offline = Effect.fnUntraced(function* (
   accountId: string,
   rows: ReadonlyArray<Pulled>,
   initialValues: NonNullable<Parameters<typeof AtomRegistry.make>[0]>["initialValues"] = [],
+  publicComputer: boolean = true,
 ) {
   // As long as the app's own registry keeps the atoms of a screen that closed.
   const registry = AtomRegistry.make({ defaultIdleTTL: 400, initialValues });
@@ -54,10 +56,23 @@ export const offline = Effect.fnUntraced(function* (
   yield* result(
     Atom.runtime(AccountEngine.device).atom(
       Effect.flatMap(SessionStore.Service, (store) =>
-        store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
+        store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, publicComputer),
       ),
     ),
   );
+
+  // The browser's storage outlives the test.
+  if (!publicComputer) {
+    yield* Effect.addFinalizer(() =>
+      Effect.orDie(
+        result(
+          Atom.runtime(AccountEngine.device).atom(
+            AccountEngine.forgetIfHeld(accountId, Effect.void),
+          ),
+        ),
+      ),
+    );
+  }
 
   const runtime = Atom.runtime(AccountEngine.app(accountId));
   registry.mount(runtime);

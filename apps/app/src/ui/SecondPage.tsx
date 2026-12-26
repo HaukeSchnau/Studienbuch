@@ -5,10 +5,10 @@ import { Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { HeroScreenProps } from "./HeroScreen.tsx";
-import { isIPad } from "./is-ipad.ts";
 import type { TwoPagesProps } from "./TwoPages.tsx";
 import { useClearTop } from "./useClearTop.ts";
 import { useHeroTop } from "./useHeroTop.ts";
+import { useMenuLine } from "./useMenuLine.ts";
 
 export interface SecondPageProps
   extends
@@ -31,6 +31,7 @@ export function SecondPage({
 }: SecondPageProps) {
   const { color, elevation } = Theme.useTheme();
   const { top: statusBar } = useSafeAreaInsets();
+  const line = useMenuLine();
   const backgroundColor = sheet ? color.sheet : (ground ?? color.canvas);
   // Beside the first it starts on the line of that page's bar. Below it nothing covers its top.
   const beside = useHeroTop(Tokens.space.lg);
@@ -57,8 +58,9 @@ export function SecondPage({
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { paddingTop: top }]}
-        // As HeroScreen has them, for a page with a form.
-        automaticallyAdjustKeyboardInsets={field || !isIPad}
+        // Both as HeroScreen has them, the first for a page with a form.
+        automaticallyAdjustKeyboardInsets={field}
+        scrollsToTop={line === undefined}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           refresh === undefined || Platform.OS === "web" ? undefined : (

@@ -7,7 +7,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { Drafts } from "./Drafts.ts";
@@ -32,13 +32,15 @@ export const atom = <A, I, E>(options: {
   readonly empty: NoInfer<A>;
 }) => {
   const { runtime, key, schema, empty } = options;
+  // As `KeyValueStore.toSchemaStore` reads it.
+  const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.toCodecJson(schema)));
   const lock = Semaphore.makeUnsafe(1);
   const latest = MutableRef.make(0);
   const holds = MutableRef.make(Option.none<boolean>());
 
   const unkept = Atom.make(Option.none<string>());
 
-  /** Tells `Drafts.query` when the store starts to hold a value here or no longer does. */
+  /** Tells `Drafts.query` when the store starts to hold something entered here or no longer does. */
   const told = (now: boolean) =>
     Effect.suspend(() =>
       Option.contains(MutableRef.getAndSet(holds, Option.some(now)), now)
@@ -53,11 +55,13 @@ export const atom = <A, I, E>(options: {
 
     return Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
       Equal.equals(value, empty)
-        ? store.remove(key)
-        : KeyValueStore.toSchemaStore(store, schema).set(key, value),
+        ? Effect.as(store.remove(key), false)
+        : Effect.flatMap(encode(value), (stored) =>
+            Effect.as(store.set(key, stored), Drafts.holds(stored)),
+          ),
     ).pipe(
       Effect.tap(() => Effect.sync(() => registry.set(unkept, Option.none()))),
-      Effect.tap(() => told(!Equal.equals(value, empty))),
+      Effect.tap(told),
       Effect.tapError(() => Effect.sync(() => registry.set(unkept, Option.some("SqlError")))),
       Effect.when(Effect.sync(() => turn === MutableRef.get(latest))),
       Semaphore.withPermit(lock),

@@ -11,6 +11,7 @@ import { StyleSheet, View } from "react-native";
 
 import { GateShell } from "../../ui/AuthShell.tsx";
 import { EntriesState } from "../export/EntriesState.ts";
+import { LackingPhotos } from "../export/LackingPhotos.tsx";
 import { ProblemBox } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
@@ -25,6 +26,8 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const router = useRouter();
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
+  // The file with its photos takes a moment, and "Weiter" would delete them under it.
+  const saving = useAtomValue(EntriesState.save(accountId)).waiting;
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
   const problem = useAtomValue(AccountState.deletionProblem);
 
@@ -61,12 +64,15 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
               {EntriesState.reloads}
             </Text>
           ) : null}
+          <LackingPhotos accountId={accountId} last />
           <Button
             kind="secondary"
             label="Weiter"
             block
             busy={leaving.waiting}
             onPress={() => {
+              if (saving) return;
+
               // As this step took the routes away, the router left the browser an address none of them
               // has. A tab reloaded since would go on to "Seite nicht gefunden".
               router.replace("/");

@@ -203,6 +203,33 @@ another key chain says that its notebook doesn't match the account. The student 
 app there (web: clear the site's data) and unlocks with the Notfallkarte or a passkey. Entries that
 device hadn't sent are lost.
 
+**Accounts made since the backup are gone, and their entries are only on the students' devices.** That
+includes an address confirmed after the backup. On an enrolment day it can be a whole class. The app
+doesn't say so yet: it reports the device as signed out and promises that signing in brings everything
+back. But the server refuses the sign-in as for a wrong password or an unknown passkey, the device
+refuses a new sign-up because it still holds the old account, and **signing out deletes the only copy.**
+So the school has to hear it before the server opens, with the notice of the restore:
+
+1. **Who is affected.** If the database from before the restore still exists, run
+   `select school_id, account_id from school_access` in it and in the restored one. Each row that only the
+   old one has is an affected student. The ids in `auth_user` don't show them all: somebody who signed up
+   before the backup and confirmed the address after it is in both. Without the old database it's every
+   student who finished signing up after the time of the backup.
+2. **What the students do, in this order.** Don't sign out and don't delete the app. Save the entries
+   first: Profil, "Einträge sichern", which works without a connection. Then sign out, sign up again
+   with the school's access code, and type the entries in from the PDF. The old Notfallkarte and
+   passkey no longer open anything. On a public computer there is no PDF, so they copy the entries by
+   hand while the window is open.
+3. **Which access code.** Compare `access code list --school <id>` with `access_code` in the old
+   database.
+   - A code from before the backup has these students' uses back and takes them again, unless it
+     expired meanwhile.
+   - A code from after the backup is gone. Make another with `access code create` for as many uses,
+     and the school hands it out.
+   - A code revoked after the backup works again. Revoke it again before the server opens.
+
+A student who has signed out already may still have the entries on another device of that account.
+
 **A student writes that only another device could confirm, and they no longer have it.** After a
 known restore, such a mail is no suspected incident. The other device wrote something after the
 restore and holds the only key to it, so no device of the account can renew the key any more, and

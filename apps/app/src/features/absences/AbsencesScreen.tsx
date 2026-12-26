@@ -1,6 +1,7 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Absence, CivilTime, Term } from "@stu/core";
 import { AbsenceBoard, type AbsenceBoardProps } from "@stu/domain-ui/absence/AbsenceBoard";
+import { Glyph, type PageAction } from "@stu/ui/PageBar";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
 import { Text } from "@stu/ui/Text";
@@ -152,11 +153,20 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
       ),
   });
 
+  const add: PageAction | undefined = Option.exists(reach, ({ _tag }) => _tag === "Open")
+    ? {
+        label: "Fehlzeit eintragen",
+        icon: "plus",
+        onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
+      }
+    : undefined;
+
   return (
     <TwoPages
       arrangement={arrangement}
       sheet
       onTouch={(page) => show(page === "Second" ? AbsencesRoutes.termView : "offen")}
+      corner={add === undefined ? undefined : <Glyph {...add} color={color.accent} />}
       first={
         <HeroScreen
           scroller={scroller}
@@ -166,13 +176,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
           back="/"
           bar={{
             titled: arrangement === "Below",
-            action: Option.exists(reach, ({ _tag }) => _tag === "Open")
-              ? {
-                  label: "Fehlzeit eintragen",
-                  icon: "plus",
-                  onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
-                }
-              : undefined,
+            action: add,
           }}
         >
           {Option.match(reading, {

@@ -22,6 +22,18 @@ export interface WaveHeroProps {
   readonly aside?: ReactNode;
   /** The space above the title: the status bar. */
   readonly top: number;
+  /**
+   * The greeting stands `by` points above the page's content, on the line of iPadOS's menu: `left` from
+   * the edge, and as small as its `room` there needs.
+   */
+  readonly above?:
+    | {
+        readonly by: number;
+        readonly left: number;
+        readonly room: number;
+        readonly size: number;
+      }
+    | undefined;
   /** Reports how far down the colour reaches, so a screen can tell when the status bar has left it. */
   readonly onColourEnd?: ((y: number) => void) | undefined;
   /** What stands in the green and paints its own ground at the bottom, as `Trail` does. */
@@ -40,6 +52,7 @@ export function WaveHero({
   status,
   aside,
   top,
+  above,
   onColourEnd,
   wave,
   sky,
@@ -53,7 +66,7 @@ export function WaveHero({
   return (
     <View>
       <View
-        style={{ backgroundColor: color.hero, paddingTop: top }}
+        style={{ backgroundColor: color.hero, paddingTop: above === undefined ? top : 0 }}
         onLayout={(event) => onColourEnd?.(event.nativeEvent.layout.height - ground)}
       >
         {sky}
@@ -62,16 +75,22 @@ export function WaveHero({
             {title}
           </Text>
         ) : (
-          <View style={[styles.heading, margin]}>
+          <View
+            style={[
+              styles.heading,
+              margin,
+              above && { marginTop: -above.by, paddingLeft: above.left },
+            ]}
+          >
             {sky === undefined ? null : <Veil />}
             <View onLayout={line.onLayout} style={styles.title}>
               <View {...words.container} style={styles.words}>
                 <Heading
                   {...words.text}
                   variant="greeting"
-                  room={line.layout?.width}
+                  room={above?.room ?? line.layout?.width}
                   accessibilityRole="header"
-                  style={styles.onHero}
+                  style={[styles.onHero, above && { fontSize: above.size }]}
                 >
                   {title}
                 </Heading>

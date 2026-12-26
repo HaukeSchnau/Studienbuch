@@ -9,6 +9,7 @@ import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { EntriesState } from "./EntriesState.ts";
+import { LackingPhotos } from "./LackingPhotos.tsx";
 
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
@@ -19,9 +20,12 @@ import { EntriesState } from "./EntriesState.ts";
 export function EntriesRow({
   accountId,
   title = "Einträge sichern",
+  tooLate = false,
 }: {
   readonly accountId: string;
   readonly title?: string;
+  /** The entries are being deleted, which would cut off a file begun now. */
+  readonly tooLate?: boolean;
 }) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
@@ -57,14 +61,18 @@ export function EntriesRow({
     return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  const ready = status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+  const ready =
+    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
-    <SettingsRow
-      {...row}
-      detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
-      pending={!ready}
-      {...(ready ? { onPress: press.run } : { disabled: true as const })}
-    />
+    <>
+      <SettingsRow
+        {...row}
+        detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
+        pending={!ready}
+        {...(ready ? { onPress: press.run } : { disabled: true as const })}
+      />
+      <LackingPhotos accountId={accountId} />
+    </>
   );
 }

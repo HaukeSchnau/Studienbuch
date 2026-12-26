@@ -7,7 +7,7 @@ import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
 import { HomeworkTitle } from "@stu/domain-ui/homework/HomeworkTitle";
 import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
 import { Frame } from "@stu/ui/Frame";
-import { PageBar } from "@stu/ui/PageBar";
+import { Glyph, type PageAction, PageBar } from "@stu/ui/PageBar";
 import type { Pages } from "@stu/ui/Pages";
 import { Springs } from "@stu/ui/Springs";
 import { Theme } from "@stu/ui/Theme";
@@ -17,10 +17,17 @@ import { useSettled } from "@stu/ui/useSettled";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
+import { use } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
+import { isIPad } from "../../ui/is-ipad.ts";
+import { columnEdge } from "../../ui/menu-line.ts";
+import { MenuLine, menuTitle } from "../../ui/MenuLine.tsx";
 import { useHeroTop } from "../../ui/useHeroTop.ts";
+import { useKeptTop } from "../../ui/useKeptTop.ts";
+import { CornerTaken, useMenuLine } from "../../ui/useMenuLine.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { SecondPage } from "../../ui/SecondPage.tsx";
@@ -75,17 +82,28 @@ function Homework({
   const pages = usePages();
   const arrangement = homework === undefined ? "One" : pages;
   const both = arrangement !== "One" && chosen.chosen !== undefined;
+  const router = useRouter();
+
+  const add: PageAction | undefined = screen.readable
+    ? {
+        label: "Hausaufgabe hinzufügen",
+        icon: "plus",
+        onPress: () => router.push(HomeworkRoutes.add),
+      }
+    : undefined;
 
   return (
     <TwoPages
       arrangement={both ? arrangement : "One"}
       ground={color.panel}
       onTouch={chosen.touch}
+      corner={add === undefined ? undefined : <Glyph {...add} color={white} />}
       first={
         <View style={styles.screen}>
           <Page
             accountId={accountId}
             screen={screen}
+            add={add}
             beside={both ? { ...chosen, low: arrangement === "Below" } : undefined}
           />
           <HomeworkUndo accountId={accountId} arrangement={both ? arrangement : "One"} />
@@ -124,6 +142,7 @@ function Beside({
   const { color } = Theme.useTheme();
   const low = arrangement === "Below";
   const page = Frame.useFrame();
+  const line = useMenuLine();
 
   const { sheet, dialog } = useHomeworkSheet({
     accountId,
@@ -141,7 +160,9 @@ function Beside({
   return (
     <>
       <SecondPage arrangement={arrangement} ground={color.panel}>
-        <View style={[styles.sheet, low ? styles.apart : styles.lower]}>{sheet}</View>
+        <View style={[styles.sheet, low ? styles.apart : line === undefined ? styles.lower : null]}>
+          {sheet}
+        </View>
       </SecondPage>
       {dialog}
     </>
@@ -153,17 +174,25 @@ type Chosen = ReturnType<typeof useChosen>;
 function Page({
   accountId,
   screen,
+  add,
   beside,
 }: {
   readonly accountId: string;
   readonly screen: HomeworkState.Screen;
+  readonly add: PageAction | undefined;
   /** The sheet that lies beside or below the list. */
   readonly beside: (Pick<Chosen, "chosen" | "choose"> & { readonly low: boolean }) | undefined;
 }) {
-  const { today, locked, readable, offline, reading } = screen;
+  const { today, locked, offline, reading } = screen;
+  const { color } = Theme.useTheme();
   const router = useRouter();
   const top = useHeroTop(Tokens.space.lg);
+  const { top: bars } = useSafeAreaInsets();
+  const line = useMenuLine();
+  const cornerTaken = use(CornerTaken);
   const { width } = Frame.useFrame();
+  const edge = columnEdge(width, Tokens.layout.contentMaxWidth);
+  const above = line && menuTitle(line, { title: "Hausaufgaben", back: true, edge });
   const onFeel = useHaptics();
   const seen = useSeen();
   const evening = useAtomValue(HomeworkState.evening(accountId));
@@ -184,7 +213,12 @@ function Page({
   // It stays while it fades out, as the first row fades in.
   const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
 
-  const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
+  const rows = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
+
+  const kept = useKeptTop({
+    top: bars,
+    go: (offset) => rows.ref.current?.scrollToOffset({ offset, animated: false }),
+  });
 
   const onOpen = useStableCallback((id: string) => {
     if (beside === undefined) router.push(HomeworkRoutes.detail(id));
@@ -192,37 +226,38 @@ function Page({
   });
 
   const low = beside?.low === true;
+  const onBack = () => Navigate.back(router, "/");
 
   return (
     <>
       <FlatList
-        ref={kept.ref}
-        onScrollToIndexFailed={kept.onScrollToIndexFailed}
+        ref={rows.ref}
+        onScrollToIndexFailed={rows.onScrollToIndexFailed}
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, { paddingTop: top }]}
+        scrollToOverflowEnabled={isIPad}
+        // As in HeroScreen.
+        scrollsToTop={line === undefined}
+        onScrollBeginDrag={kept.onScrollBeginDrag}
+        onScroll={kept.onScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={[styles.content, { paddingTop: above === undefined ? top : 0 }]}
         ListHeaderComponentStyle={isFirst ? styles.grow : undefined}
         ListHeaderComponent={
           <View style={[styles.column, isFirst ? styles.grow : null]}>
-            <View style={styles.bar}>
-              <PageBar
-                color={white}
-                title={low ? "Hausaufgaben" : undefined}
-                titleColor={white}
-                onBack={() => Navigate.back(router, "/")}
-                action={
-                  readable
-                    ? {
-                        label: "Hausaufgabe hinzufügen",
-                        icon: "plus",
-                        onPress: () => router.push(HomeworkRoutes.add),
-                      }
-                    : undefined
-                }
-              />
-            </View>
-            {low ? null : (
+            {line === undefined ? (
+              <View style={styles.bar}>
+                <PageBar
+                  color={white}
+                  title={low ? "Hausaufgaben" : undefined}
+                  titleColor={white}
+                  onBack={onBack}
+                  action={add}
+                />
+              </View>
+            ) : null}
+            {above !== undefined || (low && line === undefined) ? null : (
               <HomeworkTitle
                 variant="screen"
                 size={32}
@@ -246,7 +281,9 @@ function Page({
               <FirstHomework
                 leaves={!isFirst}
                 points={
-                  readable &&
+                  add !== undefined &&
+                  // On the menu's line the plus is outside this page.
+                  line === undefined &&
                   Option.exists(
                     reading,
                     ({ refusals, replaced }) => refusals.length + replaced.length === 0,
@@ -283,6 +320,20 @@ function Page({
         windowSize={5}
       />
       {layer}
+      {line === undefined ? null : (
+        <>
+          <View style={[styles.strip, { height: bars, backgroundColor: color.panel }]} />
+          <MenuLine
+            line={line}
+            edge={edge}
+            title={above}
+            onBack={onBack}
+            color={white}
+            titleColor={white}
+            right={add === undefined || cornerTaken ? null : <Glyph {...add} color={white} />}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -296,6 +347,7 @@ const styles = StyleSheet.create({
   grow: { flexGrow: 1 },
   column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
   bar: { paddingHorizontal: Tokens.layout.margin },
+  strip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
   title: { paddingHorizontal: Tokens.layout.margin },
   // On the line of the list's title, as below the bar of its own page.
   lower: { marginTop: Tokens.space.lg },

@@ -23,7 +23,6 @@ import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { WaysIn } from "../ways-in/WaysIn.ts";
 
 // Signing up, in and out on this device. Signing in needs the network once; after that the device
 // works on its own data, and an ended session only pauses sync until the same account signs in
@@ -1233,10 +1232,10 @@ export const signOut = Effect.fn("Account.signOut")(function* <E, R>(
 export interface SignOutWarning {
   readonly paragraphs: ReadonlyArray<string>;
   /**
-   * What the dialog offers first: a new `card` where only devices open the notebook, or a look at the
-   * `code` this device still shows.
+   * What the dialog offers first: a new `card` where only devices open the notebook, a look at the
+   * `code` this device still shows, or the `entries` as a file where nobody knows what is lost.
    */
-  readonly offer: "card" | "code" | "nothing";
+  readonly offer: "card" | "code" | "entries" | "nothing";
 }
 
 const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änderungen`);
@@ -1336,14 +1335,21 @@ const changesLoss = (
         ),
       ];
 
+/** Where the question before "Abmelden" stands. */
+export interface SignOutPlace {
+  /** The app lock's screen, where no other page opens. */
+  readonly behindLock?: boolean;
+  /** False where the student gets no file, as on a public computer (`EntriesRow`). */
+  readonly savesFiles?: boolean;
+}
+
 /**
- * What signing out takes from the notebook, or from a card that waits here. `behindLock` is the app
- * lock's screen, where no other page opens. Words about a card approved by the legal thread on
- * 26.12.2026.
+ * What signing out takes from the notebook, or from a card that waits here. Words about a card, and
+ * for a device that can't check, approved by the legal thread on 26.12.2026.
  */
 const notebookLoss = (
   atSignOut: NotebookKeys.AtSignOut,
-  behindLock: boolean,
+  { behindLock = false, savesFiles = true }: SignOutPlace,
 ): Option.Option<string> => {
   const waits = `${NotebookKeys.unconfirmedCard} Meldest du dich jetzt ab, öffnet sie dein Notizbuch nicht. ${behindLock ? "Entsperre vorher die App und dann dein Notizbuch." : "Entsperre vorher dein Notizbuch."}`;
 
@@ -1366,10 +1372,30 @@ const notebookLoss = (
       return Option.some(waits);
     case "login-waits":
       return Option.some(`${waits} Wirf sie aber nicht weg: Mit ihr meldest du dich an.`);
+    // It names no card or passkey as a way back: after a restore the server may have lost the account.
     case "unknown":
       return Option.some(
-        `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
+        `Dieses Gerät kann gerade nicht prüfen, ob du nach dem Abmelden wieder an deine Einträge kommst. Bleib am besten angemeldet, oder ${savesFiles ? "sichere sie vorher als PDF" : "schreib sie dir vorher ab"}. Sonst können sie weg sein.`,
       );
+  }
+};
+
+const offerFor = (
+  atSignOut: NotebookKeys.AtSignOut,
+  { behindLock = false, savesFiles = true }: SignOutPlace,
+): SignOutWarning["offer"] => {
+  switch (atSignOut) {
+    case "lost":
+    case "devices":
+      return "card";
+    case "code":
+      return "code";
+    case "unknown":
+      return savesFiles && !behindLock ? "entries" : "nothing";
+    case "kept":
+    case "card-waits":
+    case "login-waits":
+      return "nothing";
   }
 };
 
@@ -1381,18 +1407,14 @@ const notebookLoss = (
 export const signOutWarning = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
   notebook: AsyncResult.AsyncResult<NotebookKeys.AtSignOut, unknown>,
-  behindLock = false,
+  place: SignOutPlace = {},
 ): Option.Option<SignOutWarning> => {
   const atSignOut = AsyncResult.isSuccess(notebook) ? notebook.value : "unknown";
-  const loss = notebookLoss(atSignOut, behindLock);
+  const loss = notebookLoss(atSignOut, place);
   const paragraphs = Arr.getSomes([loss, ...changesLoss(onlyHere)]);
-  const byCard = atSignOut === "lost" || atSignOut === "devices";
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
-    ? Option.some({
-        paragraphs,
-        offer: atSignOut === "code" ? "code" : byCard ? "card" : "nothing",
-      })
+    ? Option.some({ paragraphs, offer: offerFor(atSignOut, place) })
     : Option.none();
 };
 

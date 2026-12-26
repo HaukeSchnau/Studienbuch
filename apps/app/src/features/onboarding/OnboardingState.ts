@@ -20,6 +20,7 @@ import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -300,6 +301,32 @@ const kept = (key: string) =>
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
 export const draft = kept("onboarding-draft");
+
+/**
+ * Whether some device finished the steps of today's Halbjahr. `Onboarding.next` alone also says "done"
+ * for a moment while a course's lessons arrive, with the student still choosing.
+ */
+const isFinished = (now: Onboarding.Reading) =>
+  now._tag === "Ready" &&
+  Onboarding.next(now) === "done" &&
+  Option.exists(now.snapshot.term, (term) => Option.isSome(term.enrollment));
+
+/**
+ * Empties the first start's draft once another device finished the steps. No step would show it again,
+ * and "Abmelden" would ask about it. The gate mounts it.
+ */
+export const dropOutlived = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Effect.gen(function* () {
+      const now = yield* get.result(reading(accountId));
+      const left = yield* get.result(draft(accountId));
+
+      if (isFinished(now) && !Equal.equals(left, emptyDraft)) {
+        get.registry.set(draft(accountId), emptyDraft);
+      }
+    }),
+  ),
+);
 
 /**
  * The draft of an edit from Profil, kept across a reload until it is saved or dropped. Profil
