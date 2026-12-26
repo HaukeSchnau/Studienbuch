@@ -162,7 +162,7 @@ const chosen = Option.some({
     termId: term,
     gradeLevel: 9,
     classId: SchoolClass.Id.make("c10"),
-    courseIds: [Course.Id.make("ma")],
+    courseIds: ["de", "ma", "mu"].map((id) => Course.Id.make(id)),
   }),
 });
 
@@ -200,6 +200,10 @@ it("needs no course choice without a term, or when the term offers nothing to an
   assert.strictEqual(Onboarding.next(ready({ term: nothing })), "done");
 });
 
+const art = ["ku", "mu"].map((id) =>
+  offering(id, { gradeLevels: [11], groupKey: "art", choiceRequired: true }),
+);
+
 it.each([
   { name: "no course yet", offerings: [offering("ma")], step: "done" },
   {
@@ -212,18 +216,42 @@ it.each([
     offerings: [offering("ma"), offering("ph", { gradeLevels: [11] })],
     step: "done",
   },
-])("a Kurswahl without a course, in a Jahrgang with $name: $step", ({ offerings, step }) => {
-  const empty = {
-    termId: term,
-    gradeLevel: 11,
-    classId: SchoolClass.Id.make("c11"),
-    courseIds: [],
-  };
+  {
+    name: "a required course the server added and a choice that must be made",
+    offerings: [offering("ph", { gradeLevels: [11] }), ...art],
+    added: ["ph"],
+    step: "courses",
+  },
+  {
+    name: "a required course the server added and a subject to leave out",
+    offerings: [
+      offering("ph", { gradeLevels: [11] }),
+      offering("sp", { gradeLevels: [11], groupKey: "sp" }),
+    ],
+    added: ["ph"],
+    step: "done",
+  },
+  {
+    name: "a subject the student chose before a choice that must be made",
+    offerings: [offering("sp", { gradeLevels: [11], groupKey: "sp" }), ...art],
+    added: ["sp"],
+    step: "done",
+  },
+])(
+  "a Kurswahl from before its courses, in a Jahrgang with $name: $step",
+  ({ offerings, added = [], step }) => {
+    const chosenBefore = {
+      termId: term,
+      gradeLevel: 11,
+      classId: SchoolClass.Id.make("c11"),
+      courseIds: added.map((id) => Course.Id.make(id)),
+    };
 
-  const now = Option.some({ ...choices, offerings, enrollment: Option.some(empty) });
+    const now = Option.some({ ...choices, offerings, enrollment: Option.some(chosenBefore) });
 
-  assert.strictEqual(Onboarding.next(ready({ term: now })), step);
-});
+    assert.strictEqual(Onboarding.next(ready({ term: now })), step);
+  },
+);
 
 it("brings the course step back when the server refused the course choice", () => {
   const refused = Option.some({
