@@ -99,7 +99,8 @@ export function HomeworkDetail({
                   done={detail.done}
                   onPress={() => {
                     // The page closes once it is done, and its row in the list takes the focus over.
-                    keepFocusFor(detail.id);
+                    // Beside the list the next sheet does.
+                    if (beside === undefined) keepFocusFor(detail.id);
                     mark(!detail.done);
                   }}
                 />

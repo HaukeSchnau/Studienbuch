@@ -50,7 +50,8 @@ function List() {
       <Text>{`Liste mit ${String(chosen)}`}</Text>
       <Text>{`Fokus ${String(focuses)}`}</Text>
       <Button label="Die spätere" onPress={() => choose("later")} />
-      <Button label="Blatt weg" onPress={goOn} />
+      <Button label="Blatt weg" onPress={() => goOn(false)} />
+      <Button label="Blatt gelöscht" onPress={() => goOn(true)} />
       <Button label="Blatt berühren" onPress={() => touch("Second")} />
     </>
   );
@@ -220,7 +221,7 @@ it("a sheet takes the focus each time its row is pressed, and after the one touc
   await expect.element(view.getByText("Fokus 3")).toBeVisible();
 });
 
-it("a sheet that left is not the next one, although the list still holds it for a moment", async () => {
+it("a deleted sheet is not the next one while the list still holds it, and hands the focus on", async () => {
   await using _window = resizable();
 
   await page.viewport(...open);
@@ -230,6 +231,7 @@ it("a sheet that left is not the next one, although the list still holds it for 
 
   router.push("/hausaufgaben");
   await expect.element(view.getByText("Liste mit first")).toBeVisible();
-  await view.getByRole("button", { name: "Blatt weg" }).click();
+  await view.getByRole("button", { name: "Blatt gelöscht" }).click();
   await expect.element(view.getByText("Liste mit later")).toBeVisible();
+  await expect.element(view.getByText("Fokus 1")).toBeVisible();
 });

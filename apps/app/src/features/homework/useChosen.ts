@@ -82,13 +82,14 @@ export function useChosen(
       press(id);
       router.setParams(HomeworkRoutes.beside(id).params);
     },
-    goOn: () => {
+    /** The chosen one's sheet has left, for the next one. */
+    goOn: (deleted: boolean) => {
       const next = first === chosen ? firstBut(chosen) : first;
 
-      if (first === chosen) setLeft(chosen);
+      if (deleted) setLeft(chosen);
 
-      // The focus went with the sheet it was on. From the list it stays there.
-      if (front && next !== undefined) press(next);
+      // The focus went with the sheet it was on, as "Löschen" always is. From the list it stays there.
+      if ((front || deleted) && next !== undefined) press(next);
 
       setShown(next);
       router.setParams({ aufgabe: undefined, ansicht: undefined });

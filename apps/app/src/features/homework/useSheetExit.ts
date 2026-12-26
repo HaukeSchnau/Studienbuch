@@ -7,8 +7,8 @@ import { useFocusEffect, useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 
 export interface SheetExit {
-  /** Leaves the page. */
-  readonly back: () => void;
+  /** Leaves the page, whose homework is done or was deleted. */
+  readonly back: (deleted: boolean) => void;
   /** Whether the notebook can be read, and holds the homework as done. */
   readonly shown: { readonly readable: boolean; readonly done: boolean };
   /** A screen reader is on. Its student hears the tick and stays, as with a ticked row. */
@@ -35,7 +35,7 @@ export function useSheetExit({ back, shown, reader, beside }: SheetExit) {
   const leave = useStableCallback(() => {
     if (!shown.done) return;
 
-    if (beside === undefined) back();
+    if (beside === undefined) back(false);
     else setFlying(beside.flies);
   });
 
@@ -75,7 +75,7 @@ export function useSheetExit({ back, shown, reader, beside }: SheetExit) {
     onGone: () => {
       setFlying(undefined);
 
-      if (focused) back();
+      if (focused) back(falling !== undefined);
       else setFalling(undefined);
     },
   };
