@@ -118,7 +118,7 @@ function Signatures({
   const askToDelete = async () => {
     if ((await confirm.ask(deleteQuestion(AbsenceBook.signed(absence)))) !== "proceed") return;
 
-    const exit = await remove({ notebook: reading.notebook, id: absence.id });
+    const exit = await remove({ notebook: reading.notebook, seen: absence });
 
     if (Exit.isSuccess(exit)) Navigate.back(router, AbsencesRoutes.list);
   };

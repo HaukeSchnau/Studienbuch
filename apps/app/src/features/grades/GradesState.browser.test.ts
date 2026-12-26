@@ -189,7 +189,11 @@ const closing: ReadonlyArray<
   [
     Grade.delete.name,
     (accountId, { pressAndClose }) =>
-      pressAndClose(GradesState.remove(accountId), { notebook, id: stored, open: gone }),
+      pressAndClose(GradesState.remove(accountId), {
+        notebook,
+        seen: { id: stored, note: undefined },
+        open: gone,
+      }),
   ],
   [
     ExamSubjects.enterResult.name,

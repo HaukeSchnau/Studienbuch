@@ -4,6 +4,7 @@
  */
 import { expect, type Page } from "playwright/test";
 import { Homework } from "../homework/Homework.ts";
+import { PhotosTesting } from "../homework/PhotosTesting.ts";
 import { RunSchool } from "../school/RunSchool.ts";
 import { Student } from "../student/Student.ts";
 
@@ -45,6 +46,56 @@ RunSchool.test(
     await expect(a.getByText(fromA)).toBeVisible();
     await expect(b.getByText(fromA)).toBeVisible();
     await expect(cards(b)).toHaveCount(0);
+
+    await other.close();
+  },
+);
+
+RunSchool.test(
+  "a homework deleted here brings back the text and the photo nobody had seen here",
+  async ({ page: a, browser, baseURL, locale, timezoneId, school }) => {
+    const card = await Student.signUp(a, school.code, "Jonas");
+    const other = await browser.newContext({ baseURL, locale, timezoneId });
+    const b = await other.newPage();
+    await Student.signInWithCard(b, card, "Jonas");
+    await Homework.add(a, entry);
+
+    for (const device of [a, b]) await Homework.rows(device, entry).click();
+
+    // The other device's text comes in under the question, so no page showed it before the answer.
+    const answer = await Homework.askToDelete(b);
+    await Homework.describe(a, fromA);
+    await expect(b.getByText(fromA)).toBeAttached();
+    await answer.click();
+
+    const deleted = b.getByRole("alert").filter({ hasText: "Gelöscht: Aufsatz" });
+    await expect(deleted).toContainText(fromA);
+    await deleted.getByRole("button", { name: "Wiederherstellen" }).click();
+    await expect(deleted).toHaveCount(0);
+
+    for (const device of [a, b]) {
+      await device.goto("/app/");
+      await Homework.rows(device, entry).click();
+    }
+
+    await expect(a.getByText(fromA)).toBeVisible();
+
+    // Offline, device B deletes it before the photo of device A could reach it.
+    await other.setOffline(true);
+    await PhotosTesting.choose(a, a);
+    await expect(PhotosTesting.print(a)).toBeVisible();
+    await (await Homework.askToDelete(b)).click();
+    await other.setOffline(false);
+
+    await expect(PhotosTesting.print(b)).toBeVisible();
+    await deleted.getByRole("button", { name: "Wiederherstellen" }).click();
+    await expect(deleted).toHaveCount(0);
+
+    for (const device of [a, b]) {
+      await device.goto("/app/");
+      await Homework.rows(device, entry).click();
+      await expect(PhotosTesting.print(device)).toBeVisible();
+    }
 
     await other.close();
   },
