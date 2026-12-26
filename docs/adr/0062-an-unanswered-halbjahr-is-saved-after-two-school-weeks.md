@@ -8,7 +8,9 @@ A Halbjahr without a Kurswahl is read with the last one ([ADR 0061](0061-a-halbj
 
 - **Every course goes on:** the slip asks whether the courses are the same.
 - **One or two don't:** the slip names them. No gap is called a free period meanwhile, and no day free or over, as the missing lesson may be there.
-- **More don't, or none goes on:** the course step asks, not before the Halbjahr begins, and starts from what is left.
+- **More don't, none goes on, or a compulsory group is new:** the course step asks, not before the Halbjahr begins, and starts from what is left.
+
+A compulsory group is new when none of its courses is of a subject the student had, such as Kunst or Musik from February on. The slip can't offer it, and an answer on the slip, or the app's own save, would pass it by.
 
 **When a course doesn't go on.** It stopped early in the Halbjahr, and the plan holds no lesson of it for weeks after. Both are needed. Jahrgang 13's lessons end before Easter, and a slip that called those courses missing would take their grades out of the Schnitt with one tap. How early and how long depends on what the student can choose instead:
 

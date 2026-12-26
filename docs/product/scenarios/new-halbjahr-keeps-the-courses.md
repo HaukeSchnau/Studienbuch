@@ -11,7 +11,7 @@ nothing stands in front of the app. Once the plan of the new Halbjahr's first tw
 there, a slip on the Übersicht asks "Neues Halbjahr, gleiche Kurse?". "Stimmt so" answers it, and
 "Ändern" opens the new Halbjahr's courses. A course that doesn't go on is named instead: it is gone,
 has become another course, or has split into groups to choose from. While one is missing, no gap
-of a day is called free, and no day. Where three or more are missing, or none goes on, the course step asks from
+of a day is called free, and no day. Where three or more are missing, none goes on, or a compulsory group is new, the course step asks from
 the Halbjahr's first day.
 
 Something for the whole Jahrgang, such as project days, reaches a student only with an answer. Until then
