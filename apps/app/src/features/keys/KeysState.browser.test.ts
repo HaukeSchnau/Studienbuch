@@ -11,6 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -199,12 +200,19 @@ it.effect.each([
 // `Account.keep` hands the card over before it stores the session. A key call in between went out with
 // the one that ended, and nobody asked again: another card had the device's place, so this one was
 // gone, or the notebook stayed closed until the connection changed.
-it.effect(
-  "a card that signed in beside another one opens nothing before its session is stored",
-  () =>
+it.effect.each([
+  { holds: "no key", status: "Locked" },
+  { holds: "an older key", status: "Unlocked" },
+])(
+  "a card that signed in beside another one waits for its session on a device with $holds",
+  ({ holds, status: expected }) =>
     Effect.gen(function* () {
       const session = yield* SubscriptionRef.make(Option.some(Redacted.make("ended")));
       const answers = { refused: 0, seals: 0 };
+      const old = yield* AccountKey.generate(accountId, 0);
+      const first = yield* AccountKey.record(old, "first");
+      const next = yield* AccountKey.generate(accountId, 1);
+      const records = [first, yield* AccountKey.record(next, { keys: old, record: first })];
 
       const signsIn = Layer.succeed(Ports.Session)({
         accountId,
@@ -218,7 +226,12 @@ it.effect(
           KeyServer.Service.of({
             ...inner,
             state: Effect.flatMap(SubscriptionRef.get(session), (token) => {
-              if (SessionStore.sameToken(token, Option.some(newSession))) return inner.state;
+              if (SessionStore.sameToken(token, Option.some(newSession))) {
+                return Effect.map(inner.state, (state) =>
+                  Keys.State.make(Struct.assign(state, { records })),
+                );
+              }
+
               answers.refused += 1;
 
               return Keys.SignedOut.make();
@@ -236,7 +249,9 @@ it.effect(
         initialValues: [
           [
             KeysState.runtime(accountId).layer,
-            Layer.merge(server, signsIn).pipe(Layer.provideMerge(locked)),
+            Layer.merge(server, signsIn).pipe(
+              Layer.provideMerge(device({ held: () => Effect.succeedNone })),
+            ),
           ],
           [AccountState.current, signedIn, { skipInitialRun: true }],
         ],
@@ -247,7 +262,13 @@ it.effect(
       yield* AtomRegistry.getResult(
         registry,
         KeysState.runtime(accountId).atom(
-          NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true }),
+          Effect.gen(function* () {
+            if (holds === "an older key") {
+              yield* (yield* Ports.DeviceSecrets).set("root-key", Redacted.value(old.rootKey));
+            }
+
+            yield* NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: true });
+          }),
         ),
       );
 
@@ -261,9 +282,9 @@ it.effect(
 
       assert.deepStrictEqual(
         { status: _tag, ...answers, offered: Option.isSome(registry.get(Offered.card)) },
-        { status: "Locked", refused: 0, seals: 1, offered: false },
+        { status: expected, refused: 0, seals: 1, offered: false },
       );
-    }).pipe(Effect.scoped),
+    }).pipe(Effect.scoped, Effect.provide(TestCrypto.layer("KeysState.test"))),
 );
 
 // Another device may have linked a passkey or made the first card. Nothing tells this one, whose line
