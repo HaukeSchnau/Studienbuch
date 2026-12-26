@@ -86,8 +86,8 @@ it("names a course chosen offline only while offline, and calls no gap free unti
   const offline = CourseNotes.of(held, student, true, date("2027-02-03"));
   const online = CourseNotes.of(held, student, false, date("2027-02-03"));
 
-  expect(offline.notes.map(({ text }) => text)).toEqual([
-    "Die Stunden von Musik fehlen hier noch. Dafür muss dein Gerät einmal online sein.",
+  expect(offline.notes.map(({ text, awaits }) => [text, awaits])).toEqual([
+    ["Die Stunden von Musik fehlen hier noch. Dafür muss dein Gerät einmal online sein.", true],
   ]);
   expect(online.notes).toEqual([]);
   expect([offline.lacking, online.lacking]).toEqual([summer, summer]);

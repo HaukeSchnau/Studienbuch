@@ -253,8 +253,11 @@ export type Shown<A> = Data.TaggedEnum<{
   };
   /** No timetable: no lesson ahead and no Stand. */
   None: {};
-  /** Nothing can be said from today, `date`, on: a school day before the next lesson may miss its own. */
-  Unsure: { readonly date: CivilTime.PlainDate };
+  /**
+   * Nothing can be said from today, `date`, on: a school day may miss its lessons before the one with the
+   * `next` lesson held here.
+   */
+  Unsure: { readonly date: CivilTime.PlainDate; readonly next: Option.Option<CivilTime.PlainDate> };
 }>;
 
 interface ShownDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -280,6 +283,9 @@ export interface Plan<A extends Timed> {
    */
   readonly unsure?: CivilTime.DateRange | undefined;
 }
+
+// From 18:00 on no lesson of the day is left. The lessons held here can't tell: a later one may be missing.
+const dayEnds = 18 * 3_600_000;
 
 // A closure can't last longer than this, so the search for a school day ends.
 const searchDays = 400;
@@ -543,16 +549,18 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   // Today is still ahead when none of its lessons was published.
   const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
 
-  /** A school day before `date` holds no lesson here, and may have one. */
+  /** A school day before `date` holds no lesson here, and may still have one. */
   const skips = (date: CivilTime.PlainDate) =>
-    Arr.unfold(ahead, (day) =>
+    Arr.unfold(now.time >= dayEnds ? CivilTime.addDays(now.date, 1) : ahead, (day) =>
       CivilTime.order(day, date) < 0
         ? Option.some([day, CivilTime.addDays(day, 1)])
         : Option.none(),
     ).some((day) => isSchoolDay(plan, day) && mayMiss(plan, day, day));
 
   if (Option.isSome(next)) {
-    return skips(next.value.date) ? Shown.Unsure({ date: now.date }) : dayOf(next.value.date);
+    const { date } = next.value;
+
+    return skips(date) ? Shown.Unsure({ date: now.date, next: Option.some(date) }) : dayOf(date);
   }
 
   if (plan.coveredUntil === undefined) return Shown.None();
@@ -561,7 +569,9 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
 
   const date = schoolDayFrom(CivilTime.order(afterCovered, ahead) > 0 ? afterCovered : ahead);
 
-  return skips(date) ? Shown.Unsure({ date: now.date }) : Shown.Unpublished({ date });
+  return skips(date)
+    ? Shown.Unsure({ date: now.date, next: Option.none() })
+    : Shown.Unpublished({ date });
 };
 
 /**

@@ -518,11 +518,28 @@ it.effect("is unsure of every published day while it holds no lesson of the chos
       ),
     );
 
-    const { unsure } = Option.getOrThrow(held).plan;
+    // Beside a choice for the summer that waits, which alone would leave January sure.
+    const waiting = yield* onEngine(
+      SqlClient.SqlClient.pipe(
+        Effect.flatMap(
+          (sql) => sql`
+            insert into pending_row (space, tbl, id, data) values
+              ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-mu"]}')
+          `,
+        ),
+        Effect.andThen(TimetableState.query.run("2027-01-25")),
+      ),
+    );
 
-    expect(unsure && [unsure.start, unsure.end].map(CivilTime.format)).toEqual([
-      "2027-01-25",
-      "2027-02-26",
+    const written = (reading: typeof held) => {
+      const { unsure } = Option.getOrThrow(reading).plan;
+
+      return unsure && [unsure.start, unsure.end].map(CivilTime.format);
+    };
+
+    expect([written(held), written(waiting)]).toEqual([
+      ["2027-01-25", "2027-02-26"],
+      ["2027-01-25", "2027-07-31"],
     ]);
   }).pipe(Effect.scoped),
 );

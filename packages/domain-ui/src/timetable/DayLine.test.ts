@@ -203,6 +203,17 @@ describe("DayLine", () => {
     ]);
   });
 
+  // An 8 o'clock course was just chosen, and only the lesson after it is here.
+  it("greets with no start while an earlier lesson may be on its way", () => {
+    const greeting = (unsure?: CivilTime.DateRange) =>
+      read(dayAt([maths], wednesday, "7:20", { unsure, lacking: unsure }).rest);
+
+    expect([greeting(), greeting({ start: date("2026-12-01"), end: date("2027-01-31") })]).toEqual([
+      "Los geht’s um 9:50 | Guten Morgen | Mit Mathematik, Raum A101",
+      "16. Dezember | Mittwoch | ",
+    ]);
+  });
+
   it("promises no break between two lessons while one may be on its way", () => {
     const biology = lesson(wednesday, "bi", "11:40-13:10");
 
@@ -224,9 +235,10 @@ describe("DayLine", () => {
       lessons: ReadonlyArray<AgendaItem.Source>,
       day: string,
       until = "2027-01-31",
+      time = "10:00",
     ) => {
       const unsure = { start: date("2026-12-01"), end: date(until) };
-      const { rest, stops, other } = dayAt(lessons, day, "10:00", { unsure, lacking: unsure });
+      const { rest, stops, other } = dayAt(lessons, day, time, { unsure, lacking: unsure });
 
       return [read(rest), stops.length, other];
     };
@@ -238,11 +250,16 @@ describe("DayLine", () => {
       stands([german, lesson("2026-12-17", "ma", "8:00-9:30")], wednesday),
       stands([monday], "2026-12-19"),
       stands([german, fridays], wednesday, wednesday),
+      // No lesson of today can be missed any more in the evening.
+      stands([fridays], "2026-12-17"),
+      stands([fridays], "2026-12-17", undefined, "20:00"),
     ]).toEqual([
       ["16. Dezember | Mittwoch | ", 0, undefined],
       ["16. Dezember | Mittwoch | ", 1, "Morgen"],
       ["Samstag, 19. Dezember | Wochenende! | ", 1, "Montag"],
       ["16. Dezember | Mittwoch | ", 1, "Freitag"],
+      ["17. Dezember | Donnerstag | ", 0, undefined],
+      ["17. Dezember | Donnerstag | ", 1, "Morgen"],
     ]);
   });
 

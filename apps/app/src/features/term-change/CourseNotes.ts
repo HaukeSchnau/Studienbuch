@@ -40,7 +40,7 @@ export const of = (
   notes: [
     // Project days have no subject to name.
     ...(disconnected ? ungranted : []).flatMap(({ dates, subjects }) =>
-      subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects) }],
+      subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects), awaits: true }],
     ),
     ...(onSlip ? [] : carried).map(({ termId, dates, hasMore }) =>
       hasMore && CivilTime.order(today, dates.end) <= 0

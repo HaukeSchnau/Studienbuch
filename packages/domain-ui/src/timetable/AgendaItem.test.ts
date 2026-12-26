@@ -410,6 +410,41 @@ it("keeps the line that explains a day without lessons, and its list, while they
   });
 });
 
+// Musik was added offline: the page withholds what may be wrong, and says why.
+it("says which lessons are awaited wherever it withholds the next ones for them", () => {
+  const year = { start: date("2026-08-01"), end: date("2027-07-31") };
+  const later = { start: date("2027-02-01"), end: date("2027-07-31") };
+  const ferien = { start: date("2027-01-27"), end: date("2027-01-31") };
+
+  const says = (
+    lessons: ReadonlyArray<AgendaItem.Source>,
+    unsure: CivilTime.DateRange,
+    more: Partial<Timetable.Plan<AgendaItem.Source>> = {},
+  ) => {
+    const plan = { lessons, closures: [], coveredUntil: date("2027-02-26"), unsure, ...more };
+    const shown = Timetable.shown(plan, moment("2027-01-28", "09:00"));
+    const notes = [{ dates: unsure, text: "Musik fehlt.", awaits: true }];
+
+    return [shown._tag, AgendaItem.lastCoursesOf(shown, notes)?.text];
+  };
+
+  const on = (day: string) => lesson({ date: date(day) });
+
+  expect([
+    says([on("2027-01-29")], year),
+    // Only the later Halbjahr misses something, so the note's dates don't hold today.
+    says([on("2027-02-03")], later),
+    says([on("2027-02-01")], year, { closures: [{ name: "Halbjahresferien", dates: [ferien] }] }),
+    // After an offline first start everything is missing, and the page names the day alone.
+    says([], year),
+  ]).toEqual([
+    ["Unsure", "Musik fehlt."],
+    ["Unsure", "Musik fehlt."],
+    ["Closed", "Musik fehlt."],
+    ["Unsure", undefined],
+  ]);
+});
+
 describe("AgendaItem.lastCoursesOf", () => {
   const line = AgendaItem.lastCoursesLine;
   const dates = { start: date("2027-02-01"), end: date("2027-07-31") };

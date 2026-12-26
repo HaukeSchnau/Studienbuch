@@ -348,6 +348,8 @@ export interface CourseNote {
   readonly text: string;
   /** It says why a day has no lesson, so it stands under one not in the plan too. */
   readonly explains?: boolean;
+  /** It names lessons on their way, so it stands where a day or the next one is withheld for them. */
+  readonly awaits?: boolean;
   /** The Halbjahr an answer is missing for: the line is the way to its courses. */
   readonly answers?: string;
 }
@@ -369,23 +371,30 @@ export const lastCourses = (
 ): CourseLine | undefined =>
   notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)));
 
-/** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
+/**
+ * {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. Where it names
+ * none, only a note that says why holds: with lessons on their way while others are here.
+ */
 export const lastCoursesOf = (
   shown: Timetable.Shown<Source>,
   notes: ReadonlyArray<CourseNote>,
 ): CourseLine | undefined =>
-  lastCourses(
-    Timetable.Shown.$match(shown, {
-      Day: ({ date }) => [date],
-      Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
-      Unpublished: ({ date }) => [date],
-      None: () => [],
-      Unsure: ({ date }) => [date],
-    }),
-    shown._tag === "Unpublished" || shown._tag === "Unsure"
-      ? notes.filter(({ explains }) => explains === true)
-      : notes,
-  );
+  Timetable.Shown.$match(shown, {
+    Day: ({ date }) => lastCourses([date], notes),
+    Closed: ({ resumes, first }) =>
+      lastCourses([resumes], Option.isSome(first) ? notes : notes.filter(({ awaits }) => awaits)),
+    Unpublished: ({ date }) =>
+      lastCourses(
+        [date],
+        notes.filter(({ explains }) => explains),
+      ),
+    None: () => undefined,
+    Unsure: ({ date, next }) =>
+      lastCourses(
+        [date, ...Option.toArray(next)],
+        notes.filter(({ explains, awaits }) => explains || (awaits && Option.isSome(next))),
+      ),
+  });
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {

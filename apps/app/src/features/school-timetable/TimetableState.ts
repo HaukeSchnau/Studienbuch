@@ -182,10 +182,13 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
       : [],
   );
 
-  const unsure =
-    awaited.length === 0 && attended.length === 0 && status !== undefined
+  // Without one lesson of theirs, nothing published says that a day is free.
+  const none =
+    attended.length === 0 && status !== undefined && CivilTime.format(status.coveredUntil) >= from
       ? { start: dateOf(from), end: status.coveredUntil }
-      : Timetable.span(awaited);
+      : undefined;
+
+  const unsure = Timetable.span([none, ...awaited]);
 
   return Option.some<Reading>({
     plan: {
