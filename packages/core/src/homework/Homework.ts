@@ -13,7 +13,7 @@
  * })
  * ```
  */
-import { Sync, Tx } from "@stu/sync";
+import { Attachments, Sync, Tx } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -45,7 +45,10 @@ export const Description = Text.NonBlank.check(Schema.isMaxLength(4000));
 
 export type Description = typeof Description.Type;
 
-/** In the notebook space. M4 adds `photos` as an optional field. */
+/** The most photos one homework holds. The engine itself takes `Attachments.maxPerRow`. */
+export const maxPhotos = 4;
+
+/** In the notebook space. Its `attachments` are the photos, in the order they were added. */
 export const Row = Sync.table("Homework", {
   class: "encrypted",
   ids: "random",
@@ -57,8 +60,10 @@ export const Row = Sync.table("Homework", {
     /** The day it was marked done. Absent while it is open. */
     doneOn: Schema.optional(CivilTime.PlainDate),
   },
+  attachments: true,
   indexes: ["dueOn", "courseId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["title", "description"],
 });
 
 export type Row = Sync.Row<typeof Row>;
@@ -68,6 +73,12 @@ export class NotFound extends Schema.TaggedError<NotFound, { readonly brand: uni
   "Homework.NotFound",
   { id: Id },
 ) {}
+
+/** It holds `maxPhotos` already, as when another device added one meanwhile. */
+export class TooManyPhotos extends Schema.TaggedError<
+  TooManyPhotos,
+  { readonly brand: unique symbol }
+>()("Homework.TooManyPhotos", { id: Id }) {}
 
 const requireExisting = (notebook: Notebook.Id, id: Id) =>
   Effect.flatMap(Tx.Service, (tx) => tx.get(Row, notebook, id)).pipe(
@@ -153,6 +164,47 @@ export const setDone = Sync.mutator("homework.setDone", {
     const tx = yield* Tx.Service;
 
     yield* tx.patch(Row, notebook, id, { doneOn });
+  }),
+});
+
+/**
+ * Puts a photo at the end of the homework's. A command of its own beside `create`, so the homework
+ * syncs before its photo is uploaded, and a photo the server refuses doesn't take it along.
+ */
+export const addPhoto = Sync.mutator("homework.addPhoto", {
+  version: 1,
+  args: Schema.Struct({ notebook: Notebook.Id, id: Id, photo: Attachments.Ref }),
+  error: Schema.Union([NotFound, TooManyPhotos]),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Homework.addPhoto")(function* ({ notebook, id, photo }) {
+    const { attachments = [] } = yield* requireExisting(notebook, id);
+
+    if (attachments.some(({ blob }) => blob === photo.blob)) return;
+
+    if (attachments.length >= maxPhotos) return yield* TooManyPhotos.make({ id });
+    const tx = yield* Tx.Service;
+
+    yield* tx.patch(Row, notebook, id, { attachments: [...attachments, photo] });
+  }),
+});
+
+/** Removing a photo that is already gone, or whose homework is, succeeds, so a replay is harmless. */
+export const removePhoto = Sync.mutator("homework.removePhoto", {
+  version: 1,
+  args: Schema.Struct({ notebook: Notebook.Id, id: Id, blob: Attachments.Ref.fields.blob }),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("Homework.removePhoto")(function* ({ notebook, id, blob }) {
+    const tx = yield* Tx.Service;
+    const stored = yield* tx.get(Row, notebook, id);
+
+    const { attachments = [] } = Option.getOrElse(stored, (): Partial<Row> => ({}));
+    const left = attachments.filter((each) => each.blob !== blob);
+
+    if (left.length === attachments.length) return;
+
+    yield* tx.patch(Row, notebook, id, { attachments: left.length === 0 ? undefined : left });
   }),
 });
 

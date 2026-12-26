@@ -10,6 +10,7 @@ import m0006 from "./20261212064306_earlier_commands/migration.sql";
 import m0007 from "./20261212090907_rejoin_hold/migration.sql";
 import m0008 from "./20261212143951_first_synced/migration.sql";
 import m0009 from "./20261225082812_blobs/migration.sql";
+import m0010 from "./20261225163629_replaced/migration.sql";
 
 export default {
   migrations: {
@@ -23,5 +24,6 @@ export default {
     "20261212090907_rejoin_hold": m0007,
     "20261212143951_first_synced": m0008,
     "20261225082812_blobs": m0009,
+    "20261225163629_replaced": m0010,
   },
 };

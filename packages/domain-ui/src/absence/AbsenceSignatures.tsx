@@ -54,7 +54,7 @@ export function AbsenceSignatures({ absence, today, onSign, onRemove }: AbsenceS
           drawn !== undefined
             ? DateText.short(drawn.signedOn, today)
             : whose === "parent"
-              ? `Zuerst die Eltern, dann die ${byClassTeacher ? "Klassenlehrkraft" : "Lehrkräfte"}`
+              ? SignatureText.order(byClassTeacher)
               : undefined;
 
         return (

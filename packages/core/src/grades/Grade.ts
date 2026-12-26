@@ -79,11 +79,12 @@ export const Row = Sync.table("Grade", {
   },
   indexes: ["termId", "courseId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["note"],
 });
 
 export type Row = Sync.Row<typeof Row>;
 
-/** The course isn't in the term's course choice, nor in its copy once the choice went. */
+/** The student doesn't take the course in the term (`CourseHistory.notTaken`). */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
   { readonly brand: unique symbol }
@@ -110,22 +111,24 @@ export type Refusal = typeof Refusal.Type;
 
 /**
  * The rules for the notebook's term: its school's settings and the grade level its course choice
- * pins (`CourseHistory.takenIn`). None without a course choice for the term, or at a school whose
- * state core doesn't know.
+ * pins, as `takes` from `CourseHistory.admitting` has it. None without one, or at a school whose state
+ * core doesn't know.
  */
-const rulesFor = Effect.fn("Grade.rulesFor")(function* (notebook: Notebook.Id, termId: Term.Id) {
+const rulesFor = Effect.fn("Grade.rulesFor")(function* (
+  notebook: Notebook.Id,
+  takes: Option.Option<CourseHistory.Kept>,
+) {
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, termId);
   const owner = yield* tx.get(Notebook.Row, notebook, notebook);
 
-  if (Option.isNone(enrollment) || Option.isNone(owner)) return Option.none<GradeRules.Rules>();
+  if (Option.isNone(takes) || Option.isNone(owner)) return Option.none<GradeRules.Rules>();
 
   const { schoolId } = owner.value;
   const school = yield* tx.get(School.Row, schoolId, schoolId);
 
   return GradeRules.forTerm(
     Option.getOrElse(school, () => ({})),
-    enrollment.value.gradeLevel,
+    takes.value.gradeLevel,
   );
 });
 
@@ -210,13 +213,13 @@ const insert = Effect.fn("Grade.insert")(function* ({
   // Only a Gesamtnote can be the Zeugnisnote.
   const row = fields.kind === "Overall" && endOfTerm === true ? { ...fields, endOfTerm } : fields;
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
+  const takes = yield* CourseHistory.admitting(notebook, row.termId, row.courseId);
 
-  if (!Option.exists(enrollment, ({ courseIds }) => courseIds.includes(row.courseId))) {
+  if (Option.isNone(takes)) {
     return yield* CourseNotChosen.make({ courseId: row.courseId, termId: row.termId });
   }
 
-  const scale = yield* requireOnScale(termScale(yield* rulesFor(notebook, row.termId)), row);
+  const scale = yield* requireOnScale(termScale(yield* rulesFor(notebook, takes)), row);
 
   yield* tx.insert(Row, notebook, id, { ...row, scale });
 
@@ -329,7 +332,8 @@ export const update = Sync.mutator("grade.update", {
       changes.value !== undefined ||
       changes.endOfTerm !== undefined
     ) {
-      const scale = scaleOf(current, termScale(yield* rulesFor(args.notebook, current.termId)));
+      const takes = yield* CourseHistory.takenIn(args.notebook, current.termId);
+      const scale = scaleOf(current, termScale(yield* rulesFor(args.notebook, takes)));
 
       changes.scale = yield* requireOnScale(scale, {
         kind: changes.kind ?? current.kind,

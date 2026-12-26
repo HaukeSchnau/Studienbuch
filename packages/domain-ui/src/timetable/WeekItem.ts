@@ -176,11 +176,11 @@ export const week = (
  */
 export const lastCourses = (
   columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
-): string | undefined =>
+  notes: ReadonlyArray<AgendaItem.CourseNote>,
+): AgendaItem.CourseLine | undefined =>
   AgendaItem.lastCourses(
     columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
-    carried,
+    notes,
   );
 
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
@@ -205,7 +205,7 @@ export interface DayList {
   /** "16. Dezember" */
   readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
-  readonly notice?: AgendaItem.Notice;
+  readonly notice?: AgendaItem.Notice | undefined;
 }
 
 /** The day list of the week's column `index`, with the notebook's `homework`. */
@@ -225,13 +225,22 @@ export const day = (
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? {
+            date,
+            items: [],
+            // One of a missing course may still come.
+            notice:
+              shown.lacking !== undefined && CivilTime.contains(shown.lacking, column.date)
+                ? undefined
+                : { lines: ["Kein Unterricht."] },
+          }
         : {
             date,
             items: AgendaItem.items(
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
                 shown.published,
+                shown.lacking,
               ),
               names,
               now,

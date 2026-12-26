@@ -13,7 +13,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { fakeTimers } from "../../infra/testing/fake-timers.ts";
 import { render } from "../../infra/testing/render.tsx";
-import { useSheetExit } from "./useSheetExit.ts";
+import { type SheetExit, useSheetExit } from "./useSheetExit.ts";
 
 const day = Schema.decodeSync(CivilTime.PlainDate);
 const today = day("2026-11-18");
@@ -39,7 +39,15 @@ interface Seen {
   readonly backs: Array<"back">;
 }
 
-function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
+function Page({
+  seen,
+  marks,
+  beside,
+}: {
+  readonly seen: Seen;
+  readonly marks: Marks;
+  readonly beside?: SheetExit["beside"];
+}) {
   const [asked, setAsked] = useAtom(marks);
   const done = asked.at(-1) === true;
   const doneOn = done ? today : undefined;
@@ -48,11 +56,13 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
     back: () => seen.backs.push("back"),
     shown: { readable: true, done },
     reader: false,
+    beside,
   });
 
   return (
     <>
       <Button label="Auf einem anderen Gerät öffnen" onPress={() => setAsked([])} />
+      <Button label="In der Liste abhaken" onPress={() => setAsked([true])} />
       <HomeworkDetail
         detail={HomeworkItem.detail({ ...source, doneOn }, today)}
         onMark={(next) => {
@@ -62,7 +72,7 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
         }}
         onFeel={() => undefined}
         onDelete={() => undefined}
-        falls={false}
+        leaves={exit.leaves}
         onGone={exit.onGone}
       />
     </>
@@ -70,11 +80,11 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
 }
 
 /** Opens the homework's page and holds the clock. */
-const openPage = async () => {
+const openPage = async (beside?: SheetExit["beside"]) => {
   const seen: Seen = { asked: [], backs: [] };
   const marks: Marks = Atom.make<ReadonlyArray<boolean>>([]);
 
-  const view = await render(<Page seen={seen} marks={marks} />, {
+  const view = await render(<Page seen={seen} marks={marks} beside={beside} />, {
     routes: {
       _layout: () => <Stack screenOptions={{ headerShown: false }} />,
       woche: () => <Text>Meine Woche</Text>,
@@ -150,6 +160,29 @@ it("doesn't go back when the student has already gone somewhere else", async () 
   await expect.element(page.box).toBeChecked();
   router.push("/woche");
   await expect.element(page.view.getByText("Meine Woche")).toBeVisible();
+
+  page.later();
+  expect(page.seen.backs).toEqual([]);
+});
+
+it("beside the list, a sheet whose row was ticked makes room for the next one once", async () => {
+  await using page = await openPage({ flies: "right" });
+
+  await userEvent.click(page.view.getByText("In der Liste abhaken"));
+  await expect.element(page.box).toBeChecked();
+
+  page.later();
+  await vi.waitFor(() => {
+    page.later();
+    expect(page.seen.backs).toEqual(["back"]);
+  });
+});
+
+it("beside the list, the last open one stays once it is done", async () => {
+  await using page = await openPage({ flies: undefined });
+
+  await userEvent.click(page.box);
+  await expect.element(page.box).toBeChecked();
 
   page.later();
   expect(page.seen.backs).toEqual([]);

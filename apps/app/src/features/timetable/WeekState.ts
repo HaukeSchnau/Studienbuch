@@ -8,7 +8,9 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
+import { CourseNotes } from "../term-change/CourseNotes.ts";
 
 // What Meine Woche shows, put together from the account's atoms, so its screen only draws.
 
@@ -26,7 +28,10 @@ export interface Grid {
    * (`WeekItem.lastCourses`). `undefined` while no week of the timetable has one.
    */
   readonly lastCourses:
-    | { readonly week: string | undefined; readonly days: ReadonlyArray<string | undefined> }
+    | {
+        readonly week: AgendaItem.CourseLine | undefined;
+        readonly days: ReadonlyArray<AgendaItem.CourseLine | undefined>;
+      }
     | undefined;
 }
 
@@ -121,6 +126,7 @@ export const week = Atom.family(
       }
 
       const { today, offline, disconnected } = current.value;
+      const student = get(OnboardingState.reading(accountId));
 
       // Empty while the notebook is locked, as on the Übersicht.
       const homework = Option.match(current.value.reading, {
@@ -155,7 +161,8 @@ export const week = Atom.family(
                     : Card.Reading();
                 }
 
-                const shown = Timetable.week(reading.plan, monday, today);
+                const { notes, lacking } = CourseNotes.of(reading, student, disconnected, today);
+                const shown = Timetable.week({ ...reading.plan, lacking }, monday, today);
 
                 return Card.Week({
                   week: WeekItem.week(shown, reading.names, now.value, homework),
@@ -164,12 +171,12 @@ export const week = Atom.family(
                   ),
                   stand: AgendaItem.staleStand(reading.observedAt, now.value, disconnected),
                   lastCourses:
-                    reading.carried.length === 0
+                    notes.length === 0
                       ? undefined
                       : {
-                          week: WeekItem.lastCourses(shown.columns, reading.carried),
+                          week: WeekItem.lastCourses(shown.columns, notes),
                           days: shown.columns.map((column) =>
-                            WeekItem.lastCourses([column], reading.carried),
+                            WeekItem.lastCourses([column], notes),
                           ),
                         },
                 });

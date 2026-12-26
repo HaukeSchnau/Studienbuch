@@ -6,12 +6,14 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
+import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
+import { CourseNotes } from "../term-change/CourseNotes.ts";
 
 // What the Übersicht shows, put together from the account's atoms, so its screen only draws.
 
@@ -34,7 +36,7 @@ export interface Agenda extends AgendaItem.Agenda {
   readonly day: DayLine.Day;
   readonly stand: AgendaItem.Stand | undefined;
   /** The line about the day's courses (`AgendaItem.lastCourses`). */
-  readonly lastCourses: string | undefined;
+  readonly lastCourses: AgendaItem.CourseLine | undefined;
 }
 
 /**
@@ -46,18 +48,20 @@ export const agendaAt = (
   now: School.Now,
   disconnected: boolean,
   homework: ReadonlyArray<HomeworkDates.OfCourse>,
+  { notes, lacking }: CourseNotes.CourseNotes,
 ): Agenda => {
-  const shown = Timetable.shown(held.plan, now);
+  const plan = { ...held.plan, lacking };
+  const shown = Timetable.shown(plan, now);
   const list = AgendaItem.agenda(shown, held.names, now, homework);
 
   return {
     ...list,
-    day: DayLine.day(held.plan, shown, held.names, now, homework),
+    day: DayLine.day(plan, shown, held.names, now, homework),
     stand:
       list.card === undefined
         ? undefined
         : AgendaItem.staleStand(held.observedAt, now, disconnected),
-    lastCourses: AgendaItem.lastCoursesOf(shown, held.carried),
+    lastCourses: AgendaItem.lastCoursesOf(shown, notes),
   };
 };
 
@@ -79,6 +83,7 @@ export const agenda = Atom.family((accountId: string) =>
     const current = get(HomeworkState.screen(accountId));
     const now = get(DeviceStatus.now(accountId));
     const held = Option.flatMap(get(timetable(accountId)), AsyncResult.value);
+    const student = get(OnboardingState.reading(accountId));
 
     if (Option.isNone(current) || Option.isNone(now)) return Option.none();
 
@@ -101,6 +106,13 @@ export const agenda = Atom.family((accountId: string) =>
               now.value,
               disconnected,
               Option.match(reading, { onNone: () => [], onSome: ({ homework }) => homework }),
+              CourseNotes.of(
+                value,
+                student,
+                disconnected,
+                now.value.date,
+                Onboarding.asksOnSlip(student),
+              ),
             ),
         }),
       ),
@@ -120,6 +132,23 @@ export const heading = Atom.family((accountId: string) =>
         day.stops.length > 0 && day.other === undefined ? undefined : named,
     }),
   ),
+);
+
+/** Whether a refused entry lies on the page, which could be lost: then no other paper is yellow. */
+export const refused = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const any = (reading: { readonly refusals: ReadonlyArray<unknown> }) =>
+      reading.refusals.length > 0;
+
+    return (
+      Option.exists(get(HomeworkState.screen(accountId)), (each) =>
+        Option.exists(each.reading, any),
+      ) ||
+      Option.exists(get(AbsencesState.screen(accountId)), (each) =>
+        Option.exists(each.reading, any),
+      )
+    );
+  }),
 );
 
 /** The snow of the winter holidays. */

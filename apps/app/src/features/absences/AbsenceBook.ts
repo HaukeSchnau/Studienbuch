@@ -69,13 +69,13 @@ export interface Counted {
   readonly open: number;
 }
 
-/** One term the student chose courses for, with its absences. */
+/** One term the student took courses in, with its absences. */
 export interface TermAbsences {
   readonly id: string;
   readonly schoolYearId: string;
   readonly name: string;
   readonly dates: CivilTime.DateRange;
-  /** The term's course choice. */
+  /** The courses the student takes in it, none once the device holds no choice for it. */
   readonly courseIds: ReadonlyArray<string>;
   /** Newest first. */
   readonly absences: ReadonlyArray<Stored>;
@@ -90,22 +90,21 @@ const newestFirst: Order.Order<Stored> = Order.flip(
 );
 
 /**
- * Every term with courses, or with absences filed in it, in the order of the school year. A term
- * whose courses the student removed in Noten (`courseHistory.remove`) and filed nothing in shows
- * no more, as Noten counts it missing again.
+ * Every term with courses, or with absences filed in it, in the order of the school year. So a term
+ * whose courses are gone, as the student removed them in Noten (`courseHistory.remove`), shows as
+ * long as something is filed in it.
  */
 export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
   source.terms
     .flatMap((term): ReadonlyArray<TermAbsences> => {
-      const enrollment = source.enrollments.find((each) => each.termId === term.id);
+      const courseIds = source.enrollments.find((each) => each.termId === term.id)?.courseIds ?? [];
 
       const absences = Arr.sort(
         source.absences.filter((absence) => absence.termId === term.id),
         newestFirst,
       );
 
-      return enrollment === undefined ||
-        (enrollment.courseIds.length === 0 && absences.length === 0)
+      return courseIds.length === 0 && absences.length === 0
         ? []
         : [
             {
@@ -113,7 +112,7 @@ export const terms = (source: Source): ReadonlyArray<TermAbsences> =>
               schoolYearId: term.row.schoolYearId,
               name: term.row.name,
               dates: term.row.dates,
-              courseIds: enrollment.courseIds,
+              courseIds,
               absences,
               counted: {
                 absences: absences.length,

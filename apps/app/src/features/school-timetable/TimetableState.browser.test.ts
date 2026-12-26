@@ -188,7 +188,11 @@ const around = (held: Option.Option<TimetableState.Reading>) => {
     firstWeek: columns.map((column) =>
       column._tag === "Open" ? column.lessons.map(({ lesson: { id } }) => id) : column._tag,
     ),
-    carried: carried.map(({ start }) => CivilTime.format(start)),
+    carried: carried.map(({ termId, dates, hasMore }) => [
+      termId,
+      CivilTime.format(dates.start),
+      hasMore,
+    ]),
     august: plan.lessons.some(({ id }) => id === "ma-august"),
   };
 };
@@ -215,11 +219,21 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
       lastWeekend: ["2027-02-03", "ma-february"],
       holidays: ["Halbjahresferien", "2027-02-03", "ma-february"],
       firstWeek: ["Closed", "Closed", ["ma-february"], [], []],
-      carried: ["2027-02-01"],
+      carried: [["summer", "2027-02-01", false]],
       august: false,
     };
 
     expect(yield* after(() => Effect.void)).toEqual(february);
+
+    expect(
+      yield* after(
+        (sql) => sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('demo', 'CourseOffering', 'c-projekt@summer', 1, '{"courseId":"c-projekt","termId":"summer","gradeLevels":[11],"classIds":[]}')
+        `,
+      ),
+      "with project days for the whole Jahrgang",
+    ).toEqual({ ...february, carried: [["summer", "2027-02-01", true]] });
 
     // The app started before the school's offerings for the Halbjahr arrived.
     expect(
@@ -248,5 +262,105 @@ it.effect("reads a Halbjahr without a Kurswahl with the last one of its school y
       carried: [],
       august: false,
     });
+  }).pipe(Effect.scoped),
+);
+
+// In April the lessons of a Jahrgang may be over, and only the project days are still to come.
+it.effect(
+  "reads a Halbjahr without a lesson left with the last courses, as far as the plan reaches",
+  () =>
+    Effect.gen(function* () {
+      const onEngine = yield* device("timetable-april");
+
+      yield* onEngine(january);
+
+      const from = (day: string, coveredUntil: string) =>
+        onEngine(
+          SqlClient.SqlClient.pipe(
+            Effect.flatMap((sql) =>
+              Effect.andThen(
+                sql`delete from base_row where tbl = 'Lesson'`,
+                sql`
+                update base_row set data = ${JSON.stringify({ observedAt: "2027-01-29T06:00:00.000Z", coveredUntil })}
+                where tbl = 'ImportStatus'
+              `,
+              ),
+            ),
+            Effect.andThen(TimetableState.query.run(day)),
+            Effect.map((held) => Option.getOrThrow(held).carried.map(({ termId }) => termId)),
+          ),
+        );
+
+      expect([
+        yield* from("2027-04-12", "2027-05-09"),
+        yield* from("2026-11-16", "2026-12-13"),
+        yield* from("2027-08-09", "2027-09-05"),
+      ]).toEqual([["summer"], [], []]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("names a subject chosen offline until the server confirmed the choice", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-ungranted");
+
+    yield* onEngine(january);
+
+    const ungranted = (
+      statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+    ) =>
+      onEngine(
+        SqlClient.SqlClient.pipe(
+          Effect.flatMap(statement),
+          Effect.andThen(TimetableState.query.run("2027-01-25")),
+          Effect.map((held) =>
+            Option.getOrThrow(held).ungranted.map(({ dates, subjects }) => [
+              CivilTime.format(dates.start),
+              ...subjects,
+            ]),
+          ),
+        ),
+      );
+
+    const chosen = '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu"]}';
+
+    const offline = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`
+          insert into base_row (space, tbl, id, version, data) values
+            ('demo', 'Subject', 'mu', 1, '{"name":"Musik","shortName":"MU"}'),
+            ('demo', 'Course', 'c-mu', 1, '{"name":"MU-1","subjectId":"mu"}')
+        `,
+        sql`
+          insert into pending_row (space, tbl, id, data)
+          values ('nb-lena', 'Enrollment', 'summer', ${chosen})
+        `,
+      ),
+    );
+
+    const confirmed = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`delete from pending_row`,
+        sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('nb-lena', 'Enrollment', 'summer', 2, ${chosen})
+        `,
+      ),
+    );
+
+    const project = yield* ungranted((sql) =>
+      Effect.andThen(
+        sql`insert into base_row (space, tbl, id, version, data) values ('demo', 'Course', 'c-pj', 1, '{"name":"Projekttage"}')`,
+        sql`
+          insert into pending_row (space, tbl, id, data)
+          values ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-ma","c-mu","c-pj"]}')
+        `,
+      ),
+    );
+
+    // The last courses' lessons are on the device already, so only the new one is named.
+    expect(offline).toEqual([["2027-02-01", "Musik"]]);
+    expect(confirmed).toEqual([]);
+    // Project days have no subject to name, and their lessons are missing all the same.
+    expect(project).toEqual([["2027-02-01"]]);
   }).pipe(Effect.scoped),
 );

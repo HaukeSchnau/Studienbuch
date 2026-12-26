@@ -208,9 +208,9 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         bucket.down = false;
 
         expect([refused, withoutBucket, whileDown]).toEqual([
-          "Blobs.QuotaFull",
-          "Blobs.QuotaFull",
-          "Blobs.QuotaFull",
+          "Blobs.NotAllowed",
+          "Blobs.NotAllowed",
+          "Blobs.NotAllowed",
         ]);
         expect([yield* stored(worksheet.hash), yield* rowsOf(worksheet.hash)]).toEqual([false, []]);
         expect(yield* downloads(lena.account, board.hash)).toBe(true);
@@ -442,6 +442,81 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
       }),
     );
 
+    it.effect("an upload during the deletion of its blob goes through once that is over", () =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school("race");
+        const bucket = yield* MemoryBucket.Service;
+        const { hash, ct } = yield* photo("race");
+        yield* uploadFor(lena, { hash, ct });
+
+        const [deleting, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+
+        bucket.beforeRemove = () =>
+          Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(go));
+
+        const collecting = yield* Effect.forkChild(Blobs.collect(day(40)));
+        yield* Deferred.await(deleting);
+
+        // Taken now, the deletion would take its object. The phone tries again later.
+        expect(yield* Effect.flip(uploadFor(lena, { hash, ct }))).toEqual(
+          Ports.BucketUnavailable.make(),
+        );
+
+        yield* Deferred.succeed(go, undefined);
+        yield* Fiber.join(collecting);
+        bucket.beforeRemove = () => Effect.void;
+        yield* uploadFor(lena, { hash, ct });
+
+        expect([yield* stored(hash), (yield* rowsOf(hash)).length]).toEqual([true, 1]);
+      }),
+    );
+
+    it.effect.each([
+      "that fails",
+      // As when the server stops while the bucket has the request.
+      "without an answer",
+    ])("a deletion %s and still lands later takes no photo a row names", (how) =>
+      Effect.gen(function* () {
+        const { lena } = yield* Fixture.school(`lands late ${how}`);
+        const bucket = yield* MemoryBucket.Service;
+        const phone = yield* device(lena, `lands late ${how}`);
+        const { hash, ct } = yield* photo(`lands late ${how}`);
+        yield* uploadFor(lena, { hash, ct });
+        const sent = yield* Deferred.make<void>();
+
+        bucket.beforeRemove = (each) => {
+          if (each !== hash) return Effect.void;
+
+          return Effect.andThen(
+            Deferred.succeed(sent, undefined),
+            how === "that fails" ? Effect.fail(Ports.BucketUnavailable.make()) : Effect.never,
+          );
+        };
+
+        const collecting = yield* Effect.forkChild(Blobs.collect(day(40)));
+        yield* Deferred.await(sent);
+        yield* how === "that fails" ? Fiber.await(collecting) : Fiber.interrupt(collecting);
+        bucket.beforeRemove = () => Effect.void;
+
+        // The object is still there, so nothing but the open deletion tells the phone to wait.
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
+        expect(yield* Effect.flip(uploadFor(lena, { hash, ct }))).toEqual(
+          Ports.BucketUnavailable.make(),
+        );
+
+        // The tests share one clock, so those that move it come last. The bucket has ten minutes from
+        // when the server stops waiting, which can be a while after it noted the deletion.
+        yield* TestClock.adjust("11 minutes");
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
+        bucket.objects.delete(hash);
+        yield* TestClock.adjust("4 minutes");
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["BlobsMissing", hash]);
+        yield* uploadFor(lena, { hash, ct });
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
+        expect(yield* stored(hash)).toBe(true);
+      }),
+    );
+
     it.effect("one object the bucket won't delete fails the run and stops no other", () =>
       Effect.gen(function* () {
         const { lena } = yield* Fixture.school("stubborn");
@@ -458,76 +533,35 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         );
         expect([yield* stored(stubborn.hash), yield* stored(other.hash)]).toEqual([true, false]);
 
+        // The deletion that failed may still land, so the job sends no other before that is over.
         bucket.beforeRemove = () => Effect.void;
+        yield* Effect.flip(Blobs.collect(day(40)));
+        expect(yield* stored(stubborn.hash)).toBe(true);
+
+        yield* TestClock.adjust("15 minutes");
         yield* Blobs.collect(day(40));
         expect(yield* stored(stubborn.hash)).toBe(false);
       }),
     );
 
-    it.effect("an upload during the deletion of its blob waits for it and keeps its object", () =>
+    it.effect("phones wait from when a deletion failed, however long it was held up before", () =>
       Effect.gen(function* () {
-        const { lena } = yield* Fixture.school("race");
-        const sql = yield* SqlClient.SqlClient;
+        const { lena } = yield* Fixture.school("held-up");
         const bucket = yield* MemoryBucket.Service;
-        const { hash, ct } = yield* photo("race");
+        const phone = yield* device(lena, "held-up");
+        const { hash, ct } = yield* photo("held up");
         yield* uploadFor(lena, { hash, ct });
-
-        const [deleting, go] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
 
         bucket.beforeRemove = () =>
-          Effect.andThen(Deferred.succeed(deleting, undefined), Deferred.await(go));
-
-        const collecting = yield* Effect.forkChild(Blobs.collect(day(40)));
-        yield* Deferred.await(deleting);
-        const uploading = yield* Effect.forkChild(uploadFor(lena, { hash, ct }));
-
-        const waits = sql`
-          select 1 from pg_locks where locktype = 'advisory' and not granted
-            and database = (select oid from pg_database where datname = current_database())
-        `.pipe(
-          Effect.repeat({ until: (waiting) => waiting.length > 0 }),
-          Effect.as("waits for the deletion"),
-        );
-
-        // Without the lock the upload ends here, and the deletion then takes its object.
-        const upload = Effect.as(Fiber.await(uploading), "went through");
-        expect(yield* Effect.raceFirst(waits, upload)).toBe("waits for the deletion");
-
-        yield* Deferred.succeed(go, undefined);
-        yield* Fiber.join(collecting);
-        yield* Fiber.join(uploading);
-        bucket.beforeRemove = () => Effect.void;
-
-        expect([yield* stored(hash), (yield* rowsOf(hash)).length]).toEqual([true, 1]);
-      }),
-    );
-
-    it.effect("a deletion that fails and still lands later takes no photo a row names", () =>
-      Effect.gen(function* () {
-        const { lena } = yield* Fixture.school("lands-late");
-        const bucket = yield* MemoryBucket.Service;
-        const phone = yield* device(lena, "lands-late");
-        const { hash, ct } = yield* photo("lands late");
-        yield* uploadFor(lena, { hash, ct });
-
-        bucket.beforeRemove = (each) =>
-          each === hash ? Effect.fail(Ports.BucketUnavailable.make()) : Effect.void;
+          Effect.andThen(
+            TestClock.adjust("6 minutes"),
+            Effect.fail(Ports.BucketUnavailable.make()),
+          );
         yield* Effect.flip(Blobs.collect(day(40)));
         bucket.beforeRemove = () => Effect.void;
 
-        // The object is still there, so nothing but the failure tells the phone to wait.
-        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
-        expect(yield* Effect.flip(uploadFor(lena, { hash, ct }))).toEqual(
-          Ports.BucketUnavailable.make(),
-        );
-        bucket.objects.delete(hash);
-
-        // The tests share one clock, so those that move it come last.
         yield* TestClock.adjust("10 minutes");
-        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["BlobsMissing", hash]);
-        yield* uploadFor(lena, { hash, ct });
-        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Applied"]);
-        expect(yield* stored(hash)).toBe(true);
+        expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
       }),
     );
 

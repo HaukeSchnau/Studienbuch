@@ -26,16 +26,20 @@ const fonts = [
 const reducedMotion =
   '@media (prefers-reduced-motion:reduce){:not([role="progressbar"] *){animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}}';
 
+// Every word fits a line of the narrowest phone. In a narrower window, such as a phone's browser at
+// 200 %, a long one would break at any letter. `:where` lets a text rule hyphens out (Text.tsx).
+const syllables = `@media (max-width:${String(Tokens.layout.reflowWidth - 1)}px){:where([dir="auto"]){hyphens:auto;hyphenate-limit-chars:8 3 3}}`;
+
 /**
- * The CSS variables behind `Theme.useTheme()`, the font, no motion for who asks for less, and the
- * browser's bar in the canvas's colour, which every screen but the Übersicht has at its top. React
- * hoists all of it into the document's head.
+ * The CSS variables behind `Theme.useTheme()`, the font, no motion for who asks for less, syllables in
+ * a narrow window, and the browser's bar in the canvas's colour, which every screen but the Übersicht
+ * has at its top. React hoists all of it into the document's head.
  */
 export function WebStyles() {
   return (
     <>
       <style href="studienbuch-theme" precedence="default">
-        {`${fonts}\n${Theme.css}\n${reducedMotion}`}
+        {`${fonts}\n${Theme.css}\n${reducedMotion}\n${syllables}`}
       </style>
       <meta
         name="theme-color"

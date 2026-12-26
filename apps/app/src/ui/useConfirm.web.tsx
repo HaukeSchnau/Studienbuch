@@ -8,6 +8,8 @@ import * as Option from "effect/Option";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
+import { SheetFrame } from "./SheetFrame.tsx";
+import { useBreath } from "./useBreath.web.ts";
 import type { Answer, Question } from "./useConfirm.tsx";
 
 interface Asked {
@@ -45,30 +47,26 @@ export function useConfirm(askable = true) {
     Option.filter(asked, () => askable),
     {
       onNone: () => null,
-      onSome: ({ question, answer }) => <Dialog question={question} onAnswer={answer} />,
+      onSome: (each) => <Dialog {...each} />,
     },
   );
 
   return { ask, dialog };
 }
 
-function Dialog({
-  question,
-  onAnswer,
-}: {
-  readonly question: Question;
-  readonly onAnswer: (answer: Answer) => void;
-}) {
+function Dialog({ question, answer }: Asked) {
   const { color, elevation } = Theme.useTheme();
   const title = useFocusOnMount();
   const titleId = useId();
   const textId = useId();
+  const destroys = question.harmless !== true;
+  const waits = useBreath(destroys);
 
   return (
     <Modal
       transparent
       animationType="fade"
-      onRequestClose={() => onAnswer("cancel")}
+      onRequestClose={() => answer("cancel")}
       aria-labelledby={titleId}
       aria-describedby={textId}
     >
@@ -78,7 +76,8 @@ function Dialog({
         <View
           aria-hidden
           onStartShouldSetResponder={() => true}
-          onResponderRelease={() => onAnswer("cancel")}
+          // The second click of a double one doesn't close it either.
+          onResponderRelease={() => (waits ? undefined : answer("cancel"))}
           style={[StyleSheet.absoluteFill, styles.scrim]}
         />
         <View
@@ -91,44 +90,49 @@ function Dialog({
             },
           ]}
         >
-          {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the dialog's own scroll, so a short or zoomed window doesn't cut the question off; it sits above any header */}
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
-            {/* The question takes the focus, so a screen reader reads it before the choices. */}
-            <View ref={title} tabIndex={-1}>
-              <Heading
-                variant="title2"
-                nativeID={titleId}
-                accessibilityRole="header"
-                aria-level={2}
-              >
-                {question.title}
-              </Heading>
-            </View>
-            <View nativeID={textId} style={styles.text}>
-              {question.paragraphs.map((paragraph) => (
-                <Text key={paragraph} style={{ color: color.inkSoft }}>
-                  {paragraph}
-                </Text>
-              ))}
-            </View>
-            <View style={styles.choices}>
-              {question.instead === undefined ? null : (
-                <Button label={question.instead} block onPress={() => onAnswer("instead")} />
-              )}
-              <Button
-                label={question.proceed}
-                kind={question.harmless === true ? "filled" : "danger"}
-                block
-                onPress={() => onAnswer("proceed")}
-              />
-              <Button label="Abbrechen" kind="secondary" block onPress={() => onAnswer("cancel")} />
-            </View>
-          </ScrollView>
+          <SheetFrame widest={widest}>
+            {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the dialog's own scroll, so a short or zoomed window doesn't cut the question off; it sits above any header */}
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+              {/* The question takes the focus, so a screen reader reads it before the choices. */}
+              <View ref={title} tabIndex={-1}>
+                <Heading
+                  variant="title2"
+                  nativeID={titleId}
+                  accessibilityRole="header"
+                  aria-level={2}
+                >
+                  {question.title}
+                </Heading>
+              </View>
+              <View nativeID={textId} style={styles.text}>
+                {question.paragraphs.map((paragraph) => (
+                  <Text key={paragraph} style={{ color: color.inkSoft }}>
+                    {paragraph}
+                  </Text>
+                ))}
+              </View>
+              <View style={styles.choices}>
+                {question.instead === undefined ? null : (
+                  <Button label={question.instead} block onPress={() => answer("instead")} />
+                )}
+                <Button
+                  label={question.proceed}
+                  kind={destroys ? "danger" : "filled"}
+                  block
+                  disabled={waits}
+                  onPress={() => answer("proceed")}
+                />
+                <Button label="Abbrechen" kind="secondary" block onPress={() => answer("cancel")} />
+              </View>
+            </ScrollView>
+          </SheetFrame>
         </View>
       </View>
     </Modal>
   );
 }
+
+const widest = 440;
 
 const styles = StyleSheet.create({
   backdrop: {
@@ -140,7 +144,7 @@ const styles = StyleSheet.create({
   scrim: { backgroundColor: "rgba(0, 0, 0, 0.45)", cursor: "auto" },
   card: {
     width: "100%",
-    maxWidth: 440,
+    maxWidth: widest,
     maxHeight: "100%",
     overflow: "hidden",
     borderRadius: Tokens.radius.card,

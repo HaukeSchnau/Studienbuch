@@ -8,6 +8,7 @@ import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-
 import { isIPad } from "./is-ipad.ts";
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { SheetFrame } from "./SheetFrame.tsx";
 import { useClearTop } from "./useClearTop.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useNaturalHeight } from "./useNaturalHeight.ts";
@@ -38,12 +39,16 @@ export interface SheetProps {
  * draws the frame and closes on a swipe down; `Sheet.web.tsx` draws its own on the web.
  */
 export function Sheet({ footer, children, ...sheet }: SheetProps) {
-  return footer === undefined ? (
-    <Full>{children}</Full>
-  ) : (
-    <Fitted footer={footer} {...sheet}>
-      {children}
-    </Fitted>
+  return (
+    <SheetFrame>
+      {footer === undefined ? (
+        <Full>{children}</Full>
+      ) : (
+        <Fitted footer={footer} {...sheet}>
+          {children}
+        </Fitted>
+      )}
+    </SheetFrame>
   );
 }
 
@@ -67,6 +72,7 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
   const banner = SheetRoom.useTakenByBanner();
   const clear = Math.max(useClearTop(), banner.inset);
   const keyboard = useKeyboardHeight();
+  // oxlint-disable-next-line studienbuch/no-window-width -- a sheet narrower than the window floats.
   const { height: window, width } = useWindowDimensions();
   const frame = useLayout();
   const floats = isIPad && frame.layout !== undefined && frame.layout.width < width;

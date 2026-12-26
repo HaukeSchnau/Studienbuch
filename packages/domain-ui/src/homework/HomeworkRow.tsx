@@ -1,5 +1,4 @@
 import { Press } from "@stu/ui/Press";
-import { StruckText } from "@stu/ui/StruckText";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { TickBox } from "@stu/ui/TickBox";
@@ -10,6 +9,7 @@ import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import type { HomeworkItem } from "./HomeworkItem.ts";
+import { HomeworkName } from "./HomeworkName.tsx";
 
 export interface HomeworkRowProps {
   readonly item: HomeworkItem.Item;
@@ -54,15 +54,13 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
         onPress={() => onOpen(item.id)}
         style={[styles.open, large ? styles.under : null]}
       >
-        <StruckText
+        <HomeworkName
           struck={item.done}
           pen={color.inkSoft}
-          variant="headline"
-          weight="heavy"
           style={{ color: item.dimmed ? color.inkSoft : color.ink }}
         >
           {item.title}
-        </StruckText>
+        </HomeworkName>
         <View style={styles.due}>
           <Text
             variant="subhead"

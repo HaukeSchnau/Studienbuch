@@ -1,5 +1,6 @@
 import { type CivilTime, DateText } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
+import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -7,6 +8,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import { useLayout } from "@stu/ui/useLayout";
 import * as Arr from "effect/Array";
+import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { StatusArt } from "../status/StatusArt.ts";
@@ -58,15 +60,24 @@ export interface AbsenceCalendarProps {
   readonly onChoose: (date: CivilTime.PlainDate) => void;
   /** The absence's own page. */
   readonly onOpen: (absence: string) => void;
+  /** On a page of its own the squares grow with it. Else they are a phone's, beside the switch. */
+  readonly grows?: boolean;
+  /** Stands beside the squares with the chosen day under it, on a page wider than it is tall. */
+  readonly aside?: ReactNode;
 }
 
-const square = 23;
-const gap = Tokens.space.xs;
-const step = square + gap;
-const half = gap / 2;
-/** How far a square's touch reaches where no other one is. */
+/** A phone's square. */
+const usual = 23;
 
+/** The largest one, on a page of its own. */
+const largest = 35;
+
+const gap = Tokens.space.xs;
+const half = gap / 2;
+
+/** How far a square's touch reaches where no other one is. */
 const reach = Tokens.space.md;
+
 const monthLine = Tokens.type.footnote.line;
 
 const same = (a: CivilTime.PlainDate, b: CivilTime.PlainDate | undefined) =>
@@ -77,36 +88,63 @@ const same = (a: CivilTime.PlainDate, b: CivilTime.PlainDate | undefined) =>
  * A missed day is filled, halfway if only some lessons were missed. One that someone still has to sign
  * is yellow and carries a line to sign on, and a missed Klausur has its red mark.
  */
-export function AbsenceCalendar({ weeks, chosen, tapped, onChoose, onOpen }: AbsenceCalendarProps) {
+export function AbsenceCalendar({
+  weeks,
+  chosen,
+  tapped,
+  onChoose,
+  onOpen,
+  grows = false,
+  aside,
+}: AbsenceCalendarProps) {
   const { color } = Theme.useTheme();
   const { layout, onLayout } = useLayout();
-  const across = columns(weeks.length, layout?.width ?? 0);
+  const size = grows ? grown(weeks.length, layout?.width ?? 0) : usual;
+  const across = columns(weeks.length, layout?.width ?? 0, size);
 
   const day = weeks.flatMap((week) => week.days).find((each) => same(each.date, chosen));
 
+  const squares = (
+    <View onLayout={onLayout} style={[styles.rows, aside === undefined ? null : styles.wider]}>
+      {layout === undefined
+        ? null
+        : Arr.chunksOf(weeks, across).map((row) => (
+            <View key={DateText.numeric(row[0].monday)} style={styles.row}>
+              {row.map((week, index) => (
+                <WeekColumn
+                  key={DateText.numeric(week.monday)}
+                  week={week}
+                  month={named(row, index)}
+                  chosen={chosen}
+                  size={size}
+                  onChoose={onChoose}
+                />
+              ))}
+            </View>
+          ))}
+    </View>
+  );
+
+  const words =
+    day?.missed === undefined ? null : (
+      <Chosen date={day.date} missed={day.missed} tapped={tapped} leads={grows} onOpen={onOpen} />
+    );
+
   return (
     <View style={styles.calendar}>
-      <View onLayout={onLayout} style={styles.rows}>
-        {layout === undefined
-          ? null
-          : Arr.chunksOf(weeks, across).map((row) => (
-              <View key={DateText.numeric(row[0].monday)} style={styles.row}>
-                {row.map((week, index) => (
-                  <WeekColumn
-                    key={DateText.numeric(week.monday)}
-                    week={week}
-                    month={named(row, index)}
-                    chosen={chosen}
-                    onChoose={onChoose}
-                  />
-                ))}
-              </View>
-            ))}
-      </View>
-      {/* Right below, so a tapped day's words show above the tab bar. */}
-      {day?.missed === undefined ? null : (
-        <Chosen date={day.date} missed={day.missed} tapped={tapped} onOpen={onOpen} />
+      {aside === undefined ? (
+        squares
+      ) : (
+        <View style={styles.sides}>
+          {squares}
+          <View style={styles.aside}>
+            {aside}
+            {words}
+          </View>
+        </View>
       )}
+      {/* Right below, so a tapped day's words show above the tab bar. */}
+      {aside === undefined ? words : null}
       <View style={styles.key}>
         <Key open={false} text="entschuldigt" />
         <Key open text="noch offen" />
@@ -119,11 +157,18 @@ export function AbsenceCalendar({ weeks, chosen, tapped, onChoose, onOpen }: Abs
 }
 
 /** How many weeks stand side by side: as many as fit, shared evenly between the rows. */
-const columns = (weeks: number, width: number) => {
-  const fit = Math.max(1, Math.floor((width + gap) / step));
+const columns = (weeks: number, width: number, size: number) => {
+  const fit = Math.max(1, Math.floor((width + gap) / (size + gap)));
 
   return Math.max(1, Math.ceil(weeks / Math.ceil(weeks / fit)));
 };
+
+/** The largest square with which the weeks take two rows, and no smaller than a phone's. */
+const grown = (weeks: number, width: number) =>
+  Math.min(
+    largest,
+    Math.max(usual, Math.floor((width + gap) / Math.max(1, Math.ceil(weeks / 2))) - gap),
+  );
 
 /**
  * Whether the month's name stands over a week: over the first that begins in it, and over each row's
@@ -143,11 +188,13 @@ function WeekColumn({
   week,
   month,
   chosen,
+  size,
   onChoose,
 }: {
   readonly week: Week;
   readonly month: boolean;
   readonly chosen: CivilTime.PlainDate | undefined;
+  readonly size: number;
   readonly onChoose: (date: CivilTime.PlainDate) => void;
 }) {
   const { color } = Theme.useTheme();
@@ -158,11 +205,11 @@ function WeekColumn({
     <View
       role={any ? "group" : undefined}
       aria-label={any ? `Woche vom ${dayAndMonth(week.monday)}` : undefined}
-      style={styles.week}
+      style={[styles.week, { width: size }]}
     >
       <View aria-hidden style={{ height: monthLine * fontScale }}>
         {month ? (
-          <View style={styles.monthName}>
+          <View style={[styles.monthName, { width: 4 * (size + gap) }]}>
             <Text variant="footnote" weight="bold" style={{ color: color.inkSoft }}>
               {DateText.month(week.monday).slice(0, 3)}
             </Text>
@@ -176,6 +223,7 @@ function WeekColumn({
           above={week.days[index - 1]?.missed !== undefined}
           below={week.days[index + 1]?.missed !== undefined}
           chosen={same(day.date, chosen)}
+          size={size}
           onChoose={() => onChoose(day.date)}
         />
       ))}
@@ -188,6 +236,7 @@ function Square({
   above,
   below,
   chosen,
+  size,
   onChoose,
 }: {
   readonly day: Day;
@@ -195,23 +244,25 @@ function Square({
   readonly above: boolean;
   readonly below: boolean;
   readonly chosen: boolean;
+  readonly size: number;
   readonly onChoose: () => void;
 }) {
   const { color } = Theme.useTheme();
+  const box = { width: size, height: size, borderRadius: rounding(size) };
 
   if (missed === undefined) {
     return school ? (
       <View
         aria-hidden
         style={[
-          styles.square,
+          box,
           ahead
             ? { borderWidth: 2, borderColor: color.schoolDay }
             : { backgroundColor: color.schoolDay },
         ]}
       />
     ) : (
-      <View aria-hidden style={[styles.square, styles.closed]}>
+      <View aria-hidden style={[box, styles.closed]}>
         <View style={[styles.dot, { backgroundColor: color.schoolDay }]} />
       </View>
     );
@@ -228,14 +279,14 @@ function Square({
       hitSlop={{ top: above ? half : reach, bottom: below ? half : reach, left: half, right: half }}
       onPress={onChoose}
       style={[
-        styles.square,
+        box,
         styles.pressable,
         chosen
           ? { outlineWidth: 3, outlineColor: color.ink, outlineStyle: "solid", outlineOffset: 2 }
           : null,
       ]}
     >
-      <Fill inPart={missed.inPart} open={missed.open} />
+      <Fill inPart={missed.inPart} open={missed.open} size={size} />
       {missed.exams.length === 0 ? null : (
         <View style={[styles.exam, { backgroundColor: color.examMark }]}>
           <Text allowFontScaling={false} style={styles.mark}>
@@ -248,7 +299,15 @@ function Square({
 }
 
 /** A missed day's colour, over the whole square or half of it, and the line that waits to be signed. */
-function Fill({ inPart, open }: { readonly inPart: boolean; readonly open: boolean }) {
+function Fill({
+  inPart,
+  open,
+  size,
+}: {
+  readonly inPart: boolean;
+  readonly open: boolean;
+  readonly size: number;
+}) {
   const { color } = Theme.useTheme();
   const paint = open ? color.dayOpen : color.dayMissed;
 
@@ -256,6 +315,7 @@ function Fill({ inPart, open }: { readonly inPart: boolean; readonly open: boole
     <View
       style={[
         styles.fill,
+        { borderRadius: rounding(size) },
         inPart
           ? {
               backgroundImage: `linear-gradient(135deg, ${paint} 50%, ${color.schoolDay} 50%)`,
@@ -277,7 +337,7 @@ function Key({ open, text }: { readonly open: boolean; readonly text: string }) 
   return (
     <View style={styles.keyPart}>
       <View style={styles.keySquare}>
-        <Fill inPart={false} open={open} />
+        <Fill inPart={false} open={open} size={usual} />
       </View>
       <Text variant="footnote" weight="bold" style={{ color: color.inkSoft }}>
         {text}
@@ -291,13 +351,18 @@ function Chosen({
   date,
   missed: { absences },
   tapped,
+  leads,
   onOpen,
 }: {
   readonly date: CivilTime.PlainDate;
   readonly missed: MissedDay;
   readonly tapped: boolean;
+  /** The only way to the absence's page from here, as its slip beside marks the day, so it says so. */
+  readonly leads: boolean;
   readonly onOpen: (absence: string) => void;
 }) {
+  const { color } = Theme.useTheme();
+
   // With the day, as two days can hold the same and the same words are read out once.
   useAnnounceStatus(
     tapped ? `${dayAndMonth(date)}. ${absences.map(({ text }) => text).join(" ")}` : undefined,
@@ -324,6 +389,7 @@ function Chosen({
               {text}
             </Text>
           </View>
+          {leads ? <Icon name="chevron" color={color.inkSoft} size={18} /> : null}
         </Press>
       ))}
     </View>
@@ -341,18 +407,24 @@ const spoken = (date: CivilTime.PlainDate, { lessons, inPart, open, exams }: Mis
     ...exams,
   ].join(", ");
 
+/** The same roundness at every size. */
+const rounding = (size: number) => Math.round(size * 0.3);
+
 const styles = StyleSheet.create({
   calendar: { gap: Tokens.space.md },
   rows: { gap: Tokens.space.sm },
+  // The squares need the room more than the numbers beside them.
+  sides: { flexDirection: "row", gap: Tokens.space.xl },
+  wider: { flex: 3 },
+  aside: { flex: 2, gap: Tokens.space.md },
   row: { flexDirection: "row", gap },
-  week: { width: square, gap },
+  week: { gap },
   // A month's name is wider than its week.
-  monthName: { position: "absolute", left: 0, width: 4 * step },
-  square: { width: square, height: square, borderRadius: 7 },
+  monthName: { position: "absolute", left: 0 },
   pressable: { cursor: "pointer" },
   closed: { alignItems: "center", justifyContent: "center" },
   dot: { width: 5, height: 5, borderRadius: 3 },
-  fill: { flex: 1, borderRadius: 7, overflow: "hidden" },
+  fill: { flex: 1, overflow: "hidden" },
   unsigned: { position: "absolute", left: 5, right: 5, bottom: 5, height: 2, borderRadius: 1 },
   exam: {
     position: "absolute",
@@ -372,7 +444,7 @@ const styles = StyleSheet.create({
     rowGap: Tokens.space.xs,
   },
   keyPart: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
-  keySquare: { width: square, height: square },
+  keySquare: { width: usual, height: usual },
   chosen: {
     flexDirection: "row",
     alignItems: "center",

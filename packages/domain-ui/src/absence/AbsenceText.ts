@@ -64,6 +64,9 @@ export const examMissed = (name: string) => `${name} verpasst`;
 export const ask = (teacher: string | undefined) =>
   `Sprich ${teacher ?? "deine Lehrkraft"} bald an, wie es weitergeht.`;
 
+/** Why the student was absent, as the sheet asks for it and a card names it. */
+export const reason = "Grund";
+
 /** Below a list that calls absences "entschuldigt". The legal thread's wording (D139). */
 export const schoolDecides = "Ob das als Entschuldigung genügt, entscheidet deine Schule.";
 

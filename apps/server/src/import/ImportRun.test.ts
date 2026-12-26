@@ -1112,12 +1112,15 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           counts: yield* ImportCommand.chosenCourses(school, "2026-11-03"),
           // Past the recording's last lesson, as for a course that ended.
           ended: (yield* ImportCommand.chosenCourses(school, "2026-12-01")).empty,
+          // The notebook chose nothing for the 2. Halbjahr, so its last choice still counts.
+          february: (yield* ImportCommand.chosenCourses(school, "2027-02-10")).chosen,
         }).toEqual({
           outcomes: ["Published", "Published", "Published"],
           plan: chosenFor,
           any: true,
           counts: { chosen: 1, empty: 0, emptyIn: 0, shared: of.shared, sharedIn: of.shared },
           ended: 1,
+          february: 1,
         });
       }),
     );

@@ -297,8 +297,26 @@ const left = (running: ReadonlyArray<Lesson>, now: CivilTime.Moment) => {
   return `noch ${String(minutes)} ${minutes === 1 ? "Minute" : "Minuten"}`;
 };
 
+/** "11. Januar" */
+const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
+
+/** A school day in `Timetable.Plan`'s `lacking`: a missing course may meet on it. */
+const mayLack = ({ lacking }: Timetable.Plan<AgendaItem.Source>, date: CivilTime.PlainDate) =>
+  lacking !== undefined && CivilTime.contains(lacking, date) && CivilTime.dayOfWeek(date) <= 5;
+
+/** The day by its name alone, where nothing says whether it is free or over. */
+const nameOnly = (date: CivilTime.PlainDate, line: Words["line"]): Words => ({
+  kicker: dayAndMonth(date),
+  title: DateText.weekday(date),
+  line,
+});
+
 /** The words at `now` on the day itself. */
-const during = (stops: ReadonlyArray<Stop>, now: CivilTime.Moment): Words => {
+const during = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  stops: ReadonlyArray<Stop>,
+  now: CivilTime.Moment,
+): Words => {
   const lessons = stops.flatMap(lessonOf);
   const running = lessons.filter((lesson) => lesson.phase === "now");
   const [one, two] = running;
@@ -322,7 +340,11 @@ const during = (stops: ReadonlyArray<Stop>, now: CivilTime.Moment): Words => {
   const first = lessons[0];
   const next = nextFrom(stops, now.time);
 
-  if (first === undefined) return { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
+  if (first === undefined) {
+    return mayLack(plan, now.date)
+      ? nameOnly(now.date, [])
+      : { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
+  }
 
   if (first === next) return morning(first);
 
@@ -343,7 +365,8 @@ const morning = (first: Lesson): Words => ({
 
 /**
  * The words once the lessons of `date` are over, or where it has none, and what comes `next` in
- * `line`. It is the weekend once no school day is left before Monday.
+ * `line`. It is the weekend once no school day is left before Monday. A day that {@link mayLack} a lesson
+ * is neither over nor free.
  */
 const outside = (
   plan: Timetable.Plan<AgendaItem.Source>,
@@ -351,6 +374,8 @@ const outside = (
   next: Timetable.Shown<AgendaItem.Source>,
   line: Words["line"],
 ): Words => {
+  if (mayLack(plan, date)) return nameOnly(date, line);
+
   const ends = Timetable.takingPlace(plan, { start: date, end: date }).map((lesson) => lesson.end);
   const weekday = CivilTime.dayOfWeek(date);
 
@@ -470,9 +495,6 @@ const freeDay = ({ name, resumes, first }: Closed, today: CivilTime.PlainDate): 
     "sun",
   );
 };
-
-/** "11. Januar" */
-const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
 
 /** The winter holidays' days that have a name, by month and day. */
 const named = new Map([
@@ -631,7 +653,7 @@ export const day = (
         };
       }
 
-      const rest = during(stops, now);
+      const rest = during(plan, stops, now);
       const first = stops.flatMap(lessonOf)[0];
 
       return {
@@ -646,7 +668,7 @@ export const day = (
 
       return CivilTime.order(date, now.date) === 0
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
-        : bare(outside(plan, now.date, shown, line), "sun");
+        : bare(outside(plan, now.date, shown, line), mayLack(plan, now.date) ? "bag" : "sun");
     },
     Closed: (closed) =>
       CivilTime.order(closed.since, closed.until) === 0

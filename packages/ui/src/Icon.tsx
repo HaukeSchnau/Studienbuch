@@ -72,6 +72,14 @@ const glyphs = {
   copy: stroked(
     "M10.5 9h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 9 18.5v-8A1.5 1.5 0 0 1 10.5 9zM15 9V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H9",
   ),
+  /** A camera, for adding a photo. */
+  camera: stroked(
+    "M8.5 6L10 3.8h4L15.5 6H19a2 2 0 0 1 2 2v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM8.3 12.6a3.7 3.7 0 1 0 7.4 0a3.7 3.7 0 1 0-7.4 0",
+  ),
+  /** A picture with a mountain, for photos that are there. */
+  photo: stroked(
+    "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3.5 17l5.3-5.6 4 4 2.6-2.4 5.3 4.8M15.8 8.6v.01",
+  ),
   /** A shield, for the privacy notice. */
   shield: stroked("M12 3.5l7 2.5v5.5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6zM9 12l2 2 4-4"),
 };

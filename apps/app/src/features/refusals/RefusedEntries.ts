@@ -54,6 +54,21 @@ export const groups = (refusals: ReadonlyArray<Outbox.Rejected>): ReadonlyArray<
   );
 };
 
+/**
+ * What the card of `rejected` offers. A restore that waits for the student's decision about a newer
+ * version offers nothing: a retry would change nothing yet, and "Verwerfen" drops the only copy.
+ */
+export const offers = (
+  rejected: Outbox.Rejected,
+  area: {
+    readonly canRetry: (rejected: Outbox.Rejected) => boolean;
+    readonly waits?: ((rejected: Outbox.Rejected) => boolean) | undefined;
+  },
+): { readonly retry: boolean; readonly dismiss: boolean } =>
+  area.waits?.(rejected) === true
+    ? { retry: false, dismiss: false }
+    : { retry: area.canRetry(rejected), dismiss: true };
+
 const missing: ReadonlySet<string> = new Set([
   "Homework.NotFound",
   "Grade.NotFound",

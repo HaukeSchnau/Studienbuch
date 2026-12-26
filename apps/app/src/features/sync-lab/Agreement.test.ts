@@ -58,6 +58,8 @@ const snapshot = (
     failure: null,
     sealed: null,
     refused: null,
+    saw: null,
+    lost: null,
   })),
   refusals: [],
 });

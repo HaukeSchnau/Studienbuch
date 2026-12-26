@@ -8,7 +8,6 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
@@ -34,8 +33,11 @@ export const adoptedDays = 2;
 /** How much an account with photos may store: about 2,500 of them, to stop abuse and no student. */
 export const quotaBytes = 1024 * 1024 * 1024;
 
-/** How long a deletion the bucket didn't confirm may still take the object. */
-const removalSettles = Duration.minutes(10);
+/**
+ * How long a deletion the bucket didn't confirm may still take the object. More than the ten minutes
+ * we give it, because a server that stops leaves only the note from before it went out.
+ */
+const removalSettles = Duration.minutes(15);
 
 /** Blobs per statement and per page, so that none takes long. */
 const pageSize = 1_000;
@@ -49,6 +51,12 @@ export class NotTheBlob extends Schema.TaggedError<NotTheBlob, { readonly brand:
 /** The account's blobs would pass what `Ports.BlobQuota` lets it store. */
 export class QuotaFull extends Schema.TaggedError<QuotaFull, { readonly brand: unique symbol }>()(
   "Blobs.QuotaFull",
+  {},
+) {}
+
+/** `Ports.BlobQuota` lets the account store nothing. */
+export class NotAllowed extends Schema.TaggedError<NotAllowed, { readonly brand: unique symbol }>()(
+  "Blobs.NotAllowed",
   {},
 ) {}
 
@@ -151,7 +159,7 @@ export const put = Effect.fn("Blobs.put")(function* (
       if (member.length === 0) return yield* NotMember.make();
 
       // Before the bucket: a device tries again while that is unavailable, and sends nothing else.
-      if (ct.length > quota) return yield* QuotaFull.make();
+      if (quota === 0) return yield* NotAllowed.make();
 
       if (Option.isNone(store)) return yield* Ports.BucketUnavailable.make();
       yield* lock([hash]);
@@ -362,12 +370,20 @@ const adopt = Effect.fnUntraced(function* (bucket: Ports.Bucket, now: DateTime.U
   return adopted;
 });
 
+/** Notes that a deletion of the object is open from now on. */
+const note = Effect.fnUntraced(function* (hash: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+
+  yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+});
+
 /**
- * Deletes one blob whose time is over at `cutoff`, unless a row names it after all: a mark only says
- * when to look. The object goes first, because a row left without one is harmless, as a new name asks
- * the bucket. Answers whether it went. The bucket's failure is a value, so that its note commits.
+ * Whether one blob's time is over at `cutoff` and no row names it after all: a mark only says when to
+ * look. Notes the deletion before the bucket hears of it, so phones wait (`settled`) also when the
+ * server stops in between. Fails while an earlier one may still take the object.
  */
-const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
+const claim = Effect.fnUntraced(function* (hash: string, cutoff: Date) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* lock([hash]);
@@ -381,22 +397,29 @@ const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: strin
   if (state?.live === true) {
     yield* named([hash]);
 
-    return Result.succeed(false);
+    return false;
   }
 
-  if (state?.due !== true) return Result.succeed(false);
-  const removed = yield* Effect.result(bucket.remove(hash));
+  if (state?.due !== true) return false;
+  yield* settled([hash]);
+  yield* note(hash);
 
-  if (Result.isFailure(removed)) {
-    const now = DateTime.toDateUtc(yield* DateTime.now);
-    yield* sql`update blob set remove_failed_at = ${now} where hash = ${hash}`;
+  return true;
+});
 
-    return Result.fail(removed.failure);
-  }
+/**
+ * Deletes one blob whose time is over, and answers whether it went. The object goes first, because a
+ * row left without one is harmless, as a new name asks the bucket.
+ */
+const removeDue = Effect.fnUntraced(function* (bucket: Ports.Bucket, hash: string, cutoff: Date) {
+  const sql = yield* SqlClient.SqlClient;
 
+  if (!(yield* sql.withTransaction(claim(hash, cutoff)))) return false;
+  // It may land from now on, however long it took to fail.
+  yield* bucket.remove(hash).pipe(Effect.tapError(() => note(hash)));
   yield* sql`delete from blob where hash = ${hash}`;
 
-  return Result.succeed(true);
+  return true;
 });
 
 /** Marks the blobs no live row names that no deletion marked. */
@@ -451,8 +474,7 @@ export const collect = Effect.fn("Blobs.collect")(function* (now: DateTime.Utc) 
   const [went, failed] = yield* Effect.partition(
     due,
     ({ hash }) =>
-      sql.withTransaction(removeDue(store.value, hash, cutoff)).pipe(
-        Effect.flatMap(Effect.fromResult),
+      removeDue(store.value, hash, cutoff).pipe(
         Effect.tapError((error) => Effect.logWarning("A blob wasn't deleted", error)),
       ),
     { concurrency: 4 },

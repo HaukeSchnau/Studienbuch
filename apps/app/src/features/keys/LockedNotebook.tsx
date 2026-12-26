@@ -1,11 +1,10 @@
 import { Arrive } from "@stu/ui/Arrive";
-import { Drawing } from "@stu/ui/Drawing";
 import { Text } from "@stu/ui/Text";
 import { StyleSheet, View } from "react-native";
 
 import { NotebookCover } from "../../ui/NotebookCover.tsx";
+import { NotebookLock } from "../../ui/NotebookLock.tsx";
 import { useShort, useVeryShort } from "../../ui/Scene.tsx";
-import { WayArt } from "../../ui/WayArt.ts";
 
 /**
  * The student's notebook with a band and a lock around it. The line for the name is empty while it is
@@ -27,19 +26,7 @@ export function LockedNotebook({
 
   return (
     <View aria-hidden={!open}>
-      <NotebookCover
-        low={low}
-        over={
-          open ? null : (
-            <>
-              <View style={styles.band} />
-              <View style={styles.lock}>
-                <Drawing xml={WayArt.lock} size={96} />
-              </View>
-            </>
-          )
-        }
-      >
+      <NotebookCover low={low} over={open ? null : <NotebookLock size={96} up={56} />}>
         <Text variant="subhead" weight="bold" maxFontSizeMultiplier={2}>
           Dieses Studienbuch gehört
         </Text>
@@ -59,13 +46,4 @@ export function LockedNotebook({
 
 const styles = StyleSheet.create({
   line: { height: 42, justifyContent: "flex-end", borderBottomWidth: 3, borderColor: "#203755" },
-  band: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 34,
-    height: 26,
-    backgroundColor: "#FFC531",
-  },
-  lock: { position: "absolute", left: 0, right: 0, bottom: 8, alignItems: "center" },
 });

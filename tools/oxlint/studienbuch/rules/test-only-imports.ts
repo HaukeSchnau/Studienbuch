@@ -10,7 +10,7 @@ import { staticString } from "../syntax.ts";
 // `@stu/sync/testing` reads Vitest's context as it loads.
 const TEST_ENTRY = /^@stu\/[^/]+\/testing(?:\/|$)/u;
 
-const TEST_FILE = /\.(?:test|spec)\.tsx?$|\.(?:setup|bench)\.ts$/u;
+const TEST_FILE = /\.(?:test|spec)\.tsx?$|\.(?:setup|bench|e2e)\.ts$/u;
 
 // Test machinery by its repository path: a package's `testing/` and `testing.ts`, and sync's
 // simulation, which runs devices on `@stu/e2ee/testing`. A module that imports one has to be test

@@ -32,6 +32,8 @@ export { Notebook } from "./notebook/Notebook.ts";
 
 export { NotebookProfile } from "./notebook/NotebookProfile.ts";
 
+export { TermChange } from "./notebook/TermChange.ts";
+
 export { Closure } from "./school/Closure.ts";
 
 export { Course } from "./school/Course.ts";

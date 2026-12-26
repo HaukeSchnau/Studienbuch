@@ -400,7 +400,7 @@ const e2e = Task.make("e2e", {
   platform: "x86_64-linux",
   setup: x86Install,
   inputs: Files.union(
-    Files.of("apps/e2e", "nix/start-release.sh"),
+    Files.of("apps/e2e", "nix/start-bucket.sh", "nix/start-release.sh"),
     Files.imports(["apps/e2e/playwright.config.ts", "apps/e2e/src/**/*.ts"]),
   ),
   // Each failed scenario's trace, error context and screenshots, and the server's log, at the step's

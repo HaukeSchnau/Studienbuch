@@ -30,6 +30,7 @@ import {
   useWidePage,
 } from "./DayOverview.tsx";
 import { Profile } from "../profile/Profile.ts";
+import { TermChangeOverview } from "../term-change/TermChangeOverview.tsx";
 import { OverviewState } from "./OverviewState.ts";
 
 /**
@@ -55,6 +56,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const railed = useArrangement() !== "bar";
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
+  const refused = useAtomValue(OverviewState.refused(accountId));
 
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
@@ -106,6 +108,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
             onNone: () => null,
             onSome: (reading) => <HomeworkRefusals accountId={accountId} reading={reading} />,
           })}
+          <TermChangeOverview accountId={accountId} white={refused} />
           <AbsenceOverview accountId={accountId} />
         </Arrive>
       </HeroScreen>

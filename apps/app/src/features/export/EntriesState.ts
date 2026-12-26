@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Course, Lesson, Notebook, Subject, Teacher } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
-import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
+import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
@@ -9,15 +9,17 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as Stream from "effect/Stream";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
+import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { GradeReplaced } from "../grades/GradeReplaced.ts";
 import { GradesState } from "../grades/GradesState.ts";
+import { HomeworkReplaced } from "../homework/HomeworkReplaced.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Profile } from "../profile/Profile.ts";
@@ -91,20 +93,6 @@ const courses = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), courseQuery)(),
 );
 
-/** The engine is fetching rows from the server right now. */
-const pulling = Atom.family((accountId: string) =>
-  runtime(accountId).atom(
-    Stream.unwrap(
-      Effect.map(SyncClient.Service, (sync) =>
-        sync.status.changes.pipe(
-          Stream.map((status) => status.pulling),
-          Stream.changes,
-        ),
-      ),
-    ),
-  ),
-);
-
 /**
  * What the PDF holds, from the reads the screens use, again whenever one changes. `None` without a
  * notebook, or before the device knows the time at its school.
@@ -117,7 +105,7 @@ export const source = Atom.family((accountId: string) =>
       const absences = yield* get.result(AbsencesState.reading(accountId));
       const named = yield* get.result(courses(accountId));
       const held = yield* get.result(DeviceStatus.spaces(accountId));
-      const fetching = AsyncResult.getOrElse(get(pulling(accountId)), () => false);
+      const fetching = AsyncResult.getOrElse(get(DeviceStatus.pulling(accountId)), () => false);
 
       return Option.map(
         Option.all({ grades, homework, absences, now: get(DeviceStatus.now(accountId)) }),
@@ -127,6 +115,11 @@ export const source = Atom.family((accountId: string) =>
           homework: read.homework.homework,
           absences: read.absences,
           courses: named,
+          replaced: [
+            ...HomeworkReplaced.all(read.homework),
+            ...GradeReplaced.all(read.grades),
+            ...AbsenceReplaced.all(read.absences, read.now.date),
+          ].map(({ card }) => card),
           now: read.now,
           synced: Arr.match(
             Arr.getSomes(held.map((space) => Option.fromNullishOr(space.syncedAt))),

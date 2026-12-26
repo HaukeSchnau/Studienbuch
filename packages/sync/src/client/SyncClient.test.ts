@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
+import { SealedBlob } from "@stu/e2ee";
 import { TestCrypto } from "@stu/e2ee/testing";
 import { eq } from "drizzle-orm";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -23,6 +25,7 @@ import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { Link } from "../simulation/Link.ts";
 import { Network } from "../simulation/Network.ts";
+import { BlobCache } from "./BlobCache.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
 import { DeviceSchema } from "./DeviceSchema.ts";
 import { Devices } from "./fixture/Devices.ts";
@@ -92,7 +95,7 @@ describe("SyncClient.mutate", () => {
 
         expect(mutationId, driver).toBe(1);
         expect(yield* notes, driver).toEqual([
-          { space: "nb-lena", id: "n1", title: "Vokabeln", done: null },
+          { space: "nb-lena", id: "n1", title: "Vokabeln", done: null, signed: null },
         ]);
         expect(yield* decodeNotes(yield* notes), driver).toStrictEqual([
           { space: "nb-lena", id: "n1", title: "Vokabeln" },
@@ -118,6 +121,16 @@ describe("SyncClient.mutate", () => {
             failure: null,
             sealed: null,
             refused: null,
+            saw: [
+              {
+                space: "nb-lena",
+                table: "Note",
+                id: "n1",
+                seen: {},
+                mine: { title: "Vokabeln" },
+              },
+            ],
+            lost: null,
           },
         ]);
         expect((yield* (yield* SyncClient.Service).status.get).waiting, driver).toBe(1);
@@ -670,6 +683,135 @@ describe("SyncClient.mutateOrFile", () => {
         expect(yield* titles, driver).toEqual([
           [{ notebook: "nb-lena", id: "n1", title }, "CanonicalJson.Unrepresentable"],
         ]);
+      }),
+    ),
+  );
+});
+
+describe("SyncClient.mutateAllOrFile", () => {
+  /** A note with two photographed sheets, as a homework with its photos. */
+  const withPhotos = Effect.fnUntraced(function* (
+    notebook: string,
+    open: () => boolean,
+    photosIn = notebook,
+  ) {
+    const sync = yield* SyncClient.Service;
+
+    const sealed = yield* Effect.orDie(
+      Effect.forEach([1, 2], (fill) => SealedBlob.seal(new Uint8Array(9).fill(fill)), {
+        concurrency: 1,
+      }).pipe(Effect.provide(TestCrypto.layer("photos"))),
+    );
+
+    const refs = sealed.map(({ hash, key }) => ({
+      blob: hash,
+      key,
+      type: "image/jpeg",
+      width: 4,
+      height: 3,
+    }));
+
+    const answers = sync.mutateAllOrFile(
+      [
+        SyncClient.call(Notes.create, { notebook, id: Notes.NoteId.make("n4"), title: "Tafel" }),
+        ...Arr.zipWith(refs, sealed, (photo, blob) =>
+          SyncClient.call(
+            Notes.photograph,
+            { notebook: photosIn, id: Notes.SheetId.make(photo.blob), title: "Foto", photo },
+            { blobs: [blob] },
+          ),
+        ),
+      ],
+      { open },
+    );
+
+    /** What a screen shows of each photo. */
+    const files = Effect.forEach(refs, (ref) => sync.file(ref), { concurrency: 1 }).pipe(
+      Effect.map((all) => all.map((file) => (file._tag === "Here" ? [...file.bytes] : file._tag))),
+    );
+
+    return { refs, answers, files };
+  });
+
+  const here = [Array.from({ length: 9 }, () => 1), Array.from({ length: 9 }, () => 2)];
+
+  const reasons = Effect.map(SyncClient.refusals.run(), (refused) =>
+    refused.map(({ name, reason }) => [name, reason._tag]),
+  );
+
+  const fill = Effect.forEach(["n1", "n2", "n3"], (id) => create(id, id), { concurrency: 1 });
+
+  it.effect("files each refused command with its photos, which a retry still has", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        const { answers, files, refs } = yield* withPhotos("nb-tom", () => false);
+
+        expect(yield* answers, driver).toEqual([Option.none(), Option.none(), Option.none()]);
+        expect(yield* reasons, driver).toEqual([
+          ["note.create", "Sync.NotMember"],
+          ["sheet.photograph", "Sync.NotMember"],
+          ["sheet.photograph", "Sync.NotMember"],
+        ]);
+        // As after a pull or a restart, which forget the photos nothing names.
+        yield* BlobCache.sweep;
+        expect(yield* files, driver).toEqual(here);
+
+        yield* Devices.space("nb-tom", "notebook", "owner");
+
+        for (const refused of yield* SyncClient.refusals.run()) yield* sync.redo(refused);
+
+        expect([yield* reasons, yield* files], driver).toEqual([[], here]);
+
+        // Each goes up before its command, in the order the student took them.
+        const next = yield* BlobCache.nextUpload;
+
+        expect(
+          Option.map(next, ({ hash }) => hash),
+          driver,
+        ).toEqual(Option.fromNullishOr(refs[0]?.blob));
+      }),
+    ),
+  );
+
+  it.effect("a dismissed refusal lets its photo go", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        const { answers, files } = yield* withPhotos("nb-tom", () => false);
+        yield* answers;
+        const [, first] = yield* SyncClient.refusals.run();
+
+        if (first === undefined) return yield* Effect.die("nothing was filed");
+        yield* (yield* SyncClient.Service).dismiss(first);
+        yield* BlobCache.sweep;
+
+        expect(yield* files, driver).toEqual(["Coming", here[1]]);
+      }),
+    ),
+  );
+
+  it.effect("queues what can go when another command of the call is refused", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        yield* fill;
+        const { answers, files } = yield* withPhotos("nb-lena", () => false);
+
+        expect((yield* answers).map(Option.isSome), driver).toEqual([false, true, true]);
+        expect(yield* reasons, driver).toEqual([["note.create", "Notes.Full"]]);
+        expect([yield* mutationIds, yield* files], driver).toEqual([[1, 2, 3, 4, 5], here]);
+      }),
+    ),
+  );
+
+  it.effect("keeps nothing of a call whose form is open to show the refusal", () =>
+    onEachDevice((driver) =>
+      Effect.gen(function* () {
+        // The note alone would go, but the student still sees the form and presses again.
+        const { answers, files } = yield* withPhotos("nb-lena", () => true, "nb-tom");
+
+        expect(yield* outcome(answers), driver).toBe("Sync.NotMember");
+        expect([yield* reasons, yield* mutationIds, yield* notes], driver).toEqual([[], [], []]);
+        expect(yield* files, driver).toEqual(["Coming", "Coming"]);
       }),
     ),
   );

@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Checkable } from "@stu/ui/Checkable";
 import { StandOut } from "@stu/ui/StandOut";
@@ -19,11 +20,13 @@ export interface SubjectRailProps {
 
 /**
  * The student's subjects as stickers to pick one from, the chosen one large and tilted. A phone
- * scrolls them sideways, with half of the next one in view; a wide window shows them all.
+ * scrolls them sideways, with half of the next one in view; a dialog and an open fold show them all.
  */
 export function SubjectRail({ choices, chosen, onChoose }: SubjectRailProps) {
-  const { width, fontScale } = useWindowDimensions();
-  const wide = width >= Tokens.layout.wideBreakpoint;
+  const { fontScale } = useWindowDimensions();
+  const { width, height } = Frame.useFrame();
+  // A phone held sideways is as wide, but two rows would leave no room for the words.
+  const wide = width >= Tokens.layout.dialogWidth && height >= Tokens.layout.leastHeight;
   const cell = wide ? widest : cellWidth(width, fontScale);
 
   const rail = useRail(

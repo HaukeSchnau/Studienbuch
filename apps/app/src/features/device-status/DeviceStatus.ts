@@ -168,6 +168,23 @@ export const useRefresh = (accountId: string) => {
   return { refreshing: result.waiting, onRefresh: () => run() };
 };
 
+/**
+ * The engine is fetching rows from the server right now. Until the last page came, a table may lack
+ * what another already has.
+ */
+export const pulling = Atom.family((accountId: string) =>
+  runtime(accountId).atom(
+    Stream.unwrap(
+      Effect.map(SyncClient.Service, (sync) =>
+        sync.status.changes.pipe(
+          Stream.map((status) => status.pulling),
+          Stream.changes,
+        ),
+      ),
+    ),
+  ),
+);
+
 /** The spaces the account reads, as the device's last pull left them. */
 export const spaces = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), SyncClient.spaces)(),

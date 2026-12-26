@@ -13,6 +13,7 @@ import type { Sync } from "../definition/Sync.ts";
 import { Command as Wire } from "../protocol/Command.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
+import { Replaced } from "./Replaced.ts";
 
 export * as Outbox from "./Outbox.ts";
 
@@ -35,6 +36,10 @@ const encodeDrafts = Schema.encodeEffect(Drafts);
 const Sealed = Wire.Seal.pipe(Schema.toCodecJson, Schema.fromJsonString);
 const encodeSealed = Schema.encodeEffect(Sealed);
 const encodeReason = Schema.encodeEffect(Schema.fromJsonString(Refusal.Reason));
+const Saw = Replaced.Saw.pipe(Schema.Array, Schema.fromJsonString);
+const encodeSaw = Schema.encodeEffect(Saw);
+const Lost = Replaced.Lost.pipe(Schema.Array, Schema.fromJsonString);
+const encodeLost = Schema.encodeEffect(Lost);
 const encodeArgs = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 
 /** A command as the device stores it: its invocation in plaintext. */
@@ -54,6 +59,13 @@ export interface Command {
   readonly sealed: Wire.Seal | null;
   /** The device's own refusal that every run keeps, as of a blob the server won't take. */
   readonly refused: Refusal.Reason | null;
+  /**
+   * What the student saw as they acted, which a run on newer rows compares with; `null` where the
+   * device doesn't know, and then nothing counts as replaced.
+   */
+  readonly saw: ReadonlyArray<Replaced.Saw> | null;
+  /** What the command's last run took away unseen, filed once the server took the command. */
+  readonly lost: ReadonlyArray<Replaced.Lost> | null;
 }
 
 /**
@@ -87,10 +99,7 @@ export interface Meta {
 }
 
 /** A command the server or this device refused, kept until the user dismisses or redoes it. */
-export interface Rejected extends Omit<
-  Command,
-  "mode" | "writes" | "failure" | "sealed" | "refused"
-> {
+export interface Rejected extends Pick<Command, "mutationId" | "name" | "version" | "args" | "at"> {
   readonly clientId: string;
   readonly reason: Refusal.Reason;
 }
@@ -121,6 +130,8 @@ const CommandRow = Schema.Struct({
   failure: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
   sealed: Schema.NullOr(Sealed),
   refused: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
+  saw: Schema.NullOr(Saw),
+  lost: Schema.NullOr(Lost),
 });
 
 const RejectedRow = Schema.Struct({
@@ -151,6 +162,8 @@ const command = (row: typeof CommandRow.Type): Command => ({
   failure: row.failure,
   sealed: row.sealed,
   refused: row.refused,
+  saw: row.saw,
+  lost: row.lost,
 });
 
 /** A readable command as the push sends it. */
@@ -211,7 +224,16 @@ const insert = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
 
   const rows = yield* Effect.forEach(
     commands,
-    Effect.fnUntraced(function* ({ args, writes, failure, sealed, refused, ...command }) {
+    Effect.fnUntraced(function* ({
+      args,
+      writes,
+      failure,
+      sealed,
+      refused,
+      saw,
+      lost,
+      ...command
+    }) {
       return {
         ...command,
         args: yield* Effect.fromResult(CanonicalJson.encode(args)),
@@ -219,6 +241,8 @@ const insert = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
         failure: failure === null ? null : yield* Effect.orDie(encodeReason(failure)),
         sealed: sealed === null ? null : yield* Effect.orDie(encodeSealed(sealed)),
         refused: refused === null ? null : yield* Effect.orDie(encodeReason(refused)),
+        saw: saw === null ? null : yield* Effect.orDie(encodeSaw(saw)),
+        lost: lost === null ? null : yield* Effect.orDie(encodeLost(lost)),
       };
     }),
     { concurrency: 1 },
@@ -226,10 +250,10 @@ const insert = Effect.fnUntraced(function* (commands: ReadonlyArray<Command>) {
 
   yield* sql`
     insert into sync_outbox
-      (mutation_id, name, version, args, at, mode, writes, failure, sealed, refused)
+      (mutation_id, name, version, args, at, mode, writes, failure, sealed, refused, saw, lost)
     select value ->> '$.mutationId', value ->> '$.name', value ->> '$.version', value ->> '$.args',
       value ->> '$.at', value ->> '$.mode', value ->> '$.writes', value ->> '$.failure',
-      value ->> '$.sealed', value ->> '$.refused'
+      value ->> '$.sealed', value ->> '$.refused', value ->> '$.saw', value ->> '$.lost'
     from json_each(${yield* Effect.fromResult(CanonicalJson.encode(rows))})
   `;
 });
@@ -261,7 +285,7 @@ export const pending = Effect.gen(function* () {
 
   const rows = yield* decodeCommands(
     yield* sql`
-      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused
+      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused, saw, lost
       from sync_outbox
       order by mutation_id
     `,
@@ -276,7 +300,7 @@ export const after = Effect.fnUntraced(function* (mutationId: number, limit: num
 
   const rows = yield* decodeCommands(
     yield* sql`
-      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused
+      select mutation_id, name, version, args, at, mode, writes, failure, sealed, refused, saw, lost
       from sync_outbox
       where mutation_id > ${mutationId} order by mutation_id limit ${limit}
     `,
@@ -387,20 +411,24 @@ export const take = Effect.fnUntraced(function* (clientId: string, mutationId: n
 });
 
 /**
- * Keeps a `Seal` command's rows from its latest run, or the refusal that run ended with. Neither,
- * after a run that gave no verdict, holds the push before it until a run gives one.
+ * Keeps a `Seal` command's rows from its latest run and what that took away unseen, or the refusal
+ * it ended with. Neither, after a run that gave no verdict, holds the push before it until a run
+ * gives one.
  */
 export const materialize = Effect.fnUntraced(function* (
   mutationId: number,
   writes: ReadonlyArray<Draft> | null,
   failure: Refusal.Reason | null,
+  lost: ReadonlyArray<Replaced.Lost> | null = null,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const text = writes === null ? null : yield* Effect.orDie(encodeDrafts(writes));
   const reason = failure === null ? null : yield* Effect.orDie(encodeReason(failure));
+  const taken = lost === null ? null : yield* Effect.orDie(encodeLost(lost));
 
   yield* sql`
-    update sync_outbox set writes = ${text}, failure = ${reason} where mutation_id = ${mutationId}
+    update sync_outbox set writes = ${text}, failure = ${reason}, lost = ${taken}
+    where mutation_id = ${mutationId}
   `;
 });
 
@@ -415,6 +443,9 @@ export const keepSealed = Effect.fnUntraced(function* (seal: Wire.Seal) {
   yield* sql`update sync_outbox set sealed = ${text} where mutation_id = ${seal.mutationId}`;
 });
 
+/** In a refusal's reason: a later command undid what this one did, so `settle` files no refusal. */
+export const undone = "undone";
+
 /**
  * Refuses a waiting command for good, and forgets what the push sent of it and of those after it,
  * which the server took none of. The caller replays the outbox without its effect.
@@ -424,6 +455,15 @@ export const refuse = Effect.fnUntraced(function* (mutationId: number, reason: R
   const text = yield* Effect.orDie(encodeReason(reason));
 
   yield* sql`update sync_outbox set refused = ${text} where mutation_id = ${mutationId}`;
+  yield* sql`update sync_outbox set sealed = null where mutation_id >= ${mutationId}`;
+});
+
+/** Gives a waiting command other arguments, on the same terms as {@link refuse}. */
+export const amend = Effect.fnUntraced(function* (mutationId: number, args: Schema.Json) {
+  const sql = yield* SqlClient.SqlClient;
+  const text = yield* CanonicalJson.encode(args).pipe(Effect.fromResult, Effect.orDie);
+
+  yield* sql`update sync_outbox set args = ${text} where mutation_id = ${mutationId}`;
   yield* sql`update sync_outbox set sealed = null where mutation_id >= ${mutationId}`;
 });
 
@@ -503,6 +543,7 @@ const decodeSettling = decodeRows(
   Schema.Struct({
     mutation_id: Schema.Int,
     failure: Refusal.Reason.pipe(Schema.fromJsonString, Schema.NullOr),
+    lost: Schema.NullOr(Lost),
   }),
 );
 
@@ -525,12 +566,15 @@ export interface Settled {
   readonly clientId: string;
   readonly applied: ReadonlyArray<number>;
   readonly refused: ReadonlyArray<Refused>;
+  /** Whether the applied ones took something away unseen, which is filed now. */
+  readonly replaced: boolean;
 }
 
 /**
  * Takes every command up to `lastMutationId` but those in `keep` out of the outbox: the refused
- * ones into `sync_rejected_command` with their reasons, the others into `sync_settled_command`, and
- * forgets settled commands older than {@link keepSettledFor}. Kept ones stay for a new client id.
+ * ones into `sync_rejected_command` with their reasons, but for those `undone` since, the others into `sync_settled_command` and
+ * what they took away into `sync_replaced`, and forgets settled commands older than
+ * {@link keepSettledFor}. Kept ones stay for a new client id.
  */
 export const settle = Effect.fnUntraced(function* (
   lastMutationId: number,
@@ -546,14 +590,14 @@ export const settle = Effect.fnUntraced(function* (
   yield* sql`delete from sync_earlier_command where settled_at < ${now - keepSettledFor}`;
 
   if (lastMutationId <= settledMutationId) {
-    return { clientId, applied: [], refused: [] } satisfies Settled;
+    return { clientId, applied: [], refused: [], replaced: false } satisfies Settled;
   }
 
   const kept = yield* CanonicalJson.encode([...keep]).pipe(Effect.fromResult, Effect.orDie);
 
   const ids = yield* decodeSettling(
     yield* sql`
-      select mutation_id, failure from sync_outbox
+      select mutation_id, failure, lost from sync_outbox
       where mutation_id <= ${lastMutationId}
         and mutation_id not in (select value from json_each(${kept}))
       order by mutation_id
@@ -576,15 +620,22 @@ export const settle = Effect.fnUntraced(function* (
   });
 
   for (const { mutationId, reason } of refused) {
-    const text = yield* CanonicalJson.encode(reason).pipe(Effect.fromResult, Effect.orDie);
+    if (reason[undone] !== true) {
+      const text = yield* CanonicalJson.encode(reason).pipe(Effect.fromResult, Effect.orDie);
 
-    yield* sql`
-      insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
-      select ${clientId}, mutation_id, name, version, args, at, ${text} from sync_outbox
-      where mutation_id = ${mutationId}
-    `;
+      yield* sql`
+        insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+        select ${clientId}, mutation_id, name, version, args, at, ${text} from sync_outbox
+        where mutation_id = ${mutationId}
+      `;
+    }
+
     yield* sql`delete from sync_outbox where mutation_id = ${mutationId}`;
   }
+
+  const applied = ids.filter((each) => !reasons.has(each.mutation_id));
+  const lost = applied.flatMap((each) => each.lost ?? []);
+  yield* Replaced.file(lost, now);
 
   yield* sql`
     insert into sync_settled_command (mutation_id, name, version, args, at, mode, settled_at)
@@ -601,21 +652,22 @@ export const settle = Effect.fnUntraced(function* (
 
   return {
     clientId,
-    applied: ids
-      .map(({ mutation_id }) => mutation_id)
-      .filter((mutationId) => !reasons.has(mutationId)),
+    applied: applied.map((each) => each.mutation_id),
     refused,
+    replaced: lost.length > 0,
   } satisfies Settled;
 });
 
 /**
  * After a restore of the server's database, the settled commands it lost go back into the outbox.
- * Returns whether the device then holds every command after `lastMutationId` up to its last. A
+ * What the student saw goes from those that wait: the restored rows are older, and a text they saw
+ * and replaced would look like another device's. Returns whether the device then holds every command after `lastMutationId` up to its last. A
  * hole, as a refused command leaves, means the outbox needs a new client id before any push.
  */
 export const restore = Effect.fnUntraced(function* (lastMutationId: number, syncEpoch: string) {
   const sql = yield* SqlClient.SqlClient;
 
+  yield* sql`update sync_outbox set saw = null`;
   yield* sql`
     insert into sync_outbox (mutation_id, name, version, args, at, mode)
     select mutation_id, name, version, args, at, mode from sync_settled_command
@@ -779,6 +831,8 @@ export const takeEarlier = Effect.fnUntraced(function* (counts: ReadonlyMap<stri
         failure: null,
         sealed: null,
         refused: null,
+        saw: null,
+        lost: null,
       })),
       resumable:
         refused === undefined && rows.every((row, index) => row.mutation_id === count + index + 1),
@@ -825,6 +879,7 @@ export const clear = Effect.gen(function* () {
   yield* sql`delete from sync_settled_command`;
   yield* sql`delete from sync_earlier_command`;
   yield* sql`delete from sync_rejected_command`;
+  yield* sql`delete from sync_replaced`;
 });
 
 /** Starts the device over under a new client id, as on its first start. */

@@ -396,7 +396,8 @@ describe("AgendaItem", () => {
 
 describe("AgendaItem.lastCoursesOf", () => {
   const line = AgendaItem.lastCoursesLine;
-  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+  const dates = { start: date("2027-02-01"), end: date("2027-07-31") };
+  const summer = [{ dates, text: line }];
 
   const holidays = (first: Option.Option<AgendaItem.Source>) =>
     Timetable.Shown.Closed({
@@ -411,35 +412,51 @@ describe("AgendaItem.lastCoursesOf", () => {
     {
       name: "a day of the Halbjahr read with them",
       shown: day("2027-02-03"),
-      carried: summer,
+      notes: summer,
       line,
     },
-    { name: "a day before it", shown: day("2027-01-29"), carried: summer, line: undefined },
+    { name: "a day before it", shown: day("2027-01-29"), notes: summer, line: undefined },
     {
       name: "a day once courses are chosen",
       shown: day("2027-02-03"),
-      carried: [],
+      notes: [],
       line: undefined,
     },
     {
       name: "holidays that name its first lesson",
       shown: holidays(Option.some(lesson())),
-      carried: summer,
+      notes: summer,
       line,
     },
     {
       name: "holidays that name none",
       shown: holidays(Option.none()),
-      carried: summer,
+      notes: summer,
       line: undefined,
     },
     {
       name: "a day not in the plan yet",
       shown: Timetable.Shown.Unpublished({ date: date("2027-03-01") }),
-      carried: summer,
+      notes: summer,
       line: undefined,
     },
-  ])("$name", ({ shown, carried, line: expected }) => {
-    expect(AgendaItem.lastCoursesOf(shown, carried)).toBe(expected);
+    {
+      name: "a day without a lesson because no course is chosen",
+      shown: Timetable.Shown.Unpublished({ date: date("2027-03-01") }),
+      notes: [{ dates, text: AgendaItem.noCoursesLine, explains: true }],
+      line: AgendaItem.noCoursesLine,
+    },
+  ])("$name", ({ shown, notes, line: expected }) => {
+    expect(AgendaItem.lastCoursesOf(shown, notes)?.text).toBe(expected);
   });
+});
+
+it.each([
+  [["Musik"], "Musik"],
+  [["Kunst", "Musik"], "Kunst und Musik"],
+  [["Bio", "Kunst", "Musik"], "Bio, Kunst und Musik"],
+])("names the courses whose lessons wait for the server", (subjects, named) => {
+  expect(AgendaItem.awaited(subjects)).toBe(
+    `Die Stunden von ${named} fehlen hier noch. Dafür muss dein Gerät einmal online sein.`,
+  );
 });
