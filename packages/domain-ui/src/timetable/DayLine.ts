@@ -321,6 +321,23 @@ const nameOnly = (date: CivilTime.PlainDate, line: Words["line"]): Words => ({
   line,
 });
 
+/**
+ * The words where `date` {@link Timetable.mayHide} a lesson: "Um 9:50 Mathematik, Raum A101" says when
+ * the `next` one is, not that the day starts or a break ends with it. One still on its way
+ * (`Timetable.mayMiss`) is chosen and soon here, so until then the day names none.
+ */
+const known = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  date: CivilTime.PlainDate,
+  next: Lesson | undefined,
+): Words =>
+  nameOnly(
+    date,
+    next === undefined || Timetable.mayMiss(plan, date, date)
+      ? []
+      : [{ text: `Um ${DateText.time(next.start)} ${where(next)}` }],
+  );
+
 /** The words at `now` on the day itself. */
 const during = (
   plan: Timetable.Plan<AgendaItem.Source>,
@@ -347,10 +364,10 @@ const during = (
         };
   }
 
-  if (Timetable.mayHide(plan, now.date)) return nameOnly(now.date, []);
-
   const first = lessons[0];
   const next = nextFrom(stops, now.time);
+
+  if (Timetable.mayHide(plan, now.date)) return known(plan, now.date, next);
 
   if (first === undefined) {
     return Timetable.asksOn(plan, now.date)
@@ -358,7 +375,7 @@ const during = (
       : { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
   }
 
-  if (first === next) return morning(plan, first, now.date);
+  if (first === next) return morning(plan, now.date, first);
 
   const here = stops.find((stop) => stop.start <= now.time && now.time < stop.end);
 
@@ -378,8 +395,8 @@ const isStart = (
 
 const morning = (
   plan: Timetable.Plan<AgendaItem.Source>,
-  first: Lesson,
   date: CivilTime.PlainDate,
+  first: Lesson,
 ): Words =>
   isStart(plan, first, date)
     ? {
@@ -704,7 +721,7 @@ export const day = (
       );
 
       const open = Timetable.mayHide(plan, date);
-      const between = open ? () => nameOnly(date, []) : pause;
+      const between = open ? (next: Lesson) => known(plan, date, next) : pause;
 
       if (!today) {
         const rest = outside(plan, now, shown, ahead(plan, shown, names, now));
@@ -719,7 +736,8 @@ export const day = (
       }
 
       const rest = during(plan, stops, now);
-      const [first] = open ? [] : stops.flatMap(lessonOf);
+      const [first] = stops.flatMap(lessonOf);
+      const start = open ? known : morning;
 
       return {
         stops,
@@ -727,7 +745,7 @@ export const day = (
           stops,
           now,
           "Um",
-          first === undefined ? rest : morning(plan, first, date),
+          first === undefined ? rest : start(plan, date, first),
           end,
           between,
         ),
