@@ -1,3 +1,4 @@
+import type { Input } from "alchemy/Input";
 import * as Option from "effect/Option";
 
 /**
@@ -44,6 +45,20 @@ export interface Environment {
    * (docs/operations/incident-response.md).
    */
   readonly previousAuthSecretUntil: Option.Option<string>;
+  /** Where the server keeps photos, or none, and photos are off (ADR 0058), as on beta for now. */
+  readonly photos: Option.Option<PhotoStore>;
+}
+
+/**
+ * A bucket at Scaleway with a key of its own, both named after `store`. fleet's
+ * `just studienbuch-eu-setup` makes them, and puts the key into SOPS. Previews run a pull request's
+ * own code, so theirs reaches nothing of beta's. They share one bucket and one key, so only `prefix`
+ * keeps them apart, which is enough for demo data.
+ */
+export interface PhotoStore {
+  readonly store: "beta" | "previews";
+  /** `S3_PREFIX`: `pr-<n>/` for a preview, whose photos the stack deletes with it. Empty on beta. */
+  readonly prefix: Input<string>;
 }
 
 /** A school pinned by its login name and server, so a run needs no school search. */
@@ -95,6 +110,7 @@ const preview = (pr: number): Environment => ({
   nativeApps: Option.none(),
   webuntis: Option.none(),
   previousAuthSecretUntil: Option.none(),
+  photos: Option.some({ store: "previews", prefix: `pr-${pr}/` }),
 });
 
 const beta: Environment = {
@@ -112,6 +128,7 @@ const beta: Environment = {
     serverUrl: "https://igs-lilienthal.webuntis.com",
   }),
   previousAuthSecretUntil: Option.none(),
+  photos: Option.none(),
 };
 
 const prod: Environment = {
@@ -126,6 +143,7 @@ const prod: Environment = {
   nativeApps: Option.some(productionApps),
   webuntis: Option.none(),
   previousAuthSecretUntil: Option.none(),
+  photos: Option.none(),
 };
 
 /** The environment of a stage, or none for a stage that isn't one of Studienbuch's. */

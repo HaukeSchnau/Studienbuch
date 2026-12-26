@@ -739,7 +739,12 @@ const stack = {
 const previewStack = {
   ...stack,
   env: "preview-state",
-  secrets: { FLEET_TOKEN_FILE: "preview-placement-token" },
+  secrets: {
+    FLEET_TOKEN_FILE: "preview-placement-token",
+    // The previews' own photo store, which a preview's end empties below its prefix.
+    PREVIEW_PHOTOS_ACCESS_KEY_ID_FILE: "preview-photos-access-key-id",
+    PREVIEW_PHOTOS_SECRET_ACCESS_KEY_FILE: "preview-photos-secret-access-key",
+  },
 };
 
 const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
@@ -754,7 +759,9 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ...Object.fromEntries(
+      Object.entries(previewStack.secrets).map(([env, name]) => [env, Secret.file(name)]),
+    ),
     ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
@@ -806,7 +813,13 @@ export default Environments.project({
     // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
     ...Environments.preview(
       { stack: previewStack, artifacts, readiness },
-      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
+      {
+        // Calder's comment on the pull request, where whoever tests meets it. Previews hold demo data only.
+        url: (_pr, outputs) =>
+          `${outputs.url}\n\nTesting photos: only drawn sheets or pictures without people, and nothing real from a school.`,
+        gate: [serverSmoke],
+        skipCode: 75,
+      },
     ),
     On.pullRequest([
       e2e,
