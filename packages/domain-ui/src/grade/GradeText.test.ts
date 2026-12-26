@@ -53,3 +53,12 @@ describe("GradeText.sameDay", () => {
     expect(GradeText.sameDay(scale, christmas, christmas, grades)).toBe(`Am 25.12. ${sentence}`);
   });
 });
+
+it.each([
+  ["Written", false, "Klausur"],
+  ["Oral", false, "Mündlich"],
+  ["Overall", true, "Zeugnis"],
+  ["Overall", false, "Zwischenstand"],
+] as const)("names %s, at the end of the term: %s, %s", (kind, endOfTerm, title) => {
+  expect(GradeText.title({ kind, endOfTerm })).toBe(title);
+});

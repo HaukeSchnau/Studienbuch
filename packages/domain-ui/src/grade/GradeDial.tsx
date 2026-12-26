@@ -13,7 +13,7 @@ import { GradeText } from "./GradeText.ts";
 
 export interface GradeDialProps {
   readonly scale: Graded;
-  /** The value entered so far, or `null`, which shows as a dash. */
+  /** The value entered so far, or `null`, which shows the number the dial rests on, pale. */
   readonly value: number | null;
   /** Whether the grade may be a half, which "+½" adds (D84). */
   readonly halves: boolean;
@@ -95,10 +95,9 @@ function Value({
   const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
   const large = useLargeFont();
 
-  const mark =
-    scale === "Points" && value !== null
-      ? Option.getOrElse(GradeText.mark(value), () => undefined)
-      : undefined;
+  const shown = value ?? rests[scale];
+
+  const mark = scale === "Points" ? Option.getOrUndefined(GradeText.mark(shown)) : undefined;
 
   return (
     <View
@@ -113,18 +112,23 @@ function Value({
           styles.digits,
           narrow ? styles.narrow : null,
           large ? styles.loose : null,
-          { color: value === null ? color.inkSoft : color.ink },
+          // Under 4.5:1, which only a number this large may be.
+          { color: value === null ? color.fieldEdge : color.ink },
         ]}
       >
-        {value === null ? "–" : GradeText.value(value)}
+        {GradeText.value(shown)}
       </Text>
-      <View>
+      <View style={large ? styles.centred : null}>
         <Text variant="headline" weight="bold" style={{ color: color.inkSoft }}>
-          {scale === "Marks" ? "Note" : value === 1 ? "Punkt" : "Punkte"}
+          {scale === "Marks" ? "Note" : shown === 1 ? "Punkt" : "Punkte"}
         </Text>
-        {scale === "Marks" ? null : (
-          <Text variant="headline" weight="heavy">
-            {mark === undefined ? " " : `Note ${mark}`}
+        {mark === undefined ? null : (
+          <Text
+            variant="headline"
+            weight="heavy"
+            style={value === null ? { color: color.inkSoft } : null}
+          >
+            {`Note ${mark}`}
           </Text>
         )}
       </View>
@@ -145,6 +149,7 @@ const styles = StyleSheet.create({
   },
   // At large text the words stand under the number.
   stacked: { flexDirection: "column", gap: 0 },
+  centred: { alignItems: "center" },
   beside: { marginRight: halfWidth + Tokens.space.sm },
   digits: { fontSize: 92, lineHeight: 112, letterSpacing: -4, fontVariant: ["tabular-nums"] },
   // As in `DialNumber`, or Android leaves a gap of the text's full scale around it.

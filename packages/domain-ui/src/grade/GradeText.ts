@@ -12,22 +12,18 @@ export const value = (entered: number) => String(entered).replace(".", ",");
 export const decimal = (exact: BigDecimal.BigDecimal) =>
   exact.pipe(Standing.rounded, BigDecimal.format).replace(".", ",");
 
-const kinds: Record<GradeRules.Kind, string> = {
-  Written: "Klausur",
-  Oral: "Mündliche Note",
-  Overall: "Gesamtnote",
-};
-
-/** A grade's kind as its row names it. The Gesamtnote at the term's end is the Zeugnisnote. */
-export const title = (grade: { readonly kind: GradeRules.Kind; readonly endOfTerm: boolean }) =>
-  grade.kind === "Overall" && grade.endOfTerm ? "Zeugnisnote" : kinds[grade.kind];
-
-/** A kind as the sheet's choice names it. */
-export const kindShort: Record<GradeRules.Kind, string> = {
+/** The three kinds of grade, by the same names wherever a student reads them. */
+export const kinds = {
   Written: "Klausur",
   Oral: "Mündlich",
-  Overall: "Gesamtnote",
-};
+  Overall: "Zeugnis",
+} as const satisfies Record<GradeRules.Kind, string>;
+
+/** A grade as its row names it. An `Overall` from before the term's end isn't in the Zeugnis yet. */
+export const title = (grade: {
+  readonly kind: GradeRules.Kind;
+  readonly endOfTerm?: boolean | undefined;
+}) => (grade.kind === "Overall" && grade.endOfTerm !== true ? "Zwischenstand" : kinds[grade.kind]);
 
 const marks = [
   "6",
@@ -101,19 +97,24 @@ export const sameDay = (
   return `Am ${DateText.dayMonth(date, today)} ${one ? "steht" : "stehen"} schon ${what}${listed(named)}.`;
 };
 
-/** A course's Stand as its row and tile show it: the Gesamtnote as entered, or the estimate. */
+/** A course's Stand as its row and tile show it: the `Overall` as entered, or the estimate. */
 export interface Stand {
   readonly text: string;
   /** An estimate, shown with ≈. */
   readonly approx: boolean;
-  readonly label: "Gesamtnote" | "Stand";
+  /** "Stand" for an estimate, else what the entered grade is called. */
+  readonly label: string;
 }
 
 export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing.Result.$match({
   Entered: ({ grade }) =>
-    Option.some({ text: value(grade.value), approx: false, label: "Gesamtnote" as const }),
+    Option.some({
+      text: value(grade.value),
+      approx: false,
+      label: title({ kind: "Overall", endOfTerm: grade.endOfTerm }),
+    }),
   Estimated: ({ estimate }) =>
-    Option.some({ text: decimal(estimate.value), approx: true, label: "Stand" as const }),
+    Option.some({ text: decimal(estimate.value), approx: true, label: "Stand" }),
   None: () => Option.none(),
 });
 
@@ -121,8 +122,8 @@ export const stand: (result: Standing.Result) => Option.Option<Stand> = Standing
 export const spoken = (shown: Stand) => (shown.approx ? `ungefähr ${shown.text}` : shown.text);
 
 /**
- * When grades came after the entered Gesamtnote: "Danach 1 neue Note · ≈ 11,3", the estimate with
- * them (D84). The number above names the Gesamtnote's day.
+ * When grades came after the entered `Overall`: "Danach 1 neue Note · ≈ 11,3", the estimate with
+ * them (D84). The number above names its day.
  */
 export const newer = (result: Standing.Result): Option.Option<string> =>
   result._tag === "Entered" && result.newer > 0

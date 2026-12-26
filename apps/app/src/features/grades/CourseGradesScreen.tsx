@@ -28,8 +28,8 @@ import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 
 /**
- * A course's grades in one term, one level below Noten (D83): its Stand, its Mitarbeit and its
- * Klausuren's mean on top, then every grade newest first, and "Note eintragen". A grade opens the
+ * A course's grades in one term, one level below Noten (D83): its Stand, its Klausuren's mean
+ * and its oral grade on top, then every grade newest first, and "Note eintragen". A grade opens the
  * sheet to correct or delete it.
  */
 export function CourseGradesScreen() {

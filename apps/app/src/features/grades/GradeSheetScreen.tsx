@@ -262,6 +262,7 @@ function Entry({
     scale,
     days,
     firstDay: Gradebook.firstDay(term, today),
+    end: term.dates.end,
   });
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.

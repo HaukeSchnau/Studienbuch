@@ -1,11 +1,12 @@
 import { Press } from "@stu/ui/Press";
-import { CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
+import { type CivilTime, DateText, type GradeRules, type Standing } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
 import { StackingRow } from "@stu/ui/StackingRow";
 import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
@@ -21,8 +22,8 @@ export interface CourseFiguresProps {
 }
 
 /**
- * The course's Stand, its Klausuren's mean and its Mitarbeit as numbers on the canvas (D147), and when
- * grades came after an entered Gesamtnote, how many and the estimate with them (D84).
+ * The course's Stand, its Klausuren's mean and its oral grade as numbers on the canvas (D147), and when
+ * grades came after an entered Stand, how many and the estimate with them (D84).
  */
 export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
   const { color } = Theme.useTheme();
@@ -36,7 +37,7 @@ export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
           {
             label:
               standing._tag === "Entered"
-                ? `Gesamtnote vom ${DateText.dayMonth(standing.grade.date, today)}`
+                ? `${GradeText.title({ kind: "Overall", endOfTerm: standing.grade.endOfTerm })} vom ${DateText.dayMonth(standing.grade.date, today)}`
                 : "Stand",
             value: stand,
             tone: "accent",
@@ -49,7 +50,7 @@ export function CourseFigures({ standing, parts, today }: CourseFiguresProps) {
             })),
           },
           {
-            label: "Mündlich",
+            label: GradeText.kinds.Oral,
             value: Option.map(parts.oral, (grade) => ({
               text: GradeText.value(grade.value),
               approx: false,
@@ -76,13 +77,13 @@ export interface GradeLine {
   readonly value: number;
   readonly date: CivilTime.PlainDate;
   readonly note: string | undefined;
-  /** A Gesamtnote that is the term's Zeugnisnote. */
+  /** An `Overall` that stands in the term's Zeugnis. */
   readonly endOfTerm: boolean;
   /** This device hasn't sent it yet, shown while it is offline. */
   readonly waiting: boolean;
   /** The grade's scale when the term's is another: it shows on its own and doesn't count. */
   readonly otherScale: GradeRules.Graded | undefined;
-  /** The one that counts of several Mitarbeit grades or Gesamtnoten in the course. */
+  /** The one that counts of several `Oral` or `Overall` grades in the course. */
   readonly counts: boolean;
 }
 
@@ -140,6 +141,7 @@ function GradeRow({
 
   const content = (
     <StackingRow
+      fitsNarrow
       lead={<Drawing xml={GradeArt.drawings[grade.kind]} size={40} />}
       trail={
         <Text
@@ -192,15 +194,42 @@ export interface ExamListProps {
   readonly today: CivilTime.PlainDate;
 }
 
-/** "Klausuren": the course's exams in the term, the next one with the days until it. */
+/** The course's exams in the term: those ahead, the next one with the days until it, then the past. */
 export function ExamList({ exams, today }: ExamListProps) {
-  const { color } = Theme.useTheme();
-  const next = ExamLine.next(exams, today);
+  const { ahead, past } = ExamLine.split(exams, today);
 
   return (
+    <View style={styles.exams}>
+      <Exams
+        title={ahead.length === 1 ? "Nächste Klausur" : "Nächste Klausuren"}
+        exams={ahead}
+        today={today}
+      />
+      <Exams
+        title={past.length === 1 ? "Vergangene Klausur" : "Vergangene Klausuren"}
+        exams={past}
+        today={today}
+        past
+      />
+    </View>
+  );
+}
+
+function Exams({
+  title,
+  exams,
+  today,
+  past = false,
+}: ExamListProps & { readonly title: string; readonly past?: boolean }) {
+  const { color } = Theme.useTheme();
+  const next = ExamLine.next(exams, today);
+  // Beside the days until it, the date would break.
+  const large = useLargeFont();
+
+  return exams.length === 0 ? null : (
     <View>
       <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
-        Klausuren
+        {title}
       </Heading>
       {exams.map((exam, index) => {
         const when = DateText.medium(exam.date);
@@ -210,8 +239,6 @@ export function ExamList({ exams, today }: ExamListProps) {
           Option.map((each) => ExamLine.until(each.date, today)),
         );
 
-        const past = CivilTime.order(exam.date, today) < 0;
-
         return (
           <View
             key={exam.id}
@@ -219,11 +246,11 @@ export function ExamList({ exams, today }: ExamListProps) {
             accessibilityLabel={[when, what, ...Option.toArray(until)].join(", ")}
             style={[
               styles.row,
-              styles.exam,
+              large ? null : styles.exam,
               index > 0 ? { borderTopWidth: 1, borderColor: color.rule } : null,
             ]}
           >
-            <View style={styles.text}>
+            <View style={large ? null : styles.text}>
               <Text
                 variant="headline"
                 weight="heavy"
@@ -256,6 +283,7 @@ export function ExamList({ exams, today }: ExamListProps) {
 
 const styles = StyleSheet.create({
   figures: { gap: Tokens.space.sm },
+  exams: { gap: Tokens.space.xl },
   row: { justifyContent: "center", minHeight: 64, paddingVertical: Tokens.space.sm },
   detail: { fontSize: 14, lineHeight: 19 },
   value: { textAlign: "right", fontVariant: ["tabular-nums"] },

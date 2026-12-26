@@ -104,6 +104,7 @@ function CourseRow({
       ]}
     >
       <StackingRow
+        fitsNarrow
         lead={<Subject mark={course.mark} size={40} />}
         trail={<StandNumber stand={stand} />}
       >

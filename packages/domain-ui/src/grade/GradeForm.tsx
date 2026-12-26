@@ -30,7 +30,7 @@ export interface Values {
   readonly value: number | null;
   readonly date: CivilTime.PlainDate | null;
   readonly note: string;
-  /** A Gesamtnote that is the term's Zeugnisnote. */
+  /** An `Overall` that stands in the term's Zeugnis, rather than a Zwischenstand. */
   readonly endOfTerm: boolean;
 }
 
@@ -72,8 +72,8 @@ export interface GradeFormProps {
 
 /**
  * Entering or correcting a grade (D147): its kind as a sticker, its value as one large number that a
- * dial turns, a topic and the day. A half goes where D84 allows one: for the Mitarbeit and the
- * Zwischenstand, not for the Zeugnisnote.
+ * dial turns, a topic and the day. A half goes where D84 allows one: for an `Oral` and for a
+ * Zwischenstand, which an `Overall` becomes with it.
  */
 export function GradeForm({
   heading,
@@ -93,36 +93,41 @@ export function GradeForm({
   children,
 }: GradeFormProps) {
   const whole = values.value === null ? null : Math.floor(values.value);
-  const endOfTerm = values.kind === "Overall" && values.endOfTerm;
 
   // A half the new kind or mark doesn't take goes, so the value stays one the sheet can save.
-  const keepOnScale = (kind: GradeRules.Kind, mark: boolean): Change =>
-    values.value !== null && whole !== null && !GradeRules.accepts(scale, kind, values.value, mark)
+  const keepOnScale = (kind: GradeRules.Kind, endOfTerm: boolean): Change =>
+    values.value !== null &&
+    whole !== null &&
+    !GradeRules.accepts(scale, kind, values.value, endOfTerm)
       ? { value: whole }
       : {};
-
-  const pickKind = (kind: GradeRules.Kind) =>
-    onChange({ ...keepOnScale(kind, kind === "Overall" && values.endOfTerm), kind });
 
   return (
     <View>
       <SheetHeading heading={heading} about={about} leave={leave} />
       <Shake times={form.shakes.kind}>
-        <Kinds value={values.kind} onPick={pickKind} />
+        <Kinds
+          value={values.kind}
+          onPick={(kind) => onChange({ ...keepOnScale(kind, false), kind })}
+        />
       </Shake>
       {values.kind === "Overall" ? (
-        <Checkbox
-          label="Zeugnisnote"
-          description={`Die Note am Ende des Halbjahres${scale === "Points" ? ", in ganzen Punkten" : ""}`}
-          checked={endOfTerm}
-          onChange={(mark) => onChange({ ...keepOnScale("Overall", mark), endOfTerm: mark })}
-        />
+        <View style={styles.interim}>
+          <Checkbox
+            label="Erst ein Zwischenstand"
+            description={`Eine Note vor dem Ende des Halbjahres${scale === "Points" ? ", auch mit halben Punkten" : ""}`}
+            checked={!values.endOfTerm}
+            onChange={(interim) =>
+              onChange({ ...keepOnScale("Overall", !interim), endOfTerm: !interim })
+            }
+          />
+        </View>
       ) : null}
       <Shake times={form.shakes.value}>
         <GradeDial
           scale={scale}
           value={values.value}
-          halves={values.kind !== null && GradeRules.accepts(scale, values.kind, 0.5, endOfTerm)}
+          halves={values.kind !== null && GradeRules.accepts(scale, values.kind, 0.5)}
           onChange={(value) => onChange({ value })}
           onTick={onTick}
         />
@@ -247,7 +252,7 @@ function Kinds({
                 { color: out ? color.ink : color.inkSoft },
               ]}
             >
-              {GradeText.kindShort[kind]}
+              {GradeText.kinds[kind]}
             </Text>
           </Checkable>
         );
@@ -269,6 +274,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.cell,
   },
   word: { flexShrink: 1 },
+  interim: { marginTop: Tokens.space.md },
   rest: { gap: Tokens.space.md, marginTop: Tokens.space.lg, marginBottom: Tokens.space.lg },
   day: { gap: Tokens.space.sm },
   delete: { alignItems: "flex-start" },
