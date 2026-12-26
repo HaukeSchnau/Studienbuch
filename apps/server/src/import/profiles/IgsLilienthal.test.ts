@@ -49,6 +49,21 @@ describe("IgsLilienthal", () => {
     );
   });
 
+  // The self-check's years are a list of their own, so reading a year's lessons reads no pupil's view.
+  it.each([
+    { classes: ["11.2"], reads: true },
+    { classes: ["13"], reads: true },
+    { classes: ["9.1"], reads: false },
+    { classes: ["5.3"], reads: false },
+    { classes: ["10.1", "11.2"], reads: true },
+    { classes: [], reads: false },
+  ])("reads the own view of a student of $classes: $reads", ({ classes, reads }) => {
+    const profile = { ...IgsLilienthal.profile, gradeLevels: [5, 9, 10, 11, 12, 13] as const };
+    const student = { classes: classes.map((shortName) => ({ class: { shortName } })) };
+
+    assert.strictEqual(SchoolProfile.readsStudent(profile, student), reads);
+  });
+
   // In corpus v1 every event under one teacher was one of that teacher's courses on an outing,
   // and all but one of the others were seen by nearly every student of their classes.
   it.each([

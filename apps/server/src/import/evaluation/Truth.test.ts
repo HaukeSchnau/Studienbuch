@@ -16,4 +16,18 @@ describe("Truth", () => {
       ]);
     }),
   );
+
+  // As an export of the source store is, which keeps the students' views and never their directory.
+  it.effect("reads a corpus without the students' directory as one without students", () =>
+    Effect.gen(function* () {
+      const reads = new Map(
+        [...TinySchool.corpus.reads].filter(([path]) => !path.endsWith("/filter-STUDENT")),
+      );
+
+      const { views } = yield* Truth.build({ ...TinySchool.corpus, reads });
+      const types = new Set([...views.values()].map(({ type }) => type));
+
+      assert.deepStrictEqual([types.has("STUDENT"), types.has("TEACHER")], [false, true]);
+    }),
+  );
 });
