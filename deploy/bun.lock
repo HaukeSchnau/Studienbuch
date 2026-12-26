@@ -6,6 +6,7 @@
       "name": "@stu/deploy",
       "devDependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.88",
+        "@distilled.cloud/s3": "1.0.0-rc.23",
         "@effect/platform-node": "4.2.1",
         "@effect/vitest": "4.2.1",
         "@schnau/fleet": "0.3.0",

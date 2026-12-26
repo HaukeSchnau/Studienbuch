@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Environments } from "./environments.ts";
 import * as Platform from "./platform/fleet.ts";
+import * as Photos from "./platform/photos.ts";
 import { forPreviews, state } from "./platform/state.ts";
 
 /** infra's Domains stack (`stacks/domains.ts`), which holds the studienbuch.app zone. */
@@ -117,6 +118,14 @@ const previewSecrets = Effect.gen(function* () {
   return { AUTH_SECRET: authSecret.text, DEMO_KEY_SEED: demoKeySeed.text };
 });
 
+/** A preview's photos go with it, after its server (`Photos.PreviewPhotos`). Beta's stay. */
+const withOwnPhotos = Effect.fn(function* (environment: Environments.Environment) {
+  if (environment.kind !== "preview" || Option.isNone(environment.photos)) return environment;
+
+  const { prefix } = yield* Photos.PreviewPhotos("Photos", {});
+  return { ...environment, photos: Option.some({ ...environment.photos.value, prefix }) };
+});
+
 /** The server of one environment, with its DNS record when it is public. */
 const deploy = Effect.fn(function* (environment: Environments.Environment) {
   if (environment.kind === "production") {
@@ -132,7 +141,7 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
   // Only main's beta deploy gets the signed updates, as an artifact of its own (.calder/ci.ts).
   const updates = yield* Config.option(Config.String("CALDER_UPDATES"));
   const server = yield* Platform.service(
-    environment,
+    yield* withOwnPhotos(environment),
     Option.match(updates, {
       onNone: () => release,
       onSome: (path) => ({ ...release, updates: path }),
@@ -167,7 +176,7 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
 export default Alchemy.Stack(
   "Studienbuch",
   {
-    providers: Layer.mergeAll(Fleet.providers(), Cloudflare.providers()),
+    providers: Layer.mergeAll(Fleet.providers(), Cloudflare.providers(), Photos.providers),
     state,
   },
   Effect.gen(function* () {
