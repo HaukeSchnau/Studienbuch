@@ -8,6 +8,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Rider } from "@stu/ui/Trail";
 import type { Crowd } from "@stu/ui/wave";
+import { type ComponentRef, useRef } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -201,6 +202,8 @@ export function DayStop({
 }) {
   const { color } = Theme.useTheme();
   const { leading } = looks[look];
+  // The sticker is still landing when a page has just loaded, and has no size until then.
+  const around = useRef<ComponentRef<typeof View>>(null);
   const place = [styles.slot, { left: x - slot / 2, width: slot, height }];
 
   const off = stop.kind === "lesson" && stop.off !== undefined;
@@ -209,7 +212,7 @@ export function DayStop({
   const content = (
     <>
       <Rider x={x} crowd={crowd} delay={delay}>
-        <Perch id={stop.id}>
+        <Perch id={stop.id} around={around}>
           {stop.kind === "free" ? (
             <Drawing xml={DayArt.free} size={crowd.size} />
           ) : (
@@ -293,6 +296,7 @@ export function DayStop({
     </View>
   ) : (
     <Press
+      ref={around}
       accessibilityLabel={Spoken.lesson(stop)}
       accessibilityRole="button"
       gives="cell"

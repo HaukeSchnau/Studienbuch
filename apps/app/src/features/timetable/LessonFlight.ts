@@ -102,8 +102,9 @@ export function useLessonPlaces({
       // Two quick taps would open two sheets.
       if (!navigation.isFocused()) return;
 
-      const place = () => spotOf(views.get(lesson.id)?.view, settling());
-      const from = still ? undefined : place();
+      const view = () => views.get(lesson.id)?.view;
+      const place = () => spotOf(view(), settling());
+      const from = still ? undefined : spotOf(view(), 0);
 
       registry.set(
         flying,

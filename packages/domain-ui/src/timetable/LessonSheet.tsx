@@ -1,12 +1,12 @@
 import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
+import { FocusedTitle } from "@stu/ui/FocusedTitle";
 import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import { StyleSheet, View } from "react-native";
@@ -53,11 +53,17 @@ export function LessonSheet({
   const large = useLargeText();
   const shown = useLingeringOrder(homework ?? [], (item) => item.id, HomeworkItem.linger);
 
+  const name = (
+    <Heading variant="dates" accessibilityRole="header">
+      {lesson.subject}
+    </Heading>
+  );
+
   return (
     <View style={styles.sheet}>
       <View style={large ? styles.under : styles.besideHead}>
         <View style={styles.name}>
-          {focuses ? <Focused name={lesson.subject} /> : <Name name={lesson.subject} />}
+          {focuses ? <FocusedTitle>{name}</FocusedTitle> : name}
           <View style={styles.when}>
             {[lesson.day, lesson.hours].map((each) => (
               <Text key={each} variant="callout" weight="bold" style={{ color: color.inkSoft }}>
@@ -138,24 +144,6 @@ export function LessonSheet({
         </Text>
         <Link label="Fehler melden" variant="subhead" {...report} />
       </View>
-    </View>
-  );
-}
-
-const Name = ({ name }: { readonly name: string }) => (
-  <Heading variant="dates" accessibilityRole="header">
-    {name}
-  </Heading>
-);
-
-/** The name as it takes the focus, so a screen reader and Tab go on from it. */
-function Focused({ name }: { readonly name: string }) {
-  const focus = useFocusOnMount();
-
-  return (
-    // Without `accessible` the phones have no view here to give the focus to.
-    <View ref={focus} accessible tabIndex={-1}>
-      <Name name={name} />
     </View>
   );
 }

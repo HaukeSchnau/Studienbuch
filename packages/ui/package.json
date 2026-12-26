@@ -42,6 +42,10 @@
       "default": "./src/Flier.web.tsx"
     },
     "./Flight": "./src/Flight.ts",
+    "./FocusedTitle": {
+      "react-native": "./src/FocusedTitle.tsx",
+      "default": "./src/FocusedTitle.web.tsx"
+    },
     "./Fold": {
       "react-native": "./src/Fold.tsx",
       "default": "./src/Fold.web.tsx"

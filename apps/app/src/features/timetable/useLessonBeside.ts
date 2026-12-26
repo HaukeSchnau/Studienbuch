@@ -165,7 +165,7 @@ export function useLessonBeside() {
     covered:
       lying?.leaves === false
         ? {
-            right: below || lying.place.left === 0 ? 0 : lying.place.width,
+            right: below || lying.place.left === 0 ? 0 : insets.right + lying.place.width,
             bottom: below ? sheet : 0,
           }
         : undefined,
