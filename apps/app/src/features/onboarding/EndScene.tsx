@@ -2,16 +2,20 @@ import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Arrive } from "@stu/ui/Arrive";
 import { Button } from "@stu/ui/Button";
 import { Drawing } from "@stu/ui/Drawing";
+import { Tokens } from "@stu/ui/Tokens";
+import { useAnnounceStatus } from "@stu/ui/useAnnounce";
 import { useConfetti } from "@stu/ui/useConfetti";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useAtom } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { type ComponentRef, useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { Scene } from "../../ui/Scene.tsx";
+import { Scene, SkyText } from "../../ui/Scene.tsx";
+import { FirstPlan } from "./FirstPlan.ts";
 
 /** What the end of the first start shows: whose notebook it is, and the stickers of its subjects. */
 export interface Ending {
@@ -33,10 +37,12 @@ export const around = 7;
 
 /** "Fertig, Mia!": the subjects jump out round the packed backpack, and the student opens the app. */
 export function EndScene({
+  accountId,
   name,
   arts,
   onOpen,
 }: Ending & {
+  readonly accountId: string;
   readonly onOpen: () => void;
 }) {
   const haptic = useHaptics();
@@ -48,8 +54,6 @@ export function EndScene({
         step="end"
         walks={false}
         title={`Fertig, ${name}!`}
-        // Legal's words (24.12.2026).
-        lead="Dein Stundenplan ist drin. Deine Noten, Hausaufgaben und Fehlzeiten kannst nur du lesen, auf deinen Geräten."
         action={
           <Button
             large
@@ -62,6 +66,7 @@ export function EndScene({
           />
         }
       >
+        <PlanSentence accountId={accountId} />
         <View aria-hidden style={styles.pack}>
           <View ref={party.from} style={styles.bag}>
             <Arrive from="popped" duration={460} delay={120}>
@@ -82,6 +87,44 @@ export function EndScene({
         </View>
       </Scene>
       {party.layer}
+    </View>
+  );
+}
+
+const yours = "Deine Noten, Hausaufgaben und Fehlzeiten kannst nur du lesen, auf deinen Geräten.";
+
+/** Legal's words (24.12. and 26.12.2026). Without an answer only what holds either way. */
+const sentences: Record<FirstPlan.State, string> = {
+  Here: `Dein Stundenplan ist drin. ${yours}`,
+  Missing: `Dein Stundenplan fehlt noch. Er erscheint von selbst, sobald er in Studienbuch bereitsteht. ${yours}`,
+  Unknown: yours,
+};
+
+/**
+ * What the end says about the timetable, once it is known (`FirstPlan.answer`). The longest sentence
+ * keeps its room from the start, so nothing below moves.
+ */
+function PlanSentence({ accountId }: { readonly accountId: string }) {
+  const answer = AsyncResult.value(useAtomValue(FirstPlan.answer(accountId)));
+  const sentence = Option.map(answer, (each) => sentences[each]);
+
+  useAnnounceStatus(Option.getOrUndefined(sentence));
+
+  return (
+    <View style={styles.sentence}>
+      <View aria-hidden style={styles.room}>
+        <SkyText>{sentences.Missing}</SkyText>
+      </View>
+      <View accessibilityLiveRegion="polite" style={styles.said}>
+        {Option.match(sentence, {
+          onNone: () => null,
+          onSome: (text) => (
+            <Arrive from="line" duration={320}>
+              <SkyText>{text}</SkyText>
+            </Arrive>
+          ),
+        })}
+      </View>
     </View>
   );
 }
@@ -128,11 +171,16 @@ const arc = { middle: 158, high: 128 };
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  sentence: { marginTop: Tokens.space.xs },
+  room: { opacity: 0 },
+  said: { position: "absolute", top: 0, left: 0, right: 0 },
   pack: {
     alignSelf: "center",
     alignItems: "center",
     width: "100%",
     maxWidth: 344,
+    // In the middle between the sentence and the wave.
+    marginVertical: "auto",
     height: arc.middle + bag / 2,
   },
   bag: { position: "absolute", top: arc.middle - bag / 2 },

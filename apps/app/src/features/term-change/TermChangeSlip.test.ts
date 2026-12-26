@@ -48,6 +48,7 @@ const term: Onboarding.TermChoices = {
     ["yil", { shortName: "YIL", displayName: "Yilmaz" }],
   ]),
   settings: {},
+  published: true,
   examSubjects: new Map(),
   enrollment: Option.none(),
   previous: Option.some({ ...row("de-1", "ku-1", "ma-1"), termId: Term.Id.make("winter") }),

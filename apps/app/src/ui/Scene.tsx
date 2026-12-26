@@ -138,10 +138,17 @@ export function Scene({
             ? null
             : { height: content.layout.y + content.layout.height },
         ]}
-        contentContainerStyle={corner === undefined ? styles.content : styles.belowCorner}
+        contentContainerStyle={[
+          styles.fills,
+          corner === undefined ? styles.content : styles.belowCorner,
+        ]}
         keyboardShouldPersistTaps="handled"
       >
-        <View role={inMain ? undefined : "main"} onLayout={content.onLayout} style={styles.column}>
+        <View
+          role={inMain ? undefined : "main"}
+          onLayout={content.onLayout}
+          style={[styles.column, extra === undefined ? styles.fills : null]}
+        >
           {back ? <BackButton onPress={() => router.back()} /> : null}
           {named ? <Named /> : null}
           {title === undefined ? null : <Title>{title}</Title>}
@@ -372,6 +379,8 @@ const styles = StyleSheet.create({
   scene: { flex: 1 },
   // As tall as its content where there is room, and it scrolls once the wave gave all it can.
   sky: { flexGrow: 1, flexShrink: 1, flexBasis: "auto" },
+  // As tall as the sky, so a step can let something grow into what its text leaves.
+  fills: { flexGrow: 1 },
   content: { paddingTop: Tokens.space.lg },
   // The room `SkyFade` needs, or it would lie over the title before anything scrolled.
   belowCorner: { paddingTop: Tokens.space.md },

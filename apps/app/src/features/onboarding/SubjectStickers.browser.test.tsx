@@ -43,6 +43,7 @@ const offering = (courses: ReadonlyArray<Offered>) =>
         subjects: new Map(courses.map(({ id, name }) => [id, { name, shortName: id }])),
         teachers: new Map(courses.map(({ teacher }) => [teacher, { shortName: teacher }])),
         settings: {},
+        published: true,
         examSubjects: new Map(),
         enrollment: Option.none(),
         previous: Option.none(),

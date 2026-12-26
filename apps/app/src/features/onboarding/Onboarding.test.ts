@@ -60,6 +60,7 @@ const choices: Onboarding.TermChoices = {
   subjects: new Map([["fr", { name: "Französisch", shortName: "FR" }]]),
   teachers: new Map(),
   settings: {},
+  published: true,
   examSubjects: new Map(),
   enrollment: Option.none(),
   previous: Option.none(),
@@ -199,6 +200,31 @@ it("needs no course choice without a term, or when the term offers nothing to an
   assert.strictEqual(Onboarding.next(ready({ term: nothing })), "done");
 });
 
+it.each([
+  { name: "no course yet", offerings: [offering("ma")], step: "done" },
+  {
+    name: "a subject to choose",
+    offerings: [offering("ma"), offering("ku", { gradeLevels: [11], groupKey: "ku" })],
+    step: "courses",
+  },
+  {
+    name: "required courses only, which the server adds",
+    offerings: [offering("ma"), offering("ph", { gradeLevels: [11] })],
+    step: "done",
+  },
+])("a Kurswahl without a course, in a Jahrgang with $name: $step", ({ offerings, step }) => {
+  const empty = {
+    termId: term,
+    gradeLevel: 11,
+    classId: SchoolClass.Id.make("c11"),
+    courseIds: [],
+  };
+
+  const now = Option.some({ ...choices, offerings, enrollment: Option.some(empty) });
+
+  assert.strictEqual(Onboarding.next(ready({ term: now })), step);
+});
+
 it("brings the course step back when the server refused the course choice", () => {
   const refused = Option.some({
     termId: term,
@@ -287,6 +313,43 @@ it("a class answered for another grade level doesn't count for this one, and a l
   assert.isFalse(Onboarding.classAnswered(choices, Onboarding.chooser(choices, 9, Option.none())));
 });
 
+it.each([
+  {
+    name: "a Jahrgang with one class and required courses only",
+    gradeLevel: 11,
+    term: choices,
+    saves: { classId: SchoolClass.Id.make("c11"), courseIds: [Course.Id.make("ph")] },
+  },
+  {
+    name: "a Jahrgang without a class or a course",
+    gradeLevel: 12,
+    term: choices,
+    saves: { classId: undefined, courseIds: [] },
+  },
+  { name: "two classes and electives", gradeLevel: 9, term: choices, saves: undefined },
+  {
+    name: "two classes without an elective",
+    gradeLevel: 9,
+    term: { ...choices, offerings: [offering("ma")] },
+    saves: undefined,
+  },
+  {
+    name: "one free elective",
+    gradeLevel: 11,
+    term: { ...choices, offerings: [offering("if", { gradeLevels: [11], groupKey: "if" })] },
+    saves: undefined,
+  },
+])("the course step asks only where something is to be chosen: $name", (each) => {
+  assert.deepStrictEqual(
+    Onboarding.unasked(each.term, each.gradeLevel).pipe(
+      Option.flatMap(({ choice }) => choice),
+      Option.map(({ classId, courseIds }) => ({ classId, courseIds })),
+      Option.getOrUndefined,
+    ),
+    each.saves,
+  );
+});
+
 it("greets by name once read, and without one when the read failed", () => {
   const failed = AsyncResult.fail("SqlError");
 
@@ -334,6 +397,7 @@ const chose = (...courses: ReadonlyArray<string>): Enrollment.Row => ({
 
 const school: Onboarding.SchoolRows = {
   settings: {},
+  published: true,
   terms: halves([
     [term, "2026-08-01", "2027-01-31"],
     [summer, "2027-02-01", "2027-07-31"],

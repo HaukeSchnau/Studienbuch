@@ -11,14 +11,14 @@ import { use, useEffect, useState } from "react";
 
 export * as Walk from "./Walk.ts";
 
-/** Where the backpack stands at each step, as a share of the wave's width. */
+/** Where the backpack stands at each step, as a share of the wave's width. The end is all of it. */
 export const steps = {
   code: 0.117,
   account: 0.275,
   card: 0.438,
   name: 0.6,
   choices: 0.753,
-  end: 0.865,
+  end: 1,
   signIn: 0.84,
   locked: 0.86,
 } as const;

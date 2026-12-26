@@ -68,6 +68,8 @@ export interface Snapshot extends Student {
 /** The school's rows of every term and the notebook's course choices, which {@link on} reads. */
 export interface SchoolRows {
   readonly settings: GradeRules.Settings;
+  /** The school has a timetable: the import wrote its Stand (`ImportStatus`). */
+  readonly published: boolean;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly classes: TermChoices["classes"];
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
@@ -213,6 +215,7 @@ const choicesIn = (
   subjects: school.subjects,
   teachers: school.teachers,
   settings: school.settings,
+  published: school.published,
   examSubjects,
   enrollment,
   previous,
@@ -545,7 +548,7 @@ export type Step = "waiting" | "who" | "courses" | "done";
  * The step the student is on. The name comes first. Then a course choice for today's term is
  * required whenever the term offers courses to some grade, unless the last one goes on into it
  * (`TermChange`), and one the server refused, or this device after its steps had gone, brings the
- * course step back.
+ * course step back. So does one from before its Jahrgang had a course ({@link neverAsked}).
  */
 export const next = (reading: Reading): Step => {
   if (reading._tag === "Waiting") return "waiting";
@@ -558,20 +561,31 @@ export const next = (reading: Reading): Step => {
 
   if (Option.isSome(refused)) return "courses";
 
-  return Option.exists(
-    term,
-    (choices) =>
-      gradeLevels(choices).length > 0 &&
-      Option.isNone(choices.enrollment) &&
-      (Option.isNone(choices.previous) ||
-        Option.exists(
-          asked,
-          (each) => each.change._tag === "Choose" && each.term.id === choices.id,
-        )),
+  return Option.exists(term, (choices) =>
+    Option.match(choices.enrollment, {
+      onNone: () =>
+        gradeLevels(choices).length > 0 &&
+        (Option.isNone(choices.previous) ||
+          Option.exists(
+            asked,
+            (each) => each.change._tag === "Choose" && each.term.id === choices.id,
+          )),
+      onSome: (chosen) => neverAsked(choices, chosen),
+    }),
   )
     ? "courses"
     : "done";
 };
+
+/**
+ * Whether a Kurswahl was saved while its Jahrgang had no course yet, and by now has one to choose. It
+ * keeps the Jahrgang and class, by which the server adds the required courses. Nobody leaves it empty
+ * on purpose: the course step waits for a subject where none is required.
+ */
+const neverAsked = (term: TermChoices, chosen: Enrollment.Row) =>
+  chosen.courseIds.length === 0 &&
+  electiveGroups(term, chooser(term, chosen.gradeLevel, Option.fromNullishOr(chosen.classId)))
+    .length > 0;
 
 /**
  * Whether the first start asks about a Notfallkarte before the name (D39). A student with a name,
@@ -615,6 +629,8 @@ export interface TermChoices {
   readonly subjects: ReadonlyMap<string, Subject.Row>;
   readonly teachers: ReadonlyMap<string, Teacher.Row>;
   readonly settings: GradeRules.Settings;
+  /** `SchoolRows.published` */
+  readonly published: boolean;
   /** The Prüfungsfach of each marked subject, which {@link electiveGroups} keeps chosen. */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
   /** The choice made for this term already, as admission with a code's grade level makes it. */
@@ -689,6 +705,30 @@ export const missing = (term: TermChoices, enrollment: Enrollment.Row): Readonly
 /** Whether the chooser's class is answered, as `enrollment.set` requires. */
 export const classAnswered = (term: TermChoices, chooser: CourseOffering.Chooser) =>
   Enrollment.classFits(classesOf(term, chooser.gradeLevel), chooser.classId);
+
+/**
+ * What the course step would save, and the plan's subjects, where it has nothing to show: at most one
+ * class, no elective and no Prüfungsfach to miss. The first start then ends on the step before. `None`
+ * where it asks something.
+ */
+export const unasked = (term: TermChoices, gradeLevel: School.GradeLevel) => {
+  const of = chooser(term, gradeLevel, Option.none());
+  const none = new Set<Course.Id>();
+
+  return classAnswered(term, of) &&
+    electiveGroups(term, of).length === 0 &&
+    leftOut(term, of, none).length === 0
+    ? Option.some({
+        choice: choiceChange(term, {
+          termId: term.id,
+          gradeLevel,
+          classId: of.classId,
+          courseIds: Enrollment.courses(term.offerings, of, none),
+        }),
+        subjects: planSubjects(term, of, none),
+      })
+    : Option.none();
+};
 
 /** One course the student may choose or leave. */
 export interface Elective {
