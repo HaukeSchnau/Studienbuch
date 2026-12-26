@@ -410,6 +410,50 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         }),
     );
 
+    // The device forgot the card that waited, whose slip the student has, and said nothing.
+    it.effect.each([
+      { account: "nele", other: "is newer" },
+      { account: "ossi", other: "was confirmed only offline" },
+    ] as const)(
+      "isn't forgotten when the student signs in with one that $other",
+      ({ account, other }) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* AppServerTesting.student(account);
+          yield* sql`update auth_user set email = ${WithoutAddress.placeholder()} where id = ${account}`;
+          const phone = yield* started(account, yield* onAndOff(account, 5));
+
+          const cards = yield* other === "is newer"
+            ? Effect.gen(function* () {
+                const waits = yield* phone.run(NotebookKeys.replaceCard);
+                const tablet = yield* signedIn(account, 1);
+                yield* tablet.run(withPasskey(account));
+                yield* tablet.settled;
+                const typed = yield* tablet.run(NotebookKeys.replaceCard);
+                yield* tablet.run(NotebookKeysTesting.cardSaved);
+
+                return { waits, typed };
+              })
+            : Effect.gen(function* () {
+                const typed = yield* signsUpByCard(account, phone);
+                yield* phone.offline(true);
+                yield* phone.run(NotebookKeysTesting.cardSaved);
+                yield* phone.offline(false);
+
+                return { typed, waits: yield* phone.run(NotebookKeys.replaceCard) };
+              });
+
+          yield* signsInWith(phone, yield* KeyStoreTesting.signedIn(account, 0), cards.typed);
+
+          // Sign-ins too old for a typed card to count, which would retire the other one.
+          expect({
+            says: yield* cardStep(phone),
+            waiting: yield* opensElsewhere(account, 60, cards.waits),
+            typed: yield* opensElsewhere(account, 61, cards.typed),
+          }).toEqual({ says: "replaced", waiting: closed, typed: opened });
+        }),
+    );
+
     // Unconfirmed often means on paper: the student wrote the code down and closed the app.
     it.effect(
       "leaves one the student only wrote down opening, though its own answer got lost",

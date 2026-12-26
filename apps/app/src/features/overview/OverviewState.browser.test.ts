@@ -87,6 +87,17 @@ const device = Effect.fnUntraced(function* (account: string, publicComputer = tr
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
 
+  // Every test file here shares the browser's storage, so the account goes with the test, pass or fail.
+  yield* Effect.addFinalizer(() =>
+    Effect.orDie(
+      AtomRegistry.getResult(
+        registry,
+        Atom.runtime(AccountEngine.device).atom(AccountEngine.forgetIfHeld(account, Effect.void)),
+        { suspendOnWaiting: true },
+      ),
+    ),
+  );
+
   yield* AtomRegistry.getResult(
     registry,
     Atom.runtime(AccountEngine.device).atom(
