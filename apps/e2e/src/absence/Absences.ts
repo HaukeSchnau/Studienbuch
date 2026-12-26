@@ -42,8 +42,8 @@ export const signatures = (page: Page) => page.getByRole("button", { name: /^Unt
 export const stamp = (page: Page) =>
   page.getByText("entschuldigt", { exact: true }).filter({ visible: true });
 
-/** Somebody signs: they tap their pencil, draw on the slip and save. */
-export const sign = async (page: Page, whose: string) => {
+/** Somebody taps their pencil and draws on the slip. "Speichern" waits for them. */
+export const draw = async (page: Page, whose: string) => {
   await pencil(page, whose).click();
   await expect(page.getByRole("heading", { name: `Unterschrift der ${whose}` })).toBeVisible();
   // Whoever signs sees nobody else's signature.
@@ -68,6 +68,12 @@ export const sign = async (page: Page, whose: string) => {
   await to(0.5, 0.75);
   await to(0.7, 0.4);
   await page.mouse.up();
-  await save.click();
+  await expect(save).toBeEnabled();
+};
+
+/** Somebody signs, and the slip has their signature. */
+export const sign = async (page: Page, whose: string) => {
+  await draw(page, whose);
+  await page.getByRole("button", { name: "Speichern" }).click();
   await expect(signature(page, whose)).toBeVisible();
 };

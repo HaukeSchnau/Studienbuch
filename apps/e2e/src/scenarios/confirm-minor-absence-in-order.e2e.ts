@@ -54,3 +54,32 @@ RunSchool.test(
     await other.close();
   },
 );
+
+RunSchool.test(
+  "an absence deleted on another device says so to whoever is signing it",
+  async ({ page: a, browser, baseURL, locale, timezoneId }) => {
+    const { code } = await RunSchool.create({ lessons: true });
+    const card = await Student.signUp(a, code, "Jonas");
+    const other = await browser.newContext({ baseURL, locale, timezoneId });
+    const b = await other.newPage();
+    await Student.signInWithCard(b, card, "Jonas");
+
+    await Absences.add(a, { present: ["Englisch"] });
+
+    for (const device of [a, b]) await Absences.openSlip(device);
+
+    await Absences.draw(a, "Eltern");
+    await b.getByRole("button", { name: "Fehlzeit löschen" }).click();
+    await b.getByRole("dialog").getByRole("button", { name: "Löschen" }).click();
+
+    await expect(
+      a.getByText("Diese Fehlzeit wurde auf einem anderen Gerät gelöscht."),
+    ).toBeVisible();
+    await expect(a.getByRole("button", { name: "Speichern" })).toHaveCount(0);
+
+    await a.getByRole("button", { name: "Schließen" }).click();
+    await expect(a).toHaveURL(/\/fehlzeiten(\?|$)/);
+
+    await other.close();
+  },
+);

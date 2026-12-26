@@ -62,15 +62,28 @@ function AccountSign({
   const teachers = useAtomValue(AbsencesState.teachers(accountId));
   const own = useOwnSave();
 
-  const page = Option.flatMap(status, ({ today, readable, reading }) =>
-    Option.flatMap(readable ? reading : Option.none(), (held) =>
-      Option.map(Option.fromNullishOr(held.absences.find((each) => each.id === id)), (absence) => ({
-        today,
-        notebook: held.notebook,
-        absence,
-        slip: AbsenceBook.largeSlip(absence, { ...held, teachers }),
-      })),
-    ),
+  const held = Option.flatMap(status, ({ today, readable, reading }) =>
+    readable ? Option.map(reading, (read) => ({ today, ...read, teachers })) : Option.none(),
+  );
+
+  const here = Option.flatMap(held, ({ absences }) =>
+    Arr.findFirst(absences, (each) => each.id === id),
+  );
+
+  const last = useLastHere(Option.getOrUndefined(here));
+
+  const page = Option.map(Option.all({ held, absence: here }), ({ held: read, absence }) => ({
+    today: read.today,
+    notebook: read.notebook,
+    absence,
+    slip: AbsenceBook.largeSlip(absence, read),
+  }));
+
+  // Another device deleted it while somebody was signing. The page stays and says so.
+  const deleted = Option.flatMap(held, (read) =>
+    Option.isNone(here) && last !== undefined
+      ? Option.some(AbsenceBook.largeSlip(last, read))
+      : Option.none(),
   );
 
   // Nobody signs here once another device has their signature, or removed the parent's before a
@@ -84,7 +97,10 @@ function AccountSign({
     ),
   );
 
-  const back = () => Navigate.back(router, AbsencesRoutes.signatures(id));
+  const back = () =>
+    Option.isSome(deleted)
+      ? router.dismissTo(AbsencesRoutes.list)
+      : Navigate.back(router, AbsencesRoutes.signatures(id));
 
   // Another device can replace the parent's signature while a teacher draws. The key then empties the
   // field, so nobody's drawing counts under a signature it wasn't given for.
@@ -95,11 +111,21 @@ function AccountSign({
           {Option.exists(status, (current) => current.locked) ? (
             <Notice {...locked("Deine Fehlzeiten")} />
           ) : null}
-          {Option.match(page, {
-            onNone: () => null,
-            onSome: ({ slip }) => <LargeSlip slip={slip} least={closedSlip} />,
-          })}
-          <Button small kind="secondary" label="Schließen" onPress={back} />
+          {Option.match(
+            Option.orElse(deleted, () => Option.map(page, ({ slip }) => slip)),
+            {
+              onNone: () => null,
+              onSome: (slip) => <LargeSlip slip={slip} least={closedSlip} />,
+            },
+          )}
+          {Option.isSome(deleted) ? (
+            <FormProblem
+              problem={RefusalText.sentence(Absence.NotFound.make({ id: Absence.Id.make(id) }))}
+            />
+          ) : null}
+          <View style={styles.leave}>
+            <Button small kind="secondary" label="Schließen" onPress={back} />
+          </View>
         </View>
       </FieldPage>
     ),
@@ -113,6 +139,15 @@ function AccountSign({
       />
     ),
   });
+}
+
+/** The absence as it was when the device last held it, once another device has deleted it. */
+export function useLastHere(absence: AbsenceBook.Stored | undefined) {
+  const [last, setLast] = useState(absence);
+
+  if (absence !== undefined && absence !== last) setLast(absence);
+
+  return last;
 }
 
 /**
@@ -299,7 +334,8 @@ const mostField = 240;
 const closedSlip = 180;
 
 const styles = StyleSheet.create({
-  closed: { gap: Tokens.space.lg, alignItems: "flex-start" },
+  closed: { gap: Tokens.space.lg },
+  leave: { flexDirection: "row" },
   who: { marginTop: Tokens.space.sm, fontSize: 24, lineHeight: 30 },
   hand: { lineHeight: 26 },
   below: { paddingTop: Tokens.space.lg, gap: Tokens.space.md },
