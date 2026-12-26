@@ -781,6 +781,37 @@ const cases = {
     ],
     reaches: ["settled b idle"],
   },
+  // As above, and the title a's restore had no room for stands on a card of its own. Then a renames
+  // over another title of b's, whose card takes that one's place.
+  "a title taken back with its note gives way to a newer one": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      ...together,
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.Sign.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Remove.make({ device: "a", pick: 0 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.TakeBack.make({ device: "a" }),
+      Simulation.TakeBack.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Offline.make({ device: "a", offline: true }),
+      Simulation.Rename.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Rename.make({ device: "a", pick: 0 }),
+      Simulation.Offline.make({ device: "a", offline: false }),
+      Simulation.Sync.make({ device: "a" }),
+    ],
+  },
   // b takes a's title back offline, while a renames again: the second title is as unseen.
   "a value taken back over a newer one keeps the newer one": {
     seed: 2,

@@ -59,9 +59,11 @@ interface Memory {
   readonly acts: ReadonlyArray<Act>;
   /** The values they let go, or that their card held as 91 days passed, and photos taken back. */
   readonly decided: ReadonlySet<string>;
+  /** What whole notes they took back held. What the note had no room for is on a card of its own. */
+  readonly restored: ReadonlySet<string>;
 }
 
-const nothing: Memory = { acts: [], decided: new Set() };
+const nothing: Memory = { acts: [], decided: new Set(), restored: new Set() };
 
 /** The values a card stands for. */
 const shown = (card: Replaced.Kept) => {
@@ -104,17 +106,17 @@ export const make = () => {
       const around = new Set([...was, ...values(after.pulled).values()]);
       // Signing a note that shows a signature does nothing, which the student sees.
       const signs = values(after.shown).get("signed") === act.signs ? act.signs : undefined;
-      const { acts, decided } = memory(on);
+      const known = memory(on);
       const next = { ...act, signs, before: was, around, settledAt: undefined };
-      memories.set(on, { acts: [...acts, next], decided });
+      memories.set(on, { ...known, acts: [...known.acts, next] });
     },
 
     /** The server took everything `on` did so far. */
     settled: (on: World.DeviceId, model: Model.Model) => {
-      const { acts, decided } = memory(on);
+      const known = memory(on);
       const last = model.writes().at(-1)?.seq ?? 0;
-      const all = acts.map((act) => ({ ...act, settledAt: act.settledAt ?? last }));
-      memories.set(on, { acts: all, decided });
+      const acts = known.acts.map((act) => ({ ...act, settledAt: act.settledAt ?? last }));
+      memories.set(on, { ...known, acts });
     },
 
     /**
@@ -122,15 +124,23 @@ export const make = () => {
      * the server may have deleted its photos meanwhile.
      */
     takenBack: (on: World.DeviceId, card: Replaced.Kept) => {
-      const { acts, decided } = memory(on);
-      const photos = card.part.length === 0 ? photosIn(card) : [];
-      memories.set(on, { acts, decided: new Set([...decided, ...photos]) });
+      if (card.part.length > 0) return;
+      const known = memory(on);
+
+      memories.set(on, {
+        ...known,
+        decided: new Set([...known.decided, ...photosIn(card)]),
+        restored: new Set([...known.restored, ...shown(card)]),
+      });
     },
 
     /** The student of `on` let go what `cards` hold, or they went by themselves. */
     decided: (on: World.DeviceId, cards: ReadonlyArray<Replaced.Kept>) => {
-      const { acts, decided } = memory(on);
-      memories.set(on, { acts, decided: new Set([...decided, ...cards.flatMap(shown)]) });
+      const known = memory(on);
+      memories.set(on, {
+        ...known,
+        decided: new Set([...known.decided, ...cards.flatMap(shown)]),
+      });
     },
 
     backup: (on: World.DeviceId) => {
@@ -208,7 +218,7 @@ export const make = () => {
       model: Model.Model,
     ): ReadonlyArray<Invariants.Violation> => {
       if (serverRestored) return [];
-      const { acts, decided } = memory(on);
+      const { acts, decided, restored } = memory(on);
       const since = restoredAt.get(on) ?? 0;
       const held = new Set(cards.flatMap(shown));
       const found: Array<Invariants.Violation> = [];
@@ -240,6 +250,7 @@ export const make = () => {
         const taken: Array<{
           readonly seq: number;
           readonly part: string;
+          readonly field: string;
           readonly value: string;
         }> = [];
 
@@ -261,14 +272,16 @@ export const make = () => {
               .some((later) => values(later.note).get(field) === value);
 
             if (back || seen(first.id, field, value)) continue;
-            taken.push({ seq: write.seq, part: write.note === null ? "all" : field, value });
+            taken.push({ seq: write.seq, part: write.note === null ? "all" : field, field, value });
           }
         }
 
         // A card gives way to the next one of its part, which has to be there in turn.
-        for (const { seq, part, value } of taken) {
-          if (kept(value) || taken.some((each) => each.part === part && each.seq > seq)) continue;
-          violation(first.id, value, "was replaced unseen");
+        for (const { seq, part, field, value } of taken) {
+          const parts = restored.has(value) ? [part, field] : [part];
+          const gaveWay = taken.some((each) => each.seq > seq && parts.includes(each.part));
+
+          if (!kept(value) && !gaveWay) violation(first.id, value, "was replaced unseen");
         }
       }
 
