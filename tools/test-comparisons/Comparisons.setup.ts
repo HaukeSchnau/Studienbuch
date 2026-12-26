@@ -64,6 +64,9 @@ const compare = (left: unknown, right: unknown, same: Same): false | undefined =
   const [one, other] = [inside(left), inside(right)];
 
   if (one === undefined && other === undefined) {
+    // Beside an object that lists nothing because it is empty, it would pass as empty too.
+    if (isClosed(left) !== isClosed(right)) return false;
+
     if (isClosed(left) && isClosed(right)) {
       assert.fail(
         `Two objects of ${left.constructor.name} can't be compared, because they list no properties. Compare what they hold, or teach tools/test-comparisons to read it.`,
@@ -97,10 +100,33 @@ const fieldsOf = (error: Error) =>
 
 const { eql } = chai.util;
 
+/**
+ * Whether two sets or maps hold the same, in any order. Chai lines their entries up by their text,
+ * and that is the same for any two dates.
+ */
+const sameEntries = (left: Iterable<unknown>, right: Iterable<unknown>) => {
+  const rest = [...right];
+
+  return (
+    [...left].every((entry) => {
+      const at = rest.findIndex((other) => deepEqual(entry, other));
+
+      return at !== -1 && rest.splice(at, 1).length === 1;
+    }) && rest.length === 0
+  );
+};
+
 const deepEqual = (left: unknown, right: unknown): boolean =>
   eql(left, right, {
     comparator: (one: unknown, other: unknown) => {
       if (compare(one, other, deepEqual) === false) return false;
+
+      if (
+        (one instanceof Set && other instanceof Set) ||
+        (one instanceof Map && other instanceof Map)
+      ) {
+        return sameInside(one, other, () => sameEntries(one, other));
+      }
 
       return one !== other &&
         one instanceof Error &&
