@@ -1,7 +1,13 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Absence, type CivilTime, Signature } from "@stu/core";
 import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
-import { LargeSlip, signingScale, slipWidth, useSlipLines } from "@stu/domain-ui/absence/LargeSlip";
+import {
+  HeadRow,
+  LargeSlip,
+  signingScale,
+  slipWidth,
+  useSlipLines,
+} from "@stu/domain-ui/absence/LargeSlip";
 import { FormProblem } from "@stu/domain-ui/refusal/FormProblem";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { SignatureField } from "@stu/domain-ui/signature/SignatureField";
@@ -187,7 +193,7 @@ function Signing({
   const confirm = useConfirm();
   const haptic = useHaptics();
   const { height } = Frame.useFrame();
-  const { low, large } = useSlipLines();
+  const { low, large, signing } = useSlipLines();
   const small = low || large;
   const from = useTappedLine();
 
@@ -253,29 +259,33 @@ function Signing({
         still={!scrollsWhole}
         words={
           <>
-            <Heading
-              variant={small ? "title3" : "title2"}
-              weight="black"
-              accessibilityRole="header"
-              aria-level={2}
-              style={[small ? styles.close : styles.who, { color: color.paperAccent }]}
-            >
-              {SignatureText.of(signer.whose)}
-            </Heading>
-            <Text
-              variant={small ? "subhead" : "headline"}
-              weight="bold"
-              style={[small ? null : styles.hand, { color: color.paperInk }]}
-            >
-              {SignatureText.handOver(signer.whose)}
-            </Text>
+            <HeadRow line={(small ? 26 : 30) * signing} style={small ? styles.close : styles.who}>
+              <Heading
+                variant={small ? "title3" : "title2"}
+                weight="black"
+                accessibilityRole="header"
+                aria-level={2}
+                style={[small ? null : styles.title, { color: color.paperAccent }]}
+              >
+                {SignatureText.of(signer.whose)}
+              </Heading>
+            </HeadRow>
+            <HeadRow line={(small ? 20 : 26) * signing}>
+              <Text
+                variant={small ? "subhead" : "headline"}
+                weight="bold"
+                style={[small ? null : styles.hand, { color: color.paperInk }]}
+              >
+                {SignatureText.handOver(signer.whose)}
+              </Text>
+            </HeadRow>
           </>
         }
       >
         <SignatureField
           drawing={drawing}
           name={signer.name}
-          least={Math.max(leastField, Math.min(mostField, height / (large ? 4 : 3)))}
+          least={Math.max(leastField, Math.min(mostField, height * (large ? 0.2 : 1 / 3)))}
           from={from}
         />
       </LargeSlip>
@@ -336,7 +346,8 @@ const closedSlip = 180;
 const styles = StyleSheet.create({
   closed: { gap: Tokens.space.lg },
   leave: { flexDirection: "row" },
-  who: { marginTop: Tokens.space.sm, fontSize: 24, lineHeight: 30 },
+  who: { marginTop: Tokens.space.sm },
+  title: { fontSize: 24, lineHeight: 30 },
   hand: { lineHeight: 26 },
   below: { paddingTop: Tokens.space.lg, gap: Tokens.space.md },
   close: { marginTop: Tokens.space.xs },

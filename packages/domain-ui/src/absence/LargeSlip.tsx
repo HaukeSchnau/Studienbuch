@@ -14,8 +14,26 @@ import { useConfetti } from "@stu/ui/useConfetti";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { useStableCallback } from "@stu/ui/useStableCallback";
-import { type ComponentRef, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  type ComponentRef,
+  createContext,
+  type ReactNode,
+  type Ref,
+  use,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import {
+  type LayoutChangeEvent,
+  ScrollView,
+  type StyleProp,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { SignatureText } from "../signature/SignatureText.ts";
 import { SignatureView } from "../signature/SignatureView.tsx";
@@ -25,6 +43,7 @@ import { AbsenceText } from "./AbsenceText.ts";
 import { confetti, useJoined } from "./Paperwork.tsx";
 import { Stamp } from "./Stamp.tsx";
 import { useBack } from "./useStamped.ts";
+import { WholeLines } from "./WholeLines.ts";
 
 export interface LargeSlipProps {
   readonly slip: Pick<Slip, "days" | "lessons" | "reason" | "brief" | "waiting">;
@@ -69,23 +88,27 @@ export function LargeSlip({
 
   const head = (
     <View style={[styles.head, small ? styles.close : null]}>
-      <SlipText
-        header
-        size={small ? 17 : 27}
-        scale={grows}
-        least={17}
-        line={line}
-        heavy
-        color={color.paperInk}
-      >
-        {AbsenceText.long(days)}
-      </SlipText>
+      <HeadRow line={line}>
+        <SlipText
+          header
+          size={small ? 17 : 27}
+          scale={grows}
+          least={17}
+          line={line}
+          heavy
+          color={color.paperInk}
+        >
+          {AbsenceText.long(days)}
+        </SlipText>
+      </HeadRow>
       {wordsFirst ? words : null}
-      <SlipText size={small ? 15 : 16.5} scale={grows} line={line} color={color.paperSoft}>
-        {`${AbsenceText.lessons(lessons)}${reason === undefined ? "" : `, ${reason}`}${
-          reason !== undefined && /[.!?…]$/u.test(reason) ? "" : "."
-        } ${brief.join(", ")}${waiting ? " · wartet auf Verbindung" : ""}`}
-      </SlipText>
+      <HeadRow line={line}>
+        <SlipText size={small ? 15 : 16.5} scale={grows} line={line} color={color.paperSoft}>
+          {`${AbsenceText.lessons(lessons)}${reason === undefined ? "" : `, ${reason}`}${
+            reason !== undefined && /[.!?…]$/u.test(reason) ? "" : "."
+          } ${brief.join(", ")}${waiting ? " · wartet auf Verbindung" : ""}`}
+        </SlipText>
+      </HeadRow>
       {wordsFirst ? null : words}
     </View>
   );
@@ -100,11 +123,75 @@ export function LargeSlip({
           rules(color.paperRule, line, (small ? close : top) - under),
         ]}
       >
-        {still ? <ScrollView style={styles.part}>{head}</ScrollView> : head}
+        {still ? <ScrollingHead>{head}</ScrollingHead> : head}
         {children}
       </Paper>
     </MostScale>
   );
+}
+
+/** What the rows of a head that scrolls tell about themselves. `undefined` where it doesn't scroll. */
+const Rows = createContext<((id: string, row: WholeLines.Row) => void) | undefined>(undefined);
+
+/**
+ * One text of the slip's head, directly below the ones before it. Its lines are about `line` points high at
+ * the reader's text size.
+ */
+export function HeadRow({
+  line,
+  style,
+  children,
+}: {
+  readonly line: number;
+  readonly style?: StyleProp<ViewStyle>;
+  readonly children: ReactNode;
+}) {
+  const tell = use(Rows);
+  const id = useId();
+
+  return (
+    <View
+      onLayout={({ nativeEvent: { layout } }) =>
+        tell?.(id, { top: layout.y, height: layout.height, line })
+      }
+      style={style}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** The head where it may not all fit. It scrolls, and ends with a whole line. */
+function ScrollingHead({ children }: { readonly children: ReactNode }) {
+  const { all, ends, onRoom, onAll, onRow } = useWholeLines();
+
+  return (
+    <View onLayout={onRoom} style={[styles.part, { flexBasis: all }]}>
+      <ScrollView onContentSizeChange={onAll} style={[styles.scrolls, { height: ends }]}>
+        <Rows value={onRow}>{children}</Rows>
+      </ScrollView>
+    </View>
+  );
+}
+
+/** How much of a text that scrolls shows, so that it ends with a whole line (`WholeLines`). */
+export function useWholeLines() {
+  const [all, setAll] = useState<number | undefined>(undefined);
+  const [room, setRoom] = useState<number | undefined>(undefined);
+  const [rows, setRows] = useState<Readonly<Record<string, WholeLines.Row>>>({});
+
+  return {
+    /** How high all of it is, `undefined` until it is laid out. */
+    all,
+    /** `undefined` where all of it has room. */
+    ends:
+      room === undefined || all === undefined || all <= room
+        ? undefined
+        : WholeLines.fit(Object.values(rows), room),
+    onRoom: ({ nativeEvent }: LayoutChangeEvent) => setRoom(nativeEvent.layout.height),
+    onAll: (_width: number, height: number) => setAll(height),
+    onRow: (id: string, row: WholeLines.Row) => setRows((others) => ({ ...others, [id]: row })),
+  };
 }
 
 /** Words on the slip's lines, a whole number of them high. */
@@ -519,6 +606,8 @@ export function useSlipLines() {
     line: Math.round((large || low ? 30 : 36) * scale),
     /** A page as low as a small phone's. */
     low,
+    /** How far words on a page with a field grow. */
+    signing: Math.min(fontScale, signingScale),
     /** The rule lies closer under the letters than their line's own end. */
     under: Math.round(4 * scale),
     scale,
@@ -571,6 +660,7 @@ const styles = StyleSheet.create({
     boxShadow: "0 2px 0 rgba(32, 55, 85, 0.06), 0 18px 34px -16px rgba(32, 55, 85, 0.45)",
   },
   part: { flexGrow: 0, flexShrink: 1 },
+  scrolls: { flexGrow: 0 },
   head: { paddingTop: top, paddingHorizontal: margin },
   close: { paddingTop: close },
   lines: { paddingHorizontal: margin },
