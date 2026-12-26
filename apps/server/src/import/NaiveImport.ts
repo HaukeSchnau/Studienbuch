@@ -131,18 +131,15 @@ const wordsOf = (text: string) =>
 
 /**
  * Whether the school wrote words beside a changed entry that `change.text` will not show: in its
- * substitution text or its note for everyone, beyond the teachers and rooms the entry names itself.
+ * substitution text or its note for everyone, beyond the short names of the entry's own teachers.
  */
 const hasOtherText = (profile: SchoolProfile.SchoolProfile, entry: TimetableEntry) => {
   const text = entry.substitutionText ?? "";
   const note = entry.notesAll ?? "";
   const isShown = Option.isSome(SchoolProfile.stockPhrase(profile, text));
 
-  const named = new Set(
-    (["TEACHER", "ROOM"] as const)
-      .map((type) => WebUntisEntry.names(entry, type))
-      .flatMap(({ current, removed }) => [...current, ...removed].flatMap(wordsOf)),
-  );
+  const { current, removed } = WebUntisEntry.names(entry, "TEACHER");
+  const named = new Set([...current, ...removed].flatMap(wordsOf));
 
   return [
     isShown ? "" : text,
@@ -187,7 +184,10 @@ const byIds = Order.mapInput(Arr.makeOrder(Order.Number), (row: Row) => row.ids)
  * Rows of one course at one start time as one lesson: every row's teachers and rooms, the latest
  * end, and the rows' status when they agree on it.
  */
-const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesson => {
+const merge = (
+  profile: SchoolProfile.SchoolProfile,
+  rows: Arr.NonEmptyReadonlyArray<Row>,
+): SchoolImport.ImportedLesson => {
   // By their WebUntis ids, so the order of reads can't choose the first.
   const [first, ...more] = Arr.sort(rows, byIds);
   const sorted = [first, ...more];
@@ -206,12 +206,14 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
       ? (changes[0]?.kind ?? "Other")
       : "Other";
 
-  // One text can show, so another row's different one counts as dropped.
-  const texts = changes.flatMap(({ text = "" }) => (wordsOf(text).length === 0 ? [] : [text]));
+  // One phrase can show, so another row's different one counts as dropped. Other words are marked
+  // on their own row.
+  const phrases = changes.flatMap(({ text = "" }) =>
+    Option.toArray(SchoolProfile.stockPhrase(profile, text)),
+  );
 
   const isOther =
-    lessons.some((lesson) => lesson.hasOtherText === true) ||
-    new Set(texts.map(SchoolProfile.comparable)).size > 1;
+    lessons.some((lesson) => lesson.hasOtherText === true) || new Set(phrases).size > 1;
 
   return {
     ...first.lesson,
@@ -226,7 +228,7 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
             kind,
             previousTeacherIds: union(changes.map((change) => change.previousTeacherIds)),
             previousRoomIds: union(changes.map((change) => change.previousRoomIds)),
-            text: texts[0],
+            text: phrases[0],
           },
     ...(isOther ? { hasOtherText: true } : undefined),
   };
@@ -636,7 +638,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
         if (each.kind === "Outing") addRow(each, coursesOfOuting(each));
       }
 
-      const lessons = [...slots.values()].map(merge);
+      const lessons = [...slots.values()].map((rows) => merge(profile, rows));
 
       const holidays = yield* Effect.option(client.app.getData);
 

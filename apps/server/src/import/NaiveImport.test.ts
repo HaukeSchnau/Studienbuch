@@ -351,7 +351,7 @@ describe("NaiveImport", () => {
     { name: "an empty text", text: "", note: "" },
     { name: "spaces and a dash", text: " \u2013 ", note: "-" },
     { name: "the teacher's short name", text: "lc" },
-    { name: "the teacher's short name and the room", text: "(LC, R103)" },
+    { name: "the lesson's room, where somebody may wait", text: "(LC, R103)", marked: true },
     { name: "a stock phrase, which shows", text: " entfall " },
     { name: "the same stock phrase twice", text: "Entfall", note: "Entfall" },
     { name: "words of its own", text: "Arbeitsblätter liegen im Raum", marked: true },
@@ -387,7 +387,10 @@ describe("NaiveImport", () => {
     { texts: ["", "Aufgaben"], shown: "Aufgaben", marked: undefined },
     { texts: ["Entfall", "entfall "], shown: "Entfall", marked: undefined },
     { texts: ["Entfall", "Aufgaben"], shown: "Entfall", marked: true },
-    { texts: ["Entfall", "Arbeitsblätter liegen im Raum"], shown: "Entfall", marked: true },
+    { texts: ["Arbeitsblätter liegen im Raum", "Entfall"], shown: "Entfall", marked: true },
+    // Each row's own teacher.
+    { texts: ["LC", "LB"], shown: undefined, marked: undefined },
+    { texts: ["LC", "Entfall"], shown: "Entfall", marked: undefined },
   ])("shows $shown of a lesson's rows with $texts", ({ texts, shown, marked }) =>
     Effect.gen(function* () {
       const { result } = yield* ImportTesting.naive(
