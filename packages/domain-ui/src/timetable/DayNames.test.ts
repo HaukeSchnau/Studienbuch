@@ -53,6 +53,21 @@ describe("DayNames.of", () => {
     expect(names(["Sport", "Mathematik"], 41.75)).toEqual(["Sport Mathe", 13]);
   });
 
+  it("writes the short forms at one size too, and cuts none on the fullest day", () => {
+    const stops = ["TUT", "WUN", "MUS", "EN"].map((shortName) => ({
+      ...stop("Englisch"),
+      mark: SubjectMark.ofSubject({ name: `Fach ${shortName}`, shortName }),
+    }));
+
+    const at = (room: number) => DayNames.of(stops, { size: 13, room, scale: 1.3, wide: false });
+
+    // Nine lessons on a phone 360 points wide, and twelve.
+    for (const room of [34, 24]) {
+      expect(at(room).map(({ text }) => text)).toEqual(["TUT", "WUN", "MUS", "EN"]);
+      expect(new Set(at(room).map(({ size }) => size)).size).toBe(1);
+    }
+  });
+
   it("writes them whole on a wide page while all of them stay large", () => {
     expect(names(day, 110, true)).toEqual(["Mathematik Englisch Frei Deutsch", 17]);
     expect(names([...day, "Politik-Wirtschaft"], 110, true)).toEqual([

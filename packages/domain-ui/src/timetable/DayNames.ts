@@ -54,8 +54,13 @@ export const of = (
 
   if (long?.every((name) => name.size >= leastWhole * scale) === true) return long;
 
-  return (
-    together(written((stop) => stop.short)) ??
-    written(letters).map((name) => TextWidth.fit({ texts: [name] }, "800", frame))
+  const codes = written(letters);
+
+  // As small as the fullest day needs, because half a code says nothing.
+  const smallest = Math.min(
+    frame.size,
+    ...codes.map((code) => Math.floor((room / TextWidth.width(code, "800")) * 10) / 10),
   );
+
+  return together(written((stop) => stop.short)) ?? codes.map((text) => ({ text, size: smallest }));
 };
