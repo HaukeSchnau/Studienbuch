@@ -56,9 +56,12 @@ RunSchool.test(
     await Homework.rows(relaunched, entry).click();
     await expect(relaunched.getByRole("heading", { name: entry.title, level: 1 })).toBeVisible();
 
-    // The overview stays mounted behind the page, hidden.
+    // The Übersicht stays mounted behind the page, hidden. In a wide window the list stands beside it,
+    // whose row names the course and the day in one text.
     for (const detail of [entry.description, entry.course, due])
-      await expect(relaunched.getByText(detail).filter({ visible: true })).toBeVisible();
+      await expect(
+        relaunched.getByText(detail, { exact: true }).filter({ visible: true }),
+      ).toBeVisible();
 
     await expect(
       relaunched.getByRole("img", { name: `${entry.course}, Abgabe: ${due}` }),
