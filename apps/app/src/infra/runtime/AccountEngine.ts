@@ -27,6 +27,7 @@ import { AuthApi } from "../auth/AuthApi.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import { CrashReports } from "../crashes/CrashReports.ts";
 import type { Keychain } from "../keychain/Keychain.ts";
+import { Drafts } from "./Drafts.ts";
 import { EngineScope } from "./EngineScope.ts";
 import { Forgetting } from "./Forgetting.ts";
 import { KeptRenewals } from "./KeptRenewals.ts";
@@ -160,7 +161,8 @@ export class Engines extends Context.Service<
 /**
  * What only this device holds, as the question before sign-out shows it: the client id the waiting
  * commands go out under, how many, the newest one's mutation id, 0 for none, the refused ones by
- * key and mutator, and the versions a change here replaced by key and table.
+ * key and mutator, the versions a change here replaced by key and table, and the forms that still
+ * hold what the student wrote (`Drafts`).
  */
 export interface Unsent {
   readonly clientId: string;
@@ -168,13 +170,14 @@ export interface Unsent {
   readonly newest: number;
   readonly refusals: ReadonlyArray<{ readonly key: string; readonly name: string }>;
   readonly replaced: ReadonlyArray<{ readonly key: string; readonly table: string }>;
+  readonly drafts: ReadonlyArray<{ readonly key: string }>;
 }
 
 /** A replaced version's name: a newer one of the same text is another. */
 export const versionOf = ({ table, id, part, at }: Replaced.Key) =>
   [table, id, ...part, String(at)].join(" ");
 
-/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and of the other two. */
+/** `Unsent` of `SyncClient.outbox`, which lists the commands oldest first, and of the others. */
 export const unsentOf = (
   {
     clientId,
@@ -182,6 +185,7 @@ export const unsentOf = (
   }: { readonly clientId: string; readonly commands: ReadonlyArray<Outbox.Command> },
   refusals: ReadonlyArray<Outbox.Rejected>,
   replaced: ReadonlyArray<Replaced.Kept>,
+  drafts: ReadonlyArray<string>,
 ): Unsent => ({
   clientId,
   count: commands.length,
@@ -191,6 +195,7 @@ export const unsentOf = (
     name,
   })),
   replaced: replaced.map((each) => ({ key: versionOf(each), table: each.table })),
+  drafts: drafts.map((key) => ({ key })),
 });
 
 const isNew = (
@@ -206,6 +211,7 @@ const isNew = (
 export const moreThan = (now: Unsent, shown: Unsent) =>
   isNew(now.refusals, shown.refusals) ||
   isNew(now.replaced, shown.replaced) ||
+  isNew(now.drafts, shown.drafts) ||
   (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
 const isStudents = (each: { readonly name: string }) => !Studienbuch.shownIn("automatic")(each);
@@ -216,17 +222,24 @@ const isStudents = (each: { readonly name: string }) => !Studienbuch.shownIn("au
  */
 export const onlyHere = SyncQuery.read({
   tables: [],
-  queries: [SyncClient.outbox, SyncClient.refusals, SyncClient.replaced],
+  queries: [SyncClient.outbox, SyncClient.refusals, SyncClient.replaced, Drafts.query],
   run: () =>
     Effect.map(
-      Effect.all([SyncClient.outbox.run(), SyncClient.refusals.run(), SyncClient.replaced.run()], {
-        concurrency: 1,
-      }),
-      ([waiting, refusals, replaced]) =>
+      Effect.all(
+        [
+          SyncClient.outbox.run(),
+          SyncClient.refusals.run(),
+          SyncClient.replaced.run(),
+          Drafts.query.run(),
+        ],
+        { concurrency: 1 },
+      ),
+      ([waiting, refusals, replaced, drafts]) =>
         unsentOf(
           { ...waiting, commands: waiting.commands.filter(isStudents) },
           refusals.filter(isStudents),
           replaced,
+          drafts,
         ),
     ),
 });

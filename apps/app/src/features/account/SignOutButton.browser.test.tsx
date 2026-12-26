@@ -2,6 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
 import * as Redacted from "effect/Redacted";
@@ -10,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
+import { HomeworkState } from "../homework/HomeworkState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { AccountState } from "./AccountState.ts";
@@ -70,6 +72,33 @@ it.effect("offers no way to refused changes a locked notebook doesn't show", () 
     );
 
     expect(screen.getByText("Ansehen").query()).toBeNull();
+  }).pipe(Effect.scoped),
+);
+
+// A sheet that was swiped away keeps what was typed for the next time, on this device only. The page
+// with the button stays open under the others, so it shows by now what came after it.
+it.effect("asks before it forgets what a form still holds", () =>
+  Effect.gen(function* () {
+    const accountId = "sign-out-draft";
+    const { registry, result } = yield* AccountEngineTesting.offline(accountId, []);
+    yield* AtomRegistry.getResult(registry, AccountState.current);
+    const screen = yield* shown(registry, false);
+    yield* AtomRegistry.getResult(registry, AccountState.unsent(accountId));
+
+    yield* result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        HomeworkState.draft({ accountId, key: "new" })
+          .put(registry, { title: "Aufsatz" })
+          .pipe(Effect.provide(KeyValueStore.layerSql())),
+      ),
+    );
+
+    yield* Effect.promise(() => screen.getByText("Abmelden").click());
+    yield* Effect.promise(() =>
+      expect
+        .element(screen.getByText(/^Du hast etwas angefangen und noch nicht eingetragen\./u))
+        .toBeVisible(),
+    );
   }).pipe(Effect.scoped),
 );
 

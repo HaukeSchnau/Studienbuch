@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import type { AbsenceBook } from "./AbsenceBook.ts";
 
 // The absence sheet's rules: which days it offers, which courses those days had, and when
@@ -35,7 +36,7 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type;
 
 /** Each term's add sheet keeps its own draft, as the list opens it on one term. */
-export const draftKey = (termId: string) => `absence-new-${termId}`;
+export const draftKey = (termId: string) => `${Drafts.forms.absence}${termId}`;
 
 /** Today, or the Monday after it on a weekend, as legacy's sheet started. */
 export const firstDay = (today: CivilTime.PlainDate) => {
