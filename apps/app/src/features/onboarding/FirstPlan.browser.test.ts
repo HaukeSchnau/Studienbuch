@@ -77,14 +77,7 @@ const device = Effect.fnUntraced(function* (account: string, rows: Rows, whole: 
     effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient | Reactivity.Reactivity>,
   ) => engine.result(runtime.atom(effect));
 
-  if (whole) {
-    yield* onEngine(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) => sql`update sync_space set synced_at = 0, first_synced_at = 0`,
-      ),
-    );
-  }
+  if (whole) yield* engine.arrived;
 
   return { ...engine, onEngine };
 });

@@ -19,11 +19,11 @@ And at a school whose term offers only Jahrgang 11, 11 is chosen already
 
 ## Evidence contract
 
-| Outcome                       | Executable evidence                                                 |
-| ----------------------------- | ------------------------------------------------------------------- |
-| Jahrgänge run lowest first    | The pills under "Jahrgang" read `11`, `12`, `13` in this order      |
-| None is guessed among several | No pill under "Jahrgang" is selected, and "Weiter" is disabled      |
-| A lone Jahrgang needs no tap  | With one Jahrgang, its pill is selected and a name enables "Weiter" |
+| Outcome                       | Executable evidence                                                   |
+| ----------------------------- | --------------------------------------------------------------------- |
+| Jahrgänge run lowest first    | The pills under "Jahrgang" read `11`, `12`, `13` in this order        |
+| None is guessed among several | No pill under "Jahrgang" is selected, and "Weiter" is disabled        |
+| A lone Jahrgang needs no tap  | With one Jahrgang, its pill is selected and a name enables the button |
 
 ## State
 

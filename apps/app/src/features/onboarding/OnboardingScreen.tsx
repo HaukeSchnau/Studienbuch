@@ -275,7 +275,7 @@ export function Choices(props: StepsProps) {
 
   // Worked out each time, so neither a restart nor a draft can lead to a step with nothing on it.
   const unasked =
-    props.flow.kind === "start"
+    props.flow.kind === "start" && canChoose
       ? Option.flatMap(answers.term, (term) =>
           Option.flatMap(answers.gradeLevel, (level) => Onboarding.unasked(term, level)),
         )
@@ -370,8 +370,9 @@ function WhoStep(
     <WhoQuestions
       {...props}
       answers={answers}
-      // As the cover opens, the answers are given.
-      save={(next) => (cover.opened ? undefined : save(next))}
+      // As the cover opens, the answers are given. Until "Weiter" the step stays, also where the draft
+      // names the next one and another Jahrgang has something to choose there.
+      save={(next) => (cover.opened ? undefined : save({ ...next, step: "who" }))}
     />
   );
 

@@ -72,6 +72,18 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  /** Every space has arrived whole, as after a first pull. Until then their rows are still arriving. */
+  const arrived = Effect.suspend(() =>
+    result(
+      runtime.atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`update sync_space set synced_at = 0, first_synced_at = 0`,
+        ),
+      ),
+    ),
+  );
+
   /** The names of the changes that wait for the server, read after every write begun before. */
   const waiting = Effect.suspend(() =>
     result(
@@ -107,6 +119,7 @@ export const offline = Effect.fnUntraced(function* (
   return {
     registry,
     result,
+    arrived,
     waiting,
     refused: Effect.suspend(() => refusedAfter(1)),
     refusedAfter,
