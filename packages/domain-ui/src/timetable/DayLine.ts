@@ -20,6 +20,8 @@ export interface Lesson extends AgendaItem.Lesson {
   readonly start: number;
   readonly end: number;
   readonly short: string;
+  /** Its exam starts before it, so no sentence may say to come at the lesson's `start`. */
+  readonly isLate?: boolean;
 }
 
 /** What stands on the wave: a lesson, or a free period between two. */
@@ -219,14 +221,14 @@ export const place = (stops: ReadonlyArray<Stop>, time: number) => {
 
 /** What a break says: until when, and what comes then. */
 const pause = (next: Lesson): Words => ({
-  kicker: `Pause bis ${DateText.time(next.start)}`,
+  kicker: next.isLate === true ? "Pause" : `Pause bis ${DateText.time(next.start)}`,
   title: "Durchatmen",
   line: [{ text: `Dann ${AgendaItem.toCome(next)}` }],
 });
 
 /** A free period, or a lesson that doesn't take place, up to `end` or the `next` lesson. */
 const free = (title: string, end: number, next: Lesson | undefined): Words => ({
-  kicker: `Bis ${DateText.time(next?.start ?? end)}`,
+  kicker: next?.isLate === true ? undefined : `Bis ${DateText.time(next?.start ?? end)}`,
   title,
   line: next === undefined ? [] : [{ text: `Dann ${AgendaItem.toCome(next)}` }],
 });
@@ -237,9 +239,16 @@ const takesPlace = (stop: Stop): stop is Lesson =>
 
 const lessonOf = (stop: Stop): ReadonlyArray<Lesson> => (takesPlace(stop) ? [stop] : []);
 
+/** The first of `lessons`, and of those that start together the one with an exam. */
+const firstOf = (lessons: ReadonlyArray<Lesson>) => {
+  const [first] = lessons;
+
+  return lessons.find(({ start, exam }) => start === first?.start && exam !== undefined) ?? first;
+};
+
 /** The first lesson from `time` on that takes place. */
 const nextFrom = (stops: ReadonlyArray<Stop>, time: number) =>
-  stops.flatMap(lessonOf).find((lesson) => lesson.start >= time);
+  firstOf(stops.flatMap(lessonOf).filter((lesson) => lesson.start >= time));
 
 /**
  * "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. Nothing while an
@@ -326,7 +335,14 @@ const known = (
     date,
     next === undefined || Timetable.mayMiss(plan, date, date)
       ? []
-      : [{ text: `Um ${DateText.time(next.start)} ${AgendaItem.toCome(next)}` }],
+      : [
+          {
+            text:
+              next.isLate === true
+                ? AgendaItem.toCome(next)
+                : `Um ${DateText.time(next.start)} ${AgendaItem.toCome(next)}`,
+          },
+        ],
   );
 
 /** "Chemie fällt aus", "Chemie und Englisch fallen aus" */
@@ -368,7 +384,7 @@ const newsWords = (
   }
 
   const taught = stops.flatMap(lessonOf);
-  const [first] = taught;
+  const first = firstOf(taught);
   const ids = new Set(news.missed.map(({ id }) => id));
 
   // A subject that still comes today isn't off, such as one half of its double period.
@@ -418,7 +434,7 @@ const during = (
         };
   }
 
-  const first = lessons[0];
+  const first = firstOf(lessons);
   const next = nextFrom(stops, now.time);
 
   if (Timetable.mayHide(plan, now.date)) return known(plan, now.date, next);
@@ -541,14 +557,16 @@ const partsOf = (
   return all;
 };
 
-/** A lesson's phase, in which the exam of one that is off runs as if it took place. */
+/** A lesson's phase, in which its exam runs also before the lesson, and in one that is off. */
 const phaseOf = (
   { exam, change, status, ...lesson }: AgendaItem.Source,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
 ) =>
   AgendaItem.lesson(
-    exam === undefined ? { ...lesson, change, status } : { ...lesson, status: "Regular" },
+    exam === undefined
+      ? { ...lesson, change, status }
+      : { ...lesson, start: Math.min(lesson.start, exam.start), status: "Regular" },
     names,
     now,
     [],
@@ -569,6 +587,7 @@ const stopsOf = (
         phase: phaseOf(lesson, names, now),
         start: lesson.start,
         end: lesson.end,
+        isLate: lesson.exam !== undefined && lesson.exam.start < lesson.start,
         short: Option.match(lesson.subject, {
           onNone: () => lesson.course,
           onSome: SubjectMark.short,
@@ -814,7 +833,7 @@ export const day = (
       }
 
       const rest = words ?? during(plan, stops, now);
-      const [first] = stops.flatMap(lessonOf);
+      const first = firstOf(stops.flatMap(lessonOf));
       const start = open ? known : morning;
 
       return {
