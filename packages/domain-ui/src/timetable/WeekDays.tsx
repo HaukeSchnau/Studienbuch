@@ -34,6 +34,8 @@ export interface WeekDaysProps {
   /** Grows a weekday, or with the grown one makes them all equal again. */
   readonly onGrow?: ((day: number) => void) | undefined;
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** The lesson whose sheet is open beside the week. */
+  readonly chosen?: string | undefined;
 }
 
 /** From this width on, a column writes a lesson's full name, room and teacher beside the sticker. */
@@ -61,6 +63,7 @@ export const WeekDays = memoByValue(function WeekDays({
   still,
   onGrow,
   onOpen,
+  chosen,
 }: WeekDaysProps) {
   const gap = wide ? Tokens.space.sm : 5;
   const count = week.days.length;
@@ -109,6 +112,7 @@ export const WeekDays = memoByValue(function WeekDays({
               scale={scale}
               onGrow={onGrow === undefined || !growable ? undefined : () => onGrow(index)}
               onOpen={onOpen}
+              chosen={chosen}
             />
           </Stretch>,
           span === undefined ? null : (
@@ -147,6 +151,7 @@ function Day({
   scale,
   onGrow,
   onOpen,
+  chosen,
 }: {
   readonly day: WeekItem.Day;
   readonly slots: ReadonlyArray<WeekLayout.Slot>;
@@ -160,6 +165,7 @@ function Day({
   readonly scale: number;
   readonly onGrow: (() => void) | undefined;
   readonly onOpen: ((id: string) => void) | undefined;
+  readonly chosen: string | undefined;
 }) {
   const { color } = Theme.useTheme();
   const { ref: head, refocus: toHead } = useRefocus();
@@ -178,6 +184,7 @@ function Day({
               height={slot.height}
               scale={scale}
               shade={WeekLayout.shade(slot, now)}
+              chosen={slot.cell.id === chosen}
               onOpen={onOpen}
             />
           </View>

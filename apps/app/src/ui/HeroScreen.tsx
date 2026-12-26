@@ -1,6 +1,7 @@
 import { Frame } from "@stu/ui/Frame";
 import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
+import { Pages } from "@stu/ui/Pages";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
@@ -59,7 +60,7 @@ export interface HeroScreenProps {
   readonly sky?: ReactNode;
   /**
    * On a tablet and a wide page: the footer and the children side by side under the day, each as tall
-   * as its content.
+   * as its content. They meet at the window's middle, where a phone that opens like a book has its crease.
    */
   readonly columns?: boolean;
   /**
@@ -247,10 +248,7 @@ export function HeroScreen({
           </PageHeader>
         )}
         {columns ? (
-          <View style={styles.columns}>
-            <View style={styles.main}>{footer?.children}</View>
-            <View style={styles.side}>{children}</View>
-          </View>
+          <Columns main={footer?.children}>{children}</Columns>
         ) : footer === undefined ? (
           <View style={fill ? styles.endOfFill : styles.end} />
         ) : (
@@ -260,6 +258,22 @@ export function HeroScreen({
       {overCanvas && Platform.OS !== "web" ? (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
       ) : null}
+    </View>
+  );
+}
+
+function Columns({ main, children }: { readonly main: ReactNode; readonly children: ReactNode }) {
+  const { first, second } = Pages.split(Frame.useFrame(), "Beside");
+  const { left, right } = useSafeAreaInsets();
+
+  return (
+    <View style={[styles.columns, { marginLeft: left, marginRight: right }]}>
+      <Frame.Provider value={first}>
+        <View style={[styles.main, { width: first.width - beside }]}>{main}</View>
+      </Frame.Provider>
+      <Frame.Provider value={second}>
+        <View style={styles.side}>{children}</View>
+      </Frame.Provider>
     </View>
   );
 }
@@ -355,6 +369,9 @@ export const floatingBottom = (inset: number) =>
 const datesRoom = (width: number) =>
   width - Tokens.layout.margin - Tokens.space.xs - 2 * 44 - Tokens.space.sm;
 
+/** Left and right of the first column together. */
+const beside = Tokens.space.xxl;
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   grow: { flexGrow: 1 },
@@ -364,14 +381,16 @@ const styles = StyleSheet.create({
   columns: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: Tokens.layout.wideMargin,
-    paddingHorizontal: Tokens.layout.wideMargin,
     paddingTop: Tokens.space.xl,
     paddingBottom: Tokens.space.xxl,
   },
-  // The prototype's 1.5 to 1.
-  main: { flex: 3, borderRadius: Tokens.radius.panel, overflow: "hidden" },
-  side: { flex: 2 },
+  main: {
+    marginLeft: beside / 2,
+    marginRight: beside / 2,
+    borderRadius: Tokens.radius.panel,
+    overflow: "hidden",
+  },
+  side: { flex: 1, paddingLeft: beside / 2, paddingRight: Tokens.layout.margin },
   end: { height: Tokens.space.xxl },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },

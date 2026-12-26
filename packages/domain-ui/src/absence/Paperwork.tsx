@@ -37,6 +37,8 @@ export interface PaperworkProps {
   readonly onMarked?: ((slip: ComponentRef<typeof View>) => void) | undefined;
   /** `AbsenceSlipProps.inLine` */
   readonly inLine?: boolean | undefined;
+  /** Only the first paper is whole, and slips below it are short (`AbsenceSlipProps.short`). */
+  readonly brief?: boolean | undefined;
 }
 
 /**
@@ -63,6 +65,7 @@ export function Paperwork({
   asked,
   onMarked,
   inLine,
+  brief = false,
 }: PaperworkProps) {
   const { burst, layer } = useConfetti();
   const joined = useJoined([...exams.map(examKey), ...slips.map(({ id }) => id)]);
@@ -111,6 +114,7 @@ export function Paperwork({
             onStamp={land}
             marked={marked?.has(slip.id)}
             inLine={inLine}
+            short={brief ? exams.length + index > 0 : undefined}
           />
         </Lying>
       ))}

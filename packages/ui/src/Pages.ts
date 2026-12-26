@@ -56,3 +56,29 @@ export function split(
 
   return { first: { width: at, height }, second: { width: width - at, height } };
 }
+
+/** What stands somewhere across a page, from its left. */
+export interface Across {
+  readonly left: number;
+  readonly width: number;
+}
+
+/**
+ * Where a sheet about `tapped` rises on a page as wide as two: on the other half, and clear of what was
+ * tapped even where that reaches past the middle, unless the sheet would get too narrow for its rows.
+ */
+export function aside(frame: Frame, tapped: Across | undefined): Across {
+  const { first } = split(frame, "Beside");
+  const end = tapped === undefined ? 0 : tapped.left + tapped.width;
+
+  if (tapped === undefined || (tapped.left + end) / 2 < first.width) {
+    const left = Math.min(frame.width - narrowest, Math.max(first.width, end + clear));
+
+    return { left, width: frame.width - left };
+  }
+
+  return { left: 0, width: Math.max(narrowest, Math.min(first.width, tapped.left - clear)) };
+}
+
+/** Between a sheet's edge and what was tapped. */
+const clear = Tokens.space.sm;
