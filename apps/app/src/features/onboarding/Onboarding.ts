@@ -133,14 +133,16 @@ export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.H
   if (held._tag !== "Ready") return held;
 
   const { school, student } = held;
-  const change = ahead.arriving ? undefined : TermChange.on({ ...school, plan: ahead.plan }, today);
-  const asked = change === undefined ? Option.none() : askedOn(school, student, change);
+  const change = TermChange.on({ ...school, plan: ahead.plan }, today);
+  const about = askedOn(school, student, change);
+  // A course whose lessons are still on their way looks like one that ended. Nothing is asked yet.
+  const asked = ahead.arriving ? Option.none() : about;
 
   // The step of a Halbjahr that begins with a new choice starts from what goes on (`Asked`).
   const term = Option.map(termOn(school, student, today), (each) =>
     Option.match(asked, {
       onNone: () => each,
-      onSome: (about) => (about.term.id === each.id ? about.term : each),
+      onSome: ({ term: begun }) => (begun.id === each.id ? begun : each),
     }),
   );
 
@@ -165,9 +167,9 @@ export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.H
       term,
       asked,
       lacking:
-        change?._tag === "None"
+        change._tag === "None"
           ? change.tooShort
-          : Option.getOrUndefined(Option.filter(asked, (each) => each.change._tag !== "Same"))
+          : Option.getOrUndefined(Option.filter(about, (each) => each.change._tag !== "Same"))
               ?.dates,
       ahead: chosen,
       refusedAhead: Option.filter(student.refused, isLater),

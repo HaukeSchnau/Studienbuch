@@ -56,6 +56,7 @@ export const of = (
   lacking: Timetable.span([
     plan.unsure,
     Onboarding.lacking(student),
-    ungranted[0]?.dates ?? carried.find(({ hasMore }) => hasMore)?.dates,
+    ...ungranted.map(({ dates }) => dates),
+    ...carried.flatMap(({ hasMore, dates }) => (hasMore ? [dates] : [])),
   ]),
 });

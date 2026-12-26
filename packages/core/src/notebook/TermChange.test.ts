@@ -452,6 +452,17 @@ describe("TermChange.on, while the plan is too short", () => {
     expect(asked(enrollments, school, mayLack)).toEqual(said);
   });
 
+  // The course step asks once ten school days are in the plan. Read on 13 January, it ends on 9 February.
+  it("one of a compulsory group that is new may be, though every course goes on", () => {
+    const held = device("2027-01-13", [winter], () => same);
+    const offerings = [...held.offerings, ...compulsory("nt", "sf", "wn")];
+
+    const on = (changes: Partial<TermChange.Held>) =>
+      mayLack(TermChange.on({ ...held, ...changes }, date("2027-02-03")));
+
+    expect([on({}), on({ offerings })]).toEqual(["nothing", "from 2027-02-01"]);
+  });
+
   it("none that had a lesson, on a device that was offline for three weeks", () => {
     const today = "2027-02-19";
     const { plan, ...held } = device(today, [winter], () => same);

@@ -553,11 +553,11 @@ it("asks about a new Halbjahr on the slip, and with the course step only where t
   );
   // A plan that doesn't reach far enough to ask, but may lack a course's lessons.
   assert.deepStrictEqual(asks("2027-02-01", unread), ["done", undefined, lacks]);
-  // Lessons still on their way to a new device (`Timetable.Plan`'s `unsure`).
-  assert.deepStrictEqual(asks("2027-02-01", { ...ahead(), arriving: true }), [
+  // Lessons still on their way, as of a course added offline: too early to ask, and one may be missing.
+  assert.deepStrictEqual(asks("2027-02-01", { ...ahead("ma", "ku"), arriving: true }), [
     "done",
     undefined,
-    undefined,
+    lacks,
   ]);
   // The school has classes and no course yet: a choice would stay empty.
   assert.deepStrictEqual(

@@ -79,7 +79,24 @@ it("calls no gap free while something for the whole Jahrgang is missing", () => 
     "2027-07-31",
   ]);
 
-  // A course taken offline waits for its lessons, and the summer's plan is still too short.
+  // A course taken offline for the winter waits for its lessons, beside the summer's project days.
+  const project = CourseNotes.of(
+    {
+      plan: {},
+      carried: [{ ...carried, hasMore: true }],
+      ungranted: [{ dates: winter, subjects: ["Musik"] }],
+    },
+    student,
+    false,
+    date("2027-01-28"),
+  ).lacking;
+
+  expect(project && [project.start, project.end].map(CivilTime.format)).toEqual([
+    "2026-08-01",
+    "2027-07-31",
+  ]);
+
+  // The same beside a summer whose plan is still too short.
   const beside = CourseNotes.of(
     { plan: {}, carried: [], ungranted: [{ dates: winter, subjects: ["Musik"] }] },
     AsyncResult.success(

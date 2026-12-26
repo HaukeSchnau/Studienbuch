@@ -295,7 +295,8 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
     today,
   );
 
-  const none = isTooShort ? Change.None({ tooShort: dates }) : nothing;
+  const isAskedAnew = Option.isNone(answer) && asksAnew(held, row.value, last.courseIds);
+  const none = isTooShort || isAskedAnew ? Change.None({ tooShort: dates }) : nothing;
 
   // Before that, a plan the school only began to copy would look complete.
   if (!reaches(held.plan, dates.start, dates, twoWeeks)) return none;
@@ -307,9 +308,7 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
   const goesOn = goOn.courseIds.some((id) => last.courseIds.includes(id) && isTaught(id));
 
   // Only the course step offers it. An answer on the slip, or none at all, would pass it by.
-  if (Option.isNone(answer) && asksAnew(held, row.value, last.courseIds)) {
-    return Change.Choose({ termId, row: goOn });
-  }
+  if (isAskedAnew) return Change.Choose({ termId, row: goOn });
 
   return Arr.match(missing, {
     onEmpty: () => (Option.isSome(answer) || !isSure ? none : Change.Same({ termId, row: goOn })),
