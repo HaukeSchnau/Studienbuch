@@ -139,6 +139,8 @@ const unsentOf = (accountId: string) =>
     ),
   );
 
+const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
 /** What a question before sign-out would show of Lena's changes now. */
 const shown = Effect.flatMap(AccountEngine.Engines, (engines) =>
   Effect.flatMap(engines.context("lena"), (context) =>
@@ -273,6 +275,52 @@ it.effect("refuses to sign out when a form still holds what the student wrote", 
       { key: "homework-touched-new-c-1-2026-11-20" },
     ]);
   }).pipe(Effect.provide(engines("engines-draft"))),
+);
+
+// The first start keeps its step with the answers, and a sheet keeps a text that was emptied again.
+it.effect("only what the student entered in a form is something to lose", () =>
+  Effect.gen(function* () {
+    yield* lenasEngine;
+    const engines = yield* AccountEngine.Engines;
+    const sql = Context.get(yield* engines.context("lena"), SqlClient.SqlClient);
+
+    const start = { step: "who", name: null, adult: null, chosen: null, termId: "2026-1" };
+
+    const kept: ReadonlyArray<readonly [key: string, value: object, counts: boolean]> = [
+      ["onboarding-draft", { ...start, step: "courses", card: "declined" }, false],
+      ["onboarding-draft", { ...start, name: "" }, false],
+      ["onboarding-draft", { ...start, name: "Lena" }, true],
+      ["onboarding-draft", { ...start, adult: false }, true],
+      ["grade-touched-new-2026-1-ma", { note: "" }, false],
+      ["grade-touched-new-2026-1-ma", { note: "Stochastik" }, true],
+      // Emptying the note of a grade that has one is a change of its own.
+      ["grade-touched-klausur", { note: "", base: { note: "Stochastik" } }, true],
+      // "Den anderen Text nehmen" leaves nothing of the student's.
+      ["grade-touched-klausur", { base: {} }, false],
+    ];
+
+    const found = yield* Effect.forEach(
+      kept,
+      ([key, value]) =>
+        Effect.gen(function* () {
+          const store = yield* KeyValueStore.KeyValueStore;
+          yield* store.clear;
+          yield* store.set(key, json(value));
+
+          return (yield* shown).drafts.map((draft) => draft.key);
+        }).pipe(
+          Effect.provide(
+            KeyValueStore.layerSql().pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient)(sql))),
+          ),
+        ),
+      { concurrency: 1 },
+    );
+
+    assert.deepStrictEqual(
+      found,
+      kept.map(([key, , counts]) => (counts ? [key] : [])),
+    );
+  }).pipe(Effect.provide(engines("engines-entered"))),
 );
 
 // A change saved after the question can settle before the answer: it comes back refused, or it took

@@ -20,6 +20,7 @@ import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -300,6 +301,27 @@ const kept = (key: string) =>
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
 export const draft = kept("onboarding-draft");
+
+/**
+ * Empties the first start's draft once there is no first start to finish, as after another device
+ * finished it. No step would show it again, and "Abmelden" would ask about it. The gate mounts it.
+ */
+export const dropOutlived = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get.streamResult(reading(accountId)).pipe(
+      Stream.filter((now) => now._tag === "Ready" && Onboarding.next(now) === "done"),
+      Stream.runForEach(() =>
+        Effect.sync(() => {
+          const left = AsyncResult.value(get.registry.get(draft(accountId)));
+
+          if (Option.exists(left, (now) => !Equal.equals(now, emptyDraft))) {
+            get.registry.set(draft(accountId), emptyDraft);
+          }
+        }),
+      ),
+    ),
+  ),
+);
 
 /**
  * The draft of an edit from Profil, kept across a reload until it is saved or dropped. Profil
