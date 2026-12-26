@@ -32,9 +32,9 @@ export interface Grid {
 
 /** What the card under the header shows. */
 export type Card = Data.TaggedEnum<{
-  /** The device is still reading a week before the one it opens. */
+  /** The device is still reading a week before the one it opens, or the school is still arriving. */
   Reading: {};
-  /** A school without a timetable: no lessons on the device and no Stand. */
+  /** A school without a timetable: all its rows are on the device, without a lesson or a Stand. */
   NoTimetable: {};
   Week: Grid;
 }>;
@@ -145,12 +145,14 @@ export const week = Atom.family(
             AsyncResult.value,
             Option.flatten,
             Option.match({
-              onNone: () => Card.NoTimetable(),
+              onNone: () => Card.Reading(),
               onSome: (reading): Card => {
                 // The device's lessons from the earlier Monday on tell whether there is a
                 // timetable.
                 if (reading.plan.coveredUntil === undefined && reading.plan.lessons.length === 0) {
-                  return Card.NoTimetable();
+                  return get(DeviceStatus.schoolArrived(accountId))
+                    ? Card.NoTimetable()
+                    : Card.Reading();
                 }
 
                 const shown = Timetable.week(reading.plan, monday, today);

@@ -191,6 +191,18 @@ const arriving = Atom.family((accountId: string) =>
 );
 
 /**
+ * The device has held all of the school's rows once, so what it lacks of them, such as a timetable,
+ * the server doesn't have either.
+ */
+export const schoolArrived = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) =>
+      held.some((space) => space.kind === School.Space.name && !space.arriving),
+    ),
+  ),
+);
+
+/**
  * The notebook's key and the connection of the account's device. Compared by value, so a count of
  * waiting changes that only shows offline doesn't redraw every screen with each save online.
  */
