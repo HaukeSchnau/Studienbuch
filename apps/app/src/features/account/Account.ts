@@ -288,6 +288,12 @@ const keep = Effect.fn("Account.keep")(function* <R = never>(
 
     yield* refuseOther(held, signedIn);
 
+    // Before the session is kept, so that no restart finds the word beside the new one.
+    yield* NotebookKeys.endWord.pipe(
+      Effect.provide(Keychain.accountSecrets(signedIn.accountId)),
+      Effect.catchTags({ "DeviceSecrets.SecretsUnavailable": failed }),
+    );
+
     yield* Effect.andThen(
       holding.hold(publicComputer),
       store.signedIn({ ...signedIn, demo }, publicComputer),

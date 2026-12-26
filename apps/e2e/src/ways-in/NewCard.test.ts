@@ -1,6 +1,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import { NotebookKeys } from "@stu/app/src/features/keys/NotebookKeys.ts";
 import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTesting.ts";
+import { LateCard } from "@stu/app/src/features/ways-in/LateCard.ts";
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
@@ -591,6 +592,91 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
             pressed: { late: false, counts: true, step: "nothing" },
           });
         }),
+    );
+
+    it.effect.each([
+      { account: "gero", signsIn: "after the session ended" },
+      { account: "hugo", signsIn: "to confirm another step" },
+    ] as const)(
+      "whose press waits for a connection counts with another press once the student signed in $signsIn",
+      ({ account, signsIn }) =>
+        Effect.gen(function* () {
+          yield* AppServerTesting.student(account);
+          const phone = yield* started(account, yield* onAndOff(account, 5));
+          const old = yield* phone.run(NotebookKeys.replaceCard);
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          yield* phone.run(NotebookKeys.replaceCard);
+          yield* phone.offline(true);
+          yield* phone.run(NotebookKeysTesting.cardSaved);
+          yield* phone.offline(false);
+          const next = yield* KeyStoreTesting.signedIn(account, 0);
+
+          yield* signsIn === "after the session ended"
+            ? phone.signInAgain(next)
+            : phone.confirm(next);
+
+          yield* phone.settled;
+          const held = yield* phone.run(NotebookKeys.pendingCard);
+
+          expect({
+            late: Option.exists(held, (card) => card.late),
+            old: yield* opensElsewhere(account, 3, old),
+          }).toEqual({ late: true, old: opened });
+        }),
+    );
+
+    it.effect("whose press came too late is done once another device confirmed the card", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("ina");
+        const phone = yield* started("ina", yield* signedIn("ina", 5));
+        const card = yield* phone.run(NotebookKeys.replaceCard);
+        yield* sql`
+          update auth_session set "createdAt" = now() - interval '1 hour' where "userId" = 'ina'
+        `;
+        yield* phone.run(NotebookKeysTesting.cardSaved);
+        const laptop = yield* signedIn("ina", 0);
+        yield* laptop.run(NotebookKeys.unlockWithCode(Redacted.value(card.text)));
+        yield* phone.settled;
+
+        expect({
+          held: Option.isSome(yield* phone.run(NotebookKeys.pendingCard)),
+          counts: yield* countsCard(phone),
+        }).toEqual({ held: false, counts: true });
+      }),
+    );
+
+    // For a day after a reset only the passkey makes a fresh sign-in.
+    it.effect("whose press came too late shows its code again only after a fresh sign-in", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("jan");
+        const phone = yield* started("jan", yield* signedIn("jan", 5));
+        const card = yield* phone.run(NotebookKeys.replaceCard);
+        yield* sql`
+          update auth_session set "createdAt" = now() - interval '1 hour' where "userId" = 'jan'
+        `;
+        yield* phone.run(NotebookKeysTesting.cardSaved);
+        yield* sql`update auth_user set "passwordResetAt" = now() where id = 'jan'`;
+
+        const shows = phone.run(
+          LateCard.again.pipe(
+            Effect.map(({ text }) => Redacted.value(text)),
+            Effect.catchIf(isProblem, ({ reason }) => Effect.succeed(reason)),
+          ),
+        );
+
+        const old = yield* shows;
+        yield* phone.confirm(yield* KeyStoreTesting.signsIn("jan", "again", "password"));
+        const password = yield* shows;
+        yield* phone.confirm(yield* KeyStoreTesting.signsIn("jan", "passkey", "passkey"));
+
+        expect({ old, password, passkey: yield* shows }).toEqual({
+          old: "not-fresh",
+          password: "not-fresh",
+          passkey: Redacted.value(card.text),
+        });
+      }),
     );
 
     it.effect("whose press came too late is the one to throw away once it is removed", () =>

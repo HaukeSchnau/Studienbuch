@@ -358,6 +358,7 @@ export const device = Effect.fnUntraced(function* (
   /** "Kurz bestätigen" as `Account.keep` does it: a new session, then the old one signs out. */
   const confirm = Effect.fnUntraced(function* (next: string) {
     const token = yield* tokenOf(next);
+    yield* run(NotebookKeys.endWord);
     const old = yield* SubscriptionRef.getAndSet(tokens, token);
     yield* run(
       Effect.flatMap(AuthApi.Service, (api) =>
@@ -368,7 +369,10 @@ export const device = Effect.fnUntraced(function* (
 
   /** A new sign-in after the session ended, which leaves nothing to sign out. */
   const signInAgain = (next: string) =>
-    Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token));
+    Effect.andThen(
+      run(NotebookKeys.endWord),
+      Effect.flatMap(tokenOf(next), (token) => SubscriptionRef.set(tokens, token)),
+    );
 
   return { confirm, signInAgain, run, online, latch, settled, write, homework, waiting, held };
 });

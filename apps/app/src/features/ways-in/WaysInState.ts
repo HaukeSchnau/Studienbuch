@@ -26,6 +26,7 @@ import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { AddressRemoval } from "./AddressRemoval.ts";
+import { LateCard } from "./LateCard.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -119,6 +120,21 @@ export const withoutAddress = Atom.family((accountId: string) =>
       KeysState.mayRenew(accountId, get),
       Effect.provide(waysInServer),
       Effect.ensuring(Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
+    ),
+  ),
+);
+
+/** `LateCard.again` after "Kurz bestätigen", which the page's next try needs to hear about. */
+export const lateCard = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    LateCard.again.pipe(
+      Effect.provide(waysInServer),
+      Effect.ensuring(
+        Effect.sync(() => {
+          get.registry.refresh(KeysState.status(accountId));
+          get.registry.refresh(KeysState.reconciled(accountId));
+        }),
+      ),
     ),
   ),
 );
@@ -236,7 +252,7 @@ export const unconfirmed = Atom.family((accountId: string) =>
 );
 
 /** Where "Kurz bestätigen" comes first, and the page says so itself (`ConfirmWaysIn`). */
-const confirmsFirst = new Set<NotebookKeys.Reconciled>(["unreviewed", "unconfirmed"]);
+export const confirmsFirst = new Set<NotebookKeys.Reconciled>(["unreviewed", "unconfirmed"]);
 
 /**
  * Whether the Übersicht warns that this browser may delete the notebook: nothing else opens it, as

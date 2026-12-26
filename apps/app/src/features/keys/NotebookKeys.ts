@@ -1344,20 +1344,19 @@ export const cardLogin = Effect.fn("NotebookKeys.cardLogin")(function* (
 export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function* (typed: string) {
   const code = yield* typedCard(typed);
 
-  const recover = Effect.andThen(
-    recoverWith("code", code, Keys.RecoveryCode.make({})),
-    Effect.flatMap(typedCounts(code), (refused) =>
-      // A public computer has no key of its own to renew with, so there the card is what a renewal
-      // goes to, once a passkey confirmed the sign-in.
-      Effect.when(
-        holdCard({ code, endsAtSaved: true, unsaved: false }),
-        Effect.map(
-          Device.PublicComputer,
-          (publicComputer) => publicComputer && Option.contains(refused, "not-fresh"),
-        ),
-      ),
-    ),
-  );
+  const recover = Effect.gen(function* () {
+    yield* recoverWith("code", code, Keys.RecoveryCode.make({}));
+    const refused = yield* typedCounts(code);
+
+    // A public computer has no key of its own to renew with, so there the card is what a renewal goes
+    // to, once a passkey confirmed the sign-in.
+    const keeps =
+      Option.contains(refused, "not-fresh") &&
+      (yield* Device.PublicComputer) &&
+      Option.isNone(yield* pendingCard);
+
+    if (keeps) yield* writeCard({ code, endsAtSaved: true, unsaved: false }, "typed");
+  });
 
   // An unlocked device whose key the account renewed elsewhere recovers the newest one.
   const renewedElsewhere = current.pipe(
@@ -1930,6 +1929,7 @@ const isListed = (held: Effect.Success<ReturnType<typeof onServer>>) =>
  * Brings the server up to date with a card the device holds: that it exists, and once the student
  * has it (not `unsaved`), that it counts. One the student typed before the server heard of it counts
  * at once (`KeyStore.addWrapper`). Its id follows from the card, so one sent twice is stored once.
+ * Answers whether the card counts now, as also after another device sent the word.
  */
 const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
   { code, unsaved }: Pick<CardIn, "code" | "unsaved">,
@@ -1938,15 +1938,20 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
 ) {
   const held = yield* onServer(code, keys, state);
 
-  if (held === "confirmed") return;
+  if (held === "confirmed") return true;
 
-  if (unsaved) return held === "none" ? yield* Effect.asVoid(sendNewCard(code, keys)) : undefined;
+  if (unsaved) {
+    if (held === "none") yield* sendNewCard(code, keys);
+
+    return false;
+  }
+
   const login = yield* cardLogin(code);
 
   if (held !== "none") {
     const server = yield* KeyServer.Service;
 
-    return yield* server.confirmCard(login).pipe(
+    yield* server.confirmCard(login).pipe(
       Effect.catchTags(refusedCard),
       Effect.catchTags({
         // Once it counts, no card waits by this login any more, as when the word arrived twice or
@@ -1959,11 +1964,15 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
         }),
       }),
     );
+
+    return true;
   }
 
   const id = yield* cardId(code, keys.accountId);
 
   yield* addCard(yield* wrap("code", code, keys, { place: "card", id }), login);
+
+  return true;
 });
 
 /** The student has the card, which the server hears unless it knows. */
@@ -2016,6 +2025,11 @@ export interface PendingCard {
    * once they say so again, with the code in view (`cardSaved`).
    */
   readonly late: boolean;
+  /**
+   * The student typed the code on this public computer, which proves that they have the card. So the
+   * word stands until a fresh sign-in, as nothing else may be there for a renewal to go to.
+   */
+  readonly typed: boolean;
 }
 
 /** Whether the student has the card, and the server hasn't heard so yet. */
@@ -2028,7 +2042,7 @@ export const unconfirmedCard = "Deine neue Notfallkarte ist noch nicht bestätig
 export const inCardStep = (card: PendingCard) => card.replaced || (card.unsaved && !card.replacing);
 
 /** A card the device takes in; its text follows from the code. */
-export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced" | "late">;
+export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced" | "late" | "typed">;
 
 const codeLength = 16;
 const endsAtSavedFlag = 1;
@@ -2036,6 +2050,7 @@ const unsavedFlag = 2;
 const replacingFlag = 4;
 const replacedFlag = 8;
 const lateFlag = 16;
+const typedFlag = 32;
 
 // `pending-card` holds the card's 16 bytes and a byte of flags.
 export const pendingCard = Effect.map(
@@ -2054,11 +2069,15 @@ export const pendingCard = Effect.map(
       replacing: (flags & replacingFlag) !== 0,
       replaced: (flags & replacedFlag) !== 0,
       late: (flags & lateFlag) !== 0,
+      typed: (flags & typedFlag) !== 0,
     });
   }),
 );
 
-const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" = "held") =>
+const writeCard = (
+  card: CardIn,
+  as: "held" | "replacing" | "replaced" | "late" | "typed" = "held",
+) =>
   Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
     secrets.set(
       "pending-card",
@@ -2068,20 +2087,29 @@ const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" 
           (card.unsaved ? unsavedFlag : 0) |
           (as === "replacing" ? replacingFlag : 0) |
           (as === "replaced" ? replacedFlag : 0) |
-          (as === "late" ? lateFlag : 0),
+          (as === "late" ? lateFlag : 0) |
+          (as === "typed" ? typedFlag : 0),
       ]),
     ),
   );
 
 /**
  * Keeps a card whose word came when the sign-in was too old. The student says it again with the code
- * in view (`PendingCard.late`), except on a public computer, whose tab ends with the student's
- * visit: there the word waits for the next sign-in.
+ * in view (`PendingCard.late`), unless they typed the code (`PendingCard.typed`).
  */
-const tooLate = (card: CardIn) =>
-  Effect.flatMap(Device.PublicComputer, (publicComputer) =>
-    writeCard(card, publicComputer ? "held" : "late"),
-  );
+const tooLate = (card: PendingCard) => writeCard(card, card.typed ? "typed" : "late");
+
+/**
+ * A new sign-in ends the word on a card that the server hasn't heard yet, as a press without a
+ * connection. It was given under the last sign-in, so it takes another press (`tooLate`).
+ */
+export const endWord = Effect.flatMap(
+  pendingCard,
+  Option.match({
+    onNone: () => Effect.void,
+    onSome: (card) => (isUnheard(card) ? tooLate(card) : Effect.void),
+  }),
+);
 
 /**
  * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
@@ -2181,20 +2209,26 @@ const settleCard = Effect.fn("NotebookKeys.settleCard")(function* (now: Status, 
 
   switch (now._tag) {
     case "Unlocked": {
-      const refused = yield* Effect.flatMap(current, ({ keys, state }) =>
+      const { counted, refused } = yield* Effect.flatMap(current, ({ keys, state }) =>
         sendCard({ code: card.code, unsaved: unsaid }, keys, state),
       ).pipe(
         // Behind a renewal elsewhere, the card opens the newest key first, and then counts.
         Effect.catchTags({
           "NotebookKeys.Problem": orRecover(
-            unsaid ? recoverNewest : Effect.andThen(recoverNewest, counts(card.code)),
+            unsaid
+              ? Effect.as(recoverNewest, false)
+              : Effect.andThen(recoverNewest, counts(card.code)),
           ),
         }),
-        Effect.as(Option.none<Reason>()),
-        Effect.catchTags({ "NotebookKeys.Problem": refusal }),
+        Effect.map((counted) => ({ counted, refused: Option.none<Reason>() })),
+        Effect.catchTags({
+          "NotebookKeys.Problem": ({ reason }) =>
+            Effect.succeed({ counted: false, refused: Option.some(reason) }),
+        }),
       );
 
-      if (Option.isNone(refused)) yield* done;
+      // Also a late one that the student confirmed on another device. The card step ends by a press.
+      if (counted && !card.unsaved) yield* dropCard(card.code);
 
       // The server retired it, for another card or because the student removed it, and the card step
       // says so. One that fails otherwise goes now rather than at every step.
