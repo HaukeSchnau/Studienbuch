@@ -282,6 +282,8 @@ export interface Plan<A extends Timed> {
    * which it holds none of any course. What it holds is true, but not that nothing else takes place.
    */
   readonly unsure?: CivilTime.DateRange | undefined;
+  /** The exams that no lesson holds, each as an entry of its own with its `exam`. A day counts it as a lesson. */
+  readonly exams?: ReadonlyArray<A>;
 }
 
 // From 18:00 on no lesson of the day is left. The lessons held here can't tell: a later one may be missing.
@@ -298,10 +300,15 @@ const closureOn = (plan: Pick<Plan<Timed>, "closures">, date: CivilTime.PlainDat
     ),
   );
 
-/** School takes place on `date`: outside closures, and at a weekend only with a lesson. */
-const isSchoolDay = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
+/** What a day is made of, in order: the plan's lessons as {@link blocks}, and the exams beside them. */
+const entries = <A extends Timed>({ lessons, exams = [] }: Pick<Plan<A>, "lessons" | "exams">) =>
+  Arr.sort([...blocks(lessons), ...exams], byTime);
+
+/** School takes place on `date`: outside closures, and at a weekend only with a lesson or an exam. */
+const isSchoolDay = ({ exams = [], ...plan }: Plan<Timed>, date: CivilTime.PlainDate) =>
   Option.isNone(closureOn(plan, date)) &&
-  (CivilTime.dayOfWeek(date) <= 5 || plan.lessons.some((lesson) => sameDate(lesson.date, date)));
+  (CivilTime.dayOfWeek(date) <= 5 ||
+    [...plan.lessons, ...exams].some((entry) => sameDate(entry.date, date)));
 
 /** The first `count` school days of `range`, Monday to Friday outside closures, or fewer if it ends. */
 export const schoolDays = (
@@ -397,6 +404,28 @@ export const span = (
     undefined,
   );
 
+/** The exams of `date`: those the plan knows, in a lesson or without one. */
+export const examsOn = (
+  { exams = [], lessons }: Pick<Plan<Timed>, "exams" | "lessons">,
+  date: CivilTime.PlainDate,
+): ReadonlyArray<Written> =>
+  [...exams, ...lessons]
+    .flatMap(({ exam }) => exam ?? [])
+    .filter((exam) => sameDate(exam.date, date));
+
+// What a school writes beside a lesson that is off and means only that. "Aufgaben" or "Klausur" don't.
+const plain: ReadonlySet<string> = new Set(["Entfall", "Ausfall", "Freisetzung"]);
+
+/** A lesson of `date` is off with a word that may still need the student, such as "Aufgaben". */
+export const asksOn = ({ lessons }: Pick<Plan<Timed>, "lessons">, date: CivilTime.PlainDate) =>
+  lessons.some(
+    ({ change, ...lesson }) =>
+      sameDate(lesson.date, date) &&
+      isOff({ ...lesson, change }) &&
+      change?.text !== undefined &&
+      !plain.has(change.text),
+  );
+
 /** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
 export const mayMiss = (
   { unsure }: Pick<Plan<Timed>, "unsure">,
@@ -406,6 +435,17 @@ export const mayMiss = (
   unsure !== undefined &&
   CivilTime.order(unsure.start, to) <= 0 &&
   CivilTime.order(unsure.end, from) >= 0;
+
+/**
+ * Whether nobody can say here when `date` starts or has a break: it {@link mayMiss} a lesson, or a
+ * course is missing (`Plan.lacking`), whose times the device doesn't know. Beside a missing course the
+ * lessons it holds may still be named with their times.
+ */
+export const mayHide = (
+  { unsure, lacking }: Pick<Plan<Timed>, "unsure" | "lacking">,
+  date: CivilTime.PlainDate,
+): boolean =>
+  mayMiss({ unsure }, date, date) || (lacking !== undefined && CivilTime.contains(lacking, date));
 
 /** A date whose lessons count: published and outside closures. */
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
@@ -431,7 +471,7 @@ export const takingPlace = <A extends Timed>(
 export const hours = (
   plan: Plan<Timed>,
 ): Option.Option<{ readonly start: number; readonly end: number }> => {
-  const taking = plan.lessons.filter(
+  const taking = entries(plan).filter(
     (lesson) => CivilTime.dayOfWeek(lesson.date) <= saturday && counts(plan, lesson.date),
   );
 
@@ -502,7 +542,7 @@ const published = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate) 
  * first school day after it. `Unsure` where a day before that may only miss its lessons (`Plan.unsure`).
  */
 export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Shown<A> => {
-  const lessons = blocks(plan.lessons);
+  const lessons = entries(plan);
   const on = (date: CivilTime.PlainDate) => lessons.filter((lesson) => sameDate(lesson.date, date));
 
   /** The first school day from `date` on, `date` itself included. */
@@ -526,7 +566,11 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
       resumes,
       first:
         covered(plan, resumes) && !mayMiss(plan, resumes, resumes)
-          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson))
+          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson)).pipe(
+              Option.filter(
+                (lesson) => !examsOn(plan, resumes).some((exam) => exam.start < lesson.start),
+              ),
+            )
           : Option.none(),
     });
   }
@@ -535,7 +579,9 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   const firstStart = Math.min(...today.map((lesson) => lesson.start));
 
   if (
-    today.some((lesson) => lesson.end > now.time && !isOff(lesson)) ||
+    today.some(
+      (lesson) => lesson.end > now.time && (!isOff(lesson) || lesson.exam !== undefined),
+    ) ||
     (today.length > 0 && now.time < firstStart)
   ) {
     return dayOf(now.date);
@@ -696,8 +742,7 @@ export const week = <A extends Timed>(
   monday: CivilTime.PlainDate,
   today: CivilTime.PlainDate,
 ): Week<A> => {
-  const taking = published(plan, monday);
-  const lessons = blocks(taking);
+  const lessons = entries(plan);
   const oldest = oldestKept(today);
 
   const columns = Arr.range(0, saturday - 1).map((offset): Column<A> => {
@@ -710,17 +755,17 @@ export const week = <A extends Timed>(
       return Column.Closed({ date, name, until });
     }
 
-    const held = plan.lessons.some((lesson) => sameDate(lesson.date, date));
+    const ofDay = lessons.filter((lesson) => sameDate(lesson.date, date));
 
     // The device can't tell a day without school from one whose lessons the server removed. A
     // device offline for weeks holds an old `coveredUntil`, so this goes before `Unpublished`.
-    if (!held && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
+    if (ofDay.length === 0 && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
 
     if (!covered(plan, date)) return Column.Unpublished({ date });
 
     return Column.Open({
       date,
-      lessons: lanes(lessons.filter((lesson) => sameDate(lesson.date, date))),
+      lessons: lanes(ofDay),
     });
   });
 
@@ -743,7 +788,7 @@ export const week = <A extends Timed>(
             end: Math.max(...drawn.map((lesson) => lesson.end)),
             starts: Arr.sort(Arr.dedupe(drawn.map((lesson) => lesson.start)), Order.Number),
           }),
-    published: taking,
+    published: published(plan, monday),
     lacking: plan.lacking,
   };
 };

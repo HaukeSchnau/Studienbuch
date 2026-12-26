@@ -7,7 +7,7 @@ import { useStableCallback } from "./useStableCallback.ts";
 /**
  * Holding a button on the phones (useHold.web.ts on the web). Sliding off ends it, and so do a second
  * finger, a scroll, and the system or another app in front. iOS says nothing when the app itself opens
- * an alert or a sheet over the button, so the page passes `onlyAsks` meanwhile.
+ * an alert or a sheet over the button, so the page passes `waits` meanwhile.
  */
 export function useHold(options: HoldOptions) {
   const { part, holding, take, stop, lift, press } = useHolding(options);

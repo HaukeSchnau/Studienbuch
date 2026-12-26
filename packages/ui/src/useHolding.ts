@@ -6,9 +6,13 @@ export interface HoldOptions {
   /** What holding or the question started is running, so neither starts again. */
   readonly busy: boolean;
   /**
+   * Something else has to end first, such as a file being made of what the button deletes. Nothing
+   * can be held or pressed, and the bar stays empty.
+   */
+  readonly waits: boolean;
+  /**
    * Holding does nothing and every press asks. For a screen reader, which can pass a finger through
-   * that rests after a double tap while nobody hears the bar, and for what the app itself opens over
-   * the page (`useHold`).
+   * that rests after a double tap while nobody hears the bar.
    */
   readonly onlyAsks: boolean;
   /** A finger took hold of the button. */
@@ -24,7 +28,7 @@ export interface HoldOptions {
  * the hold, `lift` as the finger goes, and `press` for a press of any kind, by a finger, a key, a
  * screen reader, a switch or the voice.
  */
-export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOptions) {
+export function useHolding({ busy, waits, onlyAsks, onTake, onHeld, onAsk }: HoldOptions) {
   const [shown, setShown] = useState(rest);
   const hold = useRef(rest);
   const asking = useRef(false);
@@ -70,7 +74,7 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
   }, [moving]);
 
   const take = () => {
-    if (busy || onlyAsks || asking.current) return;
+    if (busy || waits || onlyAsks || asking.current) return;
 
     spent.current = false;
     show(taken);
@@ -92,7 +96,7 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
   };
 
   const press = () => {
-    if (busy || asking.current || spent.current) return;
+    if (busy || waits || asking.current || spent.current) return;
 
     stop();
     asking.current = true;
@@ -101,12 +105,12 @@ export function useHolding({ busy, onlyAsks, onTake, onHeld, onAsk }: HoldOption
     });
   };
 
-  // Something else began to run it, or it may only ask from now on.
+  // Something else began to run it, or it has to wait or may only ask from now on.
   const giveWay = useEffectEvent(stop);
 
   useEffect(() => {
-    if (busy || onlyAsks) giveWay();
-  }, [busy, onlyAsks]);
+    if (busy || waits || onlyAsks) giveWay();
+  }, [busy, waits, onlyAsks]);
 
   return { part: busy ? 1 : shown.held / takes, holding: shown.down, take, stop, lift, press };
 }

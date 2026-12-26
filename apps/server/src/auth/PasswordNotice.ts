@@ -29,8 +29,6 @@ export const mail = (to: string, millis: number): Mail.Message => {
       "1. Ändere zuerst das Passwort deines Postfachs.",
       "2. Tipp dann in Studienbuch bei der Anmeldung auf „Passwort vergessen?“ und setz ein neues. Das meldet alle anderen Geräte ab.",
       "3. Schau in Studienbuch im Profil unter „Geräte und Schlüssel“ nach, ob du alles kennst.",
-      "",
-      "Hilfe bekommst du unter info@urbs.one.",
     ].join("\n"),
   };
 };

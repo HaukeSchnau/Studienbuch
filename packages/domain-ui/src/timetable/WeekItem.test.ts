@@ -257,6 +257,42 @@ describe("WeekItem words", () => {
   });
 });
 
+it("shows a Klausur without a lesson in its day and never as a free period", () => {
+  const klausur = lesson("2026-11-16 09:50-11:20", { teacherIds: [], roomIds: [] });
+
+  const shown = Timetable.week(
+    plan({
+      lessons: [
+        lesson("2026-11-16 08:00-09:30"),
+        lesson("2026-11-16 11:40-13:10"),
+        lesson("2026-11-18 09:50-11:20"),
+      ],
+      exams: [{ ...klausur, exam: { ...klausur, kind: "Klausur Sek2" } }],
+    }),
+    monday,
+    monday,
+  );
+
+  const now = moment("2026-11-16", "07:00");
+
+  expect(
+    WeekItem.day(shown, 0, names, now, []).items.map((item) => [
+      item.kind,
+      item.time,
+      item.kind === "lesson" ? item.exam : undefined,
+    ]),
+  ).toEqual([
+    ["lesson", "8:00 bis 9:30", undefined],
+    ["lesson", "9:50 bis 11:20", "Klausur Sek2"],
+    ["lesson", "11:40 bis 13:10", undefined],
+  ]);
+  expect(
+    WeekItem.week(shown, names, now, []).cells.flatMap(({ day, exam }) =>
+      exam === undefined ? [] : [[day, exam]],
+    ),
+  ).toEqual([[0, "Klausur Sek2"]]);
+});
+
 it("says that a day has no lessons only where no course of it may be missing", () => {
   const notice = (lacking?: CivilTime.DateRange) => {
     const shown = Timetable.week(

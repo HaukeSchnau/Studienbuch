@@ -1,5 +1,8 @@
 import { assert, it } from "@effect/vitest";
+import * as Option from "effect/Option";
 
+import { Jpeg } from "../photos/Jpeg.ts";
+import { JpegTesting } from "../photos/JpegTesting.ts";
 import { Pdf } from "./Pdf.ts";
 import { PdfTesting } from "./PdfTesting.ts";
 import { PdfWriter } from "./PdfWriter.ts";
@@ -94,4 +97,35 @@ it("breaks a run of kept lines taller than a page only where it must", () => {
 
   // "Davor" alone, then the run from the top of the next page on.
   assert.strictEqual(pages.length, 3);
+});
+
+it("places a block's photos as they are, two in a row or one large, and never without its line", () => {
+  const photo = (width: number, height: number): Pdf.Image => ({
+    jpeg: JpegTesting.photo(width, height),
+    ...Option.getOrThrow(Jpeg.frameOf(JpegTesting.photo(width, height))),
+  });
+
+  const item = (title: string, images: ReadonlyArray<Pdf.Image>): ReadonlyArray<Pdf.Block> => [
+    { style: "body", text: `Bis ${title}`, keep: true },
+    { style: "body", text: title, images },
+  ];
+
+  const pdf = flow([
+    ...item("Eins", [photo(3, 2)]),
+    // No room for its row under it any more, so all of it goes to the next page.
+    ...item("Drei", [photo(3, 2), photo(2, 3), photo(4, 2)]),
+  ]);
+
+  const pages = PdfTesting.text(pdf)
+    .output.split("\f")
+    .map((page) => ["Eins", "Bis Drei"].filter((text) => page.includes(text)));
+
+  assert.deepStrictEqual(PdfTesting.images(pdf), [
+    "1: 16 × 24 rgb, 4 ppi",
+    "2: 16 × 24 rgb, 5 ppi",
+    "2: 24 × 16 rgb, 7 ppi",
+    // The odd one has its row to itself, so it is as large as a single one.
+    "3: 16 × 32 rgb, 6 ppi",
+  ]);
+  assert.deepStrictEqual(pages.slice(0, 2), [["Eins"], ["Bis Drei"]]);
 });

@@ -500,7 +500,7 @@ export const lastWayElsewhere = (
 
 /**
  * What a question says when the server didn't answer what else opens the notebook than the device
- * it would lose: this one, also before "Abmelden", or another one a locked device removes.
+ * it would lose: this one, or another one a locked device removes.
  */
 export const unchecked = (without: "dieses Gerät" | "das andere Gerät") =>
   `Dieses Gerät kann gerade nicht prüfen, ob du dein Notizbuch auch ohne ${without} öffnen kannst.`;

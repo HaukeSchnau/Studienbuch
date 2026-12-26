@@ -790,10 +790,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             assert.deepStrictEqual(admitted, [{ school }]);
 
-            // The console lists the code's mail for whoever tests the sign-up.
-            const mails = yield* Mail.captured;
+            // The console lists the code's mail for whoever tests the sign-up, as it would go out.
+            const [mail] = yield* Mail.captured;
 
-            assert.strictEqual(mails[0]?.to, "lena.signup@example.org");
+            assert.deepStrictEqual(
+              [mail?.to, mail?.text.endsWith(`\n\n${Mail.footer}`)],
+              ["lena.signup@example.org", true],
+            );
           }),
       );
 
