@@ -239,8 +239,12 @@ const lessonOf = (stop: Stop): ReadonlyArray<Lesson> => (takesPlace(stop) ? [sto
 const nextFrom = (stops: ReadonlyArray<Stop>, time: number) =>
   stops.flatMap(lessonOf).find((lesson) => lesson.start >= time);
 
-/** "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. */
+/**
+ * "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. Nothing while an
+ * earlier lesson may be missing.
+ */
 const ahead = (
+  plan: Timetable.Plan<AgendaItem.Source>,
   shown: Timetable.Shown<AgendaItem.Source>,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
@@ -251,7 +255,7 @@ const ahead = (
     }));
   }
 
-  if (shown._tag !== "Day") return [];
+  if (shown._tag !== "Day" || Timetable.mayMiss(plan, now.date, shown.date)) return [];
 
   const first = nextFrom(stopsOf(shown.rows, shown.date, names, now, []), 0);
 
@@ -338,6 +342,8 @@ const during = (
           ],
         };
   }
+
+  if (Timetable.mayMiss(plan, now.date, now.date)) return nameOnly(now.date, []);
 
   const first = lessons[0];
   const next = nextFrom(stops, now.time);
@@ -641,10 +647,10 @@ export const day = (
       const today = CivilTime.order(date, now.date) === 0;
       const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
       const evening = Timetable.shown(plan, { date, time: midnight });
-      const end = outside(plan, date, evening, ahead(evening, names, now));
+      const end = outside(plan, date, evening, ahead(plan, evening, names, now));
 
       if (!today) {
-        const rest = outside(plan, now.date, shown, ahead(shown, names, now));
+        const rest = outside(plan, now.date, shown, ahead(plan, shown, names, now));
 
         return {
           stops,
@@ -656,7 +662,7 @@ export const day = (
       }
 
       const rest = during(plan, stops, now);
-      const first = stops.flatMap(lessonOf)[0];
+      const [first] = Timetable.mayMiss(plan, date, date) ? [] : stops.flatMap(lessonOf);
 
       return {
         stops,
@@ -666,7 +672,7 @@ export const day = (
       };
     },
     Unpublished: ({ date }) => {
-      const line = ahead(shown, names, now);
+      const line = ahead(plan, shown, names, now);
 
       return CivilTime.order(date, now.date) === 0
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
@@ -676,5 +682,8 @@ export const day = (
       CivilTime.order(closed.since, closed.until) === 0
         ? freeDay(closed, now.date)
         : holidays(closed, names, now),
-    None: () => unknown(now.date),
+    None: () =>
+      Timetable.mayMiss(plan, now.date, now.date) && CivilTime.dayOfWeek(now.date) > 5
+        ? bare(outside(plan, now.date, shown, []), "sun")
+        : unknown(now.date),
   });

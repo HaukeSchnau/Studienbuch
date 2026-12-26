@@ -175,6 +175,49 @@ describe("DayLine", () => {
     ]);
   });
 
+  // A student who reads "Heute frei" or a start that is too late misses a lesson. `lacking` holds
+  // `unsure` too (`CourseNotes.of`).
+  it("says nothing about a day, its start or the next one while lessons may be on their way", () => {
+    const unsure = { start: date("2026-12-01"), end: date("2027-01-31") };
+
+    const words = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) => {
+      const { rest, parts, stops, alone } = dayAt(lessons, day, time, { unsure, lacking: unsure });
+
+      return [read(rest), parts[0] === undefined ? "" : read(parts[0].words), stops.length, alone];
+    };
+
+    expect([
+      words([], wednesday, "7:20"),
+      words([maths], wednesday, "7:20"),
+      words([german, maths], wednesday, "9:40"),
+      words([german, maths], wednesday, "8:30")[0],
+      words([german, fridays], wednesday, "10:00")[0],
+      words([], "2026-12-19", "10:00"),
+    ]).toEqual([
+      [" | Mittwoch | 16. Dezember", expect.any(String), 0, "bag"],
+      ["16. Dezember | Mittwoch | ", "16. Dezember | Mittwoch | ", 1, undefined],
+      ["16. Dezember | Mittwoch | ", "16. Dezember | Mittwoch | ", 2, undefined],
+      "Jetzt, noch 60 Minuten | Deutsch | Klein, Raum A102",
+      "16. Dezember | Mittwoch | ",
+      ["Samstag, 19. Dezember | Wochenende! | ", expect.any(String), 0, "sun"],
+    ]);
+  });
+
+  it("counts the holidays down without a first lesson that may not be the first", () => {
+    const back = lesson("2027-01-11", "ma", "10:00-11:30");
+    const ferien = { start: date("2026-12-23"), end: date("2027-01-09") };
+
+    const eve = dayAt([back], "2026-12-24", "10:00", {
+      closures: [{ name: "Weihnachtsferien", dates: [ferien] }],
+      unsure: { start: date("2026-12-01"), end: date("2027-01-31") },
+    });
+
+    expect([read(eve.rest), read(eve.parts.at(-1)?.words ?? eve.rest)]).toEqual([
+      "Heiligabend | Noch 18 Tage frei | Weihnachtsferien bis 9. Januar",
+      expect.not.stringContaining("10:00"),
+    ]);
+  });
+
   it("shows the next school day once today is over or has no lessons, and says whose lessons they are", () => {
     const next = [fridays, lesson("2026-12-21", "de", "8:00-9:30")];
 

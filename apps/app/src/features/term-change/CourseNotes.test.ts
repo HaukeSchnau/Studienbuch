@@ -13,7 +13,7 @@ const student = AsyncResult.success(Onboarding.Reading.NoSchool());
 it("says under an unanswered Halbjahr's days what only an answer brings, and opens its courses", () => {
   const line = (hasMore: boolean, today: string) =>
     CourseNotes.of(
-      { carried: [{ termId: "summer", dates: summer, hasMore }], ungranted: [] },
+      { plan: {}, carried: [{ termId: "summer", dates: summer, hasMore }], ungranted: [] },
       student,
       false,
       date(today),
@@ -37,7 +37,7 @@ it("calls no gap free while something for the whole Jahrgang is missing", () => 
     onSlip = false,
   ) =>
     CourseNotes.of(
-      { carried, ungranted: subjects === undefined ? [] : [{ dates: summer, subjects }] },
+      { plan: {}, carried, ungranted: subjects === undefined ? [] : [{ dates: summer, subjects }] },
       student,
       true,
       date("2027-03-31"),
@@ -53,12 +53,21 @@ it("calls no gap free while something for the whole Jahrgang is missing", () => 
     notes: [],
     lacking: summer,
   });
+  // A new device holds the Kurswahl before the lessons.
+  expect(
+    CourseNotes.of(
+      { plan: { unsure: summer }, carried: [], ungranted: [] },
+      student,
+      false,
+      date("2027-03-31"),
+    ),
+  ).toEqual({ notes: [], lacking: summer });
   // Answered offline: nothing to name, as a project has no subject.
   expect(lacking([], [])).toEqual({ notes: [], lacking: summer });
 });
 
 it("names a course chosen offline only while offline, and calls no gap free until it is there", () => {
-  const held = { carried: [], ungranted: [{ dates: summer, subjects: ["Musik"] }] };
+  const held = { plan: {}, carried: [], ungranted: [{ dates: summer, subjects: ["Musik"] }] };
   const offline = CourseNotes.of(held, student, true, date("2027-02-03"));
   const online = CourseNotes.of(held, student, false, date("2027-02-03"));
 

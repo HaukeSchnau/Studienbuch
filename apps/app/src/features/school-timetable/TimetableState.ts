@@ -17,13 +17,15 @@ import {
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
-import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
+import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import { eq, gte } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
@@ -64,6 +66,8 @@ export interface Reading {
     readonly subjects: ReadonlyArray<string>;
   }>;
 }
+
+const dateOf = Schema.decodeSync(CivilTime.PlainDate);
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
@@ -160,9 +164,38 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const byId = new Map(courses.map((course) => [course.id, course]));
 
+  const attended = lessons.filter(chosen);
+
+  // A course's lessons lie in its space, which may still be arriving or not be granted yet.
+  const arrived = new Set(
+    (yield* SyncClient.spaces.run()).flatMap(({ id, arriving }) => (arriving ? [] : [id])),
+  );
+
+  const awaited = Arr.sort(
+    terms.flatMap(({ id, row }) =>
+      CivilTime.format(row.dates.end) >= from &&
+      enrollments.some(
+        ({ termId, courseIds }) => termId === id && courseIds.some((each) => !arrived.has(each)),
+      )
+        ? [row.dates]
+        : [],
+    ),
+    Order.mapInput(CivilTime.order, ({ start }: CivilTime.DateRange) => start),
+  );
+
+  const [first] = awaited;
+
+  const unsure =
+    first !== undefined
+      ? { start: first.start, end: (awaited.at(-1) ?? first).end }
+      : attended.length === 0 && status !== undefined
+        ? { start: dateOf(from), end: status.coveredUntil }
+        : undefined;
+
   return Option.some<Reading>({
     plan: {
-      lessons: lessons.filter(chosen).map((lesson) => {
+      unsure,
+      lessons: attended.map((lesson) => {
         const course = byId.get(lesson.courseId);
 
         return {
@@ -240,6 +273,7 @@ const tables = [
 /** The timetable from a date on, again whenever a table it reads changes. */
 export const query = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (from: string) => read(from).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -290,6 +324,7 @@ const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string)
 /** One lesson by its id, again whenever a table it reads changes. */
 export const lessonQuery = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (id: string) => readLesson(id).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 

@@ -135,9 +135,9 @@ const january = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1),
-      ('c-ma', 'course', 'reader', 1), ('c-sp', 'course', 'reader', 1)
+    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
+      ('nb-lena', 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0),
+      ('c-ma', 'course', 'reader', 1, 0, 0), ('c-sp', 'course', 'reader', 1, 0, 0)
   `;
 
   yield* sql`
@@ -362,5 +362,66 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
     expect(confirmed).toEqual([]);
     // Project days have no subject to name, and their lessons are missing all the same.
     expect(project).toEqual([["2027-02-01"]]);
+  }).pipe(Effect.scoped),
+);
+
+// A new device pulls the Kurswahl before the lessons, and a day without them would read as free.
+it.effect("is unsure of a Halbjahr until the lessons of every chosen course have arrived", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-unsure");
+
+    yield* onEngine(january);
+
+    const unsure = (
+      statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+    ) =>
+      onEngine(
+        SqlClient.SqlClient.pipe(
+          Effect.flatMap(statement),
+          Effect.andThen(TimetableState.query.run("2027-01-25")),
+          Effect.map((held) => {
+            const { plan } = Option.getOrThrow(held);
+
+            return plan.unsure === undefined
+              ? undefined
+              : [CivilTime.format(plan.unsure.start), CivilTime.format(plan.unsure.end)];
+          }),
+        ),
+      );
+
+    const winter = ["2026-08-01", "2027-01-31"];
+
+    const arrived = (id: string) => (sql: SqlClient.SqlClient) =>
+      sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = ${id}`;
+
+    expect([
+      yield* unsure((sql) => sql`update sync_space set synced_at = null, first_synced_at = null`),
+      yield* unsure(arrived("c-ma")),
+      yield* unsure(arrived("c-sp")),
+      // Its lessons come again whole, as after a restore of the server, and the old ones stay so long.
+      yield* unsure((sql) => sql`update sync_space set synced_at = null where id = 'c-sp'`),
+      // Chosen, and its space isn't even listed yet.
+      yield* unsure((sql) => sql`delete from sync_space where id = 'c-sp'`),
+    ]).toEqual([winter, winter, undefined, undefined, winter]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("is unsure of every published day while it holds no lesson of the chosen courses", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-no-lesson");
+
+    yield* onEngine(january);
+
+    const held = yield* onEngine(
+      SqlClient.SqlClient.pipe(
+        Effect.flatMap((sql) => sql`delete from base_row where tbl = 'Lesson'`),
+        Effect.andThen(TimetableState.query.run("2027-01-25")),
+      ),
+    );
+
+    expect(Option.getOrThrow(held).plan.unsure).toEqual({
+      start: decodeDate("2027-01-25"),
+      end: decodeDate("2027-02-26"),
+    });
   }).pipe(Effect.scoped),
 );
