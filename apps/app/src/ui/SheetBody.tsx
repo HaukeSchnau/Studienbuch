@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 
 import { useRevealFocused } from "./useRevealFocused.ts";
+import { useScrolled } from "./useScrolled.ts";
 import type { StandingHeading } from "./useStandingHeading.ts";
 
 /**
@@ -39,6 +40,7 @@ export function SheetBody({
   readonly onFooter?: (height: number) => void;
 }) {
   const reveal = useRevealFocused(steady);
+  const { scrolled, onScroll } = useScrolled();
   // It takes the first focus, which would otherwise be on the word that drops a kept draft.
   const title = useFocusOnMount();
 
@@ -59,11 +61,13 @@ export function SheetBody({
   return (
     <>
       {standing.stands ? head : null}
-      {head !== null && standing.stands ? <Fade /> : null}
+      {head !== null && standing.stands && scrolled ? <Fade /> : null}
       {onCross === undefined ? null : <SheetClose onPress={onCross} style={styles.cross} />}
       {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- a sheet has no header or tab bar to scroll under. */}
       <ScrollView
         {...reveal.scroll}
+        onScroll={onScroll}
+        scrollEventThrottle={16}
         onContentSizeChange={(width, height) => {
           reveal.scroll.onContentSizeChange(width, height);
           onContent?.(height);
@@ -71,7 +75,7 @@ export function SheetBody({
         style={styles.scroll}
         contentContainerStyle={[
           styles.content,
-          head !== null && standing.stands ? styles.belowFade : null,
+          head !== null && standing.stands ? styles.belowHeading : null,
         ]}
         keyboardShouldPersistTaps="handled"
         // Off by default on Android, where a drag on scrolled content would then pull the sheet away.
@@ -131,9 +135,8 @@ const styles = StyleSheet.create({
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { paddingHorizontal: Tokens.layout.margin },
   edge: { height: 0, zIndex: 1, pointerEvents: "none" },
-  fade: { height: Tokens.space.sm },
-  // The fade's room, or it would lie over the content before anything scrolled.
-  belowFade: { paddingTop: Tokens.space.sm },
+  fade: { height: Tokens.space.xl },
+  belowHeading: { paddingTop: Tokens.space.sm },
   footer: { paddingHorizontal: Tokens.layout.margin, paddingTop: Tokens.space.sm },
   grabber: {
     position: "absolute",
