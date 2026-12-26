@@ -3,6 +3,8 @@ import {
   Absence,
   CivilTime,
   Course,
+  Grade,
+  Homework,
   Notebook,
   School,
   SchoolYear,
@@ -11,12 +13,17 @@ import {
   Term,
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { Pdf } from "../../infra/pdf/Pdf.ts";
 import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
+import { AbsenceRefused } from "../absences/AbsenceRefused.ts";
 import type { Gradebook } from "../grades/Gradebook.ts";
+import { GradeRefused } from "../grades/GradeRefused.ts";
+import { Refused } from "../homework/Refused.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { Entries } from "./Entries.ts";
 
 const date = Schema.decodeSync(CivilTime.PlainDate);
@@ -166,6 +173,7 @@ const source: Entries.Source = {
       },
     ],
   },
+  refused: [],
   replaced: [],
   courses: new Map([
     ["ma-1", { subject: "Mathematik", code: "MA-E1", taught: [taught("2026-12-07", "Müller")] }],
@@ -326,6 +334,110 @@ it("names who taught a course on which day, a substitution by whom it replaced",
     ),
     new Map([["ma-1", [taught("2026-12-07", "Müller"), taught("2026-12-08", "Müller")]]]),
   );
+});
+
+// The server or this device refused them, so no list shows them and only this device has them.
+it("holds each refused change as its card says it, with its text, photo and signature", () => {
+  const strokes = Signature.Strokes.make("M100 100l40 0");
+  const id = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+
+  const photo = {
+    blob: "a".repeat(64),
+    key: "a".repeat(43),
+    type: "image/jpeg",
+    width: 1536,
+    height: 2048,
+  };
+
+  const rejected = (name: string, args: Outbox.Rejected["args"], tag: string): Outbox.Rejected => ({
+    clientId: "phone",
+    mutationId: 1,
+    name,
+    version: 1,
+    args,
+    at: 0,
+    reason: { _tag: tag },
+  });
+
+  const homework = [
+    rejected(
+      Homework.create.name,
+      { id, title: "Aufsatz", description: "Kapitel 3" },
+      "Sync.NotMember",
+    ),
+    rejected(Homework.addPhoto.name, { id, photo }, "Homework.NotFound"),
+  ];
+
+  const grades = [
+    rejected(
+      Grade.add.name,
+      { id: "g", courseId: "ma-1", value: 7, note: "Stochastik" },
+      "Grade.CourseNotChosen",
+    ),
+  ];
+
+  const absences = [
+    rejected(
+      Absence.sign.name,
+      {
+        id: source.absences.absences[0]?.id ?? "",
+        signer: Absence.Parent.make({}),
+        signature: { id, strokes, signedOn: "2026-12-09" },
+      },
+      "Absence.NotFound",
+    ),
+  ];
+
+  const held: Entries.Source = {
+    ...source,
+    refused: [
+      ...RefusedEntries.cards(homework, Refused.words(source)),
+      ...RefusedEntries.cards(grades, GradeRefused.words(source.grades)),
+      ...RefusedEntries.cards(absences, AbsenceRefused.words(source.absences, source.now.date)),
+    ],
+  };
+
+  const image: Pdf.Image = {
+    jpeg: new TextEncoder().encode("a"),
+    width: 1536,
+    height: 2048,
+    components: 3,
+  };
+
+  const document = Entries.document(held, { found: new Map([[photo.blob, image]]), asked: false });
+  const blocks = document._tag === "Flow" ? document.blocks : [];
+  const from = blocks.findIndex((each) => each.text === "Nicht übernommen");
+
+  assert.deepStrictEqual(
+    blocks
+      .slice(from)
+      .map(({ text, indent = 0, images = [], ...each }) => [
+        text,
+        indent,
+        images.length,
+        "drawing" in each,
+      ]),
+    [
+      ["Nicht übernommen", 0, 0, false],
+      ["Neue Hausaufgabe: Aufsatz", 0, 0, false],
+      ["Dein Konto hat auf dieses Notizbuch keinen Zugriff mehr.", 1, 0, false],
+      ["Kapitel 3", 1, 0, false],
+      ["Damit wurde auch nicht übernommen:", 1, 0, false],
+      ["Foto hinzugefügt: Aufsatz", 1, 1, false],
+      ["Neue Note: Mathematik, 7", 0, 0, false],
+      [
+        "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+        1,
+        0,
+        false,
+      ],
+      ["Stochastik", 1, 0, false],
+      ["Unterschrift der Eltern: Fehlzeit Mo,\u00a023.11. bis Di,\u00a024.11.", 0, 0, false],
+      ["Der Eintrag dazu fehlte noch. Jetzt ist er da, versuch es noch einmal.", 1, 0, false],
+      ["", 1, 0, true],
+    ],
+  );
+  assert.deepStrictEqual(Entries.photosOf(held), [photo]);
 });
 
 it("ends with the versions this device replaced, each text whole and a signature as drawn", () => {

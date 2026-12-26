@@ -40,9 +40,7 @@ export function HomeworkRefusals({
         accountId={accountId}
         refusals={reading.refusals}
         area={{
-          change: (rejected, created) =>
-            Refused.change(rejected, Refused.withCreated(titles, created)),
-          kept: Refused.kept,
+          ...Refused.words(reading),
           picture: (rejected) =>
             Option.getOrUndefined(
               Option.map(Refused.photo(rejected), (photo) => (
@@ -51,7 +49,6 @@ export function HomeworkRefusals({
             ),
           canRetry: (rejected) => Refused.canRetry(rejected, titles),
           waits: (rejected) => SyncClient.waitsForNewer(rejected, reading.replacedAnywhere),
-          holds: (id) => titles.has(id),
           settles: Refused.settles,
         }}
       />

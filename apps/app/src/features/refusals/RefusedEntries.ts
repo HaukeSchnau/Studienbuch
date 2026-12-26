@@ -1,4 +1,6 @@
-import { Absence, Grade, Homework, type Studienbuch } from "@stu/core";
+import { Absence, Grade, Homework, type Studienbuch, type Signature } from "@stu/core";
+import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
+import type { Attachments } from "@stu/sync";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -84,4 +86,53 @@ export const isBack = (rejected: Outbox.Rejected, holds: (id: string) => boolean
   const id = entryOf(rejected);
 
   return missing.has(rejected.reason._tag) && id !== undefined && holds(id);
+};
+
+/** What an area says of its refused changes, on their cards and in the PDF. */
+export interface Words {
+  /** The change in one line. `created` is the refused change that would have made its entry. */
+  readonly change: (rejected: Outbox.Rejected, created?: Outbox.Rejected) => string;
+  /** The text the student typed that the line leaves out: "Verwerfen" drops the only copy. */
+  readonly kept: (rejected: Outbox.Rejected) => string | undefined;
+  /** The photo the change brought. */
+  readonly photo?: (rejected: Outbox.Rejected) => Option.Option<Attachments.Ref>;
+  /** The signature it brought, which its card leaves out. */
+  readonly drawing?: (rejected: Outbox.Rejected) => Option.Option<Signature.Strokes>;
+  /** Whether the device holds the area's entry with this id. */
+  readonly holds: (id: string) => boolean;
+}
+
+/** One refused change, with all that only this device still has of it. */
+export interface Told {
+  readonly about: string;
+  readonly text: string | undefined;
+  readonly photos: ReadonlyArray<Attachments.Ref>;
+  readonly drawing: Option.Option<Signature.Strokes>;
+}
+
+/** A card's refused change in words, why it was refused, and what could only fail with it. */
+export interface Card extends Told {
+  readonly sentence: string;
+  readonly hanging: ReadonlyArray<Told>;
+}
+
+/** The cards of `refusals` in words, for the PDF. */
+export const cards = (
+  refusals: ReadonlyArray<Outbox.Rejected>,
+  words: Words,
+): ReadonlyArray<Card> => {
+  const tell = (rejected: Outbox.Rejected, created?: Outbox.Rejected): Told => ({
+    about: words.change(rejected, created),
+    text: words.kept(rejected),
+    photos: Option.toArray(words.photo?.(rejected) ?? Option.none()),
+    drawing: words.drawing?.(rejected) ?? Option.none(),
+  });
+
+  return groups(refusals).map(({ rejected, hanging }) => ({
+    ...tell(rejected),
+    sentence: isBack(rejected, words.holds)
+      ? RefusalText.entryIsBack
+      : RefusalText.sentence(rejected.reason),
+    hanging: hanging.map((each) => tell(each, rejected)),
+  }));
 };

@@ -10,6 +10,7 @@ import {
 import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import type { ReplacedVersion } from "@stu/domain-ui/replaced/ReplacedCard";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import * as Arr from "effect/Array";
@@ -23,6 +24,7 @@ import type { AbsencesState } from "../absences/AbsencesState.ts";
 import { Gradebook } from "../grades/Gradebook.ts";
 import type { HomeworkState } from "../homework/HomeworkState.ts";
 import { Profile } from "../profile/Profile.ts";
+import type { RefusedEntries } from "../refusals/RefusedEntries.ts";
 
 // "Einträge sichern": the student's own entries as one PDF, made on the device from what the
 // screens read. School data such as course and teacher names is written out, because it goes with
@@ -80,7 +82,9 @@ export interface Source {
   readonly homework: ReadonlyArray<HomeworkState.Stored>;
   readonly absences: AbsencesState.Reading;
   readonly courses: ReadonlyMap<string, Course>;
-  /** The versions a change on this device replaced, which no list shows. */
+  /** The changes that were refused, which no list shows. */
+  readonly refused: ReadonlyArray<RefusedEntries.Card>;
+  /** The versions a change on this device replaced, which no list shows either. */
   readonly replaced: ReadonlyArray<ReplacedVersion>;
   /** Now at the school, when the file is made. */
   readonly now: School.Now;
@@ -251,9 +255,11 @@ const withPhotos = (
 };
 
 /** Every photo the PDF shows, each once. */
-export const photosOf = ({ homework, replaced }: Source) => [
+export const photosOf = ({ homework, refused, replaced }: Source) => [
   ...new Map(
-    [...homework, ...replaced].flatMap(({ photos = [] }) => photos.map((ref) => [ref.blob, ref])),
+    [...homework, ...refused.flatMap((card) => [card, ...card.hanging]), ...replaced].flatMap(
+      ({ photos = [] }) => photos.map((ref) => [ref.blob, ref]),
+    ),
   ).values(),
 ];
 
@@ -361,7 +367,52 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
-/** Last, after what is in the notebook and what waits for the server. */
+const drawn = (strokes: Signature.Strokes) => ({
+  ...Signature.box,
+  strokes: Signature.points(strokes),
+});
+
+/** Beside what is in the notebook: each refused change as its card says it, with what it brought. */
+const refused = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> => {
+  const change = (
+    { about, text, photos: refs, drawing }: RefusedEntries.Told,
+    indent: number,
+    why?: string,
+  ) => [
+    ...withPhotos(
+      [
+        { ...lead(about), indent },
+        ...(why === undefined ? [] : [block("note", why, indent + 1)]),
+        ...(text === undefined || text.trim() === "" ? [] : [block("body", text, indent + 1)]),
+      ],
+      refs,
+      photos,
+    ),
+    ...Option.toArray(
+      Option.map(drawing, (strokes) => ({
+        ...block("note", "", indent + 1),
+        drawing: drawn(strokes),
+      })),
+    ),
+  ];
+
+  return source.refused.length === 0
+    ? []
+    : [
+        block("heading", RefusalText.title),
+        ...source.refused.flatMap((card) => [
+          ...change(card, 0, card.sentence),
+          ...(card.hanging.length === 0
+            ? []
+            : [
+                { ...block("note", RefusalText.hanging, 1), keep: true },
+                ...card.hanging.flatMap((each) => change(each, 1)),
+              ]),
+        ]),
+      ];
+};
+
+/** Last, after what is in the notebook and what was refused. */
 const replaced = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> =>
   source.replaced.length === 0
     ? []
@@ -380,7 +431,7 @@ const replaced = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> =>
               ...(drawing === undefined ? [] : [{ name: drawing.day, strokes: drawing.strokes }]),
             ].map(({ name, strokes }) => ({
               ...block("note", name, 1),
-              drawing: { ...Signature.box, strokes: Signature.points(strokes) },
+              drawing: drawn(strokes),
             })),
           ],
         ),
@@ -456,6 +507,7 @@ export const document = (source: Source, photos: Photos): Pdf.Document => {
       ...examSubjects(source),
       ...homework(source, photos),
       ...absences(source),
+      ...refused(source, photos),
       ...replaced(source, photos),
     ],
   });

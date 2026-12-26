@@ -104,6 +104,12 @@ describe("GradeRefused.change", () => {
       { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f" },
       "Gelöscht: eine Note",
     ],
+    [
+      "a new value for a grade deleted elsewhere, whose course went with it",
+      Grade.update.name,
+      { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f", value: 12 },
+      "Geändert: eine Note, 12",
+    ],
     ["a Prüfungsfach", ExamSubjects.choose.name, marked, "Prüfungsfach: Mathematik"],
     [
       "a Prüfungsfach the app before P3 marked",

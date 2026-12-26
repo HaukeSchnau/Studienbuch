@@ -56,12 +56,18 @@ export const read = Effect.fn("PhotoFiles.read")(function* (
       },
     });
 
+  // Where the device's database fails on one, the others still make the file.
+  const open = (ref: Attachments.Ref) =>
+    sync
+      .file(ref)
+      .pipe(Effect.catchTags({ SqlError: () => Effect.succeed({ _tag: "Unread" as const }) }));
+
   // One after another, as each is opened whole in memory.
   for (const ref of refs) {
-    const file = yield* sync.file(ref);
+    const file = yield* open(ref);
 
     if (file._tag === "Coming") coming.push(ref);
-    else keep(ref, file);
+    else if (file._tag !== "Unread") keep(ref, file);
   }
 
   const online = connection === "online";
@@ -69,20 +75,20 @@ export const read = Effect.fn("PhotoFiles.read")(function* (
   for (const ref of online ? coming : []) {
     const left = Math.max(0, until - (yield* Clock.currentTimeMillis));
 
-    const file = yield* Reactivity.stream(sync.file(ref), [SyncClient.keys.blobs]).pipe(
+    const file = yield* Reactivity.stream(open(ref), [SyncClient.keys.blobs]).pipe(
       Stream.filter(({ _tag }) => _tag !== "Coming"),
       Stream.runHead,
       Effect.timeoutOption(Duration.millis(left)),
       // A slow one takes all the time, and those after it may have come meanwhile.
       Effect.flatMap((settled) =>
         Option.match(Option.flatten(settled), {
-          onNone: () => sync.file(ref),
+          onNone: () => open(ref),
           onSome: Effect.succeed,
         }),
       ),
     );
 
-    if (file._tag !== "Coming") keep(ref, file);
+    if (file._tag !== "Coming" && file._tag !== "Unread") keep(ref, file);
   }
 
   return {

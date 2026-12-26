@@ -22,15 +22,19 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
+import { AbsenceRefused } from "../absences/AbsenceRefused.ts";
 import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { GradeRefused } from "../grades/GradeRefused.ts";
 import { GradeReplaced } from "../grades/GradeReplaced.ts";
 import { GradesState } from "../grades/GradesState.ts";
 import { HomeworkReplaced } from "../homework/HomeworkReplaced.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { Refused } from "../homework/Refused.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Profile } from "../profile/Profile.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { Entries } from "./Entries.ts";
 
 // "Einträge sichern" as atoms for Profil's row and for the last step at the school's end: what the
@@ -125,6 +129,14 @@ export const source = Atom.family((accountId: string) =>
           homework: read.homework.homework,
           absences: read.absences,
           courses: named,
+          refused: [
+            ...RefusedEntries.cards(read.homework.refusals, Refused.words(read.homework)),
+            ...RefusedEntries.cards(read.grades.refusals, GradeRefused.words(read.grades)),
+            ...RefusedEntries.cards(
+              read.absences.refusals,
+              AbsenceRefused.words(read.absences, read.now.date),
+            ),
+          ],
           replaced: [
             ...HomeworkReplaced.all(read.homework),
             ...GradeReplaced.all(read.grades),
