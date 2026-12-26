@@ -504,7 +504,7 @@ const day = new Fields({
 
 const entries = object({ format: keep, days: array(day), errors: array(object({})) });
 
-const exam = object({
+const examFields = {
   examId: keep,
   examType: resource(keep, keep, { gradingScaleId: keep }),
   gradingScale: plain,
@@ -543,6 +543,12 @@ const exam = object({
   canDelete: keep,
   canReadGrades: keep,
   canWriteGrades: keep,
+};
+
+/** An exam. The store keeps none of its students: the list is the whole school's, and no run asks who sits one. */
+const exam = new Fields({
+  fields: (_, column) =>
+    column === "store" ? { ...examFields, students: constant([]) } : examFields,
 });
 
 const exams = object({ exams: array(exam), withDeleted: keep });
@@ -573,6 +579,8 @@ export interface Read {
   readonly decodes: (body: Json) => boolean;
   /** The view's resource kind for an entries read, whose id is in the path. */
   readonly view?: { readonly type: string; readonly resource: number; readonly year: number };
+  /** The resource kind a directory was asked for. */
+  readonly directory?: string;
 }
 
 /** The rules for the read at `path`, or none for a path the corpus doesn't know. */
@@ -591,7 +599,7 @@ export const forRead = (path: string): Read | undefined => {
   if (groups.filter !== undefined) {
     return byType(groups.filter) === undefined
       ? undefined
-      : { node: filter, decodes: decoders.filter };
+      : { node: filter, decodes: decoders.filter, directory: groups.filter };
   }
 
   if (groups.exams !== undefined) return { node: exams, decodes: decoders.exams };

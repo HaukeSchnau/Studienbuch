@@ -188,9 +188,11 @@ export const status = Effect.gen(function* () {
         : `swept       ${iso(swept.sweptAt)} failed: ${swept.failure}`;
 
   const selfCheck =
-    checked === undefined
-      ? ["self-check  none yet"]
-      : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
+    profile.studentViewLevels.length === 0
+      ? ["self-check  off: the profile reads no student's view"]
+      : checked === undefined
+        ? ["self-check  none yet"]
+        : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
 
   const exported = yield* latestExport;
 

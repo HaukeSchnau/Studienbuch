@@ -520,8 +520,8 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
 });
 
 /**
- * Reads the students' directory and the own views of the students the profile's grade levels
- * hold, for the self-check. They are stored like the snapshot's reads, but the night's rows never
+ * Reads the students' directory and the own views of the students of the profile's
+ * `studentViewLevels`, for the self-check. They are stored like the snapshot's reads, but the night's rows never
  * depend on them: a failure leaves the self-check unmeasured, and so does a directory with more
  * students than `left` requests.
  */
@@ -940,6 +940,44 @@ const readEarlier = Effect.fn("ImportRun.readEarlier")(function* (input: {
   );
 });
 
+/** Records a night's self-check on its run's row, and the Kurswahlen it keeps for the next one. */
+const recordCheck = Effect.fn("ImportRun.recordCheck")(function* (
+  input: {
+    readonly options: Options;
+    readonly lease: Lease.Claim;
+    readonly run: string;
+    readonly requests: Effect.Success<ReturnType<typeof dispatch>>;
+    readonly report: Ref.Ref<Report>;
+  },
+  checked: {
+    readonly result: SelfCheck.Result;
+    readonly kept: Option.Option<ReadonlyArray<SelfCheck.Kept>>;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const selfCheck = yield* encodeSelfCheck(checked.result);
+  const reportJson = yield* encodeReport(yield* Ref.get(input.report));
+  const sent = yield* input.requests.sent;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`
+        update import_run
+        set self_check = ${selfCheck}::jsonb, sent = ${sent}, report = ${reportJson}::jsonb
+        where id = ${input.run}::uuid
+      `;
+
+      if (Option.isSome(checked.kept)) {
+        yield* sql`
+          update import_school set kurswahl = ${yield* encodeKept(checked.kept.value)}::jsonb
+          where school_id = ${input.options.profile.id}
+            and lease_owner = ${input.lease.owner}::uuid
+        `;
+      }
+    }),
+  );
+});
+
 /**
  * The nightly self-check, after the night's publish: the students' views, stored like the
  * snapshot's, against the lessons the projection publishes, recorded on the run's row with the
@@ -960,9 +998,9 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
   readonly snapshot: ReadonlyArray<SourceStore.Version>;
   readonly projection: Projection.Projection;
 }) {
-  const sql = yield* SqlClient.SqlClient;
   const { options, requests, year, now, projection } = input;
   const { profile } = options;
+
   const left = Effect.map(requests.sent, (sent) => options.maximum - sent);
 
   const read = yield* readStudents({ client: input.client, left, profile, year });
@@ -1044,26 +1082,7 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
         ),
       );
 
-  const selfCheck = yield* encodeSelfCheck(checked.result);
-  const reportJson = yield* encodeReport(yield* Ref.get(input.report));
-  const sent = yield* requests.sent;
-
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      yield* sql`
-        update import_run
-        set self_check = ${selfCheck}::jsonb, sent = ${sent}, report = ${reportJson}::jsonb
-        where id = ${input.run}::uuid
-      `;
-
-      if (Option.isSome(checked.kept)) {
-        yield* sql`
-          update import_school set kurswahl = ${yield* encodeKept(checked.kept.value)}::jsonb
-          where school_id = ${profile.id} and lease_owner = ${input.lease.owner}::uuid
-        `;
-      }
-    }),
-  );
+  yield* recordCheck(input, checked);
 
   if (checked.result._tag === "Measured") {
     for (const measure of SelfCheck.measures(checked.result, profile.thresholds)) {
@@ -1114,6 +1133,14 @@ const leased = Effect.fn("ImportRun.leased")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { profile } = options;
   const school = profile.id;
+
+  // What earlier nights kept is about students too, and with the self-check off nothing compares with it.
+  if (profile.studentViewLevels.length === 0) {
+    yield* sql`
+      update import_school set kurswahl = default
+      where school_id = ${school} and lease_owner = ${lease.owner}::uuid
+    `;
+  }
 
   const previous = Option.isNone(Option.fromNullishOr(lease.previous))
     ? Option.none<SchoolImport.ImportResult>()
@@ -1257,7 +1284,16 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     }),
   );
 
-  if (options.nightly && Option.isSome(client)) {
+  if (options.nightly && profile.studentViewLevels.length === 0) {
+    yield* recordCheck(
+      { options, lease, run, requests, report },
+      {
+        result: SelfCheck.Result.cases.NotMeasured.make({ reason: SelfCheck.off }),
+        kept: Option.none(),
+      },
+    );
+    yield* Effect.logInfo("The self-check is off: the profile reads no student's view");
+  } else if (options.nightly && Option.isSome(client)) {
     yield* checkSelf({
       options,
       lease,
