@@ -4,11 +4,14 @@
  */
 export * as AddressFit from "./AddressFit.ts";
 
+import { HeadingFit } from "./HeadingFit.ts";
 import { TextWidth } from "./TextWidth.ts";
 
 export interface Frame {
-  /** The size of the text, as large as the reader has it. */
+  /** The size of the text at the usual text size. */
   readonly size: number;
+  /** How many times its usual size the reader's text is. */
+  readonly fontScale: number;
   /** The points of width a line has. */
   readonly room: number;
   /** What follows it without a space, such as "?", and stays on its last line. */
@@ -16,34 +19,33 @@ export interface Frame {
 }
 
 export interface Fitted {
-  /** With a line's end behind the "@" where one line doesn't hold it. */
-  readonly text: string;
+  /** The address, or its name with the "@" and its domain, each on a line. */
+  readonly lines: ReadonlyArray<string>;
   /** What the size is multiplied by. */
   readonly scale: number;
-  /** Its lines hold it. Else a part is too long even alone, and breaks where it must. */
-  readonly holds: boolean;
 }
 
-const smallest = 0.85;
+const littleSmaller = 0.85;
 
 export const fit = (
   address: string,
   weight: TextWidth.Weight,
-  { size, room, after = "" }: Frame,
+  { size, fontScale, room, after = "" }: Frame,
 ): Fitted => {
+  const wanted = size * fontScale;
+
   const scaleFor = (text: string) =>
-    Math.min(1, Math.floor((100 * room) / (TextWidth.width(text, weight) * size)) / 100);
+    Math.min(1, Math.floor((100 * room) / (TextWidth.width(text, weight) * wanted)) / 100);
 
   const whole = scaleFor(`${address}${after}`);
 
-  if (whole >= smallest) return { text: address, scale: whole, holds: true };
+  if (whole >= littleSmaller) return { lines: [address], scale: whole };
 
-  const parts = address.split(/(?<=@)/u);
-  const each = Math.min(...`${address}${after}`.split(/(?<=@)/u).map(scaleFor));
+  // At large text it grows only until its longer part fills the line, as a heading does.
+  const smallest = Math.min(littleSmaller, HeadingFit.smallest(size, fontScale) / wanted);
+  const longer = Math.min(...parts(`${address}${after}`).map(scaleFor));
 
-  return {
-    text: parts.join("\n"),
-    scale: Math.max(smallest, each),
-    holds: each >= smallest,
-  };
+  return { lines: parts(address), scale: Math.max(smallest, longer) };
 };
+
+const parts = (address: string) => address.split(/(?<=@)/u);

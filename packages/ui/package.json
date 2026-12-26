@@ -36,6 +36,10 @@
       "react-native": "./src/Fall.tsx",
       "default": "./src/Fall.web.tsx"
     },
+    "./EmailAddress": {
+      "react-native": "./src/EmailAddress.tsx",
+      "default": "./src/EmailAddress.web.tsx"
+    },
     "./Field": "./src/Field.tsx",
     "./Flier": {
       "react-native": "./src/Flier.tsx",
@@ -147,7 +151,6 @@
       "react-native": "./src/Turn.tsx",
       "default": "./src/Turn.web.tsx"
     },
-    "./useAddressFit": "./src/useAddressFit.ts",
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",
