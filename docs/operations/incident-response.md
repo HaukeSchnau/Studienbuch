@@ -491,10 +491,14 @@ only on the instruction.
    device can hold another student's ended session, and its Diagnose shows that account's id.
 3. Run `accounts delete --account <id> --school <instructing school> --instruction <reference>
    --by <you>` without `--confirm`. It refuses a school the account isn't at. Otherwise it prints
-   each of the account's schools by id and name, its sign-up date ("Angemeldet am"), and whether it
+   each of the account's schools by id and name, its sign-up date ("Angemeldet am"), the last day
+   one of its devices was there ("Zuletzt gemeldet am"), and whether it
    has an address ("Adresse: ja" or "nein"), never the address. Where the instruction says when the
    student signed up or whether they signed up with an address, that must fit. If anything doesn't
    fit, or the id is unknown, ask the school again and delete nothing.
+   - **The id proves nothing by itself,** because a student may have passed it on, as with a PDF of their
+     entries. Ask the school for the day the student lost access, if the instruction doesn't name it. If a
+     device was there after that day, delete nothing and ask the school again.
    - The other schools it lists are for you only. The command deletes only the instructing
      school's part, so never ask the other schools: that would tell them the student also uses
      this one, without a basis.
