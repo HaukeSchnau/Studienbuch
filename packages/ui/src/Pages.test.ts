@@ -73,3 +73,21 @@ describe("Pages.split", () => {
     });
   });
 });
+
+describe("Pages.aside", () => {
+  const fold = { width: 852, height: 883 };
+  const rail = { width: 756, height: 883, middle: 330 };
+  const least = { width: 642, height: 642 };
+
+  it.each([
+    ["a lesson on the left has it on the right", fold, { left: 52, width: 150 }, 426, 426],
+    ["one on the right has it on the left", fold, { left: 690, width: 150 }, 0, 426],
+    ["one just right of the middle stays clear", fold, { left: 370, width: 150 }, 0, 362],
+    ["a grown day that reaches past the middle too", fold, { left: 60, width: 440 }, 508, 344],
+    ["beside a rail the left half is the narrower one", rail, { left: 580, width: 140 }, 0, 330],
+    ["it never gets too narrow for its rows", least, { left: 285, width: 110 }, 0, 321],
+    ["without a place it is on the right", fold, undefined, 426, 426],
+  ])("%s", (_, frame, tapped, left, width) => {
+    assert.deepStrictEqual(Pages.aside(frame, tapped), { left, width });
+  });
+});

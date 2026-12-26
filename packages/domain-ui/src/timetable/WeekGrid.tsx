@@ -42,6 +42,8 @@ export interface WeekGridProps {
   readonly lastCourses?: ((page: number) => string | undefined) | undefined;
   /** Opens a lesson. Without it, cells open nothing. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** The lesson whose sheet is open beside the week. */
+  readonly chosen?: string | undefined;
 }
 
 // The weekdays' heads and the hours' rail at the left with its times, on a phone and from 768 points on.
@@ -87,6 +89,7 @@ export function WeekGrid({
   stand,
   lastCourses,
   onOpen,
+  chosen,
 }: WeekGridProps) {
   const measured = useLayout();
   const grewOn = useGrewOn(grown, page);
@@ -144,6 +147,7 @@ export function WeekGrid({
           still={each !== grewOn}
           onGrow={onGrow === undefined ? undefined : grow}
           onOpen={onOpen === undefined ? undefined : open}
+          chosen={chosen}
         />
       </View>
     );

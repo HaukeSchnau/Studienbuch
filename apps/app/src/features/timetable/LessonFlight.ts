@@ -5,12 +5,11 @@ import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import type { Held, Perches } from "@stu/ui/usePerch";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Atom from "effect/reactivity/Atom";
-import { useNavigation, useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { type ComponentRef, useContext, useEffect, useId, useState } from "react";
 import { Dimensions, type View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { TimetableRoutes } from "./TimetableRoutes.ts";
 
 // A lesson's sticker flies from its place in the week or on the Übersicht into the lesson's sheet and
 // back. The two are screens of their own, so what both know about the flight is here.
@@ -59,7 +58,6 @@ export function useTell() {
  */
 export function useLessonPlaces() {
   const registry = useContext(RegistryContext);
-  const router = useRouter();
   const navigation = useNavigation();
   const haptic = useHaptics();
   const still = useReducedMotion();
@@ -79,7 +77,14 @@ export function useLessonPlaces() {
 
   return {
     perches,
-    open: useStableCallback((lesson: Lesson) => {
+    /** Where a lesson is in the window, `undefined` when it has gone. */
+    placeOf: useStableCallback((id: string) => {
+      const held = views.get(id);
+
+      return (held?.around?.current ?? held?.view)?.getBoundingClientRect();
+    }),
+    /** `show` brings the sheet the sticker flies to. */
+    open: useStableCallback((lesson: Lesson, show: () => void) => {
       // Two quick taps would open two sheets.
       if (!navigation.isFocused()) return;
 
@@ -99,7 +104,7 @@ export function useLessonPlaces() {
       );
 
       haptic("light");
-      router.push(TimetableRoutes.lesson(lesson.id));
+      show();
     }),
   };
 }

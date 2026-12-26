@@ -14,12 +14,20 @@ import { useWindowDimensions, View } from "react-native";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { BrowserWarning } from "../keys/BrowserWarning.tsx";
-import { LessonFlight } from "../timetable/LessonFlight.ts";
+import type { useLessonBeside } from "../timetable/useLessonBeside.ts";
 import { OverviewState } from "./OverviewState.ts";
 
+/** The places of the day's lessons, and how one opens. */
+type Lessons = Pick<ReturnType<typeof useLessonBeside>, "perches" | "open">;
+
 /** The day on the Übersicht's wave, each lesson opening its sheet. */
-export function DayOverview({ accountId }: { readonly accountId: string }) {
-  const { perches, open } = LessonFlight.useLessonPlaces();
+export function DayOverview({
+  accountId,
+  lessons: { perches, open },
+}: {
+  readonly accountId: string;
+  readonly lessons: Lessons;
+}) {
   const haptic = useHaptics();
   const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
@@ -96,8 +104,13 @@ export const useSnowfall = () => {
 };
 
 /** The same day as a list, at large text sizes. */
-export function DayListOverview({ accountId }: { readonly accountId: string }) {
-  const { perches, open } = LessonFlight.useLessonPlaces();
+export function DayListOverview({
+  accountId,
+  lessons: { perches, open },
+}: {
+  readonly accountId: string;
+  readonly lessons: Lessons;
+}) {
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 

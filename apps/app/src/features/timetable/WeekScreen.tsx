@@ -8,6 +8,7 @@ import { Card } from "@stu/ui/Card";
 import { Icon } from "@stu/ui/Icon";
 import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Pill } from "@stu/ui/Pill";
+import { Glide } from "@stu/ui/Glide";
 import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -26,7 +27,8 @@ import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { LessonFlight } from "./LessonFlight.ts";
+import { LessonBeside } from "./LessonBeside.tsx";
+import { useLessonBeside } from "./useLessonBeside.ts";
 import { WeekState } from "./WeekState.ts";
 
 /**
@@ -54,7 +56,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   const { width } = Frame.useFrame();
   const list = useLargeText();
   const { ref: arrow, refocus: toArrow } = useRefocus();
-  const { perches, open } = LessonFlight.useLessonPlaces();
+  const { perches, open, chosen: lesson, lift, beside } = useLessonBeside();
   // The shown week and its chosen day, in the list or grown in the grid, live in the address:
   // `?kw=2026-W48&tag=2026-11-26`.
   const { kw = "", tag } = useLocalSearchParams<{ kw?: string; tag?: string }>();
@@ -91,7 +93,8 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
 
   const chosen = gridOf(page)?.days.findIndex((day) => day.id === tag) ?? -1;
   const grown = chosen === -1 ? undefined : chosen;
-  const show = (day: string | undefined) => router.setParams({ tag: day });
+  // Its lessons move, so a sheet beside one goes.
+  const show = (day: string | undefined) => router.setParams({ tag: day, stunde: undefined });
 
   const listed = list && card._tag === "Week" ? card : undefined;
   const today = listed?.week.days.findIndex((day) => day.today) ?? -1;
@@ -105,93 +108,108 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
     router.setParams({
       kw: to === 0 ? undefined : weeks.get(to)?.id,
       tag: list || grown === undefined ? undefined : gridOf(to)?.days[grown]?.id,
+      stunde: undefined,
     });
   };
 
   return (
-    <HeroScreen
-      title={day?.date ?? heading}
-      dates
-      fill={grid}
-      subtitle={name}
-      maxWidth={Tokens.layout.weekMaxWidth}
-      status={<OfflineChip offline={offline} />}
-      refresh={refresh}
-      action={{
-        label: "Heute",
-        shown: page !== 0,
-        onPress: () => {
-          turn(0);
-          // "Heute" hides itself, and its focus would fall to the page.
-          toArrow();
-        },
-      }}
-      aside={
-        <View style={styles.arrows}>
-          <Pill
-            ref={arrow}
-            icon="back"
-            iconOnly
-            bare
-            label="Vorige Woche"
-            onPress={() => turn(page - 1)}
-          />
-          <Pill icon="chevron" iconOnly bare label="Nächste Woche" onPress={() => turn(page + 1)} />
-        </View>
-      }
-    >
-      <ArrowKeys left={() => turn(page - 1)} right={() => turn(page + 1)} />
-      <PerchesContext value={perches}>
-        <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
-          {grid ? (
-            <WeekGrid
-              page={page}
-              week={gridOf}
-              onTurn={turn}
-              hours={hours}
-              wide={wide}
-              grown={grown}
-              onGrow={(day) => {
-                haptic("tick");
-                show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
-              }}
-              stand={card._tag === "Week" ? card.stand : undefined}
-              lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
-              onOpen={(id) => {
-                const cell = gridOf(page)?.cells.find((each) => each.id === id);
-
-                if (cell !== undefined) open(cell);
-              }}
+    <View style={styles.blank}>
+      <HeroScreen
+        title={day?.date ?? heading}
+        dates
+        fill={grid}
+        subtitle={name}
+        maxWidth={Tokens.layout.weekMaxWidth}
+        status={<OfflineChip offline={offline} />}
+        refresh={refresh}
+        action={{
+          label: "Heute",
+          shown: page !== 0,
+          onPress: () => {
+            turn(0);
+            // "Heute" hides itself, and its focus would fall to the page.
+            toArrow();
+          },
+        }}
+        aside={
+          <View style={styles.arrows}>
+            <Pill
+              ref={arrow}
+              icon="back"
+              iconOnly
+              bare
+              label="Vorige Woche"
+              onPress={() => turn(page - 1)}
             />
-          ) : (
-            WeekState.Card.$match(card, {
-              Reading: () => null,
-              NoTimetable: () => <NoTimetable />,
-              Week: (shown) => (
-                <>
-                  <DaySwitch
-                    days={shown.week.days}
-                    selected={selected}
-                    onSelect={(index) => show(shown.week.days[index]?.id)}
-                  />
-                  <DayList
-                    items={day?.items ?? []}
-                    notice={day?.notice}
-                    stand={shown.stand}
-                    lastCourses={shown.lastCourses?.days[selected]}
+            <Pill
+              icon="chevron"
+              iconOnly
+              bare
+              label="Nächste Woche"
+              onPress={() => turn(page + 1)}
+            />
+          </View>
+        }
+      >
+        <ArrowKeys left={() => turn(page - 1)} right={() => turn(page + 1)} />
+        <PerchesContext value={perches}>
+          <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
+            {grid ? (
+              <View style={[styles.grow, lift > 0 ? styles.lifted : null]}>
+                <Glide y={-lift} spring="sheetOpen" style={styles.grow}>
+                  <WeekGrid
+                    page={page}
+                    week={gridOf}
+                    onTurn={turn}
+                    hours={hours}
+                    wide={wide}
+                    grown={grown}
+                    onGrow={(day) => {
+                      haptic("tick");
+                      show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
+                    }}
+                    stand={card._tag === "Week" ? card.stand : undefined}
+                    lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
+                    chosen={lesson}
                     onOpen={(id) => {
-                      const item = day?.items.find((each) => each.id === id);
+                      const cell = gridOf(page)?.cells.find((each) => each.id === id);
 
-                      if (item?.kind === "lesson") open(item);
+                      if (cell !== undefined) open(cell);
                     }}
                   />
-                </>
-              ),
-            })
-          )}
-        </Arrive>
-      </PerchesContext>
-    </HeroScreen>
+                </Glide>
+              </View>
+            ) : (
+              WeekState.Card.$match(card, {
+                Reading: () => null,
+                NoTimetable: () => <NoTimetable />,
+                Week: (shown) => (
+                  <>
+                    <DaySwitch
+                      days={shown.week.days}
+                      selected={selected}
+                      onSelect={(index) => show(shown.week.days[index]?.id)}
+                    />
+                    <DayList
+                      items={day?.items ?? []}
+                      notice={day?.notice}
+                      stand={shown.stand}
+                      lastCourses={shown.lastCourses?.days[selected]}
+                      onOpen={(id) => {
+                        const item = day?.items.find((each) => each.id === id);
+
+                        if (item?.kind === "lesson") open(item);
+                      }}
+                    />
+                  </>
+                ),
+              })
+            )}
+          </Arrive>
+        </PerchesContext>
+      </HeroScreen>
+      <LessonBeside accountId={accountId} {...beside} />
+    </View>
   );
 }
 
@@ -221,6 +239,8 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   band: { gap: Tokens.space.md },
   grow: { flexGrow: 1 },
+  // What moves up under a sheet doesn't reach the title.
+  lifted: { overflow: "hidden" },
   empty: {
     alignItems: "center",
     gap: Tokens.space.sm,

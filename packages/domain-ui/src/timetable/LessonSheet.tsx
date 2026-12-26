@@ -6,6 +6,7 @@ import { Link, type LinkProps } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
 import { StyleSheet, View } from "react-native";
@@ -28,6 +29,8 @@ export interface LessonSheetProps {
   /** "Fehler melden", a mail to us about this lesson: an anchor's `href` on the web, else `onPress`. */
   readonly report: Pick<LinkProps, "href" | "onPress">;
   readonly onClose: () => void;
+  /** Its name takes the focus as it appears, beside a page that stays in use. */
+  readonly focuses?: boolean;
 }
 
 /**
@@ -44,6 +47,7 @@ export function LessonSheet({
   onAdd,
   report,
   onClose,
+  focuses = false,
 }: LessonSheetProps) {
   const { color } = Theme.useTheme();
   const large = useLargeText();
@@ -53,9 +57,7 @@ export function LessonSheet({
     <View style={styles.sheet}>
       <View style={large ? styles.under : styles.besideHead}>
         <View style={styles.name}>
-          <Heading variant="dates" accessibilityRole="header">
-            {lesson.subject}
-          </Heading>
+          {focuses ? <Focused name={lesson.subject} /> : <Name name={lesson.subject} />}
           <View style={styles.when}>
             {[lesson.day, lesson.hours].map((each) => (
               <Text key={each} variant="callout" weight="bold" style={{ color: color.inkSoft }}>
@@ -136,6 +138,23 @@ export function LessonSheet({
         </Text>
         <Link label="Fehler melden" variant="subhead" {...report} />
       </View>
+    </View>
+  );
+}
+
+const Name = ({ name }: { readonly name: string }) => (
+  <Heading variant="dates" accessibilityRole="header">
+    {name}
+  </Heading>
+);
+
+/** The name as it takes the focus, so a screen reader and Tab go on from it. */
+function Focused({ name }: { readonly name: string }) {
+  const focus = useFocusOnMount();
+
+  return (
+    <View ref={focus} tabIndex={-1}>
+      <Name name={name} />
     </View>
   );
 }
