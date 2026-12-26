@@ -927,6 +927,9 @@ describe("NotebookKeys", () => {
       yield* Ref.set(server.offline, false);
       const card = yield* phone.run(createCard);
       const withCard = yield* phone.run(NotebookKeys.atSignOut);
+      yield* Ref.set(server.offline, true);
+      const offlineWithCard = yield* phone.run(NotebookKeys.atSignOut);
+      yield* Ref.set(server.offline, false);
       const { records, wrappers } = yield* Ref.get(server.stored);
 
       // The server loses the card, as in a restore: the next check asks it again and knows.
@@ -973,6 +976,7 @@ describe("NotebookKeys", () => {
           alone,
           offline,
           withCard,
+          offlineWithCard,
           cardLost,
           locked,
           twoDevices,
@@ -985,6 +989,7 @@ describe("NotebookKeys", () => {
           alone: "lost",
           offline: "unknown",
           withCard: "kept",
+          offlineWithCard: "unknown",
           cardLost: "lost",
           locked: "kept",
           twoDevices: "devices",

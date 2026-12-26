@@ -9,9 +9,11 @@ import { useRouter } from "expo-router";
 import { use } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { download } from "../../infra/device/download.ts";
 import type { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
 import { AbsencesRoutes } from "../absences/AbsencesRoutes.ts";
+import { EntriesState } from "../export/EntriesState.ts";
 import { GradesRoutes } from "../grades/GradesRoutes.ts";
 import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -34,17 +36,17 @@ const pageOf = ({ refusals, replaced }: AccountEngine.Unsent) =>
       refusals.some(Studienbuch.shownIn(area)) || replaced.some((each) => each.table === table),
   )?.[2];
 
-/** What the question offers in place of signing out (`Account.SignOutWarning`). */
-const instead = {
-  card: "Notfallkarte erstellen",
-  code: "Code ansehen",
-  nothing: undefined,
-} as const;
+/** What the question offers in place of signing out. */
+interface Way {
+  readonly label: string;
+  readonly go: () => void;
+}
 
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
  * device's account. `offerCard` is false where no page for a card can open, as behind the app lock.
- * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
+ * `offerRefusals` is for inside the tabs, where the entries can be saved too. Android's alert has room
+ * for one way out: the file where all entries may be lost, then a look at the changes.
  */
 export function SignOutButton({
   offerCard = true,
@@ -111,34 +113,63 @@ function SignOut({
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
-    const warning = Account.signOutWarning(unsent, notebook, !offerCard);
+    // Unknown counts as a public computer, whose words fit everywhere.
+    const keepsNothing = AsyncResult.getOrElse(registry.get(AccountState.keepsNothing), () => true);
 
-    // A locked notebook's pages show neither. Read only at a press inside the tabs, as
-    // reading the status starts work on the key, which waits behind the app lock.
-    const readable = () =>
+    const warning = Account.signOutWarning(unsent, notebook, {
+      behindLock: !offerCard,
+      savesFiles: Option.isSome(download) && !keepsNothing,
+    });
+
+    // A locked notebook's pages show neither changes nor entries. Read only at a press inside the
+    // tabs, as reading the status starts work on the key, which waits behind the app lock.
+    const readable =
+      offerRefusals &&
       Option.contains(NotebookKeys.unlocked(registry.get(KeysState.status(accountId))), true);
 
-    const page =
-      offerRefusals && readable()
-        ? AsyncResult.value(unsent).pipe(Option.flatMapNullishOr(pageOf))
-        : Option.none();
+    const page = readable
+      ? AsyncResult.value(unsent).pipe(Option.flatMapNullishOr(pageOf))
+      : Option.none();
+
+    const wayFor = (offer: Account.SignOutWarning["offer"]): Way | undefined => {
+      if (offer === "entries" && readable && EntriesState.isReady(registry, accountId)) {
+        return {
+          label: "Einträge sichern",
+          go: () => registry.set(EntriesState.save(accountId), undefined),
+        };
+      }
+
+      if (Option.isSome(page)) {
+        return { label: "Ansehen", go: () => router.push(page.value) };
+      }
+
+      if (offer === "card" && offerCard) {
+        return {
+          label: "Notfallkarte erstellen",
+          go: () => router.push("/notizbuch-schluessel"),
+        };
+      }
+
+      // The card step stands in place of the tabs and shows the code.
+      return offer === "code" && offerCard
+        ? { label: "Code ansehen", go: () => router.dismissTo("/") }
+        : undefined;
+    };
+
+    const way = Option.getOrUndefined(Option.map(warning, ({ offer }) => wayFor(offer)));
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
-      onSome: ({ paragraphs, offer }) =>
+      onSome: ({ paragraphs }) =>
         confirm.ask({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: Option.isSome(page) ? "Ansehen" : offerCard ? instead[offer] : undefined,
+          instead: way?.label,
         }),
     });
 
-    if (answer === "instead") {
-      // The card step stands in place of the tabs and shows the code.
-      if (Option.exists(warning, ({ offer }) => offer === "code")) router.dismissTo("/");
-      else router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
-    }
+    if (answer === "instead") way?.go();
 
     if (answer !== "proceed") return;
 

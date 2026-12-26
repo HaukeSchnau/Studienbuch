@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
@@ -195,6 +196,22 @@ export type Press = Data.TaggedEnum<{
 
 const Press = Data.taggedEnum<Press>();
 
+/** What `Press` goes by: the file being made, what it holds and its writer. */
+const pressOf = (
+  saving: Atom.Type<ReturnType<typeof save>>,
+  held: Atom.Type<ReturnType<typeof source>>,
+  writer: Atom.Type<typeof PdfFile.writer>,
+): Press["_tag"] => {
+  if (AsyncResult.isFailure(writer)) return "Reload";
+
+  // With many photos the file takes a moment, and a second press would make it twice.
+  if (saving.waiting) return "Loading";
+
+  return AsyncResult.isSuccess(writer) && AsyncResult.isSuccess(held) && Option.isSome(held.value)
+    ? "Save"
+    : "Loading";
+};
+
 /** `Press` for what the device holds of `accountId`, whose reads and writer load while it shows. */
 export const usePress = (accountId: string): Press => {
   const [saving, run] = useAtom(save(accountId));
@@ -202,15 +219,26 @@ export const usePress = (accountId: string): Press => {
   const writer = useAtomValue(PdfFile.writer);
   const reload = useAtomRefresh(PdfFile.writer);
 
-  if (AsyncResult.isFailure(writer)) return Press.Reload({ run: reload });
-
-  // With many photos the file takes a moment, and a second press would make it twice.
-  if (saving.waiting) return Press.Loading();
-
-  return AsyncResult.isSuccess(writer) && AsyncResult.isSuccess(held) && Option.isSome(held.value)
-    ? Press.Save({ run: () => run() })
-    : Press.Loading();
+  switch (pressOf(saving, held, writer)) {
+    case "Reload":
+      return Press.Reload({ run: reload });
+    case "Save":
+      return Press.Save({ run: () => run() });
+    case "Loading":
+      return Press.Loading();
+  }
 };
+
+/**
+ * Whether the file is ready to hand over, for a question on a screen that also shows the row, which
+ * loads it (`usePress`).
+ */
+export const isReady = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
+  pressOf(
+    registry.get(save(accountId)),
+    registry.get(source(accountId)),
+    registry.get(PdfFile.writer),
+  ) === "Save";
 
 /** Under "Einträge sichern" while a press only loads the writer again (`Press`). */
 export const reloads = "Lädt erst mit Verbindung. Tippe, um es nochmal zu versuchen";
