@@ -99,7 +99,8 @@ export function useRise(
     enabled: !leaves,
     activeOffsetY: [-grip, grip],
     failOffsetX: [-grip, grip],
-    ...(scrolls ? { hitSlop: { top: 0, height: over + strip } } : null),
+    // No spread here: the native bundle's worklets plugin refuses one in a gesture's settings.
+    hitSlop: scrolls ? { top: 0, height: over + strip } : undefined,
     onActivate: () => {
       "worklet";
 
