@@ -903,7 +903,10 @@ describe("Photos", () => {
                 run,
                 on(phone, (sync) =>
                   sync.mutate(Planner.remove, args(run), {
-                    seen: seen === undefined ? undefined : { [run.id]: seen },
+                    seen:
+                      seen === undefined
+                        ? undefined
+                        : [{ space: notebook, table: "Note", id: run.id, row: seen }],
                   }),
                 ),
                 seen,

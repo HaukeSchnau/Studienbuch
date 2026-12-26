@@ -251,6 +251,22 @@ describe("GradeInput.sameDay", () => {
   });
 });
 
+it("counts a topic the question cuts as it was when the sheet opened", () => {
+  const bremen = "Referat über die Entwicklung der Bevölkerung in Bremen";
+  const hamburg = "Referat über die Entwicklung der Bevölkerung in Hamburg";
+
+  const seen = (now: string | undefined, opened: string | undefined) =>
+    GradeInput.seen([{ id: "a", note: now }], [{ id: "a", note: opened }])[0]?.note;
+
+  expect(seen(bremen, bremen)).toBe(bremen);
+  // Both read "Referat über die Entwicklung der Bevölk…".
+  expect(seen(hamburg, bremen)).toBe(bremen);
+  expect(seen("Gedicht", bremen)).toBe("Gedicht");
+  expect(seen(undefined, bremen)).toBeUndefined();
+  // Another device added it with the sheet open.
+  expect(GradeInput.seen([{ id: "b", note: hamburg }], [])).toEqual([{ id: "b", note: undefined }]);
+});
+
 // "So lassen" beside a newer note changes only what the draft compares with, and 5 points picked
 // again after the press aren't the mark 5.
 it("keeps what was picked since a save, a value with its scale, but not a moved base", () => {

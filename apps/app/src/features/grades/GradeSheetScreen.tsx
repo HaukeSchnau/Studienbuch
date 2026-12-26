@@ -23,6 +23,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useClearRefusal } from "../../ui/useClearRefusal.ts";
 import { useHeld } from "../../ui/useHeld.ts";
+import { useOpened } from "../../ui/useOpened.ts";
 import { useKept } from "../../ui/useKept.ts";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
@@ -267,6 +268,7 @@ function Entry({
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
+  const listed = useOpened(course.entries);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
   // Several grades with their topics make a tall sentence, which would cover the dial.
   const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
@@ -304,7 +306,7 @@ function Entry({
             termId: term.id,
             valid,
             scale,
-            replaces: replacing ? sameDay.value : [],
+            replaces: replacing ? GradeInput.seen(sameDay.value, listed) : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),

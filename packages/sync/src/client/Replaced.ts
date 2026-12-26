@@ -95,27 +95,42 @@ const keeping = (definition: Sync.Definition, name: string) =>
 export const sameRow = (a: Tx.Written, b: Tx.Written) =>
   a.space === b.space && a.table === b.table && a.id === b.id;
 
+/** An entry as it was on screen, as its row stores it: what its table keeps, and its files. */
+export interface Shown extends Tx.Written {
+  readonly row: Restore.Stored;
+}
+
 /** A row the first run left alone: nothing of it was part of what the student pressed for. */
 const untouched: Pick<Saw, "seen" | "mine"> = { seen: {}, mine: {} };
 
 /**
- * What the student saw and left in the rows a command's first run wrote, for its later runs. They
- * saw each row as the run found it, or as `shown` has it by id, where a screen asked about it first.
+ * What the student saw and left in the rows of a command, for its later runs. They saw each row its first
+ * run wrote as it found it, or as `shown`, where a screen asked them about it. One shown that this run left
+ * alone, as another device had just changed it, may still go in a later one.
  */
 export const saw = Effect.fnUntraced(function* (
   definition: Sync.Definition,
   ran: ReadonlyArray<SqliteTx.Written>,
-  shown: Readonly<Record<string, Restore.Stored>> = {},
+  shown: ReadonlyArray<Shown> = [],
 ) {
   const found: Array<Saw> = [];
 
-  for (const { space, table: name, id, before, after } of ran) {
-    const table = keeping(definition, name);
+  for (const row of ran) {
+    const table = keeping(definition, row.table);
 
     if (table === undefined) continue;
-    const seen = values(table, shown[id] ?? (yield* parse(before)));
-    const mine = values(table, yield* parse(after));
-    found.push({ space, table: name, id, seen, mine });
+    const onScreen = shown.find((each) => sameRow(each, row))?.row;
+    const seen = values(table, onScreen ?? (yield* parse(row.before)));
+    const mine = values(table, yield* parse(row.after));
+    found.push({ space: row.space, table: row.table, id: row.id, seen, mine });
+  }
+
+  for (const { row, ...entry } of shown) {
+    const table = keeping(definition, entry.table);
+
+    if (table === undefined || ran.some((each) => sameRow(each, entry))) continue;
+    const seen = values(table, row);
+    found.push({ ...entry, seen, mine: seen });
   }
 
   return found;

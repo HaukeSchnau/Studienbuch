@@ -489,7 +489,14 @@ export const remove = Atom.family((accountId: string) =>
         {
           open: noForm,
           entry: seen.id,
-          seen: { [seen.id]: yield* SyncClient.stored(Absence.Row, seen) },
+          seen: [
+            {
+              space: notebook,
+              table: Absence.Row.name,
+              id: seen.id,
+              row: yield* SyncClient.stored(Absence.Row, seen),
+            },
+          ],
         },
       );
     }).pipe(AccountEngine.inEngineScope),

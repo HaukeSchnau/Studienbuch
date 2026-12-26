@@ -2,6 +2,7 @@ import { CivilTime, Grade, GradeRules } from "@stu/core";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
 import type { Values } from "@stu/domain-ui/grade/GradeForm";
 import type { Graded } from "@stu/domain-ui/grade/GradeOverview";
+import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -172,6 +173,25 @@ export const change = (
     texts(current),
   );
 };
+
+/** A grade as the student saw it when they decided to delete or replace it. */
+export type Seen = Pick<Current, "note"> & { readonly id: string };
+
+/**
+ * The grades a new one replaces, as the student saw them. The question cuts a long topic, so that one
+ * counts as it was in `opened`, the grades when the sheet opened, which the list shows whole.
+ */
+export const seen = (
+  replaced: ReadonlyArray<Seen>,
+  opened: ReadonlyArray<Seen>,
+): ReadonlyArray<Seen> =>
+  replaced.map(({ id, note }) => ({
+    id,
+    note:
+      note === undefined || GradeText.isWhole(note)
+        ? note
+        : opened.find((each) => each.id === id)?.note,
+  }));
 
 /**
  * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that

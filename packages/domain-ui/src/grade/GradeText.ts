@@ -59,17 +59,19 @@ export const said = (scale: GradeRules.Graded, entered: number) =>
 /** A longer topic ends in "…" inside a sentence. The list shows it whole. */
 const topicMax = 40;
 
-const topic = (note: string) => {
-  // By code point, as half an emoji shows as a replacement character.
-  const letters = Array.from(note);
+// By code point, as half an emoji shows as a replacement character.
+const lettersOf = (note: string) => Array.from(note);
 
-  return letters.length > topicMax
-    ? `${letters
+/** Whether a sentence such as {@link sameDay} names the topic to its end. */
+export const isWhole = (note: string) => lettersOf(note).length <= topicMax;
+
+const topic = (note: string) =>
+  isWhole(note)
+    ? note
+    : `${lettersOf(note)
         .slice(0, topicMax - 1)
         .join("")
-        .trimEnd()}…`
-    : note;
-};
+        .trimEnd()}…`;
 
 /** "a", "a und b", "a, b und c" */
 const listed = (items: ReadonlyArray<string>) =>

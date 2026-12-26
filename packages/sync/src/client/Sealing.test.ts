@@ -3202,7 +3202,10 @@ describe("a value a rerun takes away unseen", () => {
         const args = { notebook: "nb-lena", id: Notes.NoteId.make("n1") };
         yield* sync.mutateOrFile(Notes.remove, args, {
           open: () => true,
-          seen: seen === undefined ? undefined : { [args.id]: seen },
+          seen:
+            seen === undefined
+              ? undefined
+              : [{ space: "nb-lena", table: "Note", id: args.id, row: seen }],
         });
 
         const server = Scripted.scripted({
@@ -3231,6 +3234,28 @@ describe("a value a rerun takes away unseen", () => {
         yield* meets(Effect.andThen(rename("n1", "Hier"), keepOnly), '{"title":"Dort"}', "n2");
         const kept = (yield* keptNow).map(({ id, part, row }) => ({ id, part, row }));
         expect(kept, driver).toEqual([{ id: "n2", part: [], row: { title: "Dort" } }]);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
+  // The student saw it on the page they pressed on, though the first run left it alone.
+  it.effect.each([
+    ["as it was on screen goes", "Dort", []],
+    ["changed since stays whole", "Früher", [{ id: "n2", part: [], row: { title: "Dort" } }]],
+  ] as const)("an entry only the rerun deletes, %s", ([, shown, expected]) =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const keepOnly = Effect.flatMap(SyncClient.Service, (sync) =>
+          sync.mutate(
+            Notes.keepOnly,
+            { notebook: "nb-lena", id: Notes.NoteId.make("n1") },
+            { seen: [{ space: "nb-lena", table: "Note", id: "n2", row: { title: shown } }] },
+          ),
+        );
+
+        yield* meets(Effect.andThen(rename("n1", "Hier"), keepOnly), '{"title":"Dort"}', "n2");
+        const kept = (yield* keptNow).map(({ id, part, row }) => ({ id, part, row }));
+        expect(kept, driver).toEqual(expected);
       }).pipe(Effect.provide(device(driver, "a"))),
     ),
   );
