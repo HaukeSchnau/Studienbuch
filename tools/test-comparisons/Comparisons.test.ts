@@ -73,6 +73,11 @@ const pairs = {
   ],
   "a date from none": [() => null, () => date("2026-08-01")],
   "a date from its text": [() => "2026-08-01", () => date("2026-08-01")],
+  "an object that lists nothing from an empty one": [() => ({}), () => new Closed(1)],
+  "a date in a set": [
+    () => new Set([date("2026-08-01"), date("2026-08-02")]),
+    () => new Set([date("2026-08-01"), date("2026-08-03")]),
+  ],
   "one of several errors": [
     () => new AggregateError([Refused.make({ id: "a" })], "both"),
     () => new AggregateError([Refused.make({ id: "b" })], "both"),
@@ -120,6 +125,35 @@ describe("Comparisons", () => {
   it.each(Object.entries(comparisons))("%s follows what holds itself, to its end", (_, compare) => {
     compare(itself("a"), itself("a"));
     expect(() => compare(itself("a"), itself("b"))).toThrow();
+  });
+
+  it.each(Object.entries(comparisons))("%s takes a set and a map in any order", (_, compare) => {
+    const [one, other] = [() => date("2026-08-01"), () => date("2026-08-02")];
+
+    compare(new Set([one(), other()]), new Set([other(), one()]));
+    compare(
+      new Map([
+        [one(), 1],
+        [other(), 1],
+      ]),
+      new Map([
+        [other(), 1],
+        [one(), 1],
+      ]),
+    );
+
+    expect(() =>
+      compare(
+        new Map([
+          [one(), 1],
+          [other(), 2],
+        ]),
+        new Map([
+          [other(), 1],
+          [one(), 2],
+        ]),
+      ),
+    ).toThrow();
   });
 
   it("read a property under a symbol", () => {
