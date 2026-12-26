@@ -86,7 +86,7 @@ function Fitted({ heading, footer, closing = false, steady, onClose, children }:
   // Above the keyboard, whose height on Android leaves out the navigation bar below it. Android lifts
   // a sheet no higher than the top inset below the banner, so both come off.
   const above = window - keyboard - (android ? bottom + banner.height : 0) - clear;
-  const standing = useStandingHeading(most - top);
+  const standing = useStandingHeading(most - top, above - top);
 
   const { height, onContent, onFooter } = useNaturalHeight({
     chrome: top + standing.height,

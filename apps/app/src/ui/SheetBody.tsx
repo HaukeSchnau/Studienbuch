@@ -42,7 +42,7 @@ export function SheetBody({
   const reveal = useRevealFocused(steady);
   const { scrolled, onScroll } = useScrolled();
   // It takes the first focus, which would otherwise be on the word that drops a kept draft.
-  const title = useFocusOnMount();
+  const title = useFocusOnMount(standing.settled);
 
   const head =
     heading === undefined ? null : (

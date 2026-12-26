@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
 import { View } from "react-native";
@@ -10,13 +10,24 @@ import { Sheet } from "./Sheet.tsx";
 
 const phone = { width: 390, height: 844 };
 
-function Entry({ onClose }: { readonly onClose: () => void }) {
+function Entry({
+  onClose,
+  foot = 0,
+}: {
+  readonly onClose: () => void;
+  readonly foot?: number | undefined;
+}) {
   return (
     <Sheet
       label="Hausaufgabe hinzufügen"
       heading={{ heading: "Hausaufgabe" }}
       onClose={onClose}
-      footer={<Button block label="Eintragen" onPress={() => undefined} />}
+      footer={
+        <>
+          <View style={{ height: foot }} />
+          <Button block label="Eintragen" onPress={() => undefined} />
+        </>
+      }
     >
       <View style={{ height: 1200 }} />
       <Text>Ganz unten</Text>
@@ -26,13 +37,30 @@ function Entry({ onClose }: { readonly onClose: () => void }) {
 
 it.each([
   { where: "a phone", ...phone, stands: true },
+  { where: "a phone with its keyboard open", ...phone, keyboard: 336, stands: true },
+  // The line that is typed would lie under the heading.
+  {
+    where: "a low phone with its keyboard open",
+    width: 320,
+    height: 568,
+    keyboard: 253,
+    foot: 80,
+    stands: false,
+  },
   // As a browser zoomed to 400 %: heading and button would take more than half of the sheet.
   { where: "a very low window", width: 320, height: 200, stands: false },
 ])(
   "in $where the heading stands above what scrolls: $stands",
-  async ({ width, height, stands }) => {
+  async ({ width, height, keyboard = 0, foot, stands }) => {
     await page.viewport(width, height);
-    await using _view = await render(<Entry onClose={() => undefined} />);
+
+    const viewport = window.visualViewport;
+
+    if (viewport !== null) {
+      vi.spyOn(viewport, "height", "get").mockReturnValue(height - keyboard);
+    }
+
+    await using _view = await render(<Entry onClose={() => undefined} foot={foot} />);
 
     await expect.element(page.getByText("Hausaufgabe", { exact: true })).toBeInViewport();
     page.getByText("Ganz unten").element().scrollIntoView();
@@ -42,6 +70,7 @@ it.each([
 
     await (stands ? heading.toBeInViewport() : heading.not.toBeInViewport());
     await expect.element(page.getByRole("button", { name: "Eintragen" })).toBeInViewport();
+    vi.restoreAllMocks();
     await page.viewport(phone.width, phone.height);
   },
 );

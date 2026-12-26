@@ -30,7 +30,9 @@ export function FittedSheet({
   const motion = useSheetMotion({ closing, dialog: wide, onClose });
   const { sheet, dim, looks, follow, grab, leave, leaveBeside } = motion;
 
-  const standing = useStandingHeading(useWindowHeight() * tallest[wide ? "dialog" : "sheet"]);
+  const window = useWindowHeight();
+  const most = tallest[wide ? "dialog" : "sheet"];
+  const standing = useStandingHeading(window * most, (window - keyboard) * most - Tokens.space.xl);
 
   useFocusKeptInside(sheet);
 

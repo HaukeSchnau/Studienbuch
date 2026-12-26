@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Animated from "react-native-reanimated";
 
+import { useChanged } from "./useChanged.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 export interface ShakeProps {
@@ -27,11 +28,13 @@ const even = shaking(0.01);
  */
 export function Shake({ times, children }: ShakeProps) {
   const still = useReducedMotion();
+  // What was asked before it was drawn is over, as where the field moved to another part of its sheet.
+  const asked = useChanged(times);
 
   return (
     <Animated.View
       style={
-        times === 0 || still
+        !asked || still
           ? null
           : {
               animationName: times % 2 === 1 ? odd : even,

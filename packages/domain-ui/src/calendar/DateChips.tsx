@@ -30,15 +30,16 @@ export interface DateChipsProps {
 export type Calendar = ReturnType<typeof useDateCalendar>;
 
 /**
- * The calendar below a row of `DateChips`. Its chip gets the focus back when it opens or closes, also
- * where the row then stands in another part of the sheet.
+ * The calendar below a row of `DateChips`. The chip that opened or closed it has the focus after that,
+ * also where the row then stands in another part of the sheet.
  */
 export function useDateCalendar() {
   const { ref, refocus } = useRefocus();
 
   const [state, setState] = useState<{
     readonly open: CalendarDate["kind"] | undefined;
-    readonly last: CalendarDate["kind"] | undefined;
+    /** The chip that was pressed last, by its date's `kind` or by its word. */
+    readonly last: string | undefined;
   }>({ open: undefined, last: undefined });
 
   const { open, last } = state;
@@ -52,10 +53,12 @@ export function useDateCalendar() {
     open,
     toggle: (kind: CalendarDate["kind"]) =>
       setState({ open: open === kind ? undefined : kind, last: kind }),
-    close: () => setState((now) => (now.open === undefined ? now : { ...now, open: undefined })),
+    /** After a day was picked, or by a chip of the row that holds a day of its own, its word in `by`. */
+    close: (by?: string) =>
+      setState((now) => (now.open === undefined ? now : { open: undefined, last: by ?? now.last })),
     /** For a text field that takes the focus: its keyboard needs the calendar's room. */
     giveWay: () => setState({ open: undefined, last: undefined }),
-    chipOf: (kind: CalendarDate["kind"]) => (kind === last ? ref : undefined),
+    chipOf: (chip: string) => (chip === last ? ref : undefined),
   };
 }
 
@@ -74,10 +77,11 @@ export function DateChips({ label, choices, dates, today, calendar }: DateChipsP
         {choices.length === 0 ? null : (
           <Chips
             label={label}
+            refOf={calendar.chipOf}
             choices={choices.map(({ onPress, ...choice }) => ({
               ...choice,
               onPress: () => {
-                calendar.close();
+                calendar.close(choice.label);
                 onPress();
               },
             }))}
