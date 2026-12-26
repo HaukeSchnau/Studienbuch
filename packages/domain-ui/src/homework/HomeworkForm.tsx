@@ -233,13 +233,17 @@ export function HomeworkDue({
   );
 }
 
-/** The sheet while no course is chosen for the term. The button below leads to the choice. */
+/**
+ * The sheet of a student without courses. The app asks for them before it opens as soon as the school
+ * has some, so only the school can change this.
+ */
 export function NoCourses() {
   const { color } = Theme.useTheme();
 
   return (
     <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
-      Du hast in diesem Halbjahr noch keine Kurse gewählt.
+      Deine Schule hat für dieses Halbjahr noch keine Kurse in der App. Sobald sie da sind, fragt
+      dich Studienbuch danach.
     </Text>
   );
 }
