@@ -475,6 +475,27 @@ const importEvalSyntheticGate = Action.make(
   },
 );
 
+/**
+ * Evaluates every output of the flake for every system and builds none, on pull requests that change what
+ * defines them. A run on main plans the TestFlight build with the Mac's shell, which no pull request
+ * needs: a tool that nixpkgs lacks on macOS stopped every run on main while planning (26.12., Garage).
+ * Nix's error ends with advice, so the log ends with the output and the package it names.
+ */
+const flakeEvaluates = Task.make("flake-evaluates", {
+  shell,
+  inputs: Files.of("flake.nix", "flake.lock", "nix", ".calder"),
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "log=$(mktemp)",
+    `trap 'rm -f "$log"' EXIT`,
+    'nix flake check --all-systems --no-build 2>&1 | tee "$log" || {',
+    `  echo "The flake doesn't evaluate for every system, so a run on main would stop:"`,
+    `  grep -E "while checking the derivation|error: ." "$log"`,
+    "  exit 1",
+    "}",
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
+
 // The native app: its TestFlight and Play internal builds, and its over-the-air updates.
 
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
@@ -789,6 +810,7 @@ export default Environments.project({
       importEvalSyntheticGate,
       nativeFingerprint,
       nativeBundles,
+      flakeEvaluates,
     ]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
