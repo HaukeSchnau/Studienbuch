@@ -308,6 +308,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const slots = new Map<string, Arr.NonEmptyArray<Row>>();
       const links = new Map<string, Array<SchoolImport.ProviderRef>>();
       const covers: Array<SchoolImport.Coverage> = [];
+      const readWhole = new Set<string>();
       const unattributed: Array<typeof SchoolImport.Unattributed.Type> = [];
       const diagnostics: Array<typeof SchoolImport.Diagnostic.Type> = [];
 
@@ -530,6 +531,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
             added.includes(false)
           ) {
             unread.push(resource);
+          } else if (week.weekdays.length === 5) {
+            readWhole.add(`${resource} ${week.week}`);
           }
         }
 
@@ -829,7 +832,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
           seen.map(({ entry, week, taughtTo }) => ({
             entry,
             week,
-            classIds: readOf(taughtTo).map(({ classId }) => classId),
+            classIds: readOf(taughtTo).flatMap(({ classId }) =>
+              readWhole.has(`${classId} ${week}`) ? [classId] : [],
+            ),
           })),
         ),
       } satisfies SchoolImport.ImportResult;

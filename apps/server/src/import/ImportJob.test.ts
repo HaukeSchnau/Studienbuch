@@ -590,7 +590,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
         }
 
         const counts = yield* encodeCounts({
-          lessons: { changed: 40, planned: 1200 },
+          rows: { changed: 40, planned: 1200 },
           classWeeks: 56,
           fields: { notesAll: { changed: 2, planned: 9, fullWeeks: 0 } },
         });
@@ -623,8 +623,8 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
             " Our courses merging real ones 2, at most 0, below",
             " Courses no student chose 0, at most 0",
             " course identity: 0 of 120 real courses split, 2 of our 118 merge real ones",
-            "written beside the lessons of the run at 2026-11-02T04:30:00.000Z: 40 changed, 1200 planned, 56 class weeks; 3 lessons marked",
-            " notesAll 2 changed, 9 planned, every lesson in 0 class weeks",
+            "written in the run at 2026-11-02T04:30:00.000Z: 40 changed rows, 1200 planned, 56 whole class weeks; 3 lessons marked",
+            " notesAll beside 2 changed rows, 9 planned, every row in 0 class weeks",
           ],
         );
       }),

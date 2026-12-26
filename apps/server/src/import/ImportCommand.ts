@@ -70,14 +70,18 @@ const decodeWritten = Schema.decodeUnknownEffect(Written);
 /** How much the school writes beside its lessons that no row shows, by WebUntis's text field. */
 const writtenLines = (
   startedAt: string,
-  { otherTexts, writtenBeside: { lessons, classWeeks, fields } }: typeof Written.Type,
-) => [
-  `written     beside the lessons of the run at ${startedAt}: ${lessons.changed} changed, ${lessons.planned} planned, ${classWeeks} class weeks; ${otherTexts} lessons marked`,
-  ...Object.entries(fields).map(
-    ([field, { changed, planned, fullWeeks }]) =>
-      `  ${field.padEnd(12)}  ${changed} changed, ${planned} planned, every lesson in ${fullWeeks} class weeks`,
-  ),
-];
+  { otherTexts, writtenBeside: { rows, classWeeks, fields } }: typeof Written.Type,
+) => {
+  const width = Math.max(...Object.keys(fields).map(({ length }) => length));
+
+  return [
+    `written     in the run at ${startedAt}: ${rows.changed} changed rows, ${rows.planned} planned, ${classWeeks} whole class weeks; ${otherTexts} lessons marked`,
+    ...Object.entries(fields).map(
+      ([field, { changed, planned, fullWeeks }]) =>
+        `  ${field.padEnd(width)}  beside ${changed} changed rows, ${planned} planned, every row in ${fullWeeks} class weeks`,
+    ),
+  ];
+};
 
 /**
  * The courses students take this Halbjahr, in counts: those with no lesson from `today` on, which a

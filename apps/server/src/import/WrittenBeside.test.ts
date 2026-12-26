@@ -48,32 +48,56 @@ const words = "Bücher mitbringen";
 const none = { changed: 0, planned: 0, fullWeeks: 0 };
 
 describe("WrittenBeside", () => {
-  it("counts each field's words beside changed and planned lessons, and nothing that is no word", () => {
-    const { lessons, classWeeks, fields } = WrittenBeside.count([
-      lesson({ notesAll: words, statusDetail: "ANY" }),
+  it("counts each field's words beside changed and planned rows, and nothing that is no word", () => {
+    const hidden = { ...position("INFO", "").current, displayNameLabel: words };
+
+    const { rows, classWeeks, fields } = WrittenBeside.count([
+      lesson({ notesAll: words, statusDetail: "ANY", name: words }),
       lesson({ notesAll: words, lessonInfo: words, status: "CANCELLED" }),
-      lesson({ texts: [{ type: "INFO", text: words }], status: "CHANGED" }),
       lesson({ position2: [position("SUBJECT", "MA"), position("INFO", words)] }),
+      lesson({ position2: [{ current: null, removed: hidden }], status: "CHANGED" }),
       lesson({ notesAll: " - ", lessonInfo: "lc", texts: [{ type: "INFO", text: "" }] }),
     ]);
 
     assert.deepStrictEqual(
-      { lessons, classWeeks, fields },
+      { rows, classWeeks, fields },
       {
-        lessons: { changed: 2, planned: 3 },
+        rows: { changed: 2, planned: 3 },
         classWeeks: 1,
         fields: {
           notesAll: { changed: 1, planned: 1, fullWeeks: 0 },
           lessonInfo: { ...none, changed: 1 },
-          texts: { ...none, changed: 1 },
-          info: { ...none, planned: 1 },
+          info: { ...none, changed: 1, planned: 1 },
           statusDetail: { ...none, planned: 1 },
+          name: { ...none, planned: 1 },
         },
       },
     );
   });
 
-  it("counts the class weeks where a field stands beside every lesson", () => {
+  it("tells the kinds of texts apart, without a type that is no code or a text the row has already", () => {
+    const { fields } = WrittenBeside.count([
+      lesson({
+        status: "CANCELLED",
+        substitutionText: "Entfall",
+        notesAll: "entfall ",
+        texts: [
+          { type: "SUBSTITUTION_TEXT", text: "Entfall" },
+          { type: "LESSON_TEXT", text: words },
+          { type: "von Wiebke", text: words },
+        ],
+      }),
+    ]);
+
+    const used = Object.entries(fields).filter(([, { changed }]) => changed > 0);
+
+    assert.deepStrictEqual(
+      used.map(([field]) => field),
+      ["texts LESSON_TEXT", "texts other"],
+    );
+  });
+
+  it("counts the class weeks where a field stands beside every row", () => {
     const { classWeeks, fields } = WrittenBeside.count([
       // A Kopplung of classes 1 and 2, and a lesson of class 1 alone without words.
       lesson({ lessonInfo: words }, [1, 2]),

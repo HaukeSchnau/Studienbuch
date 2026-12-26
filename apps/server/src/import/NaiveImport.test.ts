@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { SchoolYear } from "@stu/core";
+import { CivilTime, SchoolYear } from "@stu/core";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import type { Corpus } from "./corpus/Corpus.ts";
 import { NamedSchoolTesting } from "./corpus/NamedSchoolTesting.ts";
@@ -85,6 +85,45 @@ describe("NaiveImport", () => {
       assert.deepStrictEqual(lessonCovers(result), [thisWeek, nextWeek, ...laterWeeks]);
       assert.isFalse(SchoolImport.deletes(result, "lessons", "2026-11-07"));
       assert.deepStrictEqual(log.notCaptured, []);
+    }),
+  );
+
+  // A week cut by the window, or by an answer that isn't whole, says nothing about every lesson.
+  it.effect("counts the school's texts only over class weeks it read whole", () =>
+    Effect.gen(function* () {
+      const onFriday = planted(TinySchool.corpus, entriesOf(112), (body) => {
+        for (const entry of list(dayOf(body, "2026-11-06").gridEntries)) {
+          object(entry).lessonInfo = "Bücher mitbringen";
+        }
+      });
+
+      const otherClass = planted(onFriday, entriesOf(112), (body) => {
+        object(dayOf(body, "2026-11-03").resource).shortName = "13";
+      });
+
+      const friday = { today: CivilTime.addDays(ImportTesting.today, 4) };
+
+      const runs = yield* Effect.all(
+        [
+          ImportTesting.naive(onFriday),
+          ImportTesting.naive(onFriday, friday),
+          ImportTesting.naive(otherClass),
+        ],
+        { concurrency: 1 },
+      );
+
+      // Three classes and four weeks, less Friday's cut week, and less the week of `12`.
+      assert.deepStrictEqual(
+        runs.map(({ result: { writtenBeside } }) => [
+          writtenBeside?.classWeeks,
+          writtenBeside?.fields.lessonInfo?.fullWeeks,
+        ]),
+        [
+          [12, 0],
+          [9, 0],
+          [11, 0],
+        ],
+      );
     }),
   );
 
