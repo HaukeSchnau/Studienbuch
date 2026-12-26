@@ -1,4 +1,4 @@
-import { CivilTime } from "@stu/core";
+import { CivilTime, Timetable } from "@stu/core";
 import { TermText } from "@stu/domain-ui/term/TermText";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
@@ -25,7 +25,13 @@ export interface CourseNotes {
  * what the lines about the last courses would.
  */
 export const of = (
-  { carried, ungranted }: Pick<TimetableState.Reading, "carried" | "ungranted">,
+  {
+    plan,
+    carried,
+    ungranted,
+  }: Pick<TimetableState.Reading, "carried" | "ungranted"> & {
+    readonly plan: Pick<TimetableState.Reading["plan"], "unsure">;
+  },
   student: AsyncResult.AsyncResult<Onboarding.Reading, unknown>,
   disconnected: boolean,
   today: CivilTime.PlainDate,
@@ -34,7 +40,7 @@ export const of = (
   notes: [
     // Project days have no subject to name.
     ...(disconnected ? ungranted : []).flatMap(({ dates, subjects }) =>
-      subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects) }],
+      subjects.length === 0 ? [] : [{ dates, text: AgendaItem.awaited(subjects), awaits: true }],
     ),
     ...(onSlip ? [] : carried).map(({ termId, dates, hasMore }) =>
       hasMore && CivilTime.order(today, dates.end) <= 0
@@ -47,8 +53,10 @@ export const of = (
       explains: true,
     })),
   ],
-  lacking:
+  lacking: Timetable.span([
+    plan.unsure,
     Onboarding.lacking(student) ??
-    ungranted[0]?.dates ??
-    carried.find(({ hasMore }) => hasMore)?.dates,
+      ungranted[0]?.dates ??
+      carried.find(({ hasMore }) => hasMore)?.dates,
+  ]),
 });

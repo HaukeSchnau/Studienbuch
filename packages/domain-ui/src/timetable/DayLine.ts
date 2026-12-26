@@ -237,8 +237,12 @@ const lessonOf = (stop: Stop): ReadonlyArray<Lesson> => (takesPlace(stop) ? [sto
 const nextFrom = (stops: ReadonlyArray<Stop>, time: number) =>
   stops.flatMap(lessonOf).find((lesson) => lesson.start >= time);
 
-/** "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. */
+/**
+ * "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. Nothing while an
+ * earlier lesson may be missing.
+ */
 const ahead = (
+  plan: Timetable.Plan<AgendaItem.Source>,
   shown: Timetable.Shown<AgendaItem.Source>,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
@@ -249,7 +253,7 @@ const ahead = (
     }));
   }
 
-  if (shown._tag !== "Day") return [];
+  if (shown._tag !== "Day" || Timetable.mayMiss(plan, now.date, shown.date)) return [];
 
   const first = nextFrom(stopsOf(shown.rows, shown.date, names, now, []), 0);
 
@@ -334,6 +338,8 @@ const during = (
         };
   }
 
+  if (Timetable.mayMiss(plan, now.date, now.date)) return nameOnly(now.date, []);
+
   const first = lessons[0];
   const next = nextFrom(stops, now.time);
 
@@ -401,6 +407,8 @@ const partsOf = (
   um: string,
   start: Words,
   end: Words,
+  /** Between two lessons, before `next`. */
+  between: (next: Lesson) => Words,
 ): ReadonlyArray<Part> => {
   const slot = 1 / stops.length;
   const edge = slot / 2 - reach(stops.length);
@@ -425,7 +433,7 @@ const partsOf = (
           : lessonWords(stop, now, um),
     });
 
-    if (pauses) all.push({ to: (index + 1) * slot + edge, words: pause(next) });
+    if (pauses) all.push({ to: (index + 1) * slot + edge, words: between(next) });
   }
 
   all.push({ to: 1, words: end });
@@ -636,14 +644,16 @@ export const day = (
       const today = CivilTime.order(date, now.date) === 0;
       const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
       const evening = Timetable.shown(plan, { date, time: midnight });
-      const end = outside(plan, date, evening, ahead(evening, names, now));
+      const end = outside(plan, date, evening, ahead(plan, evening, names, now));
+      const open = Timetable.mayMiss(plan, date, date);
+      const between = open ? () => nameOnly(date, []) : pause;
 
       if (!today) {
-        const rest = outside(plan, now.date, shown, ahead(shown, names, now));
+        const rest = outside(plan, now.date, shown, ahead(plan, shown, names, now));
 
         return {
           stops,
-          parts: partsOf(stops, now, um, rest, end),
+          parts: partsOf(stops, now, um, rest, end, between),
           at: 0,
           rest,
           other: capital(AgendaItem.dayWord(date, now.date)),
@@ -651,17 +661,17 @@ export const day = (
       }
 
       const rest = during(plan, stops, now);
-      const first = stops.flatMap(lessonOf)[0];
+      const [first] = open ? [] : stops.flatMap(lessonOf);
 
       return {
         stops,
-        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end),
+        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end, between),
         at: place(stops, now.time),
         rest,
       };
     },
     Unpublished: ({ date }) => {
-      const line = ahead(shown, names, now);
+      const line = ahead(plan, shown, names, now);
 
       return CivilTime.order(date, now.date) === 0
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
@@ -672,4 +682,5 @@ export const day = (
         ? freeDay(closed, now.date)
         : holidays(closed, names, now),
     None: () => unknown(now.date),
+    Unsure: ({ date }) => bare(outside(plan, date, shown, []), mayLack(plan, date) ? "bag" : "sun"),
   });

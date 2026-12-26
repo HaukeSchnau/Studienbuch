@@ -175,6 +175,121 @@ describe("DayLine", () => {
     ]);
   });
 
+  // A student who reads "Heute frei" or a start that is too late misses a lesson. `lacking` holds
+  // `unsure` too (`CourseNotes.of`).
+  it("says nothing about a day, its start or the next one while lessons may be on their way", () => {
+    const unsure = { start: date("2026-12-01"), end: date("2027-01-31") };
+
+    const words = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) => {
+      const { rest, parts, stops, alone } = dayAt(lessons, day, time, { unsure, lacking: unsure });
+
+      return [read(rest), parts[0] === undefined ? "" : read(parts[0].words), stops.length, alone];
+    };
+
+    expect([
+      words([], wednesday, "7:20")[0],
+      words([maths], wednesday, "7:20"),
+      words([german, maths], wednesday, "9:40"),
+      words([german, maths], wednesday, "8:30")[0],
+      words([german, fridays], wednesday, "10:00")[0],
+      words([], "2026-12-19", "10:00"),
+    ]).toEqual([
+      "16. Dezember | Mittwoch | ",
+      ["16. Dezember | Mittwoch | ", "16. Dezember | Mittwoch | ", 1, undefined],
+      ["16. Dezember | Mittwoch | ", "16. Dezember | Mittwoch | ", 2, undefined],
+      "Jetzt, noch 60 Minuten | Deutsch | Klein, Raum A102",
+      "16. Dezember | Mittwoch | ",
+      ["Samstag, 19. Dezember | Wochenende! | ", expect.any(String), 0, "sun"],
+    ]);
+  });
+
+  // An 8 o'clock course was just chosen, and only the lesson after it is here.
+  it("greets with no start while an earlier lesson may be on its way", () => {
+    const greeting = (unsure?: CivilTime.DateRange) =>
+      read(dayAt([maths], wednesday, "7:20", { unsure, lacking: unsure }).rest);
+
+    expect([greeting(), greeting({ start: date("2026-12-01"), end: date("2027-01-31") })]).toEqual([
+      "Los geht’s um 9:50 | Guten Morgen | Mit Mathematik, Raum A101",
+      "16. Dezember | Mittwoch | ",
+    ]);
+  });
+
+  it("promises no break between two lessons while one may be on its way", () => {
+    const biology = lesson(wednesday, "bi", "11:40-13:10");
+
+    const between = (unsure?: CivilTime.DateRange) =>
+      dayAt([german, biology], wednesday, "7:20", { unsure, lacking: unsure })
+        .parts.filter((part) => part.stop === undefined)
+        .slice(1, -1)
+        .map(({ words }) => read(words));
+
+    expect([between(), between({ start: date("2026-12-01"), end: date("2027-01-31") })]).toEqual([
+      [expect.stringContaining("Durchatmen")],
+      ["16. Dezember | Mittwoch | "],
+    ]);
+  });
+
+  // Naming Friday's lessons as the next would read as free until then.
+  it("names no later day's lessons past a school day that may miss its own", () => {
+    const stands = (
+      lessons: ReadonlyArray<AgendaItem.Source>,
+      day: string,
+      until = "2027-01-31",
+      time = "10:00",
+    ) => {
+      const unsure = { start: date("2026-12-01"), end: date(until) };
+      const { rest, stops, other } = dayAt(lessons, day, time, { unsure, lacking: unsure });
+
+      return [read(rest), stops.length, other];
+    };
+
+    const monday = lesson("2026-12-21", "de", "8:00-9:30");
+
+    expect([
+      stands([german, fridays], wednesday),
+      stands([german, lesson("2026-12-17", "ma", "8:00-9:30")], wednesday),
+      stands([monday], "2026-12-19"),
+      stands([german, fridays], wednesday, wednesday),
+      // No lesson of today can be missed any more in the evening.
+      stands([fridays], "2026-12-17"),
+      stands([fridays], "2026-12-17", undefined, "20:00"),
+    ]).toEqual([
+      ["16. Dezember | Mittwoch | ", 0, undefined],
+      ["16. Dezember | Mittwoch | ", 1, "Morgen"],
+      ["Samstag, 19. Dezember | Wochenende! | ", 1, "Montag"],
+      ["16. Dezember | Mittwoch | ", 1, "Freitag"],
+      ["17. Dezember | Donnerstag | ", 0, undefined],
+      ["17. Dezember | Donnerstag | ", 1, "Morgen"],
+    ]);
+  });
+
+  it("knows today although a later Halbjahr misses its lessons", () => {
+    const unsure = { start: date("2026-12-21"), end: date("2027-07-31") };
+
+    const on = (day: string, time: string) =>
+      read(dayAt([fridays], day, time, { unsure, lacking: unsure }).rest);
+
+    expect([on(friday, "12:00"), on("2026-12-19", "12:00")]).toEqual([
+      expect.stringMatching(/^Geschafft um .* \| Wochenende! \| $/),
+      "Samstag, 19. Dezember | Wochenende! | ",
+    ]);
+  });
+
+  it("counts the holidays down without a first lesson that may not be the first", () => {
+    const back = lesson("2027-01-11", "ma", "10:00-11:30");
+    const ferien = { start: date("2026-12-23"), end: date("2027-01-09") };
+
+    const eve = dayAt([back], "2026-12-24", "10:00", {
+      closures: [{ name: "Weihnachtsferien", dates: [ferien] }],
+      unsure: { start: date("2026-12-01"), end: date("2027-01-31") },
+    });
+
+    expect([read(eve.rest), read(eve.parts.at(-1)?.words ?? eve.rest)]).toEqual([
+      "Heiligabend | Noch 18 Tage frei | Weihnachtsferien bis 9. Januar",
+      expect.not.stringContaining("10:00"),
+    ]);
+  });
+
   it("shows the next school day once today is over or has no lessons, and says whose lessons they are", () => {
     const next = [fridays, lesson("2026-12-21", "de", "8:00-9:30")];
 

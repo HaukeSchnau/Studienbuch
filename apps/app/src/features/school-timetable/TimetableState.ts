@@ -17,13 +17,14 @@ import {
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
-import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
+import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import { eq, gte } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
@@ -64,6 +65,8 @@ export interface Reading {
     readonly subjects: ReadonlyArray<string>;
   }>;
 }
+
+const dateOf = Schema.decodeSync(CivilTime.PlainDate);
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
@@ -160,9 +163,37 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const byId = new Map(courses.map((course) => [course.id, course]));
 
+  const attended = lessons.filter(chosen);
+
+  // The server confirms a Kurswahl and lists its courses' spaces in one answer. Which space is which
+  // course's only their lessons say, so one still arriving leaves every Halbjahr open.
+  const arriving = (yield* SyncClient.spaces.run()).some(
+    (space) => space.kind === Course.Space.name && space.arriving,
+  );
+
+  // What a carried Halbjahr adds waits for an answer, not for its lessons (`hasMore`).
+  const ever = new Set(enrollments.flatMap(({ courseIds }) => courseIds));
+
+  const awaited = taken.flatMap(({ termId, courseIds }) =>
+    arriving || courseIds.some((each) => ever.has(each) && !granted.has(each))
+      ? terms.flatMap(({ id, row }) =>
+          id === termId && CivilTime.format(row.dates.end) >= from ? [row.dates] : [],
+        )
+      : [],
+  );
+
+  // Without one lesson of theirs, nothing published says that a day is free.
+  const none =
+    attended.length === 0 && status !== undefined && CivilTime.format(status.coveredUntil) >= from
+      ? { start: dateOf(from), end: status.coveredUntil }
+      : undefined;
+
+  const unsure = Timetable.span([none, ...awaited]);
+
   return Option.some<Reading>({
     plan: {
-      lessons: lessons.filter(chosen).map((lesson) => {
+      unsure,
+      lessons: attended.map((lesson) => {
         const course = byId.get(lesson.courseId);
 
         return {
@@ -240,6 +271,7 @@ const tables = [
 /** The timetable from a date on, again whenever a table it reads changes. */
 export const query = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (from: string) => read(from).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -290,6 +322,7 @@ const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string)
 /** One lesson by its id, again whenever a table it reads changes. */
 export const lessonQuery = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (id: string) => readLesson(id).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 

@@ -69,6 +69,8 @@ const describeShown = (shown: Timetable.Shown<Listed>) => {
         shown.first,
         { onNone: () => "nothing known", onSome: (first) => first.courseId },
       )}`;
+    case "Unsure":
+      return `Unsure ${CivilTime.format(shown.date)}`;
     case "None":
       return "None";
   }
