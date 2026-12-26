@@ -250,6 +250,8 @@ export type Shown<A> = Data.TaggedEnum<{
     readonly until: CivilTime.PlainDate;
     readonly resumes: CivilTime.PlainDate;
     readonly first: Option.Option<A>;
+    /** The day begins with `first`: no missing course may meet before it ({@link mayHide}). */
+    readonly opens: boolean;
   };
   /** No timetable: no lesson ahead and no Stand. */
   None: {};
@@ -437,15 +439,14 @@ export const mayMiss = (
   CivilTime.order(unsure.end, from) >= 0;
 
 /**
- * Whether nobody can say here when `date` starts or has a break: it {@link mayMiss} a lesson, or a
+ * Whether nobody can say here when `date` starts, has a break or ends: it {@link mayMiss} a lesson, or a
  * course is missing (`Plan.lacking`), whose times the device doesn't know. Beside a missing course the
- * lessons it holds may still be named with their times.
+ * lessons it holds may still be named with their times. A free weekend hides nothing.
  */
-export const mayHide = (
-  { unsure, lacking }: Pick<Plan<Timed>, "unsure" | "lacking">,
-  date: CivilTime.PlainDate,
-): boolean =>
-  mayMiss({ unsure }, date, date) || (lacking !== undefined && CivilTime.contains(lacking, date));
+export const mayHide = (plan: Plan<Timed>, date: CivilTime.PlainDate): boolean =>
+  isSchoolDay(plan, date) &&
+  (mayMiss(plan, date, date) ||
+    (plan.lacking !== undefined && CivilTime.contains(plan.lacking, date)));
 
 /** A date whose lessons count: published and outside closures. */
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
@@ -572,6 +573,7 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
               ),
             )
           : Option.none(),
+      opens: !mayHide(plan, resumes),
     });
   }
 

@@ -299,7 +299,7 @@ export const agenda = (
       heading: `Das steht ${onDay(date, now.date)} an:`,
       card: { items: [], notice: unpublished(dayWord(date, now.date)) },
     }),
-    Closed: ({ name, until, resumes, first }) => {
+    Closed: ({ name, until, resumes, first, opens }) => {
       const title =
         CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
@@ -310,7 +310,7 @@ export const agenda = (
         const { subject } = SubjectMark.named(each.course, each.subject);
         const room = named(each.roomIds, [], names.rooms)?.now ?? "";
 
-        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
+        return `Um ${DateText.time(each.start)} ${opens ? "mit " : ""}${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
       });
 
       return {

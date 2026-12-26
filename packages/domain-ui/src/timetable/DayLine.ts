@@ -310,10 +310,6 @@ const left = (running: ReadonlyArray<Lesson>, now: CivilTime.Moment) => {
   return `noch ${String(minutes)} ${minutes === 1 ? "Minute" : "Minuten"}`;
 };
 
-/** A school day in `Timetable.Plan`'s `lacking`: a missing course may meet on it. */
-const mayLack = ({ lacking }: Timetable.Plan<AgendaItem.Source>, date: CivilTime.PlainDate) =>
-  lacking !== undefined && CivilTime.contains(lacking, date) && CivilTime.dayOfWeek(date) <= 5;
-
 /** The day by its name alone, where nothing says whether it is free or over. */
 const nameOnly = (date: CivilTime.PlainDate, line: Words["line"]): Words => ({
   kicker: DateText.longDayMonth(date),
@@ -408,7 +404,7 @@ const morning = (
 
 /**
  * The words once the lessons of `date` are over, or where it has none, and what comes `next` in
- * `line`. It is the weekend once no school day is left before Monday. A day that {@link mayLack} a lesson
+ * `line`. It is the weekend once no school day is left before Monday. A day that {@link Timetable.mayHide} a lesson
  * is neither over nor free, and so is one with an exam to come after `time`.
  */
 const outside = (
@@ -423,7 +419,7 @@ const outside = (
   ].map(({ end }) => end);
 
   if (
-    mayLack(plan, date) ||
+    Timetable.mayHide(plan, date) ||
     ends.some((end) => end > time) ||
     (ends.length === 0 && Timetable.asksOn(plan, date))
   ) {
@@ -545,8 +541,32 @@ const bare = (rest: Words, alone: Alone): Day => ({
 
 type Closed = Extract<Timetable.Shown<AgendaItem.Source>, { readonly _tag: "Closed" }>;
 
+/** The first lesson after days off: "8:00 Mathematik, Raum A101". */
+const firstAfter = ({ first }: Closed, names: AgendaItem.Names, now: CivilTime.Moment) =>
+  Option.getOrUndefined(
+    Option.map(first, (each) => {
+      const { subject, mark, room } = AgendaItem.lesson(each, names, now, []);
+      const place = room === undefined || room.now === "" ? "" : `, ${roomName(room.now)}`;
+
+      return { mark, text: `${DateText.time(each.start)} ${subject}${place}` };
+    }),
+  );
+
 /** A single day off, such as Reformationstag. */
-const freeDay = ({ name, resumes, first }: Closed, today: CivilTime.PlainDate): Day => {
+const freeDay = (closed: Closed, names: AgendaItem.Names, now: CivilTime.Moment): Day => {
+  const { name, resumes, first, opens } = closed;
+  const today = now.date;
+  const lesson = opens ? undefined : firstAfter(closed, names, now);
+
+  if (lesson !== undefined) {
+    const word = capital(AgendaItem.dayWord(resumes, today));
+
+    return bare(
+      { kicker: "Heute frei", title: name, line: [{ text: `${word} um ${lesson.text}` }] },
+      "sun",
+    );
+  }
+
   const when =
     PlainDateFns.diffDays(today, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)},`;
 
@@ -581,22 +601,13 @@ const winterSign = (date: CivilTime.PlainDate): Sign =>
   key(date) === "12-31" ? "rocket" : date.month === 12 && date.day <= 26 ? "tree" : "snowman";
 
 /** The holidays count down to the first lesson, a part of the wave for each day. */
-const holidays = (
-  { name, since, until, resumes, first }: Closed,
-  names: AgendaItem.Names,
-  now: CivilTime.Moment,
-): Day => {
+const holidays = (closed: Closed, names: AgendaItem.Names, now: CivilTime.Moment): Day => {
+  const { name, since, until, resumes } = closed;
   const today = now.date;
   const winter = HolidayArt.isWinter(HolidayArt.of(name, since, until));
   const count = PlainDateFns.diffDays(today, resumes);
 
-  const lesson = Option.getOrUndefined(
-    Option.map(first, (each) => {
-      const { subject, mark, room } = AgendaItem.lesson(each, names, now, []);
-
-      return { start: each.start, subject, mark, room: room?.now ?? "" };
-    }),
-  );
+  const lesson = firstAfter(closed, names, now);
 
   // Christmas Eve and New Year's Eve stand on the wave where they are still ahead.
   const between = winter
@@ -647,14 +658,7 @@ const holidays = (
       return {
         kicker: DateText.long(resumes),
         title: "Wieder Schule",
-        line:
-          lesson === undefined
-            ? []
-            : [
-                {
-                  text: `Um ${DateText.time(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
-                },
-              ],
+        line: lesson === undefined ? [] : [{ text: `Um ${lesson.text}` }],
       };
     }
 
@@ -762,7 +766,7 @@ export const day = (
     },
     Closed: (closed) =>
       CivilTime.order(closed.since, closed.until) === 0
-        ? freeDay(closed, now.date)
+        ? freeDay(closed, names, now)
         : holidays(closed, names, now),
     None: () => unknown(now.date),
     Unsure: ({ date }) => quiet(outside(plan, now, shown, []), date),

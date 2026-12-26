@@ -153,6 +153,7 @@ describe("DayLine", () => {
   // Its lesson may be the day's only one, or the one after the last.
   it("never calls a day free or over while a course of it may be missing", () => {
     const lacking = { start: date("2026-12-01"), end: date("2027-01-31") };
+    const school = lesson("2026-12-19", "ma", "9:50-11:20");
 
     const words = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) => {
       const { rest, alone } = dayAt(lessons, day, time, { lacking });
@@ -166,12 +167,14 @@ describe("DayLine", () => {
       words([{ ...german, ...off }], wednesday, "7:20"),
       words([], wednesday, "7:20"),
       words([german], "2026-12-19", "10:00"),
+      words([school, lesson("2026-12-21", "de", "9:50-11:20")], "2026-12-19", "13:20"),
     ]).toEqual([
       ["17. Dezember | Donnerstag | Morgen um 8:00 Mathematik, Raum A101", undefined],
       ["16. Dezember | Mittwoch | Freitag um 8:00 Mathematik, Raum A101", undefined],
       ["16. Dezember | Mittwoch | ", undefined],
       [expect.stringContaining("16. Dezember | Mittwoch | "), "bag"],
       [expect.stringContaining("Wochenende!"), "sun"],
+      ["19. Dezember | Samstag | Montag um 9:50 Deutsch, Raum A102", undefined],
     ]);
   });
 
@@ -507,9 +510,17 @@ describe("DayLine", () => {
   });
 
   it("keeps the snow for the winter, and a single day off to one line", () => {
-    const off = (name: string, start: string, end: string, day: string, next: string) =>
+    const off = (
+      name: string,
+      start: string,
+      end: string,
+      day: string,
+      next: string,
+      lacking?: CivilTime.DateRange,
+    ) =>
       dayAt([lesson(next, "ma", "8:00-9:30")], day, "10:00", {
         closures: [{ name, dates: [{ start: date(start), end: date(end) }] }],
+        lacking,
       });
 
     // A school that calls them only "Ferien": winter by their first day, to their last Saturday.
@@ -535,6 +546,18 @@ describe("DayLine", () => {
       undefined,
       "sun",
       "Heute frei | Reformationstag | Weiter geht’s am Montag, 3. November, um 8:00",
+    ]);
+
+    // A course is missing, which may meet before Mathematik.
+    const lacking = { start: date("2025-08-01"), end: date("2026-01-31") };
+
+    expect(
+      ["2025-11-03", "2025-11-01"].map((next) =>
+        read(off("Reformationstag", "2025-10-31", "2025-10-31", "2025-10-31", next, lacking).rest),
+      ),
+    ).toEqual([
+      "Heute frei | Reformationstag | Montag um 8:00 Mathematik, Raum A101",
+      "Heute frei | Reformationstag | Morgen um 8:00 Mathematik, Raum A101",
     ]);
   });
 

@@ -302,6 +302,7 @@ describe("AgendaItem", () => {
       until: string,
       resumes: string,
       first: Option.Option<AgendaItem.Source>,
+      opens = true,
     ) =>
       AgendaItem.agenda(
         Timetable.Shown.Closed({
@@ -310,6 +311,7 @@ describe("AgendaItem", () => {
           until: date(until),
           resumes: date(resumes),
           first,
+          opens,
         }),
         names,
         moment(today, "09:00"),
@@ -353,6 +355,12 @@ describe("AgendaItem", () => {
         },
       },
     });
+
+    // A missing course may meet before it, so the day isn't said to begin with it.
+    expect(
+      closed(wednesday, "Buß- und Bettag", wednesday, "2026-11-19", Option.some(lesson({})), false)
+        .card?.notice?.lines,
+    ).toEqual(["Weiter geht’s morgen.", "Um 9:50 Mathematik, Raum\u00A0A101."]);
 
     // Not yet published: when, but not with what.
     expect(
@@ -457,6 +465,7 @@ describe("AgendaItem.lastCoursesOf", () => {
       until: date("2027-02-02"),
       resumes: date("2027-02-03"),
       first,
+      opens: true,
     });
 
   it.each([
