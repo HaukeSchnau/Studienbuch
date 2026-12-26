@@ -52,7 +52,7 @@ const holidays: Rows = [
 
 const lesson = (date: string, course = "ma"): Rows => [
   [
-    course,
+    PulledTesting.courseSpace(course),
     "Lesson",
     `${course}-${date}`,
     {

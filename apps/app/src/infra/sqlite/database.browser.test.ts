@@ -33,7 +33,7 @@ const count = Effect.gen(function* () {
 const visit = Effect.gen(function* () {
   const before = yield* count;
 
-  yield* PulledTesting.rows([["n", "Homework", PulledTesting.entryId(1), {}]]);
+  yield* PulledTesting.rows([["n", "Homework", PulledTesting.entryId(1), {}]], (before ?? 0) + 1);
 
   return before;
 }).pipe(Effect.provide(Layers.account("lena", false)));

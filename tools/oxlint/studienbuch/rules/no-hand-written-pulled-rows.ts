@@ -7,8 +7,19 @@ export const scope: Scope = {
   excludeFiles: ["apps/app/src/infra/runtime/PulledTesting.ts"],
 };
 
-// The tables that only the sync engine writes on a device.
-const WRITE = /\binsert\s+(?:or\s+\w+\s+)?into\s+(?:sync_space|base_row|pending_row)\b/iu;
+// The tables that only the sync engine writes on a device, quoted or not.
+const TABLE = String.raw`(?:main\.)?["\[]?(?:sync_space|base_row|pending_row)\b["\]]?`;
+
+// New rows, and an update that gives a row another identity.
+const WRITES = [
+  new RegExp(String.raw`\b(?:insert(?:\s+or\s+\w+)?|replace)\s+into\s+${TABLE}`, "iu"),
+  new RegExp(
+    String.raw`\bupdate\s+${TABLE}\s+set\s+(?:[^;]*,\s*)?"?(?:id|space|kind|tbl)"?\s*=`,
+    "iu",
+  ),
+];
+
+const writes = (text: string) => WRITES.some((each) => each.test(text));
 
 /** A test's pulled rows pass `PulledTesting`, which refuses what no server could have sent. */
 export const rule = defineRule({
@@ -26,7 +37,10 @@ export const rule = defineRule({
   create(context) {
     return {
       TemplateElement(node) {
-        if (WRITE.test(node.value.raw)) context.report({ node, messageId: "byHand" });
+        if (writes(node.value.raw)) context.report({ node, messageId: "byHand" });
+      },
+      Literal(node) {
+        if (writes(String(node.value))) context.report({ node, messageId: "byHand" });
       },
     };
   },

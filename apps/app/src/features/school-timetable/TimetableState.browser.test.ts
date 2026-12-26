@@ -154,7 +154,7 @@ it.effect(
 const january = Effect.gen(function* () {
   yield* PulledTesting.spaces(
     { "nb-lena": "notebook", demo: "school", [maths]: "course", [spanish]: "course" },
-    { whole: true },
+    "whole",
   );
 
   yield* PulledTesting.rows([

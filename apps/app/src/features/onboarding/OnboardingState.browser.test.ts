@@ -40,13 +40,13 @@ const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
 
-  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" }, { whole: true });
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" }, "whole");
 
   const offerings = ["2026-1", "2026-2"].flatMap(
     (term): ReadonlyArray<readonly [string, object]> => [
-      [`ma-${term}`, { courseId: "ma", termId: term, gradeLevels: [9], classIds: [] }],
+      [`ma@${term}`, { courseId: "ma", termId: term, gradeLevels: [9], classIds: [] }],
       ...["ku", "mu"].map((course): readonly [string, object] => [
-        `${course}-${term}`,
+        `${course}@${term}`,
         { courseId: course, termId: term, gradeLevels: [9], classIds: [], groupKey: "ku-mu" },
       ]),
     ],
@@ -173,7 +173,7 @@ it.effect("waits until the device can tell whether the student has a school and 
     const noSpaces = yield* held();
 
     // The first page lists the notebook before it brings its rows.
-    yield* onEngine(PulledTesting.spaces({ [notebook]: "notebook" }));
+    yield* onEngine(PulledTesting.spaces({ [notebook]: "notebook" }, "listed"));
     const listed = yield* held();
 
     yield* sql((sql) => sql`delete from sync_space`);
@@ -318,7 +318,7 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
     [
       "demo",
       "CourseOffering",
-      `ma-${id}`,
+      `ma@${id}`,
       { courseId: "ma", termId: id, gradeLevels: [9], classIds: [] },
     ],
   ]),
@@ -403,7 +403,7 @@ const yearOver: ReadonlyArray<AccountEngineTesting.Pulled> = [
     ...["ma", "ku"].map((course): AccountEngineTesting.Pulled => [
       "demo",
       "CourseOffering",
-      `${course}-${id}`,
+      `${course}@${id}`,
       { courseId: course, termId: id, gradeLevels: [9], classIds: [], groupKey: course },
     ]),
   ]),

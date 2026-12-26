@@ -27,7 +27,10 @@ const card = Effect.fnUntraced(function* (
     Atom.runtime(AccountEngine.app(accountId)).atom(
       Effect.gen(function* () {
         for (const school of schools) {
-          yield* PulledTesting.spaces({ [school]: "school" }, { whole: arrived.includes(school) });
+          yield* PulledTesting.spaces(
+            { [school]: "school" },
+            arrived.includes(school) ? "again" : "arriving",
+          );
         }
       }),
     ),

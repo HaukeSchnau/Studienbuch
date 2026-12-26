@@ -149,9 +149,9 @@ const schoolTables = [
 ];
 
 /**
- * Refuses the spaces and rows that a test makes by hand and no server could: a course's space under
- * a made-up id, a row in the space of another kind, and one id for two different things. Such an id
- * once hid a fault from every test, since a course's space and the course had the same one.
+ * Refuses spaces and rows under ids the server doesn't give: such an id once hid a fault from every
+ * test, since a course's space and the course had the same one. Stricter than the server in one point,
+ * a test gives no two things one id. Two transactions at once can still do that.
  */
 const refuseImpossible = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -165,37 +165,67 @@ const refuseImpossible = Effect.gen(function* () {
 
   yield* sql.unsafe(`create index test_row_id on sync_row (id)`);
   yield* sql.unsafe(`
-    create function test_space() returns trigger language plpgsql as $$ begin
-      if new.kind = 'course' and (new.key is null or new.id !~ '^course-[0-9a-f]{32}$') then
-        raise exception 'No server makes the course space %: use Schools.courseSpace', new.id;
+    create function test_space() returns trigger language plpgsql as $$ declare
+      other text := (select tbl from sync_row where id = new.id and tbl ~ '^[A-Z]'
+        and ${whose("tbl")} is distinct from initcap(new.kind) limit 1);
+    begin
+      if new.kind = 'course' and new.id is distinct from 'course-' || left(encode(sha256(
+        convert_to(new.parent_id, 'UTF8') || '\\x00'::bytea || convert_to(new.key, 'UTF8')
+      ), 'hex'), 32) then
+        raise exception 'The course space % isn''t the one of Schools.courseSpace', new.id;
+      end if;
+      if other is not null then
+        raise exception 'The % space % has the id of a %', new.kind, new.id, other;
       end if;
       return new;
     end $$
   `);
   yield* sql.unsafe(`
-    create trigger test_space before insert on space for each row execute function test_space()
+    create trigger test_space before insert or update of id, kind, parent_id, key on space
+    for each row execute function test_space()
   `);
   yield* sql.unsafe(`
     create function test_row() returns trigger language plpgsql as $$ declare
-      held text := (select kind from space where id = new.space_id);
+      held space := (select s from space s where s.id = new.space_id);
       wanted text := case when new.tbl in (${listed}) then 'school'
         when new.tbl in ('Lesson', 'Exam') then 'course' else 'notebook' end;
+      only_id text := case
+        when ${whose("new.tbl")} in ('School', 'Notebook') then new.space_id
+        when new.tbl = 'Enrollment' then new.data ->> 'termId'
+        when new.tbl = 'CourseOffering' then (new.data ->> 'courseId') || '@' || (new.data ->> 'termId')
+      end;
       other text := (select tbl from sync_row where id = new.id and tbl ~ '^[A-Z]'
         and ${whose("tbl")} <> ${whose("new.tbl")} limit 1);
     begin
-      if new.tbl !~ '^[A-Z]' or held not in ('school', 'course', 'notebook') then return new; end if;
-      if held <> wanted then
-        raise exception 'No server puts the % % in a %''s space', new.tbl, new.id, held;
+      if new.tbl !~ '^[A-Z]' or held.kind is null or held.kind not in ('school', 'course', 'notebook') then
+        return new;
+      end if;
+      if length(new.id) not between 1 and 64 then
+        raise exception 'The % % has an id outside Ids.Id', new.tbl, new.id;
+      end if;
+      if held.kind <> wanted then
+        raise exception 'The % % doesn''t lie in a %''s space', new.tbl, new.id, wanted;
+      end if;
+      if wanted = 'course' and new.data ->> 'courseId' <> held.key then
+        raise exception 'The % % lies in the space of another course', new.tbl, new.id;
+      end if;
+      if new.id <> only_id then
+        raise exception 'The % % has the id % on the server', new.tbl, new.id, only_id;
+      end if;
+      if new.data is not null and new.tbl in
+        ('Homework', 'Grade', 'Absence', 'ExamSubjects', 'CourseHistory', 'DeviceName', 'NotebookProfile') then
+        raise exception 'The server never holds a % in plaintext', new.tbl;
       end if;
       if other is not null or (${whose("new.tbl")} not in ('School', 'Notebook')
         and exists (select 1 from space where id = new.id)) then
-        raise exception 'No server gives the % % the id of a %', new.tbl, new.id, coalesce(other, 'space');
+        raise exception 'The % % has the id of a %', new.tbl, new.id, coalesce(other, 'space');
       end if;
       return new;
     end $$
   `);
   yield* sql.unsafe(`
-    create trigger test_row before insert on sync_row for each row execute function test_row()
+    create trigger test_row before insert or update of space_id, tbl, id on sync_row
+    for each row execute function test_row()
   `);
 });
 

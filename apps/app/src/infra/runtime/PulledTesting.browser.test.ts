@@ -11,6 +11,10 @@ import { PulledTesting } from "./PulledTesting.ts";
 
 const maths = PulledTesting.courseSpace("ma");
 
+const music = PulledTesting.courseSpace("mu");
+
+const lesson = { courseId: "ma" };
+
 /** What the gate says of `write` on a device with a notebook, its school and a course's space. */
 const saysOf = (name: string, write: Effect.Effect<void, SqlError.SqlError, SqlClient.SqlClient>) =>
   PulledTesting.spaces({ nb: "notebook", demo: "school", [maths]: "course" }).pipe(
@@ -39,7 +43,7 @@ it.effect.each([
   {
     name: "a lesson in the school's space",
     write: PulledTesting.rows([["demo", "Lesson", "l-1", {}]]),
-    says: "Lesson l-1 in demo is a school's space, and its rows lie in a course's",
+    says: "Lesson l-1 in demo doesn't lie in a course's space",
   },
   {
     name: "homework without a UUID",
@@ -49,12 +53,78 @@ it.effect.each([
   {
     name: "a second row of a table that has one",
     write: PulledTesting.rows([["nb", "ExamSubjects", "mine", {}]]),
-    says: "ExamSubjects mine in nb is the space's only one, under exam-subjects",
+    says: "ExamSubjects mine in nb has the id exam-subjects on the server",
   },
   {
     name: "a course with its subject's id",
     write: PulledTesting.rows([["demo", "Course", "s-ma", { name: "MA1" }]]),
     says: "Course s-ma in demo has the id of a Subject",
+  },
+  {
+    name: "a course with the id of its own space",
+    write: PulledTesting.rows([["demo", "Course", maths, { name: "MA1" }]]),
+    says: `Course ${maths} in demo has the id of a course space`,
+  },
+  {
+    name: "a space with the id of its course",
+    write: Effect.andThen(
+      PulledTesting.rows([["demo", "Course", music, { name: "MU1" }]]),
+      PulledTesting.spaces({ [music]: "course" }),
+    ),
+    says: `The course space ${music} has the id of a Course`,
+  },
+  {
+    name: "a lesson in a missing space named after its course",
+    write: PulledTesting.rows([["ma", "Lesson", "l-1", lesson]]),
+    says: "Lesson l-1 in ma doesn't lie in a course's space",
+  },
+  {
+    name: "a lesson in another course's space",
+    write: PulledTesting.rows([[music, "Lesson", "l-1", lesson]]),
+    says: `Lesson l-1 in ${music} lies in the space of another course than ma`,
+  },
+  {
+    name: "a Kurswahl under another term's id",
+    write: PulledTesting.rows([["nb", "Enrollment", "winter", { termId: "summer" }]]),
+    says: "Enrollment winter in nb has the id summer on the server",
+  },
+  {
+    name: "an offering with a made-up id",
+    write: PulledTesting.rows([
+      ["demo", "CourseOffering", "ma-summer", { courseId: "ma", termId: "summer" }],
+    ]),
+    says: "CourseOffering ma-summer in demo has the id ma@summer on the server",
+  },
+  {
+    name: "a school's row under another id",
+    write: PulledTesting.rows([["demo", "School", "other", {}]]),
+    says: "School other in demo has the id demo on the server",
+  },
+  {
+    name: "a device's name without its session's prefix",
+    write: PulledTesting.rows([["nb", "DeviceName", "session", { name: "iPhone" }]]),
+    says: "DeviceName session in nb isn't named after a session (DeviceName.idOf)",
+  },
+  {
+    name: "an id that is too long",
+    write: PulledTesting.rows([["demo", "Room", "r".repeat(65), {}]]),
+    says: `Room ${"r".repeat(65)} in demo has an empty id or one that is too long`,
+  },
+  {
+    name: "one row twice",
+    write: PulledTesting.rows([
+      ["demo", "Room", "r-1", {}],
+      ["demo", "Room", "r-1", {}],
+    ]),
+    says: "Room r-1 in demo came at version 1 before",
+  },
+  {
+    name: "a later version of a row",
+    write: Effect.andThen(
+      PulledTesting.rows([["demo", "Room", "r-1", {}]]),
+      PulledTesting.rows([["demo", "Room", "r-1", {}]], 2),
+    ),
+    says: "written",
   },
   {
     name: "what a server sends",

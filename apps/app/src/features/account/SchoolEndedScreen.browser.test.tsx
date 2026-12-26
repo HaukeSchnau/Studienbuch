@@ -87,7 +87,7 @@ const seed = Effect.fn("Test.seed")(function* (
     ...(endsOn === undefined ? [] : [["demo", "SchoolEnd", "demo", { endsOn }] as const]),
   ] as const;
 
-  yield* PulledTesting.spaces({ [notebook]: "notebook", demo: "school" }, { whole: true }).pipe(
+  yield* PulledTesting.spaces({ [notebook]: "notebook", demo: "school" }, "whole").pipe(
     Effect.andThen(PulledTesting.rows(rows)),
     Effect.provide(engine),
   );
