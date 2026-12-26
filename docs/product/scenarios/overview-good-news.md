@@ -7,11 +7,13 @@ Confidence: established
 ## Rule
 
 When every lesson of today is off, the Übersicht says "Alles fällt aus!" until the last of them would have
-ended, with the next school day's start under it. When the first lessons are off, it says "Ausschlafen!"
-and when the day starts, until the first lesson that takes place begins. Whoever believes it stays at
-home, so it says neither unless nothing can still need the student: the device holds the whole day, the
-Stand is fresh, no other lesson lies at that time, the school wrote nothing of its own beside the
-lesson, and no exam is written then. Otherwise the day keeps its name or its usual greeting. An exam without a lesson counts as a lesson: the day has a place for it and lasts until it ends.
+ended, with the next school day's start under it. When the first lessons are off, it says "Ausschlafen!",
+when the day starts and which subjects are off, until the first lesson that takes place begins. If the day
+starts with a Klausur, it names that instead of the subjects. Whoever believes it stays at home, so it
+says neither unless nothing can still need the student: the device holds the whole day, the Stand is
+fresh, no other lesson lies at that time, the school wrote nothing of its own beside the lesson, and no
+exam is written then. Otherwise the day keeps its name or its usual greeting. An exam without a lesson
+counts as a lesson: the day has a place for it and lasts until it ends.
 
 The school's own words are a stock phrase such as "Aufgaben", or any text the import may not store: it can
 name a student, so the lesson only carries a mark that there is one. The lesson's sheet then says "Deine

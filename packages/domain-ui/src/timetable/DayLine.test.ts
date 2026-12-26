@@ -214,8 +214,18 @@ describe("DayLine", () => {
     const all = [gone(german), gone(maths)];
     const sport = lesson(wednesday, "sp", "13:50-14:35");
 
-    const at = (lessons: ReadonlyArray<AgendaItem.Source>, time: string, isFresh = true) => {
-      const { rest, news, stops } = dayAt(lessons, wednesday, time, {}, isFresh);
+    // An exam without a lesson, and one in a lesson with a room.
+    const afternoon = lesson(wednesday, "ma", "15:00-16:30");
+    const alone = { ...afternoon, roomIds: [], exam: { ...afternoon, kind: "Klausur" } };
+    const written = { ...maths, exam: { ...maths, kind: "Klausur" } };
+
+    const at = (
+      lessons: ReadonlyArray<AgendaItem.Source>,
+      time: string,
+      isFresh = true,
+      exams: ReadonlyArray<AgendaItem.Source> = [],
+    ) => {
+      const { rest, news, stops } = dayAt(lessons, wednesday, time, { exams }, isFresh);
 
       return [
         read(rest),
@@ -244,6 +254,9 @@ describe("DayLine", () => {
       // Its other half takes place, so Deutsch isn't off.
       at([gone(german), lesson(wednesday, "de", "9:50-11:20")], "7:20"),
       at([...all, biology, lesson(wednesday, "ma", "13:50-14:35")], "7:20"),
+      // A Klausur is what the day still wants, so the line names it and not what is off.
+      at([gone(german)], "7:20", true, [alone]),
+      at([gone(german), written], "7:20"),
     ]).toEqual([
       [`${free}, Raum A101`, "off", 2],
       [`${free}, Raum A101`, "off", 2],
@@ -254,11 +267,13 @@ describe("DayLine", () => {
       ["Los geht’s um 9:50 | Ausschlafen! | Deutsch fällt aus", 1, 2],
       ["Jetzt, noch 90 Minuten | Mathematik | Brandt, Raum A101", undefined, 2],
       ["Los geht’s um 9:50 | Guten Morgen | Mit Mathematik, Raum A101", undefined, 2],
-      [`${late}Deutsch und Mathe fallen aus`, 2, 3],
-      [`Los geht’s um 13:50 | Ausschlafen! | Deutsch, Mathe und Bio fallen aus`, 3, 4],
+      [`${late}Deutsch und Mathematik fallen aus`, 2, 3],
+      [`Los geht’s um 13:50 | Ausschlafen! | Deutsch, Mathematik und Biologie fallen aus`, 3, 4],
       [`${late}Deutsch fällt aus`, 2, 3],
       ["Los geht’s um 9:50 | Ausschlafen! | Mit Deutsch, Raum A102", 1, 2],
       [`${late}Deutsch fällt aus`, 2, 4],
+      ["Los geht’s um 15:00 | Ausschlafen! | Mit Mathematik, Klausur", 1, 2],
+      ["Los geht’s um 9:50 | Ausschlafen! | Mit Mathematik, Klausur", 1, 2],
     ]);
   });
 

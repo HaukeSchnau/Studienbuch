@@ -347,7 +347,7 @@ const known = (
       : [{ text: `Um ${DateText.time(next.start)} ${where(next)}` }],
   );
 
-/** "Chemie fällt aus", "Chemie und Englisch fallen aus": several by their short names. */
+/** "Chemie fällt aus", "Chemie und Englisch fallen aus" */
 const missing = (missed: ReadonlyArray<Lesson>) => {
   const [one, ...more] = Arr.dedupeWith(missed, (a, b) => a.subject === b.subject);
 
@@ -355,9 +355,9 @@ const missing = (missed: ReadonlyArray<Lesson>) => {
 
   if (more.length === 0) return `${one.subject} fällt aus`;
 
-  const names = [one, ...more].map(({ short }) => short);
+  const names = [one, ...more].map(({ subject }) => subject);
 
-  return `${names.slice(0, -1).join(", ")} und ${names.at(-1) ?? ""} fallen aus`;
+  return `${names.slice(0, -1).join(", ")} und ${names.at(-1) ?? ""} fallen\u00A0aus`;
 };
 
 /** The ids of the lessons a late start misses. */
@@ -398,12 +398,15 @@ const newsWords = (
       : [],
   );
 
+  // A Klausur is named before what is off, so nobody reads over it.
+  const namesFirst = missed.length === 0 || first?.exam !== undefined;
+
   return first === undefined || now.time >= first.start
     ? Option.none()
     : Option.some({
         kicker: `Los geht’s um ${DateText.time(first.start)}`,
         title: "Ausschlafen!",
-        line: [{ text: missed.length === 0 ? `Mit ${where(first)}` : missing(missed) }],
+        line: [{ text: namesFirst ? `Mit ${orExam(first)}` : missing(missed) }],
       });
 };
 
