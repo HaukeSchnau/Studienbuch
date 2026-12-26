@@ -49,7 +49,6 @@ export function useLessonBeside() {
   const frame = Frame.useFrame();
   const { width, height } = frame;
   const insets = useSafeAreaInsets();
-  const { perches, open, placeOf } = LessonFlight.useLessonPlaces();
   const { layout, onLayout } = useLayout();
   const page = useRef<ComponentRef<typeof View>>(null);
   const { stunde } = useLocalSearchParams<{ stunde?: string }>();
@@ -66,10 +65,20 @@ export function useLessonBeside() {
   const below = pages === "Below";
 
   // The page moves up under a sheet below it that would hide the lesson.
-  const lift =
-    !below || lying === undefined || lying.leaves || lying.tapped === undefined
+  const lifted =
+    !below || lying?.tapped === undefined
       ? 0
       : Math.max(0, lying.tapped.bottom + Tokens.space.md - (tall - sheet));
+
+  const lift = lying?.leaves === false ? lifted : 0;
+
+  const { perches, open, placeOf } = LessonFlight.useLessonPlaces({
+    // It was asked for before it was drawn, so it is measured now.
+    onPlaced: (id) =>
+      setAsked((last) => (last?.id === id && last.tapped === undefined ? undefined : last)),
+    // Closing begins with the page still lifted, and the sticker lands once it is down.
+    down: () => (lying?.leaves === true ? lifted : 0),
+  });
 
   const ask = useStableCallback((id: string) => {
     const at = placeOf(id);
@@ -90,18 +99,24 @@ export function useLessonBeside() {
     });
   });
 
-  // Not tapped here, as after a reload or an unfolding, or the page has another size by now.
+  // Not tapped here, as after a reload or an unfolding, or the page has another size by now. A tab that
+  // isn't shown has no places.
+  const drawn = layout !== undefined && focused;
+
   useEffect(() => {
     const known = asked?.id === chosen && asked?.width === width && asked.height === height;
 
-    return chosen === undefined || known ? undefined : soon(() => ask(chosen));
-  }, [chosen, asked, width, height, ask]);
+    return chosen === undefined || known || !drawn ? undefined : soon(() => ask(chosen));
+  }, [chosen, asked, width, height, drawn, ask]);
 
   if (pages === "One") {
     if (lying !== undefined) setLying(undefined);
   } else if (chosen === undefined) {
     if (lying?.leaves === false) setLying({ ...lying, leaves: true });
-  } else if (asked?.id === chosen && (lying?.leaves !== false || lying.tapped !== asked.tapped)) {
+  } else if (
+    asked?.id === chosen &&
+    (lying?.leaves !== false || lying.id !== chosen || lying.tapped !== asked.tapped)
+  ) {
     const place = below ? low(frame) : Pages.aside(frame, asked.tapped);
     const same = lying?.leaves === false && lying.id === chosen;
 
@@ -146,6 +161,14 @@ export function useLessonBeside() {
     },
     chosen,
     lift,
+    /** What the sheet covers from the page's right and from its lower edge. */
+    covered:
+      lying?.leaves === false
+        ? {
+            right: below || lying.place.left === 0 ? 0 : lying.place.width,
+            bottom: below ? sheet : 0,
+          }
+        : undefined,
     /** For `LessonBeside`, which draws the sheet. */
     beside: {
       page,

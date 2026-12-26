@@ -244,7 +244,8 @@ function Focused({ children }: { readonly children: ReactNode }) {
   const focus = useFocusOnMount();
 
   return (
-    <View ref={focus} tabIndex={-1}>
+    // Without `accessible` the phones have no view here to give the focus to.
+    <View ref={focus} accessible tabIndex={-1}>
       {children}
     </View>
   );

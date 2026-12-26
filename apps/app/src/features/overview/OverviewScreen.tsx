@@ -112,7 +112,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           <AbsenceOverview accountId={accountId} column={wide} />
         </Arrive>
       </HeroScreen>
-      <HomeworkUndo accountId={accountId} />
+      <HomeworkUndo accountId={accountId} covered={lessons.covered} />
       <LessonBeside accountId={accountId} {...lessons.beside} />
     </Banner>
   );

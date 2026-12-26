@@ -3,7 +3,7 @@ import { Glide } from "@stu/ui/Glide";
 import type { Pages } from "@stu/ui/Pages";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { HeadedSheetProps } from "./HeadedSheet.tsx";
@@ -41,6 +41,8 @@ export function RisenSheet({
 }: RisenSheetProps) {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
+  // Only iOS draws its tab bar over the page. The others' pages end above it.
+  const below = Platform.OS === "ios" ? insets.bottom : 0;
   const { height } = Frame.useFrame();
   const { ref, y, spring, onLayout } = useRise(sheet, tallest);
 
@@ -62,10 +64,7 @@ export function RisenSheet({
           >
             {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the sheet has no header to scroll under, and its page keeps the tab bar's scrolling. */}
             <ScrollView
-              contentContainerStyle={[
-                styles.content,
-                { paddingBottom: insets.bottom + Tokens.space.lg },
-              ]}
+              contentContainerStyle={[styles.content, { paddingBottom: below + Tokens.space.lg }]}
             >
               <Frame.Provider value={{ width: place.width, height }}>
                 {children(close)}

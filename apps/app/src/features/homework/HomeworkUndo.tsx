@@ -20,6 +20,8 @@ export interface HomeworkUndoProps {
   readonly accountId: string;
   /** Where the list is the first of two pages, it stands in that page's middle, where the row returns. */
   readonly arrangement?: Pages.Arrangement;
+  /** What a sheet on the page covers from its right and from its lower edge, which it keeps clear of. */
+  readonly covered?: { readonly right: number; readonly bottom: number };
 }
 
 /**
@@ -27,7 +29,7 @@ export interface HomeworkUndoProps {
  * (`HomeworkState.undoable`). Place it after the screen's scroll view. While it has the keyboard focus
  * it stays, and a press hands the focus to the box of the homework it brings back.
  */
-export function HomeworkUndo({ accountId, arrangement = "One" }: HomeworkUndoProps) {
+export function HomeworkUndo({ accountId, arrangement = "One", covered }: HomeworkUndoProps) {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const haptic = useHaptics();
@@ -57,9 +59,18 @@ export function HomeworkUndo({ accountId, arrangement = "One" }: HomeworkUndoPro
       pointerEvents="box-none"
       style={[
         styles.place,
-        arrangement === "One" ? styles.end : styles.middle,
+        arrangement === "One"
+          ? { right: Tokens.layout.margin + (covered?.right ?? 0) }
+          : styles.middle,
         // Only a page that ends where the window does has the tab bar over it.
-        { bottom: arrangement === "Below" ? Tokens.space.lg : floatingBottom(insets.bottom) },
+        {
+          bottom:
+            covered !== undefined && covered.bottom > 0
+              ? covered.bottom + Tokens.space.sm
+              : arrangement === "Below"
+                ? Tokens.space.lg
+                : floatingBottom(insets.bottom),
+        },
       ]}
     >
       {Option.isNone(shown) ? null : (
@@ -87,7 +98,6 @@ export function HomeworkUndo({ accountId, arrangement = "One" }: HomeworkUndoPro
 
 const styles = StyleSheet.create({
   place: { position: "absolute" },
-  end: { right: Tokens.layout.margin },
   middle: { left: 0, right: 0, alignItems: "center" },
   undo: {
     minHeight: Tokens.layout.minTarget,
