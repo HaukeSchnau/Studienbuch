@@ -564,7 +564,7 @@ const coursesLead = (
     readonly classes: boolean;
     /** There is a subject to take or leave. */
     readonly offers: boolean;
-    /** The plan has subjects that nobody has to choose. */
+    /** The school has a timetable, with subjects in it that nobody has to choose. */
     readonly rest: boolean;
   },
 ) => {
@@ -723,7 +723,7 @@ function CoursesStep(props: StepsProps) {
         change: answers.change,
         classes: asksForClass,
         offers: Option.isSome(offered),
-        rest,
+        rest: rest && term.published,
       });
 
       return flow.kind === "past" ? (

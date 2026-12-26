@@ -50,6 +50,8 @@ export interface Snapshot extends Student {
 /** The school's rows of every term and the notebook's course choices, which {@link on} reads. */
 export interface SchoolRows {
   readonly settings: GradeRules.Settings;
+  /** The school has a timetable: the import wrote its Stand (`ImportStatus`). */
+  readonly published: boolean;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly classes: TermChoices["classes"];
   readonly offerings: ReadonlyArray<CourseOffering.Row>;
@@ -131,6 +133,7 @@ const choicesIn = (
   subjects: school.subjects,
   teachers: school.teachers,
   settings: school.settings,
+  published: school.published,
   examSubjects,
   enrollment,
   previous,
@@ -326,6 +329,8 @@ export interface TermChoices {
   readonly subjects: ReadonlyMap<string, Subject.Row>;
   readonly teachers: ReadonlyMap<string, Teacher.Row>;
   readonly settings: GradeRules.Settings;
+  /** `SchoolRows.published` */
+  readonly published: boolean;
   /** The Prüfungsfach of each marked subject, which {@link electiveGroups} keeps chosen. */
   readonly examSubjects: ReadonlyMap<string, GradeRules.ExamSubject>;
   /** The choice made for this term already, as admission with a code's grade level makes it. */

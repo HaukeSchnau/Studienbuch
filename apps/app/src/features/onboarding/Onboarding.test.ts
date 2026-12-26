@@ -59,6 +59,7 @@ const choices: Onboarding.TermChoices = {
   subjects: new Map([["fr", { name: "Französisch", shortName: "FR" }]]),
   teachers: new Map(),
   settings: {},
+  published: true,
   examSubjects: new Map(),
   enrollment: Option.none(),
   previous: Option.none(),
@@ -361,6 +362,7 @@ const winterChoice: Enrollment.Row = {
 
 const school: Onboarding.SchoolRows = {
   settings: {},
+  published: true,
   terms: halves([
     [term, "2026-08-01", "2027-01-31"],
     [summer, "2027-02-01", "2027-07-31"],

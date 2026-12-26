@@ -48,6 +48,7 @@ const snapshot = (offering: CourseOffering.Row): Onboarding.Snapshot => ({
     subjects: new Map([["ma", { name: "Mathematik", shortName: "MA" }]]),
     teachers: new Map(),
     settings: {},
+    published: true,
     examSubjects: new Map(),
     enrollment: Option.none(),
     previous: Option.none(),
@@ -172,6 +173,42 @@ it.effect("the dial turns on to a Jahrgang with a choice, and only Weiter leads 
       await screen.getByRole("button", { name: "Weiter" }).click();
       await expect.element(screen.getByRole("heading", { name: "Deine Fächer" })).toBeVisible();
     });
+  }).pipe(Effect.scoped),
+);
+
+const stand: AccountEngineTesting.Pulled = [
+  "demo",
+  "ImportStatus",
+  "demo",
+  { observedAt: "2026-11-18T06:00:00.000Z", coveredUntil: "2026-11-20" },
+];
+
+it.effect.each([
+  {
+    name: "with a timetable",
+    account: "skips-published",
+    rows: [stand],
+    lead: "Tipp an, was du hast. Der Rest steht schon im Plan.",
+  },
+  {
+    name: "without one",
+    account: "skips-unpublished",
+    rows: [],
+    lead: "Tipp an, was du hast.",
+  },
+])("Deine Fächer at a school $name says: $lead", ({ account, rows, lead }) =>
+  Effect.gen(function* () {
+    const { screen } = yield* firstStart(account, [
+      ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
+      ["demo", "Course", "ma", { name: "MA1", subjectId: "ma" }],
+      offers("ma", 11),
+      offers("ku", 11, { groupKey: "ku" }),
+      ...rows,
+    ]);
+
+    yield* Effect.promise(() =>
+      expect.element(screen.getByText(lead, { exact: true })).toBeVisible(),
+    );
   }).pipe(Effect.scoped),
 );
 

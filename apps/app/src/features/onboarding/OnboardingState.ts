@@ -4,6 +4,7 @@ import {
   CourseOffering,
   Enrollment,
   ExamSubjects,
+  ImportStatus,
   Notebook,
   NotebookProfile,
   School,
@@ -48,6 +49,7 @@ const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
   profile: DeviceSchema.decodeView(NotebookProfile.Row),
   school: DeviceSchema.decodeView(School.Row),
+  status: DeviceSchema.decodeView(ImportStatus.Row),
   term: DeviceSchema.decodeView(Term.Row),
   schoolClass: DeviceSchema.decodeView(SchoolClass.Row),
   offering: DeviceSchema.decodeView(CourseOffering.Row),
@@ -119,6 +121,9 @@ const read = Effect.gen(function* () {
     },
     school: {
       settings: schoolRow ?? {},
+      published:
+        inSchool(yield* Effect.flatMap(db.select().from(Device.ImportStatus), decode.status))
+          .length > 0,
       terms: inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
         (row) => ({ id: row.id, row: fields(row) }),
       ),
@@ -166,6 +171,7 @@ export const query = SyncQuery.read({
     Notebook.Row,
     NotebookProfile.Row,
     School.Row,
+    ImportStatus.Row,
     Term.Row,
     SchoolClass.Row,
     CourseOffering.Row,
