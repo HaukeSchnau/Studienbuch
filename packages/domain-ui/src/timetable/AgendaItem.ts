@@ -328,6 +328,7 @@ export const agenda = (
       };
     },
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
+    Unsure: ({ date }) => ({ heading: DateText.long(date), card: { items: [] } }),
   });
 
 export const lastCoursesLine = "Noch mit deinen bisherigen Kursen.";
@@ -379,8 +380,11 @@ export const lastCoursesOf = (
       Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
       Unpublished: ({ date }) => [date],
       None: () => [],
+      Unsure: ({ date }) => [date],
     }),
-    shown._tag === "Unpublished" ? notes.filter(({ explains }) => explains === true) : notes,
+    shown._tag === "Unpublished" || shown._tag === "Unsure"
+      ? notes.filter(({ explains }) => explains === true)
+      : notes,
   );
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */

@@ -251,8 +251,10 @@ export type Shown<A> = Data.TaggedEnum<{
     readonly resumes: CivilTime.PlainDate;
     readonly first: Option.Option<A>;
   };
-  /** No timetable: no lesson ahead and no Stand, or none that the device can be sure about. */
+  /** No timetable: no lesson ahead and no Stand. */
   None: {};
+  /** Nothing can be said from today, `date`, on: a school day before the next lesson may miss its own. */
+  Unsure: { readonly date: CivilTime.PlainDate };
 }>;
 
 interface ShownDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -374,6 +376,21 @@ const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
 const covered = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   plan.coveredUntil === undefined || CivilTime.order(date, plan.coveredUntil) <= 0;
 
+/** One range from the first of `ranges` to the last, as `Plan` names its days, or none without any. */
+export const span = (
+  ranges: ReadonlyArray<CivilTime.DateRange | undefined>,
+): CivilTime.DateRange | undefined =>
+  ranges.reduce(
+    (all, each) =>
+      all === undefined || each === undefined
+        ? (all ?? each)
+        : {
+            start: CivilTime.order(each.start, all.start) < 0 ? each.start : all.start,
+            end: CivilTime.order(each.end, all.end) > 0 ? each.end : all.end,
+          },
+    undefined,
+  );
+
 /** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
 export const mayMiss = (
   { unsure }: Pick<Plan<Timed>, "unsure">,
@@ -476,7 +493,7 @@ const published = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate) 
 /**
  * The day the Übersicht shows at `now`: its closure, else today while one of its lessons that takes place
  * hasn't ended or before its first one, else the next date with a lesson up to `coveredUntil`, or the
- * first school day after it. `None` where a day before that may only miss its lessons (`Plan.unsure`).
+ * first school day after it. `Unsure` where a day before that may only miss its lessons (`Plan.unsure`).
  */
 export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Shown<A> => {
   const lessons = blocks(plan.lessons);
@@ -523,19 +540,28 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
     (lesson) => CivilTime.order(lesson.date, now.date) > 0 && counts(plan, lesson.date),
   );
 
-  if (Option.isSome(next)) return dayOf(next.value.date);
+  // Today is still ahead when none of its lessons was published.
+  const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
+
+  /** A school day before `date` holds no lesson here, and may have one. */
+  const skips = (date: CivilTime.PlainDate) =>
+    Arr.unfold(ahead, (day) =>
+      CivilTime.order(day, date) < 0
+        ? Option.some([day, CivilTime.addDays(day, 1)])
+        : Option.none(),
+    ).some((day) => isSchoolDay(plan, day) && mayMiss(plan, day, day));
+
+  if (Option.isSome(next)) {
+    return skips(next.value.date) ? Shown.Unsure({ date: now.date }) : dayOf(next.value.date);
+  }
 
   if (plan.coveredUntil === undefined) return Shown.None();
 
   const afterCovered = CivilTime.addDays(plan.coveredUntil, 1);
-  // Today is still ahead when none of its lessons was published.
-  const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
 
   const date = schoolDayFrom(CivilTime.order(afterCovered, ahead) > 0 ? afterCovered : ahead);
 
-  return !sameDate(date, now.date) && mayMiss(plan, now.date, date)
-    ? Shown.None()
-    : Shown.Unpublished({ date });
+  return skips(date) ? Shown.Unsure({ date: now.date }) : Shown.Unpublished({ date });
 };
 
 /**

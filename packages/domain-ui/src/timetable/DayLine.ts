@@ -412,6 +412,8 @@ const partsOf = (
   um: string,
   start: Words,
   end: Words,
+  /** Between two lessons, before `next`. */
+  between: (next: Lesson) => Words,
 ): ReadonlyArray<Part> => {
   const slot = 1 / stops.length;
   const edge = slot / 2 - reach(stops.length);
@@ -436,7 +438,7 @@ const partsOf = (
           : lessonWords(stop, now, um),
     });
 
-    if (pauses) all.push({ to: (index + 1) * slot + edge, words: pause(next) });
+    if (pauses) all.push({ to: (index + 1) * slot + edge, words: between(next) });
   }
 
   all.push({ to: 1, words: end });
@@ -648,13 +650,15 @@ export const day = (
       const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
       const evening = Timetable.shown(plan, { date, time: midnight });
       const end = outside(plan, date, evening, ahead(plan, evening, names, now));
+      const open = Timetable.mayMiss(plan, date, date);
+      const between = open ? () => nameOnly(date, []) : pause;
 
       if (!today) {
         const rest = outside(plan, now.date, shown, ahead(plan, shown, names, now));
 
         return {
           stops,
-          parts: partsOf(stops, now, um, rest, end),
+          parts: partsOf(stops, now, um, rest, end, between),
           at: 0,
           rest,
           other: capital(AgendaItem.dayWord(date, now.date)),
@@ -662,11 +666,11 @@ export const day = (
       }
 
       const rest = during(plan, stops, now);
-      const [first] = Timetable.mayMiss(plan, date, date) ? [] : stops.flatMap(lessonOf);
+      const [first] = open ? [] : stops.flatMap(lessonOf);
 
       return {
         stops,
-        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end),
+        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end, between),
         at: place(stops, now.time),
         rest,
       };
@@ -682,8 +686,6 @@ export const day = (
       CivilTime.order(closed.since, closed.until) === 0
         ? freeDay(closed, now.date)
         : holidays(closed, names, now),
-    None: () =>
-      Timetable.mayMiss(plan, now.date, now.date) && CivilTime.dayOfWeek(now.date) > 5
-        ? bare(outside(plan, now.date, shown, []), "sun")
-        : unknown(now.date),
+    None: () => unknown(now.date),
+    Unsure: ({ date }) => bare(outside(plan, date, shown, []), mayLack(plan, date) ? "bag" : "sun"),
   });

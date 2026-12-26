@@ -394,6 +394,22 @@ describe("AgendaItem", () => {
   });
 });
 
+// A student who never answered for the Halbjahr finds the way to the courses here, once no lesson is left.
+it("keeps the line that explains a day without lessons, and its list, while they may be missing", () => {
+  const unsure = { start: date("2027-02-01"), end: date("2027-03-31") };
+  const now = moment("2027-02-10", "09:00");
+  const plan = { lessons: [], closures: [], coveredUntil: date("2027-02-26"), unsure };
+  const shown = Timetable.shown<AgendaItem.Source>(plan, now);
+  const notes = [{ dates: unsure, text: "Es fehlt etwas.", answers: "summer", explains: true }];
+
+  expect(AgendaItem.lastCoursesOf(shown, notes)?.answers).toBe("summer");
+  expect(AgendaItem.lastCoursesOf(shown, [{ dates: unsure, text: "Bisher." }])).toBeUndefined();
+  expect(AgendaItem.agenda(shown, names, now, [])).toEqual({
+    heading: "Mittwoch, 10. Februar",
+    card: { items: [] },
+  });
+});
+
 describe("AgendaItem.lastCoursesOf", () => {
   const line = AgendaItem.lastCoursesLine;
   const dates = { start: date("2027-02-01"), end: date("2027-07-31") };

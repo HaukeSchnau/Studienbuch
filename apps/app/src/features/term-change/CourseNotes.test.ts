@@ -62,6 +62,21 @@ it("calls no gap free while something for the whole Jahrgang is missing", () => 
       date("2027-03-31"),
     ),
   ).toEqual({ notes: [], lacking: summer });
+  // The winter's lessons are on their way, and the summer still lacks something.
+  const winter = { start: date("2026-08-01"), end: date("2027-01-31") };
+
+  const both = CourseNotes.of(
+    { plan: { unsure: winter }, carried: [{ ...carried, hasMore: true }], ungranted: [] },
+    student,
+    false,
+    date("2027-01-28"),
+  ).lacking;
+
+  // Vitest takes any two dates for equal.
+  expect(both && [both.start, both.end].map(CivilTime.format)).toEqual([
+    "2026-08-01",
+    "2027-07-31",
+  ]);
   // Answered offline: nothing to name, as a project has no subject.
   expect(lacking([], [])).toEqual({ notes: [], lacking: summer });
 });

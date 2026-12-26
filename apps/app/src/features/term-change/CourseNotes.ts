@@ -1,4 +1,4 @@
-import { CivilTime } from "@stu/core";
+import { CivilTime, Timetable } from "@stu/core";
 import { TermText } from "@stu/domain-ui/term/TermText";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Option from "effect/Option";
@@ -53,9 +53,10 @@ export const of = (
       explains: true,
     })),
   ],
-  lacking:
-    plan.unsure ??
+  lacking: Timetable.span([
+    plan.unsure,
     Onboarding.lacking(student) ??
-    ungranted[0]?.dates ??
-    carried.find(({ hasMore }) => hasMore)?.dates,
+      ungranted[0]?.dates ??
+      carried.find(({ hasMore }) => hasMore)?.dates,
+  ]),
 });

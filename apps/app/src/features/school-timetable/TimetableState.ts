@@ -23,7 +23,6 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -172,27 +171,21 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     (space) => space.kind === Course.Space.name && space.arriving,
   );
 
-  const awaited = Arr.sort(
-    terms.flatMap(({ id, row }) =>
-      CivilTime.format(row.dates.end) >= from &&
-      enrollments.some(
-        ({ termId, courseIds }) =>
-          termId === id && (arriving || courseIds.some((each) => !granted.has(each))),
-      )
-        ? [row.dates]
-        : [],
-    ),
-    Order.mapInput(CivilTime.order, ({ start }: CivilTime.DateRange) => start),
+  // What a carried Halbjahr adds waits for an answer, not for its lessons (`hasMore`).
+  const ever = new Set(enrollments.flatMap(({ courseIds }) => courseIds));
+
+  const awaited = taken.flatMap(({ termId, courseIds }) =>
+    arriving || courseIds.some((each) => ever.has(each) && !granted.has(each))
+      ? terms.flatMap(({ id, row }) =>
+          id === termId && CivilTime.format(row.dates.end) >= from ? [row.dates] : [],
+        )
+      : [],
   );
 
-  const [first] = awaited;
-
   const unsure =
-    first !== undefined
-      ? { start: first.start, end: (awaited.at(-1) ?? first).end }
-      : attended.length === 0 && status !== undefined
-        ? { start: dateOf(from), end: status.coveredUntil }
-        : undefined;
+    awaited.length === 0 && attended.length === 0 && status !== undefined
+      ? { start: dateOf(from), end: status.coveredUntil }
+      : Timetable.span(awaited);
 
   return Option.some<Reading>({
     plan: {
