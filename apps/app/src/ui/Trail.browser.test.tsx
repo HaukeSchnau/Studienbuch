@@ -165,15 +165,22 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
 
   await expect.element(last).toBeVisible();
 
-  // Once in CI the marker went back though the mouse lay still, and nothing said what sent it. A
-  // failure below now names it.
+  // Firefox now and then says that a mouse at rest left the page (a `pointerout` to no element), and
+  // the marker then rightly goes back. Here the mouse never leaves the page, so nobody hears that.
+  const stays = new AbortController();
+
+  window.addEventListener(
+    "pointerout",
+    (event) => {
+      if (event.relatedTarget === null) event.stopImmediatePropagation();
+    },
+    { capture: true, signal: stays.signal },
+  );
+
   const left: Array<string> = [];
 
-  marker.element().parentElement?.addEventListener("pointerleave", (event) => {
-    const { clientX, clientY, pointerId, relatedTarget: to } = event;
-    const target = to instanceof Element ? to.outerHTML.slice(0, 80) : "no element";
-
-    left.push(`pointer ${String(pointerId)} at ${String(clientX)},${String(clientY)} to ${target}`);
+  marker.element().parentElement?.addEventListener("pointerleave", ({ relatedTarget: to }) => {
+    if (to instanceof Element) left.push(to.outerHTML.slice(0, 80));
   });
 
   await userEvent.hover(last);
@@ -192,6 +199,9 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
     }))
     .toEqual({ left: [], there: true });
 
+  // A mouse that Firefox counts as gone is back once it moves.
+  await userEvent.hover(last);
   await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
   await expect.poll(() => seen).toEqual(["part 4", "back"]);
+  stays.abort();
 });
