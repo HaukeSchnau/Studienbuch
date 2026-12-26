@@ -257,8 +257,7 @@ export interface SlipLinesProps {
   readonly onRemove: (signer: NamedSigner) => void;
   /** The stamp lands: its haptic. */
   readonly onStamp: () => void;
-  /** Somebody signed, and this is the next line with a pencil, or where the stamp falls now. It may lie
-   * out of view. */
+  /** The next line with a pencil, where the stamp falls now, or "Entfernen". It may lie out of view. */
   readonly onReveal: (place: ComponentRef<typeof View>) => void;
 }
 
@@ -319,6 +318,7 @@ export function SlipLines({
             onOpen={() => setOpen(open === signer.drawn?.id ? undefined : signer.drawn?.id)}
             onSign={(from) => onSign(signer.signer, from)}
             onRemove={() => onRemove(signer)}
+            onReveal={onReveal}
           />
         );
       })}
@@ -369,6 +369,7 @@ function SlipLine({
   onOpen,
   onSign,
   onRemove,
+  onReveal,
 }: {
   readonly ref: Ref<ComponentRef<typeof View>> | undefined;
   readonly signer: NamedSigner;
@@ -381,10 +382,12 @@ function SlipLine({
   readonly onOpen: () => void;
   readonly onSign: (from: number) => void;
   readonly onRemove: () => void;
+  readonly onReveal: SlipLinesProps["onReveal"];
 }) {
   const { color } = Theme.useTheme();
   const { line, under, scale, large, room } = useSlipLines();
   const rule = useRef<ComponentRef<typeof View>>(null);
+  const remove = useRevealed(open, onReveal);
   const counts = status === "Signed";
   const field = { height: 2 * line - under };
 
@@ -468,7 +471,7 @@ function SlipLine({
             </SlipText>
           )}
           {open ? (
-            <View style={large || due ? styles.removeBelow : [styles.remove, field]}>
+            <View ref={remove} style={large || due ? styles.removeBelow : [styles.remove, field]}>
               <Link
                 label="Entfernen"
                 tone="danger"
@@ -571,6 +574,21 @@ export function useStampFall(excused: boolean, onComing: () => void) {
   }, [waits, still, come]);
 
   return stamp;
+}
+
+/** The ref of what shows while `open`. `onReveal` hears of it each time it opens. */
+export function useRevealed(open: boolean, onReveal: SlipLinesProps["onReveal"]) {
+  const shown = useRef<ComponentRef<typeof View>>(null);
+
+  const tell = useStableCallback(() => {
+    if (shown.current !== null) onReveal(shown.current);
+  });
+
+  useEffect(() => {
+    if (open) tell();
+  }, [open, tell]);
+
+  return shown;
 }
 
 /** The ref of the next line with a pencil. `onReveal` hears of it each time there is one signature more. */

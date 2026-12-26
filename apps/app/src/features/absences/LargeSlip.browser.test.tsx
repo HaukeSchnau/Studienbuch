@@ -355,9 +355,13 @@ describe("the large slip", () => {
       .getByRole("button", { name: "Unterschreiben lassen: Lehrkraft für Deutsch" })
       .click();
 
+    // Each way to remove one comes into view, as it can open below the screen's edge.
     expect(heard).toEqual([
+      "reveals Entfernen",
       "removes Eltern",
+      "reveals Entfernen",
       "removes Deutsch",
+      "reveals Entfernen",
       "removes Mathematik",
       "signs Teacher",
     ]);
