@@ -34,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -284,7 +285,7 @@ export const screen = Atom.family((accountId: string) =>
   }).pipe(Atom.withEquality(Equal.equals)),
 );
 
-const draftKey = (key: string) => `grade-touched-${key}`;
+const draftKey = (key: string) => `${Drafts.forms.grade}${key}`;
 
 /** What the student touched in the sheet under its `GradeInput.draftKey`, kept across a restart. */
 export const draft = Atom.family(

@@ -1,14 +1,17 @@
 import { StyleSheet, View } from "react-native";
 
 import type { ShakeProps } from "./Shake.tsx";
+import { useChanged } from "./useChanged.ts";
 import { useReducedMotion } from "./useReducedMotion.ts";
 
 /** Shake.tsx on the web, as a CSS animation through React Native for the web. */
 export function Shake({ times, children }: ShakeProps) {
   const still = useReducedMotion();
+  // What was asked before it was drawn is over, as where the field moved to another part of its sheet.
+  const asked = useChanged(times);
 
   return (
-    <View style={times === 0 || still ? null : times % 2 === 1 ? styles.odd : styles.even}>
+    <View style={!asked || still ? null : times % 2 === 1 ? styles.odd : styles.even}>
       {children}
     </View>
   );

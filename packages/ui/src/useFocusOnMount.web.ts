@@ -10,16 +10,23 @@ import { focusInView } from "./focus-in-view.web.ts";
  * screen reader starts at the top by itself, and the browser would draw its focus ring even for a
  * mouse, so the focus stays where it is. Give the view `tabIndex={-1}`.
  */
-export function useFocusOnMount() {
+export function useFocusOnMount(settled = true) {
   const ref = useRef<ComponentRef<typeof View>>(null);
+  const before = useRef<boolean>(undefined);
 
   useEffect(() => {
     const element: unknown = ref.current;
+    const again = before.current !== undefined;
 
-    if (navigator.userActivation.hasBeenActive && element instanceof HTMLElement) {
+    before.current = settled;
+
+    if (!navigator.userActivation.hasBeenActive || !(element instanceof HTMLElement)) return;
+
+    // The second time only where nothing took it meanwhile, such as a field that was tapped.
+    if (!again || document.activeElement?.contains(element) === true) {
       focusInView(element);
     }
-  }, []);
+  }, [settled]);
 
   return ref;
 }

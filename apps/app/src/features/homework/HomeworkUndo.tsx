@@ -24,14 +24,41 @@ export interface HomeworkUndoProps {
   readonly covered?: { readonly right: number; readonly bottom: number };
 }
 
-/**
- * "Rückgängig" above the tab bar while the last homework marked done can be opened again
- * (`HomeworkState.undoable`). Place it after the screen's scroll view. While it has the keyboard focus
- * it stays, and a press hands the focus to the box of the homework it brings back.
- */
+/** `UndoPill` above the tab bar. Place it after the screen's scroll view. */
 export function HomeworkUndo({ accountId, arrangement = "One", covered }: HomeworkUndoProps) {
-  const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.place,
+        arrangement === "One"
+          ? { right: Tokens.layout.margin + (covered?.right ?? 0) }
+          : styles.middle,
+        // Only a page that ends where the window does has the tab bar over it.
+        {
+          bottom:
+            covered !== undefined && covered.bottom > 0
+              ? covered.bottom + Tokens.space.sm
+              : arrangement === "Below"
+                ? Tokens.space.lg
+                : floatingBottom(insets.bottom),
+        },
+      ]}
+    >
+      <UndoPill accountId={accountId} />
+    </View>
+  );
+}
+
+/**
+ * "Rückgängig" while the last homework marked done can be opened again (`HomeworkState.undoable`). While
+ * it has the keyboard focus it stays, and a press hands the focus to the box of the homework it brings
+ * back.
+ */
+export function UndoPill({ accountId }: Pick<HomeworkUndoProps, "accountId">) {
+  const { color, elevation } = Theme.useTheme();
   const haptic = useHaptics();
   const undoable = useAtomValue(HomeworkState.undoable(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
@@ -54,25 +81,7 @@ export function HomeworkUndo({ accountId, arrangement = "One", covered }: Homewo
   useAnnounceStatus(Option.isSome(shown) ? "Rückgängig" : undefined);
 
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      pointerEvents="box-none"
-      style={[
-        styles.place,
-        arrangement === "One"
-          ? { right: Tokens.layout.margin + (covered?.right ?? 0) }
-          : styles.middle,
-        // Only a page that ends where the window does has the tab bar over it.
-        {
-          bottom:
-            covered !== undefined && covered.bottom > 0
-              ? covered.bottom + Tokens.space.sm
-              : arrangement === "Below"
-                ? Tokens.space.lg
-                : floatingBottom(insets.bottom),
-        },
-      ]}
-    >
+    <View accessibilityLiveRegion="polite" pointerEvents="box-none">
       {Option.isNone(shown) ? null : (
         <Arrive key={shown.value.id} duration={320}>
           <Press

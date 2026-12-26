@@ -88,3 +88,36 @@ it("a scene off the way shows none of it and leaves it as it was", async () => {
   await expect.element(view.getByText("von 0 bis 0")).toBeVisible();
   await expect.element(view.getByText("in der App")).toBeVisible();
 });
+
+it("the backpack leaps onto the wave once, at the step after a scene that had it in its picture", async () => {
+  const At = ({
+    step,
+    walks,
+  }: {
+    readonly step: Walk.Step | undefined;
+    readonly walks: boolean;
+  }) => {
+    const { from, backpack } = Walk.useStretch(step, walks);
+
+    return <Text>{`${step ?? "wartet"} ${from.toFixed(3)} ${backpack}`}</Text>;
+  };
+
+  const registry = AtomRegistry.make();
+
+  for (const [step, walks, says] of [
+    ["code", true, "code -0.153 walks"],
+    ["account", false, "account 0.117 none"],
+    [undefined, true, "wartet 0.275 none"],
+    ["card", true, "card 0.275 leaps"],
+    [undefined, true, "wartet 0.438 walks"],
+    ["name", true, "name 0.438 walks"],
+  ] as const) {
+    await using view = await render(
+      <RegistryContext.Provider value={registry}>
+        <At step={step} walks={walks} />
+      </RegistryContext.Provider>,
+    );
+
+    await expect.element(view.getByText(says)).toBeVisible();
+  }
+});

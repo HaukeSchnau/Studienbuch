@@ -1912,8 +1912,13 @@ describe("Account", () => {
 
     const some = (length: number) => Array.from({ length }, String);
 
-    const changes = (count: number, refused = 0, replaced = 0) =>
-      AsyncResult.success({ count, refusals: some(refused), replaced: some(replaced) });
+    const changes = (count: number, refused = 0, replaced = 0, drafts = 0) =>
+      AsyncResult.success({
+        count,
+        refusals: some(refused),
+        replaced: some(replaced),
+        drafts: some(drafts),
+      });
 
     const asks = (
       [
@@ -1923,6 +1928,8 @@ describe("Account", () => {
         [changes(2, 1), kept],
         [changes(0, 0, 1), kept],
         [changes(2, 1, 1), kept],
+        [changes(0, 0, 0, 1), kept],
+        [changes(2, 1, 1, 2), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
         [changes(0), lost],
@@ -1952,6 +1959,8 @@ describe("Account", () => {
       "1",
       "3",
       "1",
+      "4",
+      "1",
       "1",
       "1 with card",
       "2 with card",
@@ -1966,9 +1975,28 @@ describe("Account", () => {
     ]);
   });
 
+  it("names the heaviest loss first: the notebook or its card, a draft, then the changes", () => {
+    const here = AsyncResult.success({ count: 1, refusals: ["1"], replaced: ["1"], drafts: ["1"] });
+
+    const firsts = (["lost", "code", "card-waits", "login-waits"] as const).map((notebook) =>
+      Option.match(Account.signOutWarning(here, AsyncResult.success(notebook)), {
+        onNone: () => [],
+        onSome: ({ paragraphs }) => paragraphs.map((each) => each.split(" ").slice(0, 3).join(" ")),
+      }),
+    );
+
+    const rest = ["Du hast etwas", "1 Änderung ist", "1 Änderung wurde", "1 ersetzte Fassung"];
+    assert.deepStrictEqual(firsts, [
+      ["Dein Notizbuch hängt", ...rest],
+      ["Der Code deiner", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+    ]);
+  });
+
   // Words approved by the legal thread. Behind the app lock no page opens, so they say what comes first.
   it("a card that waits on a locked device says what signing out takes", () => {
-    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [] });
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [], drafts: [] });
 
     const says = (notebook: NotebookKeys.AtSignOut, behindLock: boolean) =>
       Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), behindLock), {

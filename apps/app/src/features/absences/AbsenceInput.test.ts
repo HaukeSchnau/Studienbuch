@@ -195,6 +195,35 @@ describe("AbsenceInput.values", () => {
   });
 });
 
+describe("AbsenceInput.change", () => {
+  const shown = (start: string, end: string) => ({
+    start: date(start),
+    end: date(end),
+    reason: "",
+  });
+
+  it.each([
+    { what: "one day", from: ["2026-12-22", "2026-12-22"], to: ["2026-12-14", "2026-12-14"] },
+    { what: "several days", from: ["2026-12-21", "2026-12-23"], to: ["2026-12-14", "2026-12-23"] },
+  ] as const)("a new first day of $what", ({ from, to }) => {
+    const [start, end] = from;
+    const draft = { start: date(start), end: date(end), skipped: ["ma-1 480"], notWritten: ["x"] };
+
+    expect(AbsenceInput.change(draft, shown(start, end), { start: date("2026-12-14") })).toEqual({
+      start: date(to[0]),
+      end: date(to[1]),
+    });
+  });
+
+  it("a reason keeps the days as shown and what was put away", () => {
+    expect(
+      AbsenceInput.change({ skipped: ["ma-1 480"] }, shown("2026-12-22", "2026-12-22"), {
+        reason: "Krank",
+      }),
+    ).toEqual({ start: date("2026-12-22"), skipped: ["ma-1 480"], reason: "Krank" });
+  });
+});
+
 describe("AbsenceInput.offer and decode", () => {
   const source = { courses: names, looks: new Map() };
 

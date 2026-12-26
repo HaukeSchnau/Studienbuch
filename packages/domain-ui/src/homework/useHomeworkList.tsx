@@ -28,6 +28,27 @@ export interface HomeworkListInput {
 /** The view a moment is thrown from. */
 export type From = RefObject<ComponentRef<typeof View> | null>;
 
+/**
+ * Ticking a homework's row, or taking the tick back: the haptic, and confetti in its subject's colour
+ * from the box. Draw `layer` above the rows.
+ */
+export function useTicks({ onToggle, onFeel }: Pick<HomeworkListInput, "onToggle" | "onFeel">) {
+  const { burst, layer } = useConfetti();
+
+  const tick = useStableCallback((item: HomeworkItem.Item, from: From) => {
+    if (item.done) {
+      onFeel("light");
+    } else {
+      onFeel("success");
+      burst(from, { colors: confetti(item) });
+    }
+
+    onToggle(item.id, !item.done);
+  });
+
+  return { tick, burst, layer };
+}
+
 /** How long a line stays after its homework is ticked, for the tick and a second thought. */
 export const lingers = { done: 1150, reopened: 200 } as const;
 
@@ -44,7 +65,7 @@ export function useHomeworkList({
   seen = { visible: true, reader: false },
 }: HomeworkListInput) {
   const [state, setState] = useState(() => Lines.initial(scope, seen));
-  const { burst, layer } = useConfetti();
+  const { tick, burst, layer } = useTicks({ onToggle, onFeel });
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const next = Lines.follow(state, homework, today, seen);
@@ -95,15 +116,7 @@ export function useHomeworkList({
 
   const onTick = useStableCallback((item: HomeworkItem.Item, from: From) => {
     setState((now) => Lines.tapped(now, item.id));
-
-    if (item.done) {
-      onFeel("light");
-    } else {
-      onFeel("success");
-      burst(from, { colors: confetti(item) });
-    }
-
-    onToggle(item.id, !item.done);
+    tick(item, from);
   });
 
   const celebrate = useStableCallback(() => {

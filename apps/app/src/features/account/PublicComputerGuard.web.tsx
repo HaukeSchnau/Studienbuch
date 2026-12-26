@@ -29,7 +29,7 @@ export function PublicComputerGuard() {
   });
 }
 
-const nothing: Account.OnlyHere = { count: 0, refusals: [], replaced: [] };
+const nothing: Account.OnlyHere = { count: 0, refusals: [], replaced: [], drafts: [] };
 
 function Guard({
   accountId,
@@ -52,9 +52,8 @@ function Guard({
   TabOwner.useHold(VirtualDevice.current, Account.heldInAnotherTab(onlyHere));
   useSignOutOnLeave(token);
 
-  const { count, refusals, replaced } = onlyHere;
+  const { count, refusals, replaced, drafts } = onlyHere;
+  const cards = refusals.length + replaced.length;
 
-  return (
-    <LeaveWarning active={count > 0 || refusals.length > 0 || replaced.length > 0 || cardWaits} />
-  );
+  return <LeaveWarning active={count > 0 || cards > 0 || drafts.length > 0 || cardWaits} />;
 }

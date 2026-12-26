@@ -1,5 +1,4 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { DayArt } from "@stu/domain-ui/timetable/DayArt";
 import { Theme } from "@stu/ui/Theme";
 import { useLargeFont } from "@stu/ui/useLargeText";
@@ -97,7 +96,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <EntriesRow accountId={accountId} />
         <AppLockRow accountId={accountId} />
         <SettingsRow
-          art={SubjectArt.drawings.seminar}
+          art={ProfileArt.notebook}
           title="Über die App"
           detail="Version, Datenschutz, Impressum"
           {...row("ueber")}
@@ -262,7 +261,7 @@ function DiagnosticsRow({
 
   return (
     <SettingsRow
-      art={SubjectArt.drawings.computing}
+      art={ProfileArt.pulse}
       title="Diagnose"
       detail={AsyncResult.value(unsent).pipe(
         Option.flatMap(({ count }) => Account.unsentSummary(count)),

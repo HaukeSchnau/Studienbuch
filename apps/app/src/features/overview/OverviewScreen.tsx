@@ -116,7 +116,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         </Arrive>
       </HeroScreen>
       <HomeworkUndo accountId={accountId} covered={lessons.covered} />
-      <LessonBeside accountId={accountId} {...lessons.beside} />
+      <LessonBeside accountId={accountId} pageUndoes {...lessons.beside} />
     </Banner>
   );
 }

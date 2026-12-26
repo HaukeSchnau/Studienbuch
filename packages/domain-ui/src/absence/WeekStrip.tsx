@@ -57,7 +57,7 @@ export function WeekStrip({ week, days, open, onDays }: WeekStripProps) {
             onPress={() => onDays({ start: day, end: day })}
             style={[
               styles.day,
-              on ? { backgroundColor: color.dayOpen } : null,
+              on ? { backgroundColor: color.chosen } : null,
               on && starts ? styles.first : null,
               on && ends ? styles.last : null,
               can ? null : styles.closed,
@@ -66,15 +66,11 @@ export function WeekStrip({ week, days, open, onDays }: WeekStripProps) {
             <Text
               variant="footnote"
               weight="bold"
-              style={{ color: on ? color.paperInk : color.inkSoft }}
+              style={{ color: on ? "#FFFFFF" : color.inkSoft }}
             >
               {DateText.shortWeekday(day)}
             </Text>
-            <Text
-              variant="title2"
-              weight="black"
-              style={{ color: on ? color.paperInk : color.ink }}
-            >
+            <Text variant="title2" weight="black" style={{ color: on ? "#FFFFFF" : color.ink }}>
               {day.day}
             </Text>
           </Press>

@@ -1,9 +1,7 @@
 import { Homework, type CivilTime } from "@stu/core";
-import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
 import { Shake } from "@stu/ui/Shake";
-import { SheetHeading } from "@stu/ui/SheetHeading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -11,11 +9,10 @@ import { WritingField } from "@stu/ui/WritingField";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { Pickable } from "../calendar/Pickable.ts";
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import { NewerText } from "../refusal/NewerText.tsx";
 import type { SubjectMark } from "../subject/SubjectMark.ts";
-import { DueCalendar, DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
+import { DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
 import { SheetPhotos, type SheetPhotosProps } from "./SheetPhotos.tsx";
 import { SubjectRail } from "./SubjectRail.tsx";
 import type { useHomeworkForm } from "./useHomeworkForm.ts";
@@ -49,17 +46,10 @@ export interface CourseChoice {
 type TextField = "title" | "description";
 
 export interface HomeworkFormProps {
-  /** "Hausaufgabe", or "Bearbeiten". */
-  readonly heading: string;
-  /** The word beside the heading that drops what was entered, once there is something to drop. */
-  readonly leave: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly values: Values;
   /** The fields the student just changed. */
   readonly onChange: (changes: Change) => void;
   readonly choices: ReadonlyArray<CourseChoice>;
-  /** The due dates the calendar offers. */
-  readonly days: Pickable.Days;
-  readonly today: CivilTime.PlainDate;
   /** Texts another device changed since the student began typing, by field (`NewerText`). */
   readonly newer?: { readonly [field in TextField]?: string } | undefined;
   readonly onTake?: ((field: TextField) => void) | undefined;
@@ -77,13 +67,9 @@ export interface HomeworkFormProps {
  * due, which the subject's next lesson already answers. A description folds out under "Mehr dazu".
  */
 export function HomeworkForm({
-  heading,
-  leave,
   values,
   onChange,
   choices,
-  days,
-  today,
   newer = {},
   onTake,
   onKeep,
@@ -111,7 +97,6 @@ export function HomeworkForm({
 
   return (
     <View>
-      <SheetHeading heading={heading} leave={leave} />
       <Shake times={form.shakes.course}>
         <SubjectRail
           choices={choices}
@@ -125,6 +110,7 @@ export function HomeworkForm({
           <WritingField
             ref={form.title}
             large
+            onFocus={form.calendar.giveWay}
             label="Was ist zu tun?"
             value={values.title}
             // One line of text that wraps. The return key closes the keyboard.
@@ -140,6 +126,7 @@ export function HomeworkForm({
           {newerText("description")}
           <WritingField
             label="Mehr dazu"
+            onFocus={form.calendar.giveWay}
             value={values.description}
             onChangeText={(text) => onChange({ description: text })}
             autoFocus={form.description === "wanted"}
@@ -164,15 +151,6 @@ export function HomeworkForm({
         <SheetPhotos {...photos} choice={form.photoChoice} onFeel={onFeel} />
       )}
       {children}
-      {form.calendar.open ? (
-        <DueCalendar
-          value={values.dueOn}
-          onChange={(dueOn) => pick(() => onChange({ dueOn }))()}
-          days={days}
-          today={today}
-          calendar={form.calendar}
-        />
-      ) : null}
     </View>
   );
 }
@@ -209,26 +187,28 @@ function More({
 
 /**
  * When the homework is due and why it can't be saved, for the sheet's foot: right above the button, so
- * both stay in view while the student types. At large text they'd fill the screen there, and are the
- * form's `children` instead, with the calendar below them.
+ * both stay in view while the student types. At large text, or with the calendar open below the date,
+ * they'd fill the screen there, and are the form's `children` instead.
  */
 export function HomeworkDue({
   values,
   onChange,
   next,
   onNext,
+  days,
   today,
   problem,
   form,
   onFeel,
-}: Pick<HomeworkFormProps, "values" | "onChange" | "today" | "form" | "onFeel"> & {
-  /** The chosen course's next lesson, `"any"` before one is chosen (`DueChoice`). */
-  readonly next: DueChoiceProps["next"];
-  /** "Nächste Stunde" was picked. */
-  readonly onNext: () => void;
-  /** Why the homework can't be saved, or wasn't, as a sentence. */
-  readonly problem?: string | undefined;
-}) {
+}: Pick<HomeworkFormProps, "values" | "onChange" | "form" | "onFeel"> &
+  Pick<DueChoiceProps, "days" | "today"> & {
+    /** The chosen course's next lesson, `"any"` before one is chosen (`DueChoice`). */
+    readonly next: DueChoiceProps["next"];
+    /** "Nächste Stunde" was picked. */
+    readonly onNext: () => void;
+    /** Why the homework can't be saved, or wasn't, as a sentence. */
+    readonly problem?: string | undefined;
+  }) {
   return (
     <View style={styles.due}>
       <Shake times={form.shakes.due}>
@@ -243,6 +223,7 @@ export function HomeworkDue({
             onFeel("tick");
             onChange({ dueOn });
           }}
+          days={days}
           today={today}
           calendar={form.calendar}
         />
@@ -257,14 +238,9 @@ export function NoCourses() {
   const { color } = Theme.useTheme();
 
   return (
-    <View style={styles.none}>
-      <Heading variant="dates" accessibilityRole="header">
-        Hausaufgabe
-      </Heading>
-      <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
-        Du hast in diesem Halbjahr noch keine Kurse gewählt.
-      </Text>
-    </View>
+    <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
+      Du hast in diesem Halbjahr noch keine Kurse gewählt.
+    </Text>
   );
 }
 
@@ -272,7 +248,6 @@ export function NoCourses() {
 const descriptionLimit = 500;
 
 const styles = StyleSheet.create({
-  none: { gap: Tokens.space.md, paddingTop: Tokens.space.sm },
   line: { marginTop: Tokens.space.xs, gap: Tokens.space.md },
   more: { flexDirection: "row", gap: Tokens.space.lg, marginVertical: Tokens.space.xxs },
   moreButton: {

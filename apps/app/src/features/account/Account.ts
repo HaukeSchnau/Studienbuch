@@ -1249,13 +1249,14 @@ const versions = (count: number) =>
   count === 1 ? "1 ersetzte Fassung" : `${count} ersetzte Fassungen`;
 
 /**
- * What only this device holds: the changes the server hasn't settled, the refused ones, and the
- * versions a change here replaced.
+ * What only this device holds: the changes the server hasn't settled, the refused ones, the
+ * versions a change here replaced, and the forms with something in them that wasn't entered.
  */
 export interface OnlyHere {
   readonly count: number;
   readonly refusals: ReadonlyArray<unknown>;
   readonly replaced: ReadonlyArray<unknown>;
+  readonly drafts: ReadonlyArray<unknown>;
 }
 
 /**
@@ -1311,11 +1312,20 @@ const replacedLoss = (replaced: number): Option.Option<string> => {
   );
 };
 
+/** Words approved by the legal thread on 26.12.2026. */
+const draftLoss = (drafts: number): Option.Option<string> =>
+  drafts === 0
+    ? Option.none()
+    : Option.some(
+        "Du hast etwas angefangen und noch nicht eingetragen. Wenn du dich jetzt abmeldest, ist es weg.",
+      );
+
 const changesLoss = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
 ): ReadonlyArray<Option.Option<string>> =>
   AsyncResult.isSuccess(onlyHere)
     ? [
+        draftLoss(onlyHere.value.drafts.length),
         unsentLoss(onlyHere.value.count),
         refusedLoss(onlyHere.value.refusals.length),
         replacedLoss(onlyHere.value.replaced.length),
@@ -1364,8 +1374,8 @@ const notebookLoss = (
 };
 
 /**
- * What signing out would lose: the notebook (`NotebookKeys.atSignOut`) and the changes only this
- * device holds. Both are lost unless known otherwise, so a count or a key check still under way
+ * What signing out would lose, the heaviest first: the notebook (`NotebookKeys.atSignOut`), then what
+ * only this device holds. Both are lost unless known otherwise, so a count or a key check still under way
  * asks too.
  */
 export const signOutWarning = (

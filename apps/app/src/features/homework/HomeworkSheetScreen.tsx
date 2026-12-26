@@ -313,6 +313,7 @@ function Entry({
     return (
       <Sheet
         label={label}
+        heading={{ heading: "Hausaufgabe" }}
         onClose={onClosed}
         footer={
           <Button
@@ -334,12 +335,16 @@ function Entry({
   const onChange = (changes: Change) =>
     change(HomeworkInput.touch(touched, changes, values, current));
 
+  // The calendar opens below the date's chips, and both then scroll with the rest.
+  const duePinned = pinned && form.calendar.open === undefined;
+
   const due = (
     <HomeworkDue
       values={values}
       onChange={onChange}
       next={next}
       onNext={() => change(HomeworkInput.dueNext(touched, next, isNew))}
+      days={HomeworkInput.dueDays(today, current)}
       today={today}
       problem={Option.getOrElse(problem, () => missing)}
       form={form}
@@ -350,11 +355,19 @@ function Entry({
   return (
     <Sheet
       label={label}
+      heading={{
+        heading,
+        leave: !isNew
+          ? { label: "Abbrechen", onPress: drop }
+          : HomeworkInput.isWritten(touched, chosen.length)
+            ? { label: "Verwerfen", onPress: drop }
+            : undefined,
+      }}
       onClose={onClosed}
       closing={closing}
       footer={
         <>
-          {pinned ? due : null}
+          {duePinned ? due : null}
           <Button
             block
             large
@@ -366,14 +379,6 @@ function Entry({
       }
     >
       <HomeworkForm
-        heading={heading}
-        leave={
-          !isNew
-            ? { label: "Abbrechen", onPress: drop }
-            : HomeworkInput.isWritten(touched, chosen.length)
-              ? { label: "Verwerfen", onPress: drop }
-              : undefined
-        }
         values={values}
         onChange={onChange}
         newer={DraftBase.newer(touched, texts)}
@@ -394,12 +399,10 @@ function Entry({
             : undefined
         }
         choices={offer.courses}
-        days={HomeworkInput.dueDays(today, current)}
-        today={today}
         form={form}
         onFeel={haptic}
       >
-        {pinned ? null : due}
+        {duePinned ? null : due}
       </HomeworkForm>
     </Sheet>
   );

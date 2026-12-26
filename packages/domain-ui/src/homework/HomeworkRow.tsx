@@ -10,10 +10,12 @@ import { StyleSheet, View } from "react-native";
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import type { HomeworkItem } from "./HomeworkItem.ts";
 import { HomeworkName } from "./HomeworkName.tsx";
+import type { From } from "./useHomeworkList.tsx";
 
 export interface HomeworkRowProps {
   readonly item: HomeworkItem.Item;
-  readonly onToggle: (id: string, done: boolean) => void;
+  /** Its box was tapped, with the box to throw confetti from. */
+  readonly onTick: (item: HomeworkItem.Item, from: From) => void;
   readonly onOpen: (id: string) => void;
   /** Draws the hairline above the row, which the first row of a part leaves out. */
   readonly divided: boolean;
@@ -23,7 +25,7 @@ export interface HomeworkRowProps {
  * One homework on a lesson's sheet: the box, what to do and when it is due, as on homework's blue
  * page but without the subject, which the sheet names. The box ticks it done; the rest opens it.
  */
-export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProps) {
+export function HomeworkRow({ item, onTick, onOpen, divided }: HomeworkRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(item.id);
   const large = useLargeText();
@@ -40,7 +42,7 @@ export function HomeworkRow({ item, onToggle, onOpen, divided }: HomeworkRowProp
       <View style={large ? null : styles.tall}>
         <TickBox
           checked={item.done}
-          onChange={(done) => onToggle(item.id, done)}
+          onChange={() => onTick(item, control.ref)}
           label={`${item.subject}: ${item.title}`}
           color={color.ink}
           size={box}

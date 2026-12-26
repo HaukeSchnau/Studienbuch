@@ -178,6 +178,7 @@ function Result({
   return (
     <Sheet
       label={heading}
+      heading={{ heading, about: `${name} (${GradeText.examSubject(exam.examSubject)})` }}
       onClose={onClosed}
       closing={closing}
       footer={
@@ -205,7 +206,6 @@ function Result({
       }
     >
       <ExamResultForm
-        about={`${name} (${GradeText.examSubject(exam.examSubject)})`}
         points={points}
         onChange={(to) => {
           if (running() || closing) return;

@@ -15,7 +15,12 @@ export function LessonBeside({
   close,
   onPulled,
   onGone,
-}: LessonBesideState & { readonly accountId: string }) {
+  pageUndoes,
+}: LessonBesideState & {
+  readonly accountId: string;
+  /** `OpenLesson`'s. */
+  readonly pageUndoes?: boolean;
+}) {
   return (
     <View
       ref={page}
@@ -30,6 +35,7 @@ export function LessonBeside({
           accountId={accountId}
           id={lying.id}
           leads="push"
+          pageUndoes={pageUndoes}
           sheet={(parts) => (
             <RisenSheet
               // The other half gets a sheet of its own.

@@ -1,16 +1,14 @@
-import { Absence, type CivilTime } from "@stu/core";
+import { Absence, CivilTime } from "@stu/core";
 import { Checkbox } from "@stu/ui/Checkbox";
-import { Heading } from "@stu/ui/Heading";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import { WritingField } from "@stu/ui/WritingField";
 import { useState } from "react";
 import { type LayoutChangeEvent, StyleSheet, View } from "react-native";
 
-import { DateChoice, useCalendarOpen } from "../calendar/DateChoice.tsx";
+import { DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
 import type { Pickable } from "../calendar/Pickable.ts";
 import { AbsenceText } from "./AbsenceText.ts";
 import { type Missable, MissedStickers } from "./MissedStickers.tsx";
@@ -42,10 +40,10 @@ export interface OfferedExam {
 export interface AbsenceFormProps {
   readonly values: Values;
   readonly onChange: (changes: Change) => void;
-  /** The term the days lie in, unless it is today's: "1. Halbjahr 2026/27". */
-  readonly term: string | undefined;
   /** Monday to Friday of the first day's week. */
   readonly week: ReadonlyArray<CivilTime.PlainDate>;
+  /** The week the sheet opened on. "Datum" shows a first day outside it. */
+  readonly home: ReadonlyArray<CivilTime.PlainDate>;
   /** The days the first and the last day may be. */
   readonly startDays: Pickable.Days;
   readonly endDays: Pickable.Days;
@@ -58,20 +56,18 @@ export interface AbsenceFormProps {
   readonly exams: ReadonlyArray<OfferedExam>;
   /** Whether the student was to write the exam. */
   readonly onPickExam: (id: string, picked: boolean) => void;
-  /** Drops what was entered, once there is something to drop. */
-  readonly onDrop: (() => void) | undefined;
   readonly onFeel: (haptic: "tick") => void;
 }
 
 /**
  * Entering a Fehltag (D147): the week as a strip, what the days held as stickers to put away, and a
- * reason nobody has to give. Other weeks and longer absences are behind "Anderes Datum".
+ * reason nobody has to give. Other weeks and longer absences are in the calendar below the strip.
  */
 export function AbsenceForm({
   values,
   onChange,
-  term,
   week,
+  home,
   startDays,
   endDays,
   oldest,
@@ -80,12 +76,10 @@ export function AbsenceForm({
   onPick,
   exams,
   onPickExam,
-  onDrop,
   onFeel,
 }: AbsenceFormProps) {
   const { color } = Theme.useTheme();
-  const title = useFocusOnMount();
-  const calendar = useCalendarOpen();
+  const calendar = useDateCalendar();
   const held = useTallest();
 
   const feel = (change: () => void) => () => {
@@ -95,50 +89,39 @@ export function AbsenceForm({
 
   return (
     <View style={styles.form}>
-      {/* It takes the first focus, which would otherwise be on the first day. */}
-      <View ref={title} tabIndex={-1} style={styles.heading}>
-        <Heading variant="dates" accessibilityRole="header">
-          Wann hast du gefehlt?
-        </Heading>
-        {term === undefined ? null : (
-          <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
-            {term}
-          </Text>
-        )}
-      </View>
       <WeekStrip
         week={week}
         days={values}
         open={startDays.range}
         onDays={(days) => feel(() => onChange(days))()}
       />
-      <View style={styles.other}>
-        <Quiet label="Anderes Datum" expanded={calendar.open} onPress={calendar.toggle} />
-        {onDrop === undefined ? null : <Quiet label="Verwerfen" onPress={onDrop} />}
-      </View>
-      {calendar.open ? (
-        <View style={styles.dates}>
-          <DateChoice
-            label="Gefehlt am"
-            value={values.start}
-            onChange={(start) => onChange({ start })}
-            days={startDays}
-            today={today}
-          />
-          <DateChoice
-            label="Bis einschließlich"
-            value={values.end}
-            onChange={(end) => onChange({ end })}
-            days={endDays}
-            today={today}
-          />
-          {oldest === undefined ? null : (
-            <Text variant="footnote" style={{ color: color.inkSoft }}>
-              {`Tage vor ${oldest} kennt dein Stundenplan nicht mehr.`}
-            </Text>
-          )}
-        </View>
-      ) : null}
+      <DateChips
+        label="Tage"
+        choices={[]}
+        dates={[
+          {
+            kind: "Date",
+            picked: !holds(home, values.start),
+            value: values.start,
+            onChange: (start) => feel(() => onChange({ start }))(),
+            days: startDays,
+          },
+          {
+            kind: "Until",
+            picked: !holds(week, values.end) && CivilTime.order(values.start, values.end) !== 0,
+            value: values.end,
+            onChange: (end) => feel(() => onChange({ end }))(),
+            days: endDays,
+          },
+        ]}
+        today={today}
+        calendar={calendar}
+      />
+      {calendar.open === undefined || oldest === undefined ? null : (
+        <Text variant="footnote" style={{ color: color.inkSoft }}>
+          {`Tage vor ${oldest} kennt dein Stundenplan nicht mehr.`}
+        </Text>
+      )}
       <View onLayout={held.onLayout} style={[styles.held, { minHeight: held.height }]}>
         {missable.length === 0 ? (
           <View style={styles.middle}>
@@ -181,6 +164,7 @@ export function AbsenceForm({
       <View style={styles.reason}>
         <WritingField
           named
+          onFocus={calendar.giveWay}
           label={`${AbsenceText.reason} (freiwillig)`}
           value={values.reason}
           onChangeText={(text) => onChange({ reason: text.replaceAll(/\s*\n\s*/gu, " ") })}
@@ -231,48 +215,14 @@ export function useTallest() {
   };
 }
 
-function Quiet({
-  label,
-  expanded,
-  onPress,
-}: {
-  readonly label: string;
-  readonly expanded?: boolean;
-  readonly onPress: () => void;
-}) {
-  const { color } = Theme.useTheme();
-
-  return (
-    <Press
-      accessibilityRole="button"
-      aria-expanded={expanded}
-      onPress={onPress}
-      style={styles.quiet}
-    >
-      <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
-        {label}
-      </Text>
-    </Press>
-  );
-}
+const holds = (days: ReadonlyArray<CivilTime.PlainDate>, day: CivilTime.PlainDate) =>
+  days.some((each) => CivilTime.order(each, day) === 0);
 
 const styles = StyleSheet.create({
   form: { gap: Tokens.space.sm, paddingBottom: Tokens.space.md },
-  heading: { borderRadius: Tokens.radius.cell },
-  quiet: {
-    minHeight: Tokens.layout.minTarget,
-    justifyContent: "center",
-    paddingHorizontal: Tokens.space.md,
-    marginHorizontal: -Tokens.space.md,
-    borderRadius: Tokens.radius.pill,
-    cursor: "pointer",
-  },
-  // "Verwerfen" comes with the first change, in a line that is there already, so nothing moves.
-  other: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   held: { gap: Tokens.space.sm },
   // A day with less than the tallest one shares the room left over and under it.
   middle: { flexGrow: 1, justifyContent: "center" },
-  dates: { gap: Tokens.space.md, marginBottom: Tokens.space.sm },
   none: { textAlign: "center", paddingVertical: Tokens.space.lg },
   sum: { textAlign: "center", marginTop: Tokens.space.xs, marginBottom: Tokens.space.sm },
   reason: { gap: Tokens.space.md },

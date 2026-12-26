@@ -1,18 +1,19 @@
-import { Press } from "@stu/ui/Press";
 import { Button } from "@stu/ui/Button";
 import { FocusedTitle } from "@stu/ui/FocusedTitle";
 import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
+import { SheetClose } from "@stu/ui/SheetClose";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
 import { useLingeringOrder } from "@stu/ui/useLingeringOrder";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HomeworkItem } from "../homework/HomeworkItem.ts";
-import { HomeworkRow } from "../homework/HomeworkRow.tsx";
+import { HomeworkRow, type HomeworkRowProps } from "../homework/HomeworkRow.tsx";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { ChangeNote } from "./ChangeNote.tsx";
 import { Spoken } from "./Spoken.ts";
@@ -22,7 +23,10 @@ export interface LessonSheetProps {
   readonly lesson: AgendaItem.Detail;
   /** The course's homework as the panel shows it. `undefined` while the notebook is locked. */
   readonly homework: ReadonlyArray<HomeworkItem.Item> | undefined;
-  readonly onToggle: (id: string, done: boolean) => void;
+  /** Marks a homework, from the box that was tapped (`useTicks`). */
+  readonly onTick: HomeworkRowProps["onTick"];
+  /** "Rückgängig", while the last tick can be taken back. */
+  readonly undo?: ReactNode;
   readonly onOpenHomework: (id: string) => void;
   /** "Hausaufgabe eintragen", due at the next lesson. Absent while the notebook is locked. */
   readonly onAdd?: (() => void) | undefined;
@@ -42,7 +46,8 @@ export interface LessonSheetProps {
 export function LessonSheet({
   lesson,
   homework,
-  onToggle,
+  onTick,
+  undo,
   onOpenHomework,
   onAdd,
   report,
@@ -72,14 +77,7 @@ export function LessonSheet({
             ))}
           </View>
         </View>
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel="Schließen"
-          onPress={onClose}
-          style={({ pressed }) => [styles.close, pressed ? styles.pressed : null]}
-        >
-          <Icon name="cross" color={color.inkSoft} />
-        </Press>
+        <SheetClose onPress={onClose} style={styles.close} />
       </View>
       {lesson.off === undefined ? null : (
         <Heading variant="dates" style={{ color: color.danger }}>
@@ -101,15 +99,12 @@ export function LessonSheet({
         <Fact label="Lehrkraft" named={lesson.teacher} quiet={lesson.off !== undefined} />
       </View>
       <View>
-        <Text
-          variant="headline"
-          weight="bold"
-          accessibilityRole="header"
-          aria-level={2}
-          style={styles.section}
-        >
-          Hausaufgaben
-        </Text>
+        <View style={styles.section}>
+          <Text variant="headline" weight="bold" accessibilityRole="header" aria-level={2}>
+            Hausaufgaben
+          </Text>
+          {undo}
+        </View>
         {homework === undefined ? (
           <Text variant="subhead" style={{ color: color.inkSoft }}>
             {HomeworkItem.locked.text}
@@ -123,7 +118,7 @@ export function LessonSheet({
             <HomeworkRow
               key={item.id}
               item={item}
-              onToggle={onToggle}
+              onTick={onTick}
               onOpen={onOpenHomework}
               divided={index > 0}
             />
@@ -206,17 +201,7 @@ const styles = StyleSheet.create({
   },
   name: { flex: 1, minWidth: 0 },
   when: { flexDirection: "row", flexWrap: "wrap", columnGap: Tokens.space.sm },
-  close: {
-    width: 44,
-    height: 44,
-    marginTop: -Tokens.space.sm,
-    marginRight: -Tokens.space.md,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: Tokens.radius.pill,
-    cursor: "pointer",
-  },
-  pressed: { opacity: 0.6 },
+  close: { marginTop: -Tokens.space.sm, marginRight: -Tokens.space.md },
   note: {
     alignSelf: "flex-start",
     marginVertical: Tokens.space.xs,
@@ -232,7 +217,15 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     columnGap: Tokens.space.sm,
   },
-  section: { marginTop: Tokens.space.md, marginBottom: Tokens.space.xs },
+  // As tall as "Rückgängig", so nothing moves as it comes and goes.
+  section: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    alignContent: "center",
+    justifyContent: "space-between",
+    minHeight: Tokens.layout.minTarget + Tokens.space.xs,
+  },
   exam: {
     flexDirection: "row",
     alignItems: "center",
