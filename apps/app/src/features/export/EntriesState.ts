@@ -25,6 +25,7 @@ import { Logging } from "../../infra/telemetry/Logging.ts";
 import { AbsenceRefused } from "../absences/AbsenceRefused.ts";
 import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
+import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { GradeRefused } from "../grades/GradeRefused.ts";
 import { GradeReplaced } from "../grades/GradeReplaced.ts";
@@ -176,26 +177,24 @@ export const lacking = Atom.family((accountId: string) =>
 );
 
 /**
- * A file that was begun and, as far as the device knows, never reached the student. `refused`: it saw
- * that fail. `photos`: the entries have some. A build that keeps another form must still read this one,
- * as `Kept` takes what it can't read for nothing kept, and "Weiter" would delete unasked.
+ * What became of the last save. "begun": the device can't tell, as after the app ended midway. "saved":
+ * the student has all there is, which only a save on the last step brings, where nothing is entered any
+ * more. A build that keeps another form must still read this one (`Kept`), or "Weiter" may not ask.
  */
-const Unfinished = Schema.Struct({
-  begun: Schema.Boolean,
-  refused: Schema.Boolean,
+const LastSave = Schema.Struct({
+  outcome: Schema.NullOr(Schema.Literals(["begun", "refused", "saved"])),
+  /** The entries have some, so "Ohne Fotos sichern" is a way on. */
   photos: Schema.Boolean,
 });
 
-type Unfinished = typeof Unfinished.Type;
+type Outcome = (typeof LastSave.Type)["outcome"];
 
-const finished: Unfinished = { begun: false, refused: false, photos: false };
-
-const unfinished = Atom.family((accountId: string) =>
+const lastSave = Atom.family((accountId: string) =>
   Kept.atom({
     runtime: runtime(accountId),
-    key: "entries-unfinished",
-    schema: Unfinished,
-    empty: finished,
+    key: "entries-last-save",
+    schema: LastSave,
+    empty: { outcome: null, photos: false },
   }),
 );
 
@@ -226,26 +225,27 @@ export const save = Atom.family((accountId: string) =>
 
       const turn = MutableRef.incrementAndGet(newest);
       const ifNewest = Effect.when(Effect.sync(() => MutableRef.get(newest) === turn));
-      const begun = { begun: true, refused: false, photos: refs.length > 0 };
+
+      // The last step at a school's end stands in place of everything that enters something.
+      const last = Option.contains(get.registry.get(AccountState.heldAtSchoolEnd), accountId);
 
       // A device too full to keep a note still gets the file, its only way to save anything.
-      const note = (now: Unfinished) =>
-        Effect.ignore(unfinished(accountId).put(get.registry, now)).pipe(
-          ifNewest,
-          AccountEngine.inEngineScope,
-        );
+      const note = (outcome: Outcome) =>
+        Effect.ignore(
+          lastSave(accountId).put(get.registry, {
+            outcome,
+            photos: outcome !== null && outcome !== "saved" && refs.length > 0,
+          }),
+        ).pipe(ifNewest, AccountEngine.inEngineScope);
 
       const orRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.tapCause(effect, (cause) =>
-          Effect.andThen(
-            Effect.logWarning("The entries weren't saved", cause),
-            note({ ...begun, refused: true }),
-          ),
+          Effect.andThen(Effect.logWarning("The entries weren't saved", cause), note("refused")),
         );
 
       // Before the file: Android may end the app for want of memory, and a browser's tab may go. Nobody
       // could note it then.
-      yield* note(begun);
+      yield* note("begun");
 
       const { file, lacks } = yield* Effect.gen(function* () {
         const read =
@@ -268,24 +268,25 @@ export const save = Atom.family((accountId: string) =>
         };
       }).pipe(orRefused);
 
-      const settled = Effect.andThen(
-        // Without the photos the student chose it, so no note says what the file lacks.
-        Option.match(lacks, {
-          onNone: () => Effect.void,
-          onSome: (now) => Effect.ignore(lacking(accountId).put(get.registry, now)).pipe(ifNewest),
-        }),
-        note(finished),
-      );
+      // Without the photos the student chose it, so no note says what the file lacks.
+      const lacksNoted = Option.match(lacks, {
+        onNone: () => Effect.void,
+        onSome: (now) => Effect.ignore(lacking(accountId).put(get.registry, now)).pipe(ifNewest),
+      });
 
-      // The iPhone's Safari takes the page away with the file. A phone says whether the student got it,
-      // and nothing is noted about a file nobody has.
+      const saved = note(last ? "saved" : null);
+
+      // The iPhone's Safari takes the page away with the file, so what it lacks is noted first.
       if (tellsWithin === undefined) {
-        return yield* orRefused(Effect.andThen(settled, give(file)));
+        yield* lacksNoted.pipe(Effect.andThen(give(file)), Effect.andThen(saved), orRefused);
+
+        return;
       }
 
       // The platform may still say it once this no longer waits.
       yield* give(file).pipe(
-        Effect.andThen(settled),
+        Effect.andThen(lacksNoted),
+        Effect.andThen(saved),
         orRefused,
         AccountEngine.inEngineScope,
         Effect.timeoutOption(tellsWithin),
@@ -296,23 +297,54 @@ export const save = Atom.family((accountId: string) =>
 
 /**
  * Whether the last file never reached the student, as far as the device knows, until the next press.
- * `known`: the device saw it fail. Without an answer, as after the app ended midway, it can't tell.
- * Nothing until the device has read its note.
+ * `known`: it saw that fail. Nothing until the device has read its note, and one it can't read may be one.
  */
 export const failed = Atom.family((accountId: string) =>
   Atom.make((get) => {
     const { waiting } = get(save(accountId));
+    const last = get(lastSave(accountId));
 
-    const note = get(unfinished(accountId));
-
-    // A note it can't read may be one.
-    if (AsyncResult.isFailure(note)) {
+    if (AsyncResult.isFailure(last)) {
       return AsyncResult.success(Option.some({ photos: false, known: false }));
     }
 
-    return AsyncResult.map(note, ({ begun, refused, photos }) =>
-      begun && !waiting ? Option.some({ photos, known: refused }) : Option.none(),
+    return AsyncResult.map(last, ({ outcome, photos }) =>
+      (outcome === "begun" || outcome === "refused") && !waiting
+        ? Option.some({ photos, known: outcome === "refused" })
+        : Option.none(),
     );
+  }),
+);
+
+/** Why the entries may be lost with "Weiter" on the last step (`LastSave`). */
+export type Unsaved = "begun" | "refused" | "never";
+
+/** `Unsaved`, none once a save on the last step worked, or where there is nothing to save. */
+export const unsaved = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const last = get(lastSave(accountId));
+
+    if (AsyncResult.isFailure(last)) return AsyncResult.success(Option.some<Unsaved>("begun"));
+
+    // Only what the device has read whole can be nothing.
+    const held = AsyncResult.value(get(source(accountId))).pipe(
+      Option.flatten,
+      Option.filter(({ pulling }) => !pulling),
+    );
+
+    const begun = AsyncResult.value(get(AccountState.unsent(accountId)));
+
+    const nothing =
+      Option.exists(held, Entries.isEmpty) &&
+      Option.exists(begun, ({ drafts }) => drafts.length === 0);
+
+    return AsyncResult.map(last, ({ outcome }): Option.Option<Unsaved> => {
+      if (outcome === "saved" || (outcome === null && nothing)) {
+        return Option.none();
+      }
+
+      return Option.some(outcome ?? "never");
+    });
   }),
 );
 

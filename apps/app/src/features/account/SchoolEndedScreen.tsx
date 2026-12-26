@@ -18,11 +18,16 @@ import { ProblemBox } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
 
-const didNotWork = "Das Sichern hat gerade nicht geklappt.";
-const mayNotHaveWorked = "Dieses Gerät weiß nicht, ob das Sichern geklappt hat.";
-
 const gone =
   "Wenn du sie jetzt löschst, sind sie auf diesem Gerät weg, und wir können sie nicht zurückholen.";
+
+/** What the question says, by why it comes. Words approved by the legal thread on 26.12.2026. */
+const question: Record<EntriesState.Unsaved, string> = {
+  refused: `Das Sichern hat gerade nicht geklappt. ${gone}`,
+  begun: `Dieses Gerät weiß nicht, ob das Sichern geklappt hat. ${gone}`,
+  never:
+    "Sichere sie vorher, wenn du noch keine PDF hast, in der alles steht. Wenn du deine Einträge jetzt löschst, sind sie auf diesem Gerät weg, und wir können sie nicht zurückholen.",
+};
 
 /**
  * The last step of an account that went with its school (`AccountState.heldAtSchoolEnd`): the
@@ -35,19 +40,19 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
   const [saving, save] = useAtom(EntriesState.save(accountId));
-  const failed = useAtomValue(EntriesState.failed(accountId));
+  const unsaved = useAtomValue(EntriesState.unsaved(accountId));
   const confirm = useConfirm();
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
   const problem = useAtomValue(AccountState.deletionProblem);
 
   const next = async () => {
-    const last = failed.pipe(AsyncResult.value, Option.flatten);
+    const lost = Option.flatten(AsyncResult.value(unsaved));
 
-    if (Option.isSome(last)) {
+    if (Option.isSome(lost)) {
       const answer = await confirm.ask({
         title: "Einträge löschen?",
-        paragraphs: [`${last.value.known ? didNotWork : mayNotHaveWorked} ${gone}`],
-        instead: "Noch einmal sichern",
+        paragraphs: [question[lost.value]],
+        instead: lost.value === "never" ? "Jetzt sichern" : "Noch einmal sichern",
         proceed: "Löschen",
       });
 
@@ -102,7 +107,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
             label="Weiter"
             block
             // The file with its photos takes a moment, and this would delete them under it.
-            busy={leaving.waiting || saving.waiting || AsyncResult.isInitial(failed)}
+            busy={leaving.waiting || saving.waiting || AsyncResult.isInitial(unsaved)}
             onPress={() => void next()}
           />
         </View>

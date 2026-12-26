@@ -29,10 +29,11 @@ Each keeps its copy for one last step: "Studienbuch ist an deiner
 Schule beendet. Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von
 diesem Gerät gelöscht." The step stands in place of the whole app and comes back
 after a restart, a crash or in flight mode. "Einträge sichern" makes the PDF without the server.
-Where the phone's print view doesn't open, as without the memory for many photos, the step says that
-nothing was saved and offers "Ohne Fotos sichern", and "Weiter" asks "Einträge löschen?" first, until
-a print view opened. After a restart in the middle, or while the print view
-hasn't answered, it says instead that the device doesn't know whether the entries were saved.
+"Weiter" asks "Einträge löschen?" first, unless a save on this step worked or the notebook holds
+nothing. A PDF from Profil doesn't count, as it may lack what was entered since. Where the phone's print
+view doesn't open, as without the memory for many photos, the step says that nothing was saved and
+offers "Ohne Fotos sichern". After a restart in the middle, or while the print view hasn't answered,
+it says instead that the device doesn't know whether the entries were saved.
 Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The app lock stands before
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
 device learns from the server that the school's end was the reason, also one that was off since before

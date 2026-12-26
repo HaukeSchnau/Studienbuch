@@ -94,6 +94,14 @@ export interface Source {
   readonly pulling: boolean;
 }
 
+/** Whether the student entered nothing. A course choice alone is none, as the school has it too. */
+export const isEmpty = ({ grades, homework, absences, refused, replaced }: Source) =>
+  [grades.grades, homework, absences.absences, refused, replaced].every(
+    (all) => all.length === 0,
+  ) &&
+  grades.examSubjects.size === 0 &&
+  grades.examResults.size === 0;
+
 const date = (day: CivilTime.PlainDate) => DateText.formal(day);
 
 const moment = ({ date: day, time }: CivilTime.Moment) =>
