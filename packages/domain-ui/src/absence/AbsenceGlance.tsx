@@ -11,6 +11,7 @@ import { useLayout } from "@stu/ui/useLayout";
 import { StyleSheet, View } from "react-native";
 
 import { type Board, NothingOpen } from "./AbsenceBoard.tsx";
+import { AbsenceText } from "./AbsenceText.ts";
 import type { MissedExam } from "./MissedExamSheet.tsx";
 import { Paperwork } from "./Paperwork.tsx";
 import { first, useStamped } from "./useStamped.ts";
@@ -62,7 +63,7 @@ export function AbsenceGlance({
   const { shown, release } = useStamped(board ?? nothing, visible, landed, first);
   const { exams, unsigned, done } = shown;
   // A paper that is done still lies there for a moment, and counts no more.
-  const open = board === undefined ? 0 : board.exams.length + board.unsigned.length;
+  const open = board === undefined ? 0 : AbsenceText.openCount(board);
 
   return (
     <View>

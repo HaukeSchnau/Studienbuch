@@ -56,12 +56,10 @@ export function useTermDays({
       ),
   });
 
-  // What is still open comes first, else the last day missed.
-  const missed = weeks.flatMap((week) => week.days).filter((day) => day.missed !== undefined);
-  const first = missed.findLast((day) => day.missed?.open === true) ?? missed.at(-1);
+  const missed = AbsenceBook.missedIn(weeks);
   // Forgotten once another term shows.
   const tapped = picked !== undefined && picked.term === shown?.id ? picked.day : undefined;
-  const chosen = tapped ?? first?.date;
+  const chosen = tapped ?? AbsenceBook.opensOn(weeks);
 
   const on = missed.find(({ date }) => chosen !== undefined && CivilTime.order(date, chosen) === 0);
 
@@ -96,19 +94,26 @@ export interface AbsenceTermViewProps {
   readonly days: ReturnType<typeof useTermDays>;
   /** Alone under the switch, or as a page of its own beside or below "Offen". */
   readonly arrangement: Pages.Arrangement;
+  /** "Offen" stands beside and says already that there is no absence yet. */
+  readonly saidBeside: boolean;
   readonly onChoose: (day: CivilTime.PlainDate) => void;
 }
 
-/** "Halbjahr": one term's absences as numbers and one square per school day. */
+/**
+ * "Halbjahr": one term's absences as numbers and one square per school day. Until the first one, a
+ * line and the empty calendar.
+ */
 export function AbsenceTermView({
   books,
   term,
   days,
   arrangement,
+  saidBeside,
   onChoose,
 }: AbsenceTermViewProps) {
   const router = useRouter();
-  const { days: missed, lessons, open } = term.counted;
+  const { absences, days: missed, lessons, open } = term.counted;
+  const empty = absences === 0;
 
   const figure = (label: string, value: number) => ({
     label,
@@ -118,15 +123,17 @@ export function AbsenceTermView({
   const top = (
     <>
       {books.length > 1 ? <TermArrows books={books} term={term} /> : null}
-      <Figures
-        figures={[
-          { ...figure(missed === 1 ? "Tag" : "Tage", missed), tone: "accent" },
-          figure(lessons === 1 ? "Stunde" : "Stunden", lessons),
-          figure("noch offen", open),
-        ]}
-      />
-      {/* Beside "Offen", which says it there. */}
-      {missed === 0 && arrangement === "One" ? <NothingOpen any={false} /> : null}
+      {!empty ? (
+        <Figures
+          figures={[
+            { ...figure(missed === 1 ? "Tag" : "Tage", missed), tone: "accent" },
+            figure(lessons === 1 ? "Stunde" : "Stunden", lessons),
+            figure("noch offen", open),
+          ]}
+        />
+      ) : saidBeside ? null : (
+        <NothingOpen any={false} />
+      )}
     </>
   );
 
@@ -137,6 +144,7 @@ export function AbsenceTermView({
       {below ? null : top}
       <AbsenceCalendar
         weeks={days.weeks}
+        empty={empty}
         chosen={days.chosen}
         tapped={days.tapped}
         onChoose={onChoose}
