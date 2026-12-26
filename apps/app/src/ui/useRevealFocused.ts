@@ -22,7 +22,7 @@ export function useRevealFocused(steady: boolean) {
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
   const whole = useRef(0);
-  const before = useRef<number>(undefined);
+  const before = useRef(0);
   // Where it stands, or is on its way to.
   const at = useRef(0);
   // Something opened at the end under the keyboard, to be shown once that has gone.

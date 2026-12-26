@@ -12,7 +12,7 @@ it.each([
 });
 
 it.each([
-  { what: "the first height", before: undefined, now: 600, is: false },
+  { what: "the first content of an empty sheet", before: 0, now: 150, is: false },
   { what: "a height that a phone rounded anew", before: 600.0000001, now: 600.00008, is: false },
   { what: "a line of text", before: 600, now: 620, is: true },
   { what: "something that closed", before: 600, now: 310, is: false },

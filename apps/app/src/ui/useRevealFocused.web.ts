@@ -11,7 +11,7 @@ import { grew, revealed } from "./revealing.ts";
 export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
-  const before = useRef<number>(undefined);
+  const before = useRef(0);
 
   const show = (opens: boolean) => {
     const all: unknown = content.current;
