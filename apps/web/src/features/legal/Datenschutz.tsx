@@ -150,13 +150,18 @@ export function Datenschutz() {
           Kontodaten: Ihre Anmeldedaten. Das sind die öffentlichen Schlüsseldaten Ihres Passkeys und
           ein Prüfwert Ihrer Notfallkarte, aus dem sich die Karte nicht zurückrechnen lässt, mit der
           Angabe, ob sie schon jemand benutzt hat; biometrische Merkmale verlassen Ihr Gerät nicht.
-          Eine E-Mail-Adresse und ein Passwort speichern wir nur, wenn jemand sich damit registriert
-          oder sie in der App hinzugefügt hat, das Passwort nur als kryptografischen Hash. Dazu
-          speichern wir, wann das Passwort zuletzt zurückgesetzt wurde. Wird die Adresse nicht mit
-          dem Code bestätigt, den wir an sie senden, löschen wir sie nach wenigen Stunden
-          (Abschnitt&nbsp;5); ein bestehendes Konto bleibt dabei, wie es war. Ändern oder entfernen
-          Sie Ihre Adresse, schicken wir an die bisherige einmal einen Hinweis. Konten ohne
-          E-Mail-Adresse erhalten eine zufällige interne Kennung, an die nie eine E-Mail geht.
+          Dazu speichern wir, wann ein Passkey oder eine Notfallkarte angelegt wurde, auf welchem
+          Gerät die Karte erstellt und auf welchem der Passkey zuletzt mit Ihrem Studienbuch
+          verbunden wurde. Zu einem Passkey speichern wir außerdem, welche Art von Passwortmanager
+          oder Sicherheitsschlüssel ihn verwahrt, soweit dieser es mitteilt, wie sich Geräte mit ihm
+          verbinden, etwa über USB oder Bluetooth, und ob er synchronisiert wird. Eine
+          E-Mail-Adresse und ein Passwort speichern wir nur, wenn jemand sich damit registriert oder
+          sie in der App hinzugefügt hat, das Passwort nur als kryptografischen Hash. Dazu speichern
+          wir, wann das Passwort zuletzt zurückgesetzt wurde. Wird die Adresse nicht mit dem Code
+          bestätigt, den wir an sie senden, löschen wir sie nach wenigen Stunden (Abschnitt&nbsp;5);
+          ein bestehendes Konto bleibt dabei, wie es war. Ändern oder entfernen Sie Ihre Adresse,
+          schicken wir an die bisherige einmal einen Hinweis. Konten ohne E-Mail-Adresse erhalten
+          eine zufällige interne Kennung, an die nie eine E-Mail geht.
         </li>
         <li>
           Sitzungs- und Gerätedaten wie Anmelde- und Ablaufzeit, die Art der Anmeldung (Passwort,
