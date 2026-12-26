@@ -6,13 +6,13 @@ import { SignatureText } from "../signature/SignatureText.ts";
 
 export * as AbsenceText from "./AbsenceText.ts";
 
-/** "Mo, 7.12.", or "Mo, 7.12. – Mi, 9.12." for several days. */
+/** "Mo, 7.12.", or "Mo, 7.12. bis Mi, 9.12." for several days. */
 export const days = (range: CivilTime.DateRange, today: CivilTime.PlainDate) =>
   CivilTime.order(range.start, range.end) === 0
     ? DateText.short(range.start, today)
-    : `${DateText.short(range.start, today)} – ${DateText.short(range.end, today)}`;
+    : `${DateText.short(range.start, today)} bis ${DateText.short(range.end, today)}`;
 
-/** "Mi, 2. Dezember", "Do, 10. – Fr, 11. Dezember", as a slip is dated. */
+/** "Mi, 2. Dezember", "Do, 10. bis Fr, 11. Dezember", as a slip is dated. */
 export const long = ({ start, end }: CivilTime.DateRange) => {
   if (CivilTime.order(start, end) === 0) return DateText.medium(start);
 
@@ -21,7 +21,7 @@ export const long = ({ start, end }: CivilTime.DateRange) => {
       ? `${DateText.shortWeekday(start)},\u00A0${String(start.day)}.`
       : DateText.medium(start);
 
-  return `${first} – ${DateText.medium(end)}`;
+  return `${first} bis ${DateText.medium(end)}`;
 };
 
 /** "Mittwoch, 2. Dezember", or "Donnerstag, 10. Dezember bis Freitag, 11. Dezember", for a screen reader. */
