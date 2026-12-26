@@ -47,6 +47,7 @@ export function useLightbox({
   const dim = useRef<ComponentRef<typeof View>>(null);
   const over = useRef<ComponentRef<typeof View>>(null);
   const still = useReducedMotion();
+  // oxlint-disable-next-line studienbuch/no-window-width -- a photo in the hand covers the whole window.
   const window = useWindowDimensions();
   const place = useRef({ x: 0, y: 0, z: 1 });
   const held = useRef<Held>(undefined);

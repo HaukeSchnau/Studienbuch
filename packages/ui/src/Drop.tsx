@@ -4,13 +4,18 @@ import Animated, { cubicBezier } from "react-native-reanimated";
 
 import { falling, useDrop } from "./useDrop.ts";
 
+/**
+ * "aside" as a sheet thrown off its page, "off" as a lock off its band, "right" and "below" as a sheet
+ * that is done and makes room for the next, "away" fades in its place.
+ */
+export type Way = "aside" | "off" | "right" | "below" | "away";
+
 export interface DropProps {
   /** It falls once this turns true, and stays away. */
   readonly falls: boolean;
   /** It is out of sight. With reduced motion that is at once. */
   readonly onGone?: () => void;
-  /** "aside" as a sheet thrown off its page, "down" as a lock off its band, "away" fades in its place. */
-  readonly way?: "aside" | "down" | "away";
+  readonly way?: Way | undefined;
   /** Milliseconds before it falls, for one of several that go one after the other. */
   readonly delay?: number;
   readonly style?: StyleProp<ViewStyle>;
@@ -28,7 +33,7 @@ const ways = {
       transform: [{ translateX: 460 }, { translateY: 320 }, { rotate: "38deg" }],
     },
   },
-  down: {
+  off: {
     "0%": { opacity: 1, transform: [{ translateX: 0 }, { translateY: 0 }, { rotate: "0deg" }] },
     "30%": { transform: [{ translateX: 0 }, { translateY: -24 }, { rotate: "-14deg" }] },
     "75%": { opacity: 1 },
@@ -38,6 +43,8 @@ const ways = {
       transform: [{ translateX: 40 }, { translateY: 460 }, { rotate: "70deg" }],
     },
   },
+  right: { "100%": { transform: [{ translateX: 620 }, { translateY: 60 }, { rotate: "16deg" }] } },
+  below: { "100%": { transform: [{ translateX: 60 }, { translateY: 620 }, { rotate: "12deg" }] } },
   away: { "0%": { opacity: 1 }, "100%": { opacity: 0 } },
 } as const;
 

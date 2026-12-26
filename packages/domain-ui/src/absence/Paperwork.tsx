@@ -6,7 +6,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { useConfetti } from "@stu/ui/useConfetti";
 import { useRefocus } from "@stu/ui/useRefocus";
 import { useStableCallback } from "@stu/ui/useStableCallback";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { AbsenceSlip, type Slip } from "./AbsenceSlip.tsx";
@@ -29,6 +29,14 @@ export interface PaperworkProps {
   readonly onStamp: () => void;
   /** A stamped paper has closed (`useStamped`). */
   readonly onClosed: (paper: string) => void;
+  /** The absences on the day the calendar beside has chosen. `undefined` where there is none. */
+  readonly marked?: ReadonlySet<string> | undefined;
+  /** What chose the marked day in the calendar, a new object each time. `undefined` while nothing did. */
+  readonly asked?: object | undefined;
+  /** The first marked slip, which may lie out of view, for each `asked`. */
+  readonly onMarked?: ((slip: ComponentRef<typeof View>) => void) | undefined;
+  /** `AbsenceSlipProps.inLine` */
+  readonly inLine?: boolean | undefined;
 }
 
 /**
@@ -51,10 +59,16 @@ export function Paperwork({
   onSettle,
   onStamp,
   onClosed,
+  marked,
+  asked,
+  onMarked,
+  inLine,
 }: PaperworkProps) {
   const { burst, layer } = useConfetti();
   const joined = useJoined([...exams.map(examKey), ...slips.map(({ id }) => id)]);
   const desk = useRefocus();
+  // Two absences can share a day.
+  const first = slips.find(({ id }) => marked?.has(id))?.id;
 
   const land = (from: Landed) => {
     onStamp();
@@ -82,7 +96,12 @@ export function Paperwork({
         </Lying>
       ))}
       {slips.map((slip, index) => (
-        <Lying key={slip.id} {...lying(slip.id, slip.excused, rest.slip)}>
+        <Lying
+          key={slip.id}
+          {...lying(slip.id, slip.excused, rest.slip)}
+          asked={slip.id === first ? asked : undefined}
+          onMarked={onMarked}
+        >
           <AbsenceSlip
             slip={slip}
             today={today}
@@ -90,6 +109,8 @@ export function Paperwork({
             onOpen={onOpen === undefined ? undefined : () => onOpen(slip.id)}
             onSign={(signer) => onSign(slip.id, signer)}
             onStamp={land}
+            marked={marked?.has(slip.id)}
+            inLine={inLine}
           />
         </Lying>
       ))}
@@ -105,6 +126,8 @@ function Lying({
   rests,
   onFocusLost,
   onClosed,
+  asked,
+  onMarked,
   children,
 }: {
   readonly arrives: boolean;
@@ -114,9 +137,12 @@ function Lying({
   /** It closes with the keyboard's focus in it. */
   readonly onFocusLost: () => void;
   readonly onClosed: () => void;
+  readonly asked?: PaperworkProps["asked"];
+  readonly onMarked?: PaperworkProps["onMarked"];
   readonly children: ReactNode;
 }) {
   const focused = useRef(false);
+  const paper = useAsked(asked, onMarked);
 
   // Not `Fold`'s own `closesAfter`, which clips at once, and so the stamp as it falls.
   const rested = useRested(done, rests, {
@@ -129,6 +155,7 @@ function Lying({
   return (
     <Fold arrives={arrives} open={!rested}>
       <View
+        ref={paper}
         onFocus={() => {
           focused.current = true;
         }}
@@ -141,6 +168,21 @@ function Lying({
       </View>
     </Fold>
   );
+}
+
+/** The ref of a paper that is to come into view, once for each thing that `asked` for it. */
+export function useAsked(asked: PaperworkProps["asked"], onMarked: PaperworkProps["onMarked"]) {
+  const paper = useRef<ComponentRef<typeof View>>(null);
+
+  const tell = useStableCallback(() => {
+    if (paper.current !== null) onMarked?.(paper.current);
+  });
+
+  useEffect(() => {
+    if (asked !== undefined) tell();
+  }, [asked, tell]);
+
+  return paper;
 }
 
 /** Whether `done` has held for `rests` milliseconds, with what follows then and once `Fold` has closed. */

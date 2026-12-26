@@ -1,5 +1,6 @@
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { Checkable } from "./Checkable.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
@@ -38,7 +39,7 @@ export function Chip({
   readonly children: string;
 }) {
   const { color } = Theme.useTheme();
-  const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
+  const narrow = Frame.useFrame().width < Tokens.layout.phoneWidth;
   const large = useLargeFont();
 
   return (

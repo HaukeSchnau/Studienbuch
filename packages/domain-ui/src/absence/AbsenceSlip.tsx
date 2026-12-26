@@ -40,15 +40,28 @@ export interface AbsenceSlipProps {
   /** The page a signer who is up next signs on. */
   readonly onSign: (signer: Absence.Signer) => void;
   readonly onStamp: StampProps["onLand"];
+  /** Its day is the chosen one in the calendar beside it. `undefined` where there is none. */
+  readonly marked?: boolean | undefined;
+  /** All its lines stand side by side, on a page as wide as an open phone. */
+  readonly inLine?: boolean | undefined;
 }
 
 /**
  * An absence as the ruled slip a student hands around: its day, the lessons it missed and one line per
  * signature. A pencil lies on each line that can be signed now. Once all are in, the stamp lands.
  */
-export function AbsenceSlip({ slip, today, tilt = 0, onOpen, onSign, onStamp }: AbsenceSlipProps) {
+export function AbsenceSlip({
+  slip,
+  today,
+  tilt = 0,
+  onOpen,
+  onSign,
+  onStamp,
+  marked,
+  inLine = false,
+}: AbsenceSlipProps) {
   const { color } = Theme.useTheme();
-  const room = useLineRoom(slip.signers.length);
+  const room = useLineRoom(slip.signers.length, inLine);
 
   const head = (
     <>
@@ -63,51 +76,69 @@ export function AbsenceSlip({ slip, today, tilt = 0, onOpen, onSign, onStamp }: 
   );
 
   return (
-    <Paper pattern="ruled" tilt={tilt}>
-      {onOpen === undefined ? (
-        <View style={styles.head}>{head}</View>
-      ) : (
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
-          onPress={onOpen}
-          style={[styles.head, styles.pressable]}
-        >
-          {head}
-        </Press>
-      )}
-      <View style={styles.signers}>
-        {slip.signers.map((signer) => (
-          <SignatureLine
-            // Two courses can have one name, as two the device no longer holds.
-            key={signer.signer._tag === "Teacher" ? signer.signer.courseId : signer.signer._tag}
-            line={signer}
-            width={room}
-            onSign={() => onSign(signer.signer)}
-          />
-        ))}
-      </View>
-      {/* There before the stamp, so Android and the browser read it out as it lands. */}
-      <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.stamp}>
-        {slip.excused ? (
-          <Stamp
-            text="entschuldigt"
-            spoken={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}, entschuldigt`}
-            onLand={onStamp}
-          />
-        ) : null}
-      </View>
-    </Paper>
+    // The mark lies around the paper, which keeps its light colours in the dark.
+    <View
+      style={[
+        styles.around,
+        tilt === 0 ? null : { transform: [{ rotate: `${String(tilt)}deg` }] },
+        marked === true ? [styles.marked, { outlineColor: color.ink }] : null,
+      ]}
+    >
+      <Paper pattern="ruled">
+        {onOpen === undefined ? (
+          <View style={styles.head}>{head}</View>
+        ) : (
+          <Press
+            accessibilityRole="button"
+            accessibilityLabel={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}: ${slip.courses.join(", ")}`}
+            // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+            aria-pressed={marked}
+            accessibilityState={marked === undefined ? undefined : { selected: marked }}
+            onPress={onOpen}
+            style={[styles.head, styles.pressable]}
+          >
+            {head}
+          </Press>
+        )}
+        <View style={styles.signers}>
+          {slip.signers.map((signer) => (
+            <SignatureLine
+              // Two courses can have one name, as two the device no longer holds.
+              key={signer.signer._tag === "Teacher" ? signer.signer.courseId : signer.signer._tag}
+              line={signer}
+              width={room}
+              onSign={() => onSign(signer.signer)}
+            />
+          ))}
+        </View>
+        {/* There before the stamp, so Android and the browser read it out as it lands. */}
+        <View pointerEvents="none" accessibilityLiveRegion="polite" style={styles.stamp}>
+          {slip.excused ? (
+            <Stamp
+              text="entschuldigt"
+              spoken={`Fehlzeit ${AbsenceText.spoken(slip.days, today)}, entschuldigt`}
+              onLand={onStamp}
+            />
+          ) : null}
+        </View>
+      </Paper>
+    </View>
   );
 }
 
 /** Three lines side by side on a phone, two on the narrowest or for four, one at large text. */
-const useLineRoom = (signers: number) => {
+const useLineRoom = (signers: number, inLine: boolean): `${number}%` => {
   const narrow = useLargeText();
   const large = useLargeFont();
 
+  // A little less than the whole, which rounding could make too wide for its row.
+  if (inLine && signers > 0) return `${(99.5 - 4 * (across(signers) - 1)) / across(signers)}%`;
+
   return large ? "100%" : narrow || signers < 3 || signers === 4 ? "47%" : "30%";
 };
+
+/** Few lines get no longer than three do, and more than five start a second row. */
+const across = (signers: number) => Math.min(5, Math.max(4, signers));
 
 /** One person's line to sign on, with their signature or the pencil that waits for it. */
 function SignatureLine({
@@ -167,6 +198,9 @@ function SignatureLine({
 }
 
 const styles = StyleSheet.create({
+  // The paper's own corners.
+  around: { borderRadius: 4, borderBottomRightRadius: 14 },
+  marked: { outlineWidth: 3, outlineStyle: "solid", outlineOffset: 2 },
   head: { minHeight: Tokens.layout.minTarget },
   line: { lineHeight: ruledLine },
   signers: {

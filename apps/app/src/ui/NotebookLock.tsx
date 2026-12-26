@@ -32,7 +32,7 @@ export function NotebookLock({
         style={[styles.band, { bottom: middle - band / 2, height: band }]}
       />
       <View style={[styles.lock, { bottom: up - size / 2 }]}>
-        <Drop way="down" falls={falls}>
+        <Drop way="off" falls={falls}>
           <Shake times={shakes}>
             <Drawing xml={WayArt.lock} size={size} />
           </Shake>
