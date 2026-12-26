@@ -36,7 +36,8 @@ export function HeadedSheet({ head, children, ...sheet }: HeadedSheetProps) {
   const { color } = Theme.useTheme();
   const { height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
-  const tallest = (SheetRoom.useHeight() ?? height) - top - Tokens.space.sm;
+  const banner = SheetRoom.useTakenByBanner();
+  const tallest = (SheetRoom.useHeight() ?? height) - Math.max(top, banner.inset) - Tokens.space.sm;
 
   const { onLayout, onFrame, onScroll, leave } = useHeadedMotion(sheet, {
     x: left,
