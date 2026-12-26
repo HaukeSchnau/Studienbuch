@@ -528,17 +528,24 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
     it.effect.each([
       { account: "wanda", meanwhile: "nothing else happened" },
       { account: "wido", meanwhile: "the app restarted" },
+      // The next round found the card on the server, and the old press ended the tablet's.
+      { account: "willa", meanwhile: "the answer about it got lost" },
     ])("a locked device can't open the notebook with stays there while $meanwhile", (row) =>
       Effect.gen(function* () {
-        const { account } = row;
+        const { account, meanwhile } = row;
         yield* AppServerTesting.student(account);
         const offline = MutableRef.make(true);
         const fetched = MutableRef.make(0);
+        const loses = MutableRef.make(meanwhile === "the answer about it got lost");
 
         const network = (body: string) => {
           if (MutableRef.get(offline)) return "loses the call" as const;
 
           if (body.includes("Keys.fetchSeals")) MutableRef.update(fetched, (count) => count + 1);
+
+          if (body.includes("Keys.newCard") && MutableRef.getAndSet(loses, false)) {
+            return "loses the answer" as const;
+          }
 
           return "delivers" as const;
         };
@@ -553,7 +560,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const own = yield* tablet.run(NotebookKeys.replaceCard);
         yield* tablet.run(NotebookKeysTesting.cardSaved);
         MutableRef.set(offline, false);
-        const restarts = account === "wido";
+        const restarts = meanwhile === "the app restarted";
 
         const phone = restarts
           ? yield* signedIn(account, 2, { keychain: yield* first.run(Keychain.Store), network })
@@ -564,6 +571,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
         const locked = (yield* phone.run(NotebookKeys.settle)).status._tag;
         const asked = MutableRef.get(fetched);
         yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
+        yield* phone.run(NotebookKeys.settle);
         yield* phone.run(NotebookKeys.settle);
 
         expect({
