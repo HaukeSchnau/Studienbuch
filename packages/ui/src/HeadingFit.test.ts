@@ -75,6 +75,36 @@ describe("HeadingFit", () => {
     expect(shown(text)).toBe(broken);
   });
 
+  it.each([
+    {
+      name: "a little",
+      text: "Versuchsprotokoll",
+      room: 280,
+      points: 31,
+      shown: "Versuchsprotokoll",
+    },
+    {
+      name: "no further than 85 %, and then breaks",
+      text: "Naturwissenschaften",
+      room: 200,
+      points: 28.9,
+      shown: "Na|tur|wis|sen|schaf|ten",
+    },
+    { name: "as a room does", text: "A101", room: 80, points: 31, shown: "A101" },
+    {
+      name: "and an address takes no hyphen",
+      text: "magdalena@beispielschule.example",
+      room: 200,
+      points: 28.9,
+      shown: "magdalena@beispielschule.example",
+    },
+  ])("shrinks a label $name", ({ text, room, points, shown: expected }) => {
+    const fitted = HeadingFit.fit(text, "800", { size: 17, line: 22, room, fontScale: 2 });
+
+    expect(shown(fitted.text)).toBe(expected);
+    expect(fitted.size?.points).toBeCloseTo(points);
+  });
+
   it("stays larger than body text and hyphenates only the word that is too long", () => {
     const { text, size } = HeadingFit.fit("Meine Naturwissenschaften", "900", {
       ...screen,

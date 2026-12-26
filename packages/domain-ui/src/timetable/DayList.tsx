@@ -173,9 +173,9 @@ function Lesson({
 
 function Line({ text, color }: { readonly text: string; readonly color: string }) {
   return (
-    <Text variant="headline" weight="bold" style={{ color }}>
+    <Heading variant="headline" weight="bold" style={{ color }}>
       {text}
-    </Text>
+    </Heading>
   );
 }
 

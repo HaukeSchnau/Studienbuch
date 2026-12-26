@@ -17,9 +17,15 @@ export function useLargeText() {
 }
 
 /**
- * Whether the text size alone is that large, in a window of any width: for a drawing that fits the
- * narrowest phone but shrinks beside large words, such as Noten's scale.
+ * Whether text is that large on any phone: for a row that fits the narrowest one, but not beside large
+ * words. A browser's window of three quarters of that phone holds as little as the phone at large text,
+ * so it counts too: a phone of 360 points from 150 % zoom on, one of 390 from 163 %.
  */
 export function useLargeFont() {
-  return useWindowDimensions().fontScale >= Tokens.layout.largeTextAtFontScale;
+  const { fontScale } = useWindowDimensions();
+  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+
+  return (
+    fontScale >= Tokens.layout.largeTextAtFontScale || width <= Tokens.layout.reflowWidth * 0.75
+  );
 }
