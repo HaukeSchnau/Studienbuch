@@ -248,13 +248,50 @@ describe("WeekItem words", () => {
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November" },
-    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November" },
-    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
-    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
-  ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November", short: "16.–20. Nov." },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November", short: "16.–21. Nov." },
+    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez.", short: "30. Nov.–4. Dez." },
+    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan.", short: "28. Dez.–1. Jan." },
+  ])("heads the week from $monday as $heading", ({ monday: first, days, heading, short }) => {
     expect(WeekItem.heading(date(first), days)).toBe(heading);
+    expect(WeekItem.short(date(first), days)).toBe(short);
   });
+});
+
+it("shows a Klausur without a lesson in its day and never as a free period", () => {
+  const klausur = lesson("2026-11-16 09:50-11:20", { teacherIds: [], roomIds: [] });
+
+  const shown = Timetable.week(
+    plan({
+      lessons: [
+        lesson("2026-11-16 08:00-09:30"),
+        lesson("2026-11-16 11:40-13:10"),
+        lesson("2026-11-18 09:50-11:20"),
+      ],
+      exams: [{ ...klausur, exam: { ...klausur, kind: "Klausur Sek2" } }],
+    }),
+    monday,
+    monday,
+  );
+
+  const now = moment("2026-11-16", "07:00");
+
+  expect(
+    WeekItem.day(shown, 0, names, now, []).items.map((item) => [
+      item.kind,
+      item.time,
+      item.kind === "lesson" ? item.exam : undefined,
+    ]),
+  ).toEqual([
+    ["lesson", "8:00 bis 9:30", undefined],
+    ["lesson", "9:50 bis 11:20", "Klausur Sek2"],
+    ["lesson", "11:40 bis 13:10", undefined],
+  ]);
+  expect(
+    WeekItem.week(shown, names, now, []).cells.flatMap(({ day, exam }) =>
+      exam === undefined ? [] : [[day, exam]],
+    ),
+  ).toEqual([[0, "Klausur Sek2"]]);
 });
 
 it("says that a day has no lessons only where no course of it may be missing", () => {

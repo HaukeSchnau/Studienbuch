@@ -1,3 +1,4 @@
+import { ChosenGround } from "@stu/ui/ChosenGround";
 import { Checkable } from "@stu/ui/Checkable";
 import { Drawing } from "@stu/ui/Drawing";
 import { notePaper } from "@stu/ui/Note";
@@ -60,6 +61,8 @@ interface RowProps extends LineProps {
   readonly pending?: boolean;
   /** Its own press still runs, as "Entfernen": it can't be pressed again, and says so. */
   readonly busy?: boolean;
+  /** Its page stands beside the list. `undefined` where there is none beside. */
+  readonly chosen?: boolean | undefined;
 }
 
 /**
@@ -78,6 +81,7 @@ export function SettingsRow({
   mark,
   pending = false,
   busy = false,
+  chosen,
   ...target
 }: SettingsRowProps) {
   const { color } = Theme.useTheme();
@@ -92,6 +96,9 @@ export function SettingsRow({
       // The name too, as TalkBack reads nothing but "busy" for a row named by its text.
       {...(busy ? { disabled: true, "aria-busy": true, accessibilityLabel: title } : null)}
       accessibilityRole={"href" in target ? "link" : "button"}
+      // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+      aria-pressed={chosen}
+      accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
       style={({ pressed }) => [
         styles.row,
         note
@@ -101,6 +108,8 @@ export function SettingsRow({
         pressed ? styles.pressed : null,
       ]}
     >
+      {/* A note keeps its own paper. */}
+      {chosen === true && !note ? <ChosenGround /> : null}
       <StackingRow
         fitsNarrow
         lead={<Art xml={art} />}

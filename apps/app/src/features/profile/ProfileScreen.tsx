@@ -6,9 +6,13 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { SecondPage } from "../../ui/SecondPage.tsx";
+import { TwoPages } from "../../ui/TwoPages.tsx";
 import { Links } from "../../ui/Links.ts";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
@@ -17,25 +21,34 @@ import { WayArt } from "../../ui/WayArt.ts";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { AddressRow } from "../account/AddressRow.tsx";
+import { AddressScreen } from "../account/AddressScreen.tsx";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
+import { DeleteAccountScreen } from "../account/DeleteAccountScreen.tsx";
+import { DiagnosticsScreen } from "../diagnostics/DiagnosticsScreen.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
+import { KeysScreen } from "../keys/KeysScreen.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
+import { useReadOnReturn } from "../ways-in/useReadOnReturn.ts";
+import { AboutScreen } from "./AboutScreen.tsx";
 import { Avatar } from "./Avatar.tsx";
+import { useComesBack } from "./ComesBack.tsx";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 import { ProfileArt } from "./ProfileArt.ts";
+import type { ProfilePages } from "./ProfilePages.ts";
+import { type ProfileRow, useProfilePages } from "./useProfilePages.ts";
 
 /**
  * "Profil": who the student is, then one plain list on the canvas (D147): the way to change that, the
  * notebook's key, the account's email address, the entries as a file, the app lock and the app's own
- * pages, and under it signing out or deleting the account.
+ * pages, and under it signing out or deleting the account. Where two pages fit, the chosen one stands beside.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -49,7 +62,15 @@ export function ProfileScreen() {
 }
 
 function AccountProfile({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
+  const { arrangement, chosen, whole, touch, standing, round, row } = useProfilePages();
+
+  const keysBeside = chosen === "geraete" && arrangement !== "One";
+  // As `OwnRows`' check: a page may ask the server, and the phones build this tab behind the first screen.
+  const shown = useShownOnce();
+
+  useComesBack(accountId, keysBeside);
+  useReadOnReturn(accountId, keysBeside);
+
   const { color } = Theme.useTheme();
   const large = useLargeFont();
   const reading = useAtomValue(OnboardingState.reading(accountId));
@@ -63,22 +84,22 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
 
   const about = [...Option.toArray(Profile.placement(facts)), ...Option.toArray(facts.school)];
 
-  return (
+  const list = (
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
       subtitle={about.length === 0 ? undefined : about.join("\n")}
       leading={<Avatar name={facts.name} size="large" />}
     >
       <SettingsGroup>
-        <OwnRows accountId={accountId} facts={facts} />
-        <AddressRow accountId={accountId} />
+        <OwnRows accountId={accountId} facts={facts} keys={row("geraete")} />
+        <AddressRow accountId={accountId} {...row("adresse")} />
         <EntriesRow accountId={accountId} />
         <AppLockRow accountId={accountId} />
         <SettingsRow
           art={ProfileArt.notebook}
           title="Über die App"
           detail="Version, Datenschutz, Impressum"
-          onPress={() => router.push("/ueber")}
+          {...row("ueber")}
         />
         <SettingsRow
           art={ProfileArt.talk}
@@ -86,15 +107,46 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
           detail={`Per E-Mail an ${Links.email}`}
           {...Links.press(Feedback.mail)}
         />
-        <DiagnosticsRow accountId={accountId} />
+        <DiagnosticsRow accountId={accountId} {...row("diagnose")} />
       </SettingsGroup>
       <View style={[styles.actions, large ? styles.stacked : null]}>
         <SignOutButton offerRefusals plain />
-        <DeleteAccountButton />
+        <DeleteAccountButton onPress={row("loeschen").onPress} />
       </View>
     </HeroScreen>
   );
+
+  const Page = pages[chosen];
+
+  return (
+    <TwoPages
+      arrangement={arrangement}
+      sheet
+      whole={whole}
+      onTouch={touch}
+      first={list}
+      second={
+        <OnSecondPage.Provider value={standing}>
+          {shown ? (
+            <Page key={round} />
+          ) : (
+            <SecondPage arrangement={arrangement} sheet>
+              {null}
+            </SecondPage>
+          )}
+        </OnSecondPage.Provider>
+      }
+    />
+  );
 }
+
+const pages: Readonly<Record<ProfilePages.Name, () => ReactNode>> = {
+  geraete: KeysScreen,
+  adresse: AddressScreen,
+  ueber: AboutScreen,
+  diagnose: DiagnosticsScreen,
+  loeschen: DeleteAccountScreen,
+};
 
 /** Nothing yet, until the check may start. */
 const unchecked = Atom.make<AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>>(
@@ -109,11 +161,13 @@ const unchecked = Atom.make<AsyncResult.AsyncResult<NotebookKeys.Summary, unknow
 function OwnRows({
   accountId,
   facts,
+  keys,
 }: {
   readonly accountId: string;
   readonly facts: Profile.Facts;
+  /** For "Geräte und Schlüssel". */
+  readonly keys: ProfileRow;
 }) {
-  const router = useRouter();
   const summary = useAtomValue(useShownOnce() ? KeysState.summary(accountId) : unchecked);
   const notebook = keyRow(summary, KeysState.useRisk());
   const named = Option.isSome(facts.name);
@@ -136,7 +190,7 @@ function OwnRows({
           {...notebook}
           first={!named}
           art={notebook.mark === "note" ? WayArt.card : WayArt.key}
-          onPress={() => router.push("/notizbuch-schluessel")}
+          {...keys}
         />
       </View>
     </>
@@ -197,8 +251,12 @@ function AheadRow({ accountId, termId }: { readonly accountId: string; readonly 
 }
 
 /** The way to Diagnose. It names the changes this device hasn't sent yet, right above "Abmelden". */
-function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
+function DiagnosticsRow({
+  accountId,
+  ...row
+}: ProfileRow & {
+  readonly accountId: string;
+}) {
   const unsent = useAtomValue(AccountState.unsent(accountId));
 
   return (
@@ -209,7 +267,7 @@ function DiagnosticsRow({ accountId }: { readonly accountId: string }) {
         Option.flatMap(({ count }) => Account.unsentSummary(count)),
         Option.getOrElse(() => "App, Server, Verschlüsselung und Speicher"),
       )}
-      onPress={() => router.push("/diagnose")}
+      {...row}
     />
   );
 }

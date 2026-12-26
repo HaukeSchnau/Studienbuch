@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { PageBar } from "@stu/ui/PageBar";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -5,10 +6,15 @@ import type { ReactNode, Ref } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { type Scroller, useHeroTop, useScroller } from "./HeroScreen.tsx";
+import { type Scroller, useScroller } from "./HeroScreen.tsx";
+import { columnEdge } from "./menu-line.ts";
+import { MenuLine } from "./MenuLine.tsx";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 import { useClearTop } from "./useClearTop.ts";
+import { useHeroTop } from "./useHeroTop.ts";
+import { useKeptTop } from "./useKeptTop.ts";
+import { useMenuLine } from "./useMenuLine.ts";
 
 export interface PaperPageProps {
   /** Points the paper is wide at most, as on a tablet. */
@@ -19,7 +25,10 @@ export interface PaperPageProps {
   readonly children: ReactNode;
 }
 
-/** A page above a tab that is a sheet of paper, such as an absence's slip: the way back, then the paper. */
+/**
+ * A page above a tab that is a sheet of paper, such as an absence's slip: the way back, then the paper. On
+ * an iPad the way back stands beside the system's menu, as on every page of `HeroScreen`.
+ */
 export function PaperPage({
   width,
   onBack,
@@ -29,9 +38,20 @@ export function PaperPage({
 }: PaperPageProps & { readonly scroller?: Ref<Scroller> }) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
-  const scroll = useTabScroll();
+  const scroll = useTabScroll(insets.top);
   const top = useHeroTop(Tokens.space.lg);
-  const { page, onScroll } = useScroller(scroller, scroll, Platform.OS === "ios" ? -insets.top : 0);
+  const line = useMenuLine();
+  const room = Frame.useFrame();
+
+  const kept = useKeptTop({
+    top: insets.top,
+    go: (y) => scroll.current?.scrollTo({ y, animated: false }),
+  });
+
+  const { page, onScroll } = useScroller(scroller, scroll, {
+    top: Platform.OS === "ios" ? -insets.top : 0,
+    onJump: kept.onJump,
+  });
 
   return (
     <View ref={page} style={[styles.page, { backgroundColor: color.canvas }]}>
@@ -40,18 +60,35 @@ export function PaperPage({
         ref={scroll}
         style={styles.page}
         contentInsetAdjustmentBehavior="automatic"
-        // Else iOS takes the page's own top for a place outside it (`Scroller.go`).
+        // Else iOS takes the page's own top for a place outside it (`Scroller.go`, `useKeptTop`).
         scrollToOverflowEnabled
-        contentContainerStyle={[styles.content, { paddingTop: top }]}
-        onScroll={onScroll}
+        // iPadOS takes a tap on the way back beside its menu for one on the status bar (`HeroScreen`).
+        scrollsToTop={line === undefined}
+        contentContainerStyle={[styles.content, { paddingTop: line === undefined ? top : 0 }]}
+        onScrollBeginDrag={kept.onScrollBeginDrag}
+        onScroll={(event) => {
+          kept.onScroll(event);
+          onScroll(event);
+        }}
         scrollEventThrottle={16}
       >
-        <Column width={width} onBack={onBack} status={status}>
+        <Column
+          width={width}
+          bar={line === undefined ? <Bar onBack={onBack} status={status} /> : null}
+        >
           {children}
         </Column>
       </ScrollView>
       {Platform.OS === "web" ? null : (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
+      )}
+      {line === undefined ? null : (
+        <MenuLine
+          line={line}
+          edge={columnEdge(room.width, width + 2 * Tokens.layout.margin)}
+          onBack={onBack}
+          right={status}
+        />
       )}
     </View>
   );
@@ -69,7 +106,7 @@ export function FieldPage({ width, onBack, status, children }: PaperPageProps) {
   const top = useClearTop() + Tokens.space.lg;
 
   const column = (
-    <Column width={width} onBack={onBack} status={status}>
+    <Column width={width} bar={<Bar onBack={onBack} status={status} />}>
       {children}
     </Column>
   );
@@ -95,16 +132,29 @@ export function FieldPage({ width, onBack, status, children }: PaperPageProps) {
 /** Whether `FieldPage` scrolls as a whole. */
 export const scrollsWhole = Platform.OS === "web";
 
-function Column({ width, onBack, status, children }: PaperPageProps) {
+function Column({
+  width,
+  bar,
+  children,
+}: Pick<PaperPageProps, "width" | "children"> & {
+  /** The way back above the paper, `null` where it stands elsewhere. */
+  readonly bar: ReactNode;
+}) {
+  return (
+    <View style={[styles.column, { maxWidth: width + 2 * Tokens.layout.gutter }]}>
+      {bar}
+      {children}
+    </View>
+  );
+}
+
+function Bar({ onBack, status }: Pick<PaperPageProps, "onBack" | "status">) {
   const { color } = Theme.useTheme();
 
   return (
-    <View style={[styles.column, { maxWidth: width + 2 * Tokens.layout.gutter }]}>
-      <View style={styles.bar}>
-        <PageBar color={color.accent} onBack={onBack} />
-        {status}
-      </View>
-      {children}
+    <View style={styles.bar}>
+      <PageBar color={color.accent} onBack={onBack} />
+      {status}
     </View>
   );
 }

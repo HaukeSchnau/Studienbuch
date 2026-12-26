@@ -77,6 +77,7 @@ function Gate({
   // So does its draft, which the card step writes as the gate moves on to the new card.
   useAtomMount(OnboardingState.finish(accountId));
   useAtomMount(OnboardingState.draft(accountId));
+  useAtomMount(OnboardingState.dropOutlived(accountId));
   // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
   useAtomMount(CourseHistoryState.keep(accountId));
   useAtomMount(TermChangeState.settle(accountId));

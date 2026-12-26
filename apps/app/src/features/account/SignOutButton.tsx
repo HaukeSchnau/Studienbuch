@@ -1,4 +1,4 @@
-import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
+import { RegistryContext, useAtom, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Absence, Grade, Homework, Studienbuch } from "@stu/core";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
@@ -104,12 +104,18 @@ function SignOut({
   const [checked, check] = useAtom(KeysState.checkSignOut(accountId), { mode: "promiseExit" });
   const [result, signOut] = useAtom(AccountState.signOut, { mode: "promiseExit" });
   const confirm = useConfirm();
+  // Signing out deletes what the file is made of, so the button waits for it.
+  const making = useAtomValue(EntriesState.making(accountId));
 
   // Reading what only this device holds starts the account's engine, so it is current at the press.
   useAtomMount(AccountState.unsent(accountId));
 
   const press = async (): Promise<void> => {
     const notebook = AsyncResult.fromExit(await check());
+
+    // The student can start the file while the check runs. Under the question nothing can.
+    if (registry.get(EntriesState.making(accountId))) return;
+
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
@@ -191,7 +197,7 @@ function SignOut({
   const problem = <ProblemText reason={reasonOf(result)} />;
   const below = link && !atFoot;
 
-  // Not `busy`: that disables the button, which then loses the focus the dialog returns.
+  // The check isn't `busy`: that disables the button, which then loses the focus the dialog returns.
   const start = () => {
     if (!checked.waiting) void press();
   };
@@ -200,11 +206,11 @@ function SignOut({
     <>
       {below ? null : plain ? <View style={styles.line}>{problem}</View> : problem}
       {link ? (
-        <SkyLink label="Abmelden" onPress={start} />
+        <SkyLink label="Abmelden" busy={making} onPress={start} />
       ) : plain ? (
-        <Link tone="accent" label="Abmelden" onPress={start} />
+        <Link tone="accent" label="Abmelden" busy={making} onPress={start} />
       ) : (
-        <Button kind="quiet" label="Abmelden" onPress={start} />
+        <Button kind="quiet" label="Abmelden" busy={making} onPress={start} />
       )}
       {below ? problem : null}
       {confirm.dialog}

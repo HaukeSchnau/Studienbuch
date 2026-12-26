@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Environments } from "./environments.ts";
 import * as Platform from "./platform/fleet.ts";
+import { forPreviews, state } from "./platform/state.ts";
 
 /** infra's Domains stack (`stacks/domains.ts`), which holds the studienbuch.app zone. */
 interface Domains {
@@ -106,8 +107,8 @@ const previewOrSkip = Effect.fn(function* (stage: string) {
 });
 
 /**
- * A preview's secrets, generated once per stage and kept in Alchemy's state, which every holder of
- * the account's state-store token can read. That is fine for a Tailnet preview with demo data only;
+ * A preview's secrets, generated once per stage and kept in Alchemy's state, which every pull request's
+ * preview step can read (deploy/platform/state.ts). That is fine for a Tailnet preview with demo data only;
  * beta and prod read theirs from srv-2's SOPS file.
  */
 const previewSecrets = Effect.gen(function* () {
@@ -122,6 +123,10 @@ const deploy = Effect.fn(function* (environment: Environments.Environment) {
     // A second A record for studienbuch.app would send half of the legacy apps' traffic here.
     return yield* Effect.die("prod waits for the legacy apps to leave studienbuch.app (D10)");
   }
+  if ((environment.kind === "preview") !== (yield* forPreviews))
+    return yield* Effect.die(
+      `${environment.stage} belongs in the other state store (deploy/platform/state.ts)`,
+    );
   if (environment.kind === "preview") yield* previewOrSkip(environment.stage);
 
   // Only main's beta deploy gets the signed updates, as an artifact of its own (.calder/ci.ts).
@@ -163,9 +168,7 @@ export default Alchemy.Stack(
   "Studienbuch",
   {
     providers: Layer.mergeAll(Fleet.providers(), Cloudflare.providers()),
-    // The fleet's state store. Only Alchemy beta.85 or newer may use it: older versions can replace
-    // its key.
-    state: Cloudflare.state({ workerName: "alchemy-state-store-fleet" }),
+    state,
   },
   Effect.gen(function* () {
     const stage = yield* Alchemy.Stage;

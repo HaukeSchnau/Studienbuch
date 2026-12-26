@@ -165,6 +165,22 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const attended = lessons.filter(chosen);
 
+  /** A lesson, or an exam without one, as the screens read it. */
+  const source = <A extends Pick<Lesson.Row, "courseId">>(row: A) => {
+    const course = byId.get(row.courseId);
+
+    return {
+      ...row,
+      course: course?.name ?? "",
+      subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
+    };
+  };
+
+  const held = attended.map((lesson) => ({
+    ...source(lesson),
+    exam: Option.getOrUndefined(Timetable.examOf(written, lesson)),
+  }));
+
   // The server confirms a Kurswahl and lists its courses' spaces in one answer. Which space is which
   // course's only their lessons say, so one still arriving leaves every Halbjahr open.
   const arriving = (yield* SyncClient.spaces.run()).some(
@@ -193,17 +209,12 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
   return Option.some<Reading>({
     plan: {
       unsure,
-      exams: written,
-      lessons: attended.map((lesson) => {
-        const course = byId.get(lesson.courseId);
-
-        return {
-          ...lesson,
-          course: course?.name ?? "",
-          subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
-          exam: Option.getOrUndefined(Timetable.examOf(written, lesson)),
-        };
-      }),
+      exams: written.flatMap((exam) =>
+        held.some((lesson) => lesson.exam === exam)
+          ? []
+          : [{ ...source(exam), teacherIds: [], roomIds: [], status: "Regular", exam }],
+      ),
+      lessons: held,
       closures,
       coveredUntil: status?.coveredUntil,
     },
@@ -292,21 +303,28 @@ export const thisWeek = (accountId: string, today: CivilTime.PlainDate) =>
     from: CivilTime.format(CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today))),
   });
 
-/** One lesson the device holds, with the timetable from its day on. */
+/** One lesson the device holds, or an exam without one, with the timetable from its day on. */
 export interface Held {
   readonly reading: Reading;
   /** With the other half of its double period, as the card shows it (`Timetable.blocks`). */
   readonly lesson: AgendaItem.Source;
 }
 
-/** The lesson `id` and the timetable from its day on, `None` once it is gone or not chosen. */
+/** The entry `id` and the timetable from its day on, `None` once it is gone or not chosen. */
 const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string) {
   const db = yield* DeviceDatabase.make;
 
-  const [row] = yield* Effect.flatMap(
+  const [lessonRow] = yield* Effect.flatMap(
     db.select().from(Device.Lesson).where(eq(Device.Lesson.id, id)),
     decode.lesson,
   );
+
+  const [examRow] = yield* Effect.flatMap(
+    db.select().from(Device.Exam).where(eq(Device.Exam.id, id)),
+    decode.exam,
+  );
+
+  const row = lessonRow ?? examRow;
 
   if (row === undefined) return Option.none<Held>();
 
@@ -314,7 +332,12 @@ const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string)
 
   return Option.flatMap(held, (reading) =>
     Arr.findFirst(Timetable.blocks(reading.plan.lessons), (lesson) => lesson.id === id).pipe(
-      Option.orElse(() => Arr.findFirst(reading.plan.lessons, (lesson) => lesson.id === id)),
+      Option.orElse(() =>
+        Arr.findFirst(
+          [...reading.plan.lessons, ...(reading.plan.exams ?? [])],
+          (lesson) => lesson.id === id,
+        ),
+      ),
       Option.map((lesson) => ({ reading, lesson })),
     ),
   );

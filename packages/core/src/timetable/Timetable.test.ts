@@ -754,6 +754,40 @@ const describeWeek = (week: Timetable.Week<Listed>) => {
   return [...columns, hours];
 };
 
+// The exam after the last lesson, alone on its day, and on a Saturday.
+it("lets a day last until its last exam ends, also of one in a lesson that is off", () => {
+  const exam = (text: string) => ({ ...lesson(text), exam: { ...lesson(text), kind: "Klausur" } });
+  const first = lesson("2026-11-18 8:00-9:30 ma");
+  const next = lesson("2026-11-19 8:00-9:30 ma");
+
+  const until = (plan: Partial<Timetable.Plan<Listed>>, day: string, time: string) =>
+    describeShown(
+      Timetable.shown(
+        { lessons: [first, next], closures: [], coveredUntil: date("2026-11-27"), ...plan },
+        moment(day, time),
+      ),
+    ).slice(0, 14);
+
+  const alone = { exams: [exam("2026-11-18 15:00-16:30 bi")] };
+  const isOff = { status: "Cancelled" } as const;
+  const held = { lessons: [first, { ...exam("2026-11-18 9:50-11:20 bi"), ...isOff }, next] };
+  const weekend = { exams: [exam("2026-11-21 10:00-12:00 bi")] };
+
+  expect([
+    until(alone, "2026-11-18", "16:29"),
+    until(alone, "2026-11-18", "16:30"),
+    until(held, "2026-11-18", "11:19"),
+    until(held, "2026-11-18", "11:20"),
+    until(weekend, "2026-11-20", "12:00"),
+  ]).toEqual([
+    "Day 2026-11-18",
+    "Day 2026-11-19",
+    "Day 2026-11-18",
+    "Day 2026-11-19",
+    "Day 2026-11-21",
+  ]);
+});
+
 describe("Timetable.week", () => {
   const monday = date("2026-11-16");
 

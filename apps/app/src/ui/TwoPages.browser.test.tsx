@@ -1,12 +1,16 @@
 import { assert, expect, it } from "@effect/vitest";
+import { Glyph } from "@stu/ui/PageBar";
 import { page } from "vite-plus/test/browser";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import { Text, TextInput, View } from "react-native";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import { render } from "../infra/testing/render.tsx";
 import { HeroScreen, type Scroller } from "./HeroScreen.tsx";
-import { SecondPage, TwoPages, usePages, usePlaces } from "./TwoPages.tsx";
+import { SecondPage } from "./SecondPage.tsx";
+import { TwoPages, usePages, usePlaces } from "./TwoPages.tsx";
+import { UnderMenu } from "./useMenuLine.ts";
 
 const folded = [466, 678] as const;
 const open = [852, 883] as const;
@@ -110,4 +114,59 @@ it("folding keeps the text, each view's place and the page touched last", async 
   await expect.element(view.getByTestId("liste")).toBeInTheDocument();
   await expect.poll(place).toBe(900);
   await expect.element(note).toHaveValue("Seite 42");
+});
+
+// As iPadOS insets a page below its menu. In a browser nothing else says that there is one.
+it("beside iPadOS's menu the title and the one button stand once, on its line", async () => {
+  await using _window = resizable();
+  const pressed: Array<string> = [];
+  const add = { label: "Eintragen", icon: "plus", onPress: () => pressed.push("add") } as const;
+  const insets = { top: 96, right: 0, bottom: 20, left: 0 };
+
+  function List() {
+    const arrangement = usePages();
+
+    return (
+      <TwoPages
+        arrangement={arrangement}
+        onTouch={() => undefined}
+        corner={<Glyph {...add} color="black" />}
+        first={<HeroScreen title="Fehlzeiten" back="/" bar={{ action: add }} />}
+        second={<SecondPage arrangement={arrangement}>{null}</SecondPage>}
+      />
+    );
+  }
+
+  await page.viewport(1210, 834);
+
+  await using view = await render(
+    <SafeAreaInsetsContext value={insets}>
+      <UnderMenu value={{ dots: 0 }}>
+        <View style={{ position: "absolute", inset: 0 }}>
+          <List />
+        </View>
+      </UnderMenu>
+    </SafeAreaInsetsContext>,
+  );
+
+  const title = view.getByRole("heading", { name: "Fehlzeiten" });
+  const button = view.getByRole("button", { name: "Eintragen" });
+
+  const middle = (at: typeof title) => {
+    const { top, bottom } = at.element().getBoundingClientRect();
+
+    return Math.round((top + bottom) / 2);
+  };
+
+  // One each: `element` fails for two. The page may still be as wide as the window was before.
+  await expect.poll(() => [middle(title), middle(button)]).toStrictEqual([54, 54]);
+  // Over the second page.
+  assert.isAbove(button.element().getBoundingClientRect().left, 1100);
+  button.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await expect.poll(() => pressed).toStrictEqual(["add"]);
+
+  // In a narrow window iPadOS has its menu at the bottom, and the page its own title.
+  await page.viewport(500, 834);
+  await expect.poll(() => middle(title)).toBeGreaterThan(76);
+  await expect.element(button).toBeVisible();
 });
