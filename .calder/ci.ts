@@ -475,6 +475,27 @@ const importEvalSyntheticGate = Action.make(
   },
 );
 
+/**
+ * Evaluates every output of the flake for every system and builds none, on pull requests that change what
+ * defines them. A run on main plans the TestFlight build with the Mac's shell, which no pull request
+ * needs: a tool that nixpkgs lacks on macOS stopped every run on main while planning (26.12., Garage).
+ * Nix's error ends with advice, so the log ends with the output and the package it names.
+ */
+const flakeEvaluates = Task.make("flake-evaluates", {
+  shell,
+  inputs: Files.of("flake.nix", "flake.lock", "nix", ".calder"),
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "log=$(mktemp)",
+    `trap 'rm -f "$log"' EXIT`,
+    'nix flake check --all-systems --no-build 2>&1 | tee "$log" || {',
+    `  echo "The flake doesn't evaluate for every system, so a run on main would stop:"`,
+    `  grep -E "while checking the derivation|error: ." "$log"`,
+    "  exit 1",
+    "}",
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
+
 // The native app: its TestFlight and Play internal builds, and its over-the-air updates.
 
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
@@ -501,6 +522,28 @@ const appFiles = Files.union(
   ]),
   Files.of("bun.lock", "patches", "apps/app/metro.config.js", "apps/app/metro.transformer.js"),
 );
+
+/**
+ * Bundles the phones' JavaScript for both platforms, on pull requests that change what goes into it. Only
+ * a native bundle runs the worklets plugin and takes the `.native.tsx` files, so what breaks there passes
+ * every other check (26.12.: a spread in `useRise.ts`), and `ota-export` would first fail on main. Metro's
+ * error names the file. `ota-export` can't run here instead: it is keyed by the whole repository.
+ */
+const nativeBundles = Task.make("native-bundles", {
+  shell,
+  // Where hermesc runs.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  env: app.env,
+  inputs: appFiles,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "out=$(mktemp -d)",
+    `trap 'rm -rf "$out"' EXIT`,
+    `cd ${app.dir}`,
+    'node_modules/.bin/expo export --platform ios --platform android --output-dir "$out"',
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
 
 /**
  * The TestFlight and Play internal builds, once `ready` says beta runs this commit, so a tester's build
@@ -761,7 +804,14 @@ export default Environments.project({
       { stack: previewStack, artifacts, readiness },
       { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
     ),
-    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([
+      e2e,
+      importEvalSynthetic,
+      importEvalSyntheticGate,
+      nativeFingerprint,
+      nativeBundles,
+      flakeEvaluates,
+    ]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),
