@@ -79,17 +79,15 @@ export function DueChoice({ value, next, onNext, onChange, today, calendar }: Du
   return <DateChips label="Abgabe" choices={choices} picked={picked} calendar={calendar} />;
 }
 
-/** "heute", "morgen", "Fr 18." in this month, else "Mi 13.1." */
+/** "heute", "morgen", "Fr, 18." in this month, else "Mi, 13.1." */
 const day = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
   CivilTime.order(date, today) === 0
     ? "heute"
     : CivilTime.order(date, CivilTime.addDays(today, 1)) === 0
       ? "morgen"
-      : `${DateText.shortWeekday(date)} ${
-          date.month === today.month && date.year === today.year
-            ? `${String(date.day)}.`
-            : DateText.dayMonth(date, date)
-        }`;
+      : date.month === today.month && date.year === today.year
+        ? `${DateText.shortWeekday(date)},\u00A0${String(date.day)}.`
+        : DateText.short(date, date);
 
 const styles = StyleSheet.create({
   calendar: { marginTop: Tokens.space.xs, borderRadius: Tokens.radius.cell },

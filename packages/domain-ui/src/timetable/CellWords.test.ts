@@ -8,7 +8,7 @@ import type { WeekItem } from "./WeekItem.ts";
 const mathe: WeekItem.Cell = {
   kind: "lesson",
   id: "ma",
-  time: "08:00–09:30",
+  time: "8:00 bis 9:30",
   subject: "Mathematik",
   short: "Mathe",
   mark: SubjectMark.ofSubject({ name: "Mathematik", shortName: "MA" }),

@@ -1,7 +1,8 @@
 /**
  * Dates and times as German text, the one place the app, the landing page and the server's letters
- * and mails write them: "Mittwoch", "01.09.2026", "3. Dezember 2025", "08:00". An instant becomes
- * a date and a time of day in a zone through `School.now` first.
+ * and mails write them: "Mittwoch", "01.09.2026", "3. Dezember 2025", "8:00". An instant becomes
+ * a date and a time of day in a zone through `School.now` first. A short weekday and its date never
+ * break apart.
  */
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 import { School } from "../school/School.ts";
@@ -53,15 +54,15 @@ const twoDigits = (value: number) => String(value).padStart(2, "0");
 export const numeric = (date: CivilTime.PlainDate) =>
   `${twoDigits(date.day)}.${twoDigits(date.month)}.${String(date.year)}`;
 
-/** "Mo, 9.11." */
+/** "Mo, 9.11.", on one line. */
 export const short = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  `${shortWeekday(date)}, ${dayMonth(date, today)}`;
+  `${shortWeekday(date)},\u00A0${dayMonth(date, today)}`;
 
-/** A time of day as {@link CivilTime.TimeOfDay} counts it, such as "08:00". Seconds drop. */
+/** A time of day as {@link CivilTime.TimeOfDay} counts it, such as "8:00". Seconds drop. */
 export const time = (millis: number) => {
   const minutes = Math.floor(millis / 60_000);
 
-  return `${twoDigits(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
+  return `${String(Math.floor(minutes / 60))}:${twoDigits(minutes % 60)}`;
 };
 
 /**
@@ -75,12 +76,16 @@ export const dayAtTime = (at: number) => {
   return `${numeric(moment.date)} um ${time(moment.time)}`;
 };
 
-/** "08:00–09:30" */
-export const range = (start: number, end: number) => `${time(start)}–${time(end)}`;
+/** "8:00 bis 9:30" */
+export const range = (start: number, end: number) => `${time(start)} bis ${time(end)}`;
 
-/** "Sa, 9. Januar" */
+/** "9. Januar", on one line. */
+export const longDayMonth = (date: CivilTime.PlainDate) =>
+  `${String(date.day)}.\u00A0${month(date)}`;
+
+/** "Sa, 9. Januar", on one line. */
 export const medium = (date: CivilTime.PlainDate) =>
-  `${shortWeekday(date)}, ${String(date.day)}. ${month(date)}`;
+  `${shortWeekday(date)},\u00A0${longDayMonth(date)}`;
 
 // Duden's, which leaves the short names whole.
 const shortMonth = (date: CivilTime.PlainDate) =>
@@ -89,16 +94,18 @@ const shortMonth = (date: CivilTime.PlainDate) =>
 /** "16. bis 20. November", or "30. Nov. bis 4. Dez." across months. */
 export const span = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
   first.month === last.month && first.year === last.year
-    ? `${String(first.day)}. bis ${String(last.day)}. ${month(last)}`
+    ? `${String(first.day)}. bis ${longDayMonth(last)}`
     : `${String(first.day)}. ${shortMonth(first)} bis ${String(last.day)}. ${shortMonth(last)}`;
 
-/** "3. Dezember 2025", as a notice dates a day. */
+/** "3. Dezember 2025", as a notice dates a day. Mails and exports are plain text, so its spaces are too. */
 export const formal = (date: CivilTime.PlainDate) =>
   `${String(date.day)}. ${month(date)} ${String(date.year)}`;
 
-/** "Mittwoch, 11. November", as the Übersicht's hero names today. */
-export const long = (date: CivilTime.PlainDate) =>
-  `${weekday(date)}, ${String(date.day)}. ${month(date)}`;
+/**
+ * "Mittwoch, 11. November", as the Übersicht's hero names today. A heading at the largest text needs
+ * its one break, after the weekday.
+ */
+export const long = (date: CivilTime.PlainDate) => `${weekday(date)}, ${longDayMonth(date)}`;
 
 /** `long`, with the year when it isn't `today`'s: "Mittwoch, 27. Oktober 2027". */
 export const full = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>

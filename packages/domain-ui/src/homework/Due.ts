@@ -77,7 +77,7 @@ const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return days < 7
     ? DateText.weekday(date)
     : days < 180
-      ? `${String(date.day)}. ${DateText.month(date)}`
+      ? DateText.longDayMonth(date)
       : DateText.formal(date);
 };
 

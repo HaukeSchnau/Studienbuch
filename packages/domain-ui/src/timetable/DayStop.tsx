@@ -1,3 +1,4 @@
+import { DateText } from "@stu/core";
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Perch } from "@stu/ui/Perch";
@@ -15,7 +16,7 @@ import { LessonSticker } from "../subject/LessonSticker.tsx";
 import { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
-import { DayLine } from "./DayLine.ts";
+import type { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
 import { Struck } from "./Struck.tsx";
 
@@ -88,7 +89,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
 
   // A time is never shortened. On the most crowded days it gets as small as its slot: fitted at twice
   // the size, because `fit` abbreviates what would go below 11.
-  const clock = TextWidth.fit({ texts: [DayLine.clock(stop.start)] }, "700", {
+  const clock = TextWidth.fit({ texts: [DateText.time(stop.start)] }, "700", {
     size: 2 * sizes.line * scale,
     room: 2 * slot,
   });
@@ -128,7 +129,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
 
   // A wide page has room for the whole name, and for the time and the room on one line, unless the day
   // is full.
-  const both = `${DayLine.clock(stop.start)}, ${place?.now ?? ""}`;
+  const both = `${DateText.time(stop.start)}, ${place?.now ?? ""}`;
 
   const fits =
     TextWidth.fitting([both], "700", { size: sizes.line * scale, room })?.size ===
@@ -286,7 +287,7 @@ export function DayStop({
   return stop.kind === "free" ? (
     <View
       accessible
-      accessibilityLabel={`Freistunde, ${DayLine.clock(stop.start)} bis ${DayLine.clock(stop.end)}`}
+      accessibilityLabel={`Freistunde, ${DateText.range(stop.start, stop.end)}`}
       style={place}
     >
       {content}

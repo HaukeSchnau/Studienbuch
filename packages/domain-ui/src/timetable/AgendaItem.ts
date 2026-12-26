@@ -19,9 +19,6 @@ import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
 
-/** "8:00", as a time reads in a sentence. */
-export const clock = (time: number) => DateText.time(time).replace(/^0/u, "");
-
 /** "Raum A101", never broken between the two, but "Sporthalle", which says itself what it is. */
 export const roomName = (name: string) => (/\d/u.test(name) ? `Raum\u00A0${name}` : name);
 
@@ -40,7 +37,7 @@ export type Item = Lesson | { readonly kind: "free"; readonly id: string; readon
 export interface Lesson {
   readonly kind: "lesson";
   readonly id: string;
-  /** "08:00–09:30" */
+  /** "8:00 bis 9:30" */
   readonly time: string;
   readonly subject: string;
   readonly mark: SubjectMark.Mark;
@@ -208,9 +205,6 @@ export interface Detail {
   readonly due: string;
 }
 
-/** "9:50 bis 11:20" */
-const hours = (start: number, end: number) => `${clock(start)} bis ${clock(end)}`;
-
 /** One lesson's sheet, with the course's `next` lesson (`Timetable.nextLesson`), today being `today`. */
 export const detail = (
   source: Source,
@@ -227,20 +221,20 @@ export const detail = (
   return {
     ...shared,
     day: DateText.full(source.date, today),
-    hours: hours(source.start, source.end),
+    hours: DateText.range(source.start, source.end),
     note,
     exam:
       source.exam === undefined
         ? undefined
         : source.exam.start === source.start && source.exam.end === source.end
           ? ExamLine.name(source.exam)
-          : `${ExamLine.name(source.exam)}, ${hours(source.exam.start, source.exam.end)}`,
+          : `${ExamLine.name(source.exam)}, ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase: phrase === (off ?? note) ? undefined : phrase,
     due: Option.match(next, {
       onNone: () => "Die nächste Stunde steht noch nicht im Plan.",
       onSome: (lesson) =>
-        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${clock(lesson.start)}`,
+        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${DateText.time(lesson.start)}`,
     }),
   };
 };
@@ -316,7 +310,7 @@ export const agenda = (
         const { subject } = SubjectMark.named(each.course, each.subject);
         const room = named(each.roomIds, [], names.rooms)?.now ?? "";
 
-        return `Um ${clock(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
+        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
       });
 
       return {
@@ -361,7 +355,7 @@ export const lastCoursesOf = (
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {
-  /** "Stand: heute, 07:40" */
+  /** "Stand: heute, 7:40" */
   readonly title: string;
   readonly hint: string;
 }

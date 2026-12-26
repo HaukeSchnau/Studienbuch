@@ -12,19 +12,16 @@ export const days = (range: CivilTime.DateRange, today: CivilTime.PlainDate) =>
     ? DateText.short(range.start, today)
     : `${DateText.short(range.start, today)} – ${DateText.short(range.end, today)}`;
 
-/** "Mi, 2. Dezember", whose day and month stay on one line. */
-export const date = (day: CivilTime.PlainDate) => DateText.medium(day).replace(". ", ".\u00A0");
-
 /** "Mi, 2. Dezember", "Do, 10. – Fr, 11. Dezember", as a slip is dated. */
 export const long = ({ start, end }: CivilTime.DateRange) => {
-  if (CivilTime.order(start, end) === 0) return date(start);
+  if (CivilTime.order(start, end) === 0) return DateText.medium(start);
 
   const first =
     start.month === end.month
-      ? `${DateText.shortWeekday(start)}, ${String(start.day)}.`
-      : date(start);
+      ? `${DateText.shortWeekday(start)},\u00A0${String(start.day)}.`
+      : DateText.medium(start);
 
-  return `${first} – ${date(end)}`;
+  return `${first} – ${DateText.medium(end)}`;
 };
 
 /** "Mittwoch, 2. Dezember", or "Donnerstag, 10. Dezember bis Freitag, 11. Dezember", for a screen reader. */
