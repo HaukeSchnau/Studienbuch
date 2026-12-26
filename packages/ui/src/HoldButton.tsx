@@ -25,10 +25,11 @@ export interface HoldButtonProps extends HoldOptions {
  */
 export function HoldButton({ label, holdingLabel, hint, ...options }: HoldButtonProps) {
   const { color } = Theme.useTheme();
-  const { busy } = options;
+  const { busy, waits } = options;
+  const disabled = busy || waits;
   const hintId = useId();
   const still = useReducedMotion();
-  const ref = useFocusPastDisabled(busy);
+  const ref = useFocusPastDisabled(disabled);
   const { part, holding, handlers } = useHold(options);
   // With reduced motion the bar still says how far it is, but it neither slides nor runs back.
   const filled = busy || !still ? part : holding ? Math.floor(part * steps) / steps : 0;
@@ -41,12 +42,12 @@ export function HoldButton({ label, holdingLabel, hint, ...options }: HoldButton
         accessibilityLabel={label}
         accessibilityHint={hint}
         aria-describedby={hintId}
-        aria-busy={busy}
-        disabled={busy}
+        aria-busy={disabled}
+        disabled={disabled}
         {...handlers}
         style={[
           styles.button,
-          busy ? null : styles.pressable,
+          disabled ? null : styles.pressable,
           { backgroundColor: color.dangerTint },
         ]}
       >
@@ -60,7 +61,7 @@ export function HoldButton({ label, holdingLabel, hint, ...options }: HoldButton
             ]}
           />
         </View>
-        {busy ? <ActivityIndicator aria-hidden color={color.danger} /> : null}
+        {disabled ? <ActivityIndicator aria-hidden color={color.danger} /> : null}
         <Text weight="black" style={[styles.label, { color: color.danger }]}>
           {still && holding ? holdingLabel : label}
         </Text>

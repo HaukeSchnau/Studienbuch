@@ -1,5 +1,6 @@
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
+import { createContext, use } from "react";
 import {
   Text as NativeText,
   Platform,
@@ -46,6 +47,12 @@ export interface TextProps extends NativeTextProps {
 const loosens = 1.5;
 
 /**
+ * How far the text inside grows at most, for a part of the screen that has to leave room for the rest.
+ * A token's own limit still counts where it is lower.
+ */
+export const MostScale = createContext(Number.POSITIVE_INFINITY);
+
+/**
  * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
  * style, as Android scales `sp` by itself. A long word breaks at a syllable, by the platform or by
  * useSyllables, but never an address, nor a code with `android_hyphenationFrequency="none"`.
@@ -74,12 +81,13 @@ export function Text({
   // Firefox hyphenates an address too, where the phones leave it alone. Soft hyphens still count.
   const own = Platform.OS === "web" && (!breaks || Syllables.haveAddress(props.children));
   const token: (typeof Tokens.type)[Variant] = Tokens.type[variant];
+  const most = Math.min(use(MostScale), "maxScale" in token ? token.maxScale : Infinity);
 
   return (
     <NativeText
       dynamicTypeRamp={token.ios}
       android_hyphenationFrequency={android_hyphenationFrequency}
-      maxFontSizeMultiplier={"maxScale" in token ? token.maxScale : undefined}
+      maxFontSizeMultiplier={Number.isFinite(most) ? most : undefined}
       style={[
         styles[variant],
         { color: color.ink },

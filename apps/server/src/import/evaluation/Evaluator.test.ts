@@ -5,7 +5,7 @@ import {
   TimetableFilterSchema,
 } from "@schnau/webuntis-api/schemas";
 import { assert, describe, it } from "@effect/vitest";
-import { Course, School, SchoolYear } from "@stu/core";
+import { CivilTime, Course, School, SchoolYear } from "@stu/core";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +21,8 @@ import { SchoolImport } from "../SchoolImport.ts";
 import { Evaluator } from "./Evaluator.ts";
 import { Report } from "./Report.ts";
 import { TinySchool } from "./TinySchool.ts";
+
+const decodeDate = Schema.decodeEffect(CivilTime.PlainDate);
 
 const thisYear = SchoolYear.Id.make("2026");
 
@@ -864,7 +866,9 @@ describe("Evaluator", () => {
 
       assert.deepStrictEqual(
         error,
-        Evaluator.NothingMeasured.make({ captured: ["2026-W44", "2026-W45", "2026-W46"] }),
+        Evaluator.NothingMeasured.make({
+          captured: ["2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48"],
+        }),
       );
     }),
   );
@@ -878,11 +882,16 @@ describe("Evaluator", () => {
         reads: new Map([...TinySchool.corpus.reads].filter(([path]) => path !== read)),
       }).pipe(Effect.flip);
 
+      // One read covers weeks, and a missing one is named for each captured day it would cover.
+      const monday = yield* decodeDate("2026-10-26");
+
+      const days = Array.from({ length: 5 * 7 }, (_, index) =>
+        CivilTime.format(CivilTime.addDays(monday, index)),
+      );
+
       assert.deepStrictEqual(
         error,
-        Evaluator.NotCaptured.make({
-          reads: [`${read} 2026-10-26`, `${read} 2026-11-02`, `${read} 2026-11-09`],
-        }),
+        Evaluator.NotCaptured.make({ reads: days.map((day) => `${read} ${day}`) }),
       );
     }),
   );

@@ -18,6 +18,7 @@ import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.t
 import { RefusalsState } from "../refusals/RefusalsState.ts";
 import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { ReplacedState } from "../replaced/ReplacedState.ts";
+import type { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceReplaced } from "./AbsenceReplaced.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
@@ -203,8 +204,22 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
   [notebook, "Absence", stored, held],
 ];
 
+const decodeReason = Schema.decodeSync(Absence.Reason);
+
+/** The absence as its page showed it when it asked whether to delete it. */
+const shownAs = (id: string): AbsenceBook.Stored => ({
+  id,
+  waiting: false,
+  termId: Term.Id.make("2026-1"),
+  days: { start: missedOn, end: missedOn },
+  reason: decodeReason("Krank"),
+  courses: [{ courseId: Course.Id.make("ma"), lessons: [missedOn] }],
+  parentSignature: signature,
+  classTeacherSignature: signature,
+});
+
 const teacher = Absence.Teacher.make({ courseId: Course.Id.make("ma") });
-const reason = Schema.decodeSync(Absence.Reason)("Arzttermin");
+const reason = decodeReason("Arzttermin");
 
 /** What `useIsOpen` answers once the sheet has gone. */
 const gone = () => false;
@@ -291,7 +306,7 @@ const closing: ReadonlyArray<
   [
     Absence.delete.name,
     (accountId, { pressAndClose }) =>
-      pressAndClose(AbsencesState.remove(accountId), { notebook, id: stored }),
+      pressAndClose(AbsencesState.remove(accountId), { notebook, seen: shownAs(stored) }),
   ],
 ];
 
@@ -332,8 +347,8 @@ it.effect("a second delete doesn't stop the first", () =>
 
     const remove = AbsencesState.remove(accountId);
     engine.registry.mount(remove);
-    engine.registry.set(remove, { notebook, id: stored });
-    engine.registry.set(remove, { notebook, id: other });
+    engine.registry.set(remove, { notebook, seen: shownAs(stored) });
+    engine.registry.set(remove, { notebook, seen: shownAs(other) });
     yield* engine.result(remove);
 
     expect(yield* engine.waiting).toEqual([Absence.delete.name, Absence.delete.name]);
@@ -399,7 +414,7 @@ it.effect("a deleted absence comes back whole, but not beside another of its les
 
     const remove = AbsencesState.remove(accountId);
     engine.registry.mount(remove);
-    engine.registry.set(remove, { notebook, id: later });
+    engine.registry.set(remove, { notebook, seen: shownAs(later) });
     const [again] = (yield* shown(0)).cards;
     assert.isDefined(again);
     expect(again.card.take).toBe("Wiederherstellen");

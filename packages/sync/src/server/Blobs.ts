@@ -1,7 +1,7 @@
 /**
  * The files rows hold, as ciphertexts in the bucket. A row's envelope lists its blobs, and that list
- * alone decides who downloads one and when it goes, so knowing a hash grants nothing. Uploads, new
- * names and deletions of a blob lock its hash, after any account or space.
+ * decides when one goes and who downloads it, besides the account that uploaded it, so knowing a hash
+ * grants nothing. Uploads, new names and deletions of a blob lock its hash, after any account or space.
  */
 import { SealedBlob } from "@stu/e2ee";
 import * as DateTime from "effect/DateTime";
@@ -201,13 +201,29 @@ const readable = Effect.fnUntraced(function* (account: string, hashes: ReadonlyA
   return new Set(rows.map((row) => row.hash));
 });
 
-/** A blob's ciphertext, or `None` alike for one that doesn't exist and one of someone else's. */
+/** The blobs of `hashes` the account uploaded, whether or not a row still names them. */
+const uploaded = Effect.fnUntraced(function* (account: string, hashes: ReadonlyArray<string>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly hash: string }>`
+    select hash from blob where account_id = ${account} and hash = any(${hashes}::text[])
+  `;
+
+  return new Set(rows.map((row) => row.hash));
+});
+
+/**
+ * A blob's ciphertext, or `None` alike for one that doesn't exist and one of someone else's. Its own
+ * account gets it as long as it is kept: a phone may have deleted its entry before it saw the photo,
+ * which it then shows on a card (ADR 0060).
+ */
 export const get = Effect.fn("Blobs.get")(function* (account: string, hash: string) {
   const store = yield* Ports.BlobStore;
 
   if (Option.isNone(store)) return yield* Ports.BucketUnavailable.make();
 
-  return (yield* readable(account, [hash])).has(hash)
+  return (yield* readable(account, [hash])).has(hash) ||
+    (yield* uploaded(account, [hash])).has(hash)
     ? yield* store.value.get(hash)
     : Option.none<Uint8Array>();
 });
@@ -221,18 +237,13 @@ export const missing = Effect.fn("Blobs.missing")(function* (
   account: string,
   hashes: ReadonlyArray<string>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const store = yield* Ports.BlobStore;
 
   if (Option.isNone(store) || hashes.length === 0) return hashes;
   yield* settled(hashes);
 
-  const uploaded = yield* sql<{ readonly hash: string }>`
-    select hash from blob where account_id = ${account} and hash = any(${hashes}::text[])
-  `;
-
   const known = new Set([
-    ...uploaded.map((row) => row.hash),
+    ...(yield* uploaded(account, hashes)),
     ...(yield* readable(account, hashes)),
   ]);
 

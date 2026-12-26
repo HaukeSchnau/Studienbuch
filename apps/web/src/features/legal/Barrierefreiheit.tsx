@@ -62,8 +62,13 @@ export function Barrierefreiheit() {
           Auf dem iPhone lesen Screenreader „Kopiert“ möglicherweise nicht von selbst vor (WCAG
           4.1.3).
         </li>
+        <li>
+          Die iPhone-App nennt dem System Englisch statt Deutsch als ihre Sprache. Texte, die iOS
+          selbst anzeigt, erscheinen deshalb auf Englisch, etwa das Menü zum Kopieren und der
+          Druckdialog, und der Zurück-Pfeil heißt für VoiceOver „Back“ (WCAG 3.1.1).
+        </li>
       </ul>
-      <p>Wir beheben diesen Punkt bis zum 28. Februar 2027.</p>
+      <p>Wir beheben diese Punkte bis zum 28. Februar 2027.</p>
       <p>
         Eine Unterschrift zu einer Fehlzeit lässt sich nur mit Finger, Stift oder Maus zeichnen
         (WCAG 2.1.1). Wer das nicht kann, kann die Entschuldigung wie bisher auf Papier abgeben.

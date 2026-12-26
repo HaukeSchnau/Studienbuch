@@ -459,20 +459,30 @@ export const discard = Atom.family((accountId: string) =>
 );
 
 /**
- * Deletes a grade on this device at once, and its edit's draft; the engine sends it later. A grade
- * that stays, as its delete was refused, keeps the draft.
+ * Deletes a grade on this device at once, and its edit's draft; the engine sends it later, and keeps
+ * a note that came in after the question on a card. A grade that stays, as its delete was refused,
+ * keeps the draft.
  */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string } & FromForm>()(
-    ({ notebook, id, open }, { registry }) =>
-      Effect.flatMap(SyncClient.Service, (sync) =>
-        sync.mutateOrFile(Grade.delete, { notebook, id: Grade.Id.make(id) }, { open, entry: id }),
-      ).pipe(
-        Effect.mapError(unsaved),
-        Effect.flatMap((deleted) =>
-          Option.isSome(deleted) ? draft({ accountId, key: id }).drop(registry) : Effect.void,
-        ),
-        AccountEngine.inEngineScope,
+  runtime(accountId).fn<
+    {
+      readonly notebook: Notebook.Id;
+      /** The grade as the sheet had it when the student was asked. */
+      readonly seen: Pick<Gradebook.Stored, "id" | "note">;
+    } & FromForm
+  >()(({ notebook, seen: { id, note }, open }, { registry }) =>
+    Effect.flatMap(SyncClient.Service, (sync) =>
+      sync.mutateOrFile(
+        Grade.delete,
+        { notebook, id: Grade.Id.make(id) },
+        { open, entry: id, seen: { note: note ?? null } },
       ),
+    ).pipe(
+      Effect.mapError(unsaved),
+      Effect.flatMap((deleted) =>
+        Option.isSome(deleted) ? draft({ accountId, key: id }).drop(registry) : Effect.void,
+      ),
+      AccountEngine.inEngineScope,
+    ),
   ),
 );

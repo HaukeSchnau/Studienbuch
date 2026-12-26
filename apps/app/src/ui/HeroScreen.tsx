@@ -124,7 +124,7 @@ export interface HeroScreenProps {
   };
   /**
    * The page, or another step in the same place, has a text field of its own, not one in a sheet over
-   * it. Without this, an iPad's keyboard may cover that field.
+   * it. Without this, iOS's keyboard may cover that field.
    */
   readonly field?: boolean;
   readonly children?: ReactNode;
@@ -281,8 +281,8 @@ function OwnPage({
         scrollsToTop={line === undefined}
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
         // keyboard of a sheet would move the page behind it too, and React Native then leaves that
-        // page's title under the dots of an iPad's window.
-        automaticallyAdjustKeyboardInsets={field || !isIPad}
+        // page's title under the status bar.
+        automaticallyAdjustKeyboardInsets={field}
         keyboardShouldPersistTaps="handled"
         onScrollBeginDrag={kept.onScrollBeginDrag}
         onScroll={(event) => {

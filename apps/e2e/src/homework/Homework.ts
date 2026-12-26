@@ -67,3 +67,10 @@ export const describe = async (page: Page, description: string) => {
   await form.getByRole("button", { name: "Speichern" }).click();
   await expect(form).toBeHidden();
 };
+
+/** Presses the bin on the homework's own page, and answers the button that says yes. */
+export const askToDelete = async (page: Page): Promise<Locator> => {
+  await page.getByRole("button", { name: "Hausaufgabe löschen" }).click();
+
+  return page.getByRole("dialog").getByRole("button", { name: "Löschen", exact: true });
+};

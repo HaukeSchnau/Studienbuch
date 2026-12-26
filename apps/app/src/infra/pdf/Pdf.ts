@@ -17,6 +17,15 @@ export interface Drawing {
   readonly strokes: ReadonlyArray<ReadonlyArray<{ readonly x: number; readonly y: number }>>;
 }
 
+/** A JPEG as it is. A PDF shows one without decoding it first. */
+export interface Image {
+  readonly jpeg: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  /** 3 for colour, 1 for grey. */
+  readonly components: number;
+}
+
 /**
  * A paragraph of a flowing document. It wraps at the page's width and breaks across pages, and a
  * heading stays on the page of the line that follows it. A line break in `text` starts a new line.
@@ -30,6 +39,8 @@ export interface Block {
   readonly keep?: boolean;
   /** Drawn small under the text, on the same page as its last line. */
   readonly drawing?: Drawing;
+  /** Under the text, one large or two in a row, the first row on the page of the text's last line. */
+  readonly images?: ReadonlyArray<Image>;
 }
 
 /** What a sheet draws, from the page's top left, in points. */
@@ -61,6 +72,13 @@ export type Mark = Data.TaggedEnum<{
     readonly top: number;
     readonly width: number;
     readonly drawing: Drawing;
+  };
+  Image: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+    readonly image: Image;
   };
 }>;
 

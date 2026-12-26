@@ -343,14 +343,14 @@ function Entry({
     },
   });
 
-  const askToDelete = async (id: string) => {
+  const askToDelete = async (seen: Gradebook.Stored) => {
     if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || done) return;
 
     // Until it has gone, the sheet shows the grade as it is now, with what was touched over it.
     send(touched);
     opened.keep();
 
-    const exit = await remove({ notebook, id, open: isOpen });
+    const exit = await remove({ notebook, seen, open: isOpen });
 
     if (!Exit.isSuccess(exit)) {
       opened.release();
@@ -424,7 +424,7 @@ function Entry({
         days={days}
         today={today}
         form={form}
-        onDelete={isNew ? undefined : () => void askToDelete(current.id)}
+        onDelete={isNew ? undefined : () => void askToDelete(current)}
       >
         {pinned ? null : question}
       </GradeForm>

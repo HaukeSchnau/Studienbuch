@@ -210,15 +210,10 @@ describe.skipIf(Postgres18.socket === null)("The sync routes on PostgreSQL 18", 
             yield* put(large),
             (yield* send(streamed, session.sessionId)).status,
             bucket.objects.has(hash),
-            yield* put(ct),
             yield* get(),
-          ]).toEqual([401, 400, 400, 400, 403, 413, 413, false, 204, 404]);
+            yield* put(ct),
+          ]).toEqual([401, 400, 400, 400, 403, 413, 413, false, 404, 204]);
 
-          yield* sql`
-          insert into sync_row (space_id, tbl, id, version, envelope, ct)
-          values (${world.lena.notebook}, '', 'a', 1,
-            jsonb_build_object('blobs', jsonb_build_array(${hash}::text)), '\\x00')
-        `;
           const answer = yield* send(HttpClientRequest.get(path), session.sessionId);
 
           expect(new Uint8Array(yield* answer.arrayBuffer)).toEqual(ct);

@@ -9,19 +9,20 @@ import {
   type View,
 } from "react-native";
 
-import { revealed } from "./revealing.ts";
+import { grew, revealed } from "./revealing.ts";
 
 /**
- * Keeps the field the keyboard types into in view, with what follows it, while its scroll view shrinks
- * above the keyboard or the text grows (`revealed`). What opens at the end while nothing is typed, such
- * as a calendar, comes into view too, unless the content is `steady`. Pass `scroll` to the scroll view
- * and `content` to the view that holds all of it.
+ * Keeps the field the keyboard types into in view, with what follows it (`revealed`), and what opens at
+ * the end while nothing is typed, unless the content is `steady`. `scroll` goes to the scroll view,
+ * `content` to the view with all of it, and `opens` to the one in there where something can open: not
+ * around a heading, which may move in or grow.
  */
 export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
   const room = useRef(0);
   const whole = useRef(0);
+  const before = useRef(0);
   // Where it stands, or is on its way to.
   const at = useRef(0);
   // Something opened at the end under the keyboard, to be shown once that has gone.
@@ -79,21 +80,30 @@ export function useRevealFocused(steady: boolean) {
         else settle();
       },
       onContentSizeChange: (_width: number, height: number) => {
-        const grew = whole.current > 0 && height > whole.current;
-
         whole.current = height;
 
         if (isTyping()) reveal();
-        else if (!grew || steady) settle();
-        // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
-        // one before it moved.
-        else if (Keyboard.isVisible()) opened.current = true;
-        else go(end());
+        else settle();
       },
       onScrollEndDrag: rest,
       onMomentumScrollEnd: rest,
     },
     content: { ref: content, onFocus: reveal },
+    opens: {
+      // React Native tells it after the content's new size, so the end is the new one.
+      onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+        const opens = grew(before.current, layout.height);
+
+        before.current = layout.height;
+
+        if (!opens || steady || isTyping()) return;
+
+        // The end is another one once the keyboard has gone. iOS wouldn't take back a scroll to this
+        // one before it moved.
+        if (Keyboard.isVisible()) opened.current = true;
+        else go(end());
+      },
+    },
   };
 }
 

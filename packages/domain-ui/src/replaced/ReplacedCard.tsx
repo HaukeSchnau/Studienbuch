@@ -1,4 +1,4 @@
-import type { Signature } from "@stu/core";
+import type { Homework, Signature } from "@stu/core";
 import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
@@ -6,8 +6,10 @@ import { PlainNote } from "@stu/ui/Note";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { HomeworkPhoto } from "../homework/HomeworkPhoto.ts";
 import { RefusalText } from "../refusal/RefusalText.ts";
 import { SignatureView } from "../signature/SignatureView.tsx";
 
@@ -17,6 +19,8 @@ export interface ReplacedVersion {
   readonly about: string;
   readonly sentence: string;
   readonly texts: ReadonlyArray<string>;
+  /** The photos taking it brings back, for `ReplacedCardProps.pictures`. */
+  readonly photos?: Homework.Row["attachments"];
   /** Whose signatures a whole entry comes back with, in one line. */
   readonly signers?: string | undefined;
   /** Every signature of a whole entry, for the PDF, which draws them. */
@@ -34,6 +38,8 @@ export interface ReplacedVersion {
 
 export interface ReplacedCardProps {
   readonly version: ReplacedVersion;
+  /** The version's photos, drawn. */
+  readonly pictures?: ReactNode;
   /** Why the device refused to take it. Its tag picks the sentence. */
   readonly failed?: { readonly _tag: string } | undefined;
   readonly onTake: () => void;
@@ -46,11 +52,18 @@ export interface ReplacedCardProps {
  * Keeps a text or signature only this device has, until the student takes it or lets it go. White
  * paper, as nothing has to be done: the entry stands either way.
  */
-export function ReplacedCard({ version, failed, onTake, onLeave, announce }: ReplacedCardProps) {
+export function ReplacedCard({
+  version,
+  pictures,
+  failed,
+  onTake,
+  onLeave,
+  announce,
+}: ReplacedCardProps) {
   return (
     <Alert announcement={spoken(version, failed)} announce={announce}>
       <PlainNote style={styles.note}>
-        <Content version={version} failed={failed} />
+        <Content version={version} pictures={pictures} failed={failed} />
         <View style={styles.actions}>
           {version.take === undefined ? null : (
             <Button small kind="outline" label={version.take} onPress={onTake} />
@@ -63,18 +76,22 @@ export function ReplacedCard({ version, failed, onTake, onLeave, announce }: Rep
 }
 
 const spoken = (
-  { about, sentence, hint }: ReplacedVersion,
+  { about, sentence, photos = [], hint }: ReplacedVersion,
   failed: ReplacedCardProps["failed"],
 ): string =>
   [
-    `${about}.`,
+    `${about}${HomeworkPhoto.spoken(photos.length)}.`,
     sentence,
     ...(hint === undefined ? [] : [hint]),
     ...(failed === undefined ? [] : [RefusalText.sentence(failed)]),
   ].join(" ");
 
 /** On the paper, whose colours are the light ones (`OnPaper`). */
-function Content({ version, failed }: Pick<ReplacedCardProps, "version" | "failed">) {
+function Content({
+  version,
+  pictures,
+  failed,
+}: Pick<ReplacedCardProps, "version" | "pictures" | "failed">) {
   const { color } = Theme.useTheme();
   const { about, sentence, texts, signers, drawing, hint } = version;
 
@@ -90,6 +107,7 @@ function Content({ version, failed }: Pick<ReplacedCardProps, "version" | "faile
           {`„${text}“`}
         </Text>
       ))}
+      {pictures}
       {signers === undefined ? null : <Text variant="callout">{signers}</Text>}
       {drawing === undefined ? null : (
         <View style={styles.drawing}>

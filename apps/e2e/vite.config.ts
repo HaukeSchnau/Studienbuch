@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     globalSetup: ["@stu/sync/testing/postgres18.setup"],
+    setupFiles: ["../../tools/test-comparisons/Comparisons.setup.ts"],
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

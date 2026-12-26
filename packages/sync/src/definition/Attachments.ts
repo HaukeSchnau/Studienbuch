@@ -79,18 +79,26 @@ export const without = (row: Readonly<Record<string, Schema.Json>>, hash: string
   return left.length === 0 ? rest : { ...rest, [field]: left };
 };
 
+/** The files `other` has beyond those of `row`. */
+export const lacking = (
+  row: Readonly<Record<string, Schema.Json>>,
+  other: Readonly<Record<string, Schema.Json>>,
+): ReadonlyArray<Schema.Json> => {
+  const own = new Set(hashesOf(JSON.stringify(row)));
+  const { [field]: files } = other;
+
+  return (Array.isArray(files) ? files : []).filter((each) =>
+    Option.exists(decodeNamed(each), ({ blob }) => !own.has(blob)),
+  );
+};
+
 /** `row` with the files `other` has beyond its own. */
 export const joined = (
   row: Readonly<Record<string, Schema.Json>>,
   other: Readonly<Record<string, Schema.Json>>,
 ) => {
-  const own = new Set(hashesOf(JSON.stringify(row)));
   const { [field]: files } = row;
-  const { [field]: others } = other;
-
-  const more = (Array.isArray(others) ? others : []).filter((each) =>
-    Option.exists(decodeNamed(each), ({ blob }) => !own.has(blob)),
-  );
+  const more = lacking(row, other);
 
   return more.length === 0
     ? row

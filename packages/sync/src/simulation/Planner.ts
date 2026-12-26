@@ -168,6 +168,8 @@ export const attach = Sync.mutator("note.attach", {
     const note = yield* tx.get(Note, args.notebook, args.id);
     const photos = note._tag === "None" ? [] : (note.value.attachments ?? []);
 
+    // As `homework.addPhoto`: a phone restored from a backup may send one again.
+    if (photos.some(({ blob }) => blob === args.photo.blob)) return;
     yield* tx.patch(Note, args.notebook, args.id, { attachments: [...photos, args.photo] });
   }),
 });

@@ -50,3 +50,9 @@ export const choices = {
   /** A deleted entry that is back: taking it whole would write over what it holds since. */
   back: { leave: "So lassen" },
 } as const;
+
+/** For a deleted homework that is back without `count` photos its version holds. */
+export const addPhotos = (count: number) => ({
+  take: count === 1 ? "Foto wieder hinzufügen" : "Fotos wieder hinzufügen",
+  leave: choices.back.leave,
+});

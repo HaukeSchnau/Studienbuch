@@ -725,13 +725,15 @@ const encrypted = Planner.schema.tables.flatMap((table) =>
 );
 
 /**
- * The mutators whose replay may write nothing: a delete once another device deleted the row, and a
- * signature once another device signed, which `Unseen.vanished` looks for on a card.
+ * The mutators whose replay may write nothing: a delete once another device deleted the row, a photo
+ * the note already has, and a signature once another device signed, which `Unseen.vanished` looks for
+ * on a card.
  */
 const mayWriteNothing: ReadonlySet<string> = new Set([
   Planner.remove.name,
   Planner.unpin.name,
   Planner.sign.name,
+  Planner.attach.name,
 ]);
 
 /** Where the membership rule reads a notebook's chosen courses. */

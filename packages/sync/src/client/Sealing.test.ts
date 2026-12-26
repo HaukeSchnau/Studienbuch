@@ -3185,6 +3185,37 @@ describe("a value a rerun takes away unseen", () => {
     ),
   );
 
+  // The student is asked first, and another device's change comes in before the answer. The delete
+  // then runs once, on a row nobody saw here.
+  it.effect.each([
+    ["what came in since is kept", { title: before }, [{ ...photographed, title: "Dort" }]],
+    ["what was on screen isn't", { ...photographed, title: "Dort" }, []],
+    ["without what was on screen, nothing is", undefined, []],
+  ] as const)("a delete that asked first: %s", ([, seen, kept]) =>
+    onEachDriver((driver) =>
+      Effect.gen(function* () {
+        const sync = yield* SyncClient.Service;
+        const theirs = yield* encodeJson({ ...photographed, title: "Dort" });
+        yield* established;
+        yield* pulls(2, [yield* rowOp("n1", yield* sealedNote("n1", theirs), 2)], 1);
+
+        const args = { notebook: "nb-lena", id: Notes.NoteId.make("n1") };
+        yield* sync.mutateOrFile(Notes.remove, args, { open: () => true, seen });
+
+        const server = Scripted.scripted({
+          push: [Scripted.applyAll],
+          pull: [(request) => pulledBack(server.pushes, 0, 3)(request)],
+        });
+
+        yield* replicate(server.remote);
+        expect(
+          (yield* keptNow).map(({ row }) => row),
+          driver,
+        ).toEqual(kept);
+      }).pipe(Effect.provide(device(driver, "a"))),
+    ),
+  );
+
   // Its first run met no other note, so the student never pressed for this one to go.
   it.effect("an entry only the rerun deletes stays whole", () =>
     onEachDriver((driver) =>

@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import { useRef, type ComponentRef } from "react";
-import type { ScrollView, View } from "react-native";
+import type { LayoutChangeEvent, ScrollView, View } from "react-native";
 
-import { revealed } from "./revealing.ts";
+import { grew, revealed } from "./revealing.ts";
 
 /**
  * useRevealFocused.ts on the web. The browser shows a field that takes the focus by itself, but not what
@@ -11,9 +11,9 @@ import { revealed } from "./revealing.ts";
 export function useRevealFocused(steady: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
-  const whole = useRef(0);
+  const before = useRef(0);
 
-  const show = (grew: boolean) => {
+  const show = (opens: boolean) => {
     const all: unknown = content.current;
     const field = document.activeElement;
 
@@ -37,7 +37,7 @@ export function useRevealFocused(steady: boolean) {
         }),
         animated: false,
       });
-    } else if (grew && !steady) {
+    } else if (opens && !steady) {
       scroll.current?.scrollToEnd({ animated: true });
     }
   };
@@ -46,13 +46,16 @@ export function useRevealFocused(steady: boolean) {
     scroll: {
       ref: scroll,
       onLayout: () => show(false),
-      onContentSizeChange: (_width: number, height: number) => {
-        const grew = whole.current > 0 && height > whole.current;
-
-        whole.current = height;
-        show(grew);
-      },
+      onContentSizeChange: () => show(false),
     },
     content: { ref: content, onFocus: () => show(false) },
+    opens: {
+      onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
+        const opens = grew(before.current, layout.height);
+
+        before.current = layout.height;
+        show(opens);
+      },
+    },
   };
 }
