@@ -100,7 +100,7 @@ export function Scene({
   const router = useRouter();
   const placed = useInPlaceOfTabs();
   const back = useCanGoBack() && Platform.OS === "ios" && !placed;
-  const stretch = Walk.useStretch(step, walks);
+  const { backpack, ...stretch } = Walk.useStretch(step, walks);
   const got = Walk.useGot(step);
   const content = useLayout();
   const typing = useFieldInView();
@@ -179,7 +179,13 @@ export function Scene({
             </Arrive>
           ),
         })}
-        {walks ? <Drawing xml={DayArt.bag} size="100%" /> : null}
+        {backpack === "none" ? null : backpack === "leaps" ? (
+          <Arrive from="leap" duration={Walk.leaps}>
+            <Drawing xml={DayArt.bag} size="100%" />
+          </Arrive>
+        ) : (
+          <Drawing xml={DayArt.bag} size="100%" />
+        )}
       </Way>
       <View
         style={[
