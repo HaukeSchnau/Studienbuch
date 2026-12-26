@@ -163,6 +163,18 @@ export interface Filing {
 export const filed = (mutator: Sync.AnyMutator, entry: string) =>
   Outbox.filedAt(mutator.name, entry);
 
+/**
+ * Whether a refused restore of a whole entry waits: `replaced` holds a newer version of that entry,
+ * which the student decides about first. `redo` changes nothing until then.
+ */
+export const waitsForNewer = (
+  refused: Pick<Outbox.Rejected, "name" | "args">,
+  replaced: ReadonlyArray<Replaced.Kept>,
+) =>
+  Option.exists(Restore.wholeOf(refused), (whole) =>
+    replaced.some((each) => each.part.length === 0 && Replaced.sameRow(each, whole)),
+  );
+
 export interface Status {
   /** Whether the engine has a connection to the server. */
   readonly connection: "offline" | "connecting" | "online";
@@ -1293,10 +1305,12 @@ export const make = Effect.fnUntraced(function* (
     again(
       keys.refusals,
       Effect.gen(function* () {
-        const whole = Arr.findFirst(
+        const refused = Arr.findFirst(
           yield* Outbox.rejected,
           (each) => each.clientId === clientId && each.mutationId === mutationId,
-        ).pipe(Option.flatMap(Restore.wholeOf));
+        );
+
+        const whole = Option.flatMap(refused, Restore.wholeOf);
 
         if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) {
           return yield* Outbox.take(clientId, mutationId);
@@ -1304,11 +1318,9 @@ export const make = Effect.fnUntraced(function* (
 
         // The entry is back. Run as new, the restore would count the texts it leaves out as seen.
         // Its card takes no newer one's place, which the student hasn't decided about.
-        const newer = (yield* Replaced.list).some(
-          (each) => each.part.length === 0 && Replaced.sameRow(each, whole.value),
-        );
+        const kept = yield* Replaced.list;
 
-        if (!newer) {
+        if (!Option.exists(refused, (each) => waitsForNewer(each, kept))) {
           yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
           yield* Outbox.take(clientId, mutationId);
         }

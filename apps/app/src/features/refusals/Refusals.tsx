@@ -17,6 +17,8 @@ export interface Area {
   readonly kept: (rejected: Outbox.Rejected) => string | undefined;
   /** Whether a retry can work. */
   readonly canRetry: (rejected: Outbox.Rejected) => boolean;
+  /** Whether it waits until the student decided about a newer version of its entry. */
+  readonly waits?: (rejected: Outbox.Rejected) => boolean;
   /** Whether the device holds the area's entry with this id. */
   readonly holds: (id: string) => boolean;
   /** A refusal that a retry which works leaves nothing to try for (`RefusalsState.retry`). */
@@ -59,6 +61,7 @@ function Refusal({
   readonly area: Area;
 }) {
   const card = RefusalsState.cardOf(rejected);
+  const offers = RefusedEntries.offers(rejected, area);
   const [tried, retry] = useAtom(RefusalsState.retry({ accountId, card }));
   const dismiss = useAtomSet(RefusalsState.dismiss(accountId));
   // A screen stays mounted under a pushed one, and both show these cards.
@@ -85,11 +88,11 @@ function Refusal({
         kept: area.kept(each),
       }))}
       onRetry={
-        area.canRetry(rejected)
+        offers.retry
           ? () => retry({ refused: rejected, hanging, settles: area.settles?.(rejected) })
           : undefined
       }
-      onDismiss={() => dismiss([...hanging, rejected])}
+      onDismiss={offers.dismiss ? () => dismiss([...hanging, rejected]) : undefined}
       announce={focused}
     />
   );

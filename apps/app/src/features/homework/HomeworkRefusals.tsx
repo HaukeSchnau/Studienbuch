@@ -1,3 +1,5 @@
+import { SyncClient } from "@stu/sync/client";
+
 import { Refusals } from "../refusals/Refusals.tsx";
 import { ReplacedCards } from "../replaced/ReplacedCards.tsx";
 import { HomeworkReplaced } from "./HomeworkReplaced.ts";
@@ -24,6 +26,7 @@ export function HomeworkRefusals({
             Refused.change(rejected, Refused.withCreated(titles, created)),
           kept: Refused.kept,
           canRetry: (rejected) => Refused.canRetry(rejected, titles),
+          waits: (rejected) => SyncClient.waitsForNewer(rejected, reading.replacedAnywhere),
           holds: (id) => titles.has(id),
           settles: Refused.settles,
         }}

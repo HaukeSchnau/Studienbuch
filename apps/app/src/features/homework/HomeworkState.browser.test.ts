@@ -82,6 +82,16 @@ const held: HomeworkState.Reading = {
       },
     },
   ],
+  replacedAnywhere: [
+    {
+      space: notebook,
+      table: Homework.Row.name,
+      id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+      part: ["description"],
+      at: 0,
+      row: { description: "Unit 5, vom Laptop" },
+    },
+  ],
   terms: [],
   enrollments: [],
   courses: new Map(),
