@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { HeroScreenProps } from "./HeroScreen.tsx";
 import { isIPad } from "./is-ipad.ts";
 import type { TwoPagesProps } from "./TwoPages.tsx";
+import { useClearTop } from "./useClearTop.ts";
 import { useHeroTop } from "./useHeroTop.ts";
 
 export interface SecondPageProps
@@ -33,6 +34,8 @@ export function SecondPage({
   const backgroundColor = sheet ? color.sheet : (ground ?? color.canvas);
   // Beside the first it starts on the line of that page's bar. Below it nothing covers its top.
   const beside = useHeroTop(Tokens.space.lg);
+  // It doesn't scroll, so iOS leaves no room for the bars over it.
+  const aboveTop = useClearTop() + Tokens.space.lg;
   const covered = arrangement === "Beside" && above === undefined;
   const top = covered ? beside : sheet ? Tokens.space.lg : Tokens.space.md;
 
@@ -81,7 +84,7 @@ export function SecondPage({
     page
   ) : (
     <View style={styles.page}>
-      <View style={[styles.above, { paddingTop: beside }]}>{above}</View>
+      <View style={[styles.above, { paddingTop: aboveTop }]}>{above}</View>
       {page}
     </View>
   );
