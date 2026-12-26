@@ -57,7 +57,7 @@ interface Act {
 /** What the run knows of one device's student. */
 interface Memory {
   readonly acts: ReadonlyArray<Act>;
-  /** The values they restored or let go, or that their card held as 91 days passed. */
+  /** The values they let go, or that their card held as 91 days passed, and photos taken back. */
   readonly decided: ReadonlySet<string>;
 }
 
@@ -71,6 +71,11 @@ const shown = (card: Replaced.Kept) => {
     field === undefined || field === name ? [value] : [],
   );
 };
+
+const photosIn = (card: Replaced.Kept) =>
+  [...values(JSON.stringify(card.row))].flatMap(([name, value]) =>
+    name.startsWith("photo ") ? [value] : [],
+  );
 
 export const make = () => {
   const memories = new Map<World.DeviceId, Memory>();
@@ -112,7 +117,17 @@ export const make = () => {
       memories.set(on, { acts: all, decided });
     },
 
-    /** The student of `on` restored or let go what `cards` hold, or they went by themselves. */
+    /**
+     * The student of `on` took `card` back. Its texts and signatures have to arrive somewhere, but
+     * the server may have deleted its photos meanwhile.
+     */
+    takenBack: (on: World.DeviceId, card: Replaced.Kept) => {
+      const { acts, decided } = memory(on);
+      const photos = card.part.length === 0 ? photosIn(card) : [];
+      memories.set(on, { acts, decided: new Set([...decided, ...photos]) });
+    },
+
+    /** The student of `on` let go what `cards` hold, or they went by themselves. */
     decided: (on: World.DeviceId, cards: ReadonlyArray<Replaced.Kept>) => {
       const { acts, decided } = memory(on);
       memories.set(on, { acts, decided: new Set([...decided, ...cards.flatMap(shown)]) });

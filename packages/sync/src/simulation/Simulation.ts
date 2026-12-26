@@ -1508,7 +1508,7 @@ export const run = (workload: Workload) =>
             }),
           );
 
-          if (done.startsWith("queued")) unseen.decided(on.id, [oldest]);
+          if (done.startsWith("queued")) unseen.takenBack(on.id, oldest);
 
           return done;
         }
