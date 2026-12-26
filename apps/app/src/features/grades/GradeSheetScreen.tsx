@@ -380,7 +380,10 @@ function Entry({
           if (busy() || done) return;
 
           haptic("tick");
-          change({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+          change({
+            ...touched,
+            replacing: replace ? sameDay.value.map(({ id, note }) => ({ id, note })) : [],
+          });
         }}
       />
     );
