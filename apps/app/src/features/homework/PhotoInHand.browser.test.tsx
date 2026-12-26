@@ -1,4 +1,4 @@
-import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
 import { HomeworkPhoto } from "@stu/domain-ui/homework/HomeworkPhoto";
 import { PagePhotos } from "@stu/domain-ui/homework/PagePhotos";
@@ -7,14 +7,14 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../infra/testing/render.tsx";
-import { HomeworkPhotos } from "./HomeworkPhotos.ts";
+import { usePhotoInHand } from "./usePhotoInHand.ts";
 
 const here = HomeworkPhoto.Picture.Here({ uri: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" });
 const picture = Atom.make<HomeworkPhoto.Picture>(here);
-const folded = Atom.make(false);
+const shown = Atom.make<"Beside" | "Own" | "None">("Beside");
 
-function Photos() {
-  const [holds, onHold] = useAtom(HomeworkPhotos.inHand("aufsatz"));
+function Photos({ on }: { readonly on: "Beside" | "Own" }) {
+  const hand = usePhotoInHand("aufsatz", on);
 
   return (
     <PagePhotos
@@ -24,7 +24,7 @@ function Photos() {
       ownCopy={false}
       onRemove={() => undefined}
       onRemoveUnseen={() => undefined}
-      hand={{ holds, onHold }}
+      hand={hand}
       insets={{ top: 0, bottom: 0 }}
       onFeel={() => undefined}
     />
@@ -32,7 +32,11 @@ function Photos() {
 }
 
 /** Beside the list and on its own, a homework is on two different pages. */
-const Device = () => <Photos key={useAtomValue(folded) ? "own page" : "beside the list"} />;
+function Device() {
+  const on = useAtomValue(shown);
+
+  return on === "None" ? null : <Photos key={on} on={on} />;
+}
 
 it("a photo in the hand is still there on the page the homework moves to", async () => {
   const registry = AtomRegistry.make();
@@ -49,8 +53,19 @@ it("a photo in the hand is still there on the page the homework moves to", async
   await expect.element(viewer).toBeVisible();
 
   registry.set(picture, HomeworkPhoto.Picture.Loading({ offline: false }));
-  registry.set(folded, true);
+  registry.set(shown, "Own");
   await expect.element(viewer).not.toBeInTheDocument();
   registry.set(picture, here);
   await expect.element(viewer).toBeVisible();
+
+  // Unfolded again, too.
+  registry.set(shown, "Beside");
+  await expect.element(viewer).toBeVisible();
+
+  // Left with a browser's back and visited again at once.
+  registry.set(shown, "None");
+  await expect.element(viewer).not.toBeInTheDocument();
+  registry.set(shown, "Beside");
+  await expect.element(page.getByRole("button", { name: "Foto, groß ansehen" })).toBeVisible();
+  await expect.element(viewer).not.toBeInTheDocument();
 });

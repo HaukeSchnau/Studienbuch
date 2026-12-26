@@ -95,7 +95,7 @@ export function PagePhotos({
                 label={HomeworkPhoto.name(index, photos.length)}
                 turn={turns[index] ?? 0}
                 clip={index === 0 ? clip : undefined}
-                lifted={lifted === photo.id}
+                lifted={viewed === photo.id}
                 onLift={() => {
                   onFeel("light");
                   lift(photo.id);
