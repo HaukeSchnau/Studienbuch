@@ -33,6 +33,10 @@
       "react-native": "./src/Drop.tsx",
       "default": "./src/Drop.web.tsx"
     },
+    "./Fade": {
+      "react-native": "./src/Fade.tsx",
+      "default": "./src/Fade.web.tsx"
+    },
     "./Fall": {
       "react-native": "./src/Fall.tsx",
       "default": "./src/Fall.web.tsx"
@@ -93,6 +97,10 @@
     "./Pages": "./src/Pages.ts",
     "./paging": "./src/paging.ts",
     "./Paper": "./src/Paper.tsx",
+    "./Pen": {
+      "react-native": "./src/Pen.tsx",
+      "default": "./src/Pen.web.tsx"
+    },
     "./Perch": "./src/Perch.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
@@ -179,6 +187,10 @@
     "./useFocusPastDisabled": {
       "react-native": "./src/useFocusPastDisabled.ts",
       "default": "./src/useFocusPastDisabled.web.ts"
+    },
+    "./useFocusReturns": {
+      "react-native": "./src/useFocusReturns.ts",
+      "default": "./src/useFocusReturns.web.ts"
     },
     "./useFocusWhenLost": {
       "react-native": "./src/useFocusWhenLost.ts",

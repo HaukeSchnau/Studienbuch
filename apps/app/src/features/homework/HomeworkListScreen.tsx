@@ -9,9 +9,11 @@ import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
 import { Frame } from "@stu/ui/Frame";
 import { PageBar } from "@stu/ui/PageBar";
 import type { Pages } from "@stu/ui/Pages";
+import { Springs } from "@stu/ui/Springs";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
+import { useSettled } from "@stu/ui/useSettled";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
@@ -179,6 +181,9 @@ function Page({
 
   const isFirst = lines.some(({ line }) => line._tag === "NothingOpen" && !line.ever);
 
+  // It stays while it fades out, as the first row fades in.
+  const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
+
   const kept = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
 
   const onOpen = useStableCallback((id: string) => {
@@ -237,8 +242,9 @@ function Page({
             {locked ? (
               <BlueNote title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
             ) : null}
-            {isFirst ? (
+            {isFirst || stood ? (
               <FirstHomework
+                leaves={!isFirst}
                 points={
                   readable &&
                   Option.exists(

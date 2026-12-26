@@ -5,6 +5,7 @@ import { type CivilTime, DateText, type GradeRules } from "@stu/core";
 import { Heading } from "@stu/ui/Heading";
 import { Lands } from "@stu/ui/Lands";
 import type { Place } from "@stu/ui/useLands";
+import { useFocusReturns } from "@stu/ui/useFocusReturns";
 import { StackingRow } from "@stu/ui/StackingRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -61,6 +62,19 @@ export const inOrder = <A extends CourseLine>(
   courses: ReadonlyArray<A>,
 ): ReadonlyArray<A> => Arr.sort(courses, Ranking.bestFirst(scale));
 
+/** "Klausur Fr, 1.1." while one is ahead. */
+export const nextExam = (
+  { exams }: Pick<CourseLine, "exams">,
+  today: CivilTime.PlainDate,
+  year: CivilTime.DateRange,
+): ReadonlyArray<string> =>
+  Option.toArray(
+    Option.map(
+      ExamLine.next(exams, today),
+      (next) => `${ExamLine.name(next)} ${DateText.shortIn(next.date, year)}`,
+    ),
+  );
+
 /** The term's courses as plain rows on the canvas, the best Stand first, each with its Stand. */
 export function CourseRows({
   scale,
@@ -71,6 +85,9 @@ export function CourseRows({
   landing,
   chosen,
 }: CourseRowsProps) {
+  // A later one comes to a page that has its rows already.
+  const isFirstGrade = courses.reduce((sum, { grades }) => sum + grades, 0) === 1;
+
   return (
     <View>
       {inOrder(scale, courses).map((course, index) => (
@@ -81,8 +98,7 @@ export function CourseRows({
           year={year}
           divided={index > 0}
           onOpen={onOpen}
-          // The others stay where they are: only the one with the grade is the student's.
-          from={course.grades === 0 ? undefined : landing?.of(course.id)}
+          from={isFirstGrade && course.grades === 1 ? landing?.of(course.id) : undefined}
           visible={landing?.visible ?? true}
           chosen={chosen === undefined ? undefined : course.id === chosen}
         />
@@ -112,15 +128,11 @@ function CourseRow({
 }) {
   const { color } = Theme.useTheme();
   const stand = GradeText.stand(course.standing);
+  const row = useFocusReturns(from !== undefined && visible, closes);
 
   const detail = [
     ...(course.examSubject === undefined ? [] : [GradeText.weighed(course.examSubject)]),
-    ...Option.toArray(
-      Option.map(
-        ExamLine.next(course.exams, today),
-        (next) => `${ExamLine.name(next)} ${DateText.shortIn(next.date, year)}`,
-      ),
-    ),
+    ...nextExam(course, today, year),
     ...(course.grades === 0 ? ["noch keine Noten"] : []),
   ];
 
@@ -135,6 +147,7 @@ function CourseRow({
 
   return (
     <Press
+      ref={row}
       accessibilityRole="button"
       accessibilityLabel={label}
       // The browser announces a pressed button, VoiceOver and TalkBack a selected one.

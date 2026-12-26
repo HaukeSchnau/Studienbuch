@@ -1,11 +1,9 @@
 import { type ComponentRef, useRef, useState } from "react";
-import type { LayoutChangeEvent, View } from "react-native";
+import type { LayoutChangeEvent, LayoutRectangle, View } from "react-native";
 
-/** Where the backpack stands on its page, and the page below the bar with the plus. */
+/** Where the backpack stands on its page, and where the page stands below the bar with the plus. */
 export interface Ways {
-  /** The page's width, and its top below the bar's. */
-  readonly width: number;
-  readonly top: number;
+  readonly page: LayoutRectangle;
   /** The backpack's corner on the page. */
   readonly x: number;
   readonly y: number;
@@ -26,9 +24,7 @@ export function useWayToPlus() {
     ways,
     onLayout: ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
       page.current?.measureInWindow((left, top) =>
-        art.current?.measureInWindow((x, y) =>
-          setWays({ width: layout.width, top: layout.y, x: x - left, y: y - top }),
-        ),
+        art.current?.measureInWindow((x, y) => setWays({ page: layout, x: x - left, y: y - top })),
       );
     },
   };

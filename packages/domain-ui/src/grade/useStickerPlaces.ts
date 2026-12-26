@@ -4,13 +4,15 @@ import type { View } from "react-native";
 
 /**
  * Where the courses' stickers stand on the first page of Noten, so the one that gets the first grade
- * flies from there to its row. `remember` measures them as a sheet opens over the page.
+ * flies from there to its row. `remember` measures them as a sheet opens over the page. On a page of
+ * another width, as once a course stands beside it, they stood elsewhere.
  */
-export function useStickerPlaces(termId: string) {
+export function useStickerPlaces(termId: string, width: number) {
   const views = useRef(new Map<string, ComponentRef<typeof View>>());
 
   const [stood, setStood] = useState<{
     readonly termId: string;
+    readonly width: number;
     readonly places: ReadonlyMap<string, Place>;
   }>();
 
@@ -29,10 +31,10 @@ export function useStickerPlaces(termId: string) {
         view.measureInWindow((x, y) => {
           places.set(id, { x, y });
 
-          if (places.size === views.current.size) setStood({ termId, places });
+          if (places.size === views.current.size) setStood({ termId, width, places });
         });
       }
     },
-    of: (id: string) => (stood?.termId === termId ? stood.places.get(id) : undefined),
+    of: (id: string) => (stood?.width === width ? stood.places.get(id) : undefined),
   };
 }

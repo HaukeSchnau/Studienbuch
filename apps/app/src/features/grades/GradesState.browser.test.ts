@@ -397,6 +397,35 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
+// The sheet without a course is only in reach until the Halbjahr's first grade.
+it.effect.each([
+  ["the course whose sheet opens", { kind: "Oral", note: "Referat" }, "ma"],
+  ["the course picked in it", { kind: "Oral", note: "Referat", course: "ku" }, "ku"],
+] as const)("what was begun without a course goes to %s", ([, begun, course]) =>
+  Effect.gen(function* () {
+    const accountId = `grades-adopt-${course}`;
+    const { registry, result } = yield* AccountEngineTesting.offline(accountId, pulled);
+
+    const at = (of: string | undefined) =>
+      GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, of, "2026-1") });
+
+    const adopt = GradesState.adopt(accountId);
+
+    for (const each of [at(undefined), at("ma"), at("ku")]) registry.mount(each);
+    registry.mount(adopt);
+
+    yield* result(at(undefined));
+    yield* result(at(course));
+    registry.set(at(course), { value: 9, note: "alt" });
+    registry.set(at(undefined), begun);
+    registry.set(adopt, { courseId: "ma", termId: "2026-1" });
+    yield* result(adopt);
+
+    expect(yield* result(at(course))).toEqual({ kind: "Oral", value: 9, note: "Referat" });
+    expect(yield* result(at(undefined))).toEqual({});
+  }).pipe(Effect.scoped),
+);
+
 const refusing: ReadonlyArray<
   readonly [
     change: string,

@@ -437,6 +437,8 @@ it.effect("the device remembers that there was homework once all of it is delete
     const save = HomeworkState.save(accountId);
     const remove = HomeworkState.remove(accountId);
 
+    // The screen, which writes the note.
+    registry.mount(HomeworkState.screen(accountId));
     registry.mount(reading);
 
     /** Whether there ever was homework, once the device holds `count`. */

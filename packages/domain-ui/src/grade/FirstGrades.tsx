@@ -1,3 +1,4 @@
+import type { CivilTime } from "@stu/core";
 import { Button } from "@stu/ui/Button";
 import { Drawing } from "@stu/ui/Drawing";
 import { Frame } from "@stu/ui/Frame";
@@ -12,14 +13,19 @@ import type { ComponentRef, ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { GradeArt } from "./GradeArt.ts";
-import type { CourseLine } from "./GradeOverview.tsx";
+import { type CourseLine, nextExam } from "./GradeOverview.tsx";
 import { GradeText } from "./GradeText.ts";
 import { Subject } from "./SubjectScale.tsx";
 
 export interface FirstGradesProps {
   /** No other Halbjahr has a grade either. */
   readonly first: boolean;
-  readonly courses: ReadonlyArray<Pick<CourseLine, "id" | "subject" | "mark" | "examSubject">>;
+  readonly courses: ReadonlyArray<
+    Pick<CourseLine, "id" | "subject" | "mark" | "examSubject" | "exams">
+  >;
+  readonly today: CivilTime.PlainDate;
+  /** The school year the page names, whose dates go without it. */
+  readonly year: CivilTime.DateRange;
   /** The button: a grade whose course the student still picks. */
   readonly onEnter: () => void;
   readonly onCourse: (courseId: string) => void;
@@ -30,7 +36,16 @@ export interface FirstGradesProps {
 }
 
 /** A Halbjahr before its first grade: said once, with the way to enter it and the courses to tap. */
-export function FirstGrades({ first, courses, onEnter, onCourse, hold, action }: FirstGradesProps) {
+export function FirstGrades({
+  first,
+  courses,
+  today,
+  year,
+  onEnter,
+  onCourse,
+  hold,
+  action,
+}: FirstGradesProps) {
   const { color } = Theme.useTheme();
   const large = useLargeFont();
   const room = Math.min(Frame.useFrame().width, Tokens.layout.contentMaxWidth);
@@ -63,33 +78,43 @@ export function FirstGrades({ first, courses, onEnter, onCourse, hold, action }:
           {action}
         </View>
         <View style={styles.stickers}>
-          {courses.map(({ id, subject, mark, examSubject }) => (
-            <Press
-              key={id}
-              accessibilityRole="button"
-              accessibilityLabel={[
-                subject,
-                ...(examSubject === undefined ? [] : [GradeText.examSubject(examSubject)]),
-              ].join(", ")}
-              gives="cell"
-              onPress={() => onCourse(id)}
-              style={[styles.course, { width: `${100 / columns}%` }]}
-            >
-              <View ref={(view) => hold(id, view)} collapsable={false}>
-                <Subject mark={mark} size={40} />
-              </View>
-              <View style={styles.name}>
-                <Heading variant="headline" weight="heavy">
-                  {subject}
-                </Heading>
-                {examSubject === undefined ? null : (
-                  <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
-                    {GradeText.examSubject(examSubject)}
-                  </Text>
-                )}
-              </View>
-            </Press>
-          ))}
+          {courses.map((course) => {
+            const { id, subject, mark, examSubject } = course;
+
+            const detail = [
+              ...(examSubject === undefined ? [] : [GradeText.examSubject(examSubject)]),
+              ...nextExam(course, today, year),
+            ];
+
+            return (
+              <Press
+                key={id}
+                accessibilityRole="button"
+                accessibilityLabel={[subject, ...detail].join(", ")}
+                gives="cell"
+                onPress={() => onCourse(id)}
+                style={[styles.course, { width: `${100 / columns}%` }]}
+              >
+                <View ref={(view) => hold(id, view)} collapsable={false}>
+                  <Subject mark={mark} size={40} />
+                </View>
+                <View style={styles.name}>
+                  <Heading variant="headline" weight="heavy">
+                    {subject}
+                  </Heading>
+                  {detail.length === 0 ? null : (
+                    <Text
+                      variant="subhead"
+                      weight="bold"
+                      style={[styles.detail, { color: color.inkSoft }]}
+                    >
+                      {detail.join(" · ")}
+                    </Text>
+                  )}
+                </View>
+              </Press>
+            );
+          })}
         </View>
       </View>
     </View>
@@ -121,4 +146,5 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   name: { flex: 1, minWidth: 0 },
+  detail: { fontSize: 14, lineHeight: 19 },
 });
