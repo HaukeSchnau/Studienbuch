@@ -40,6 +40,7 @@ import { atKeyboard } from "../../infra/accessibility/keyboard.ts";
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { EngineScope } from "../../infra/runtime/EngineScope.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
@@ -446,7 +447,7 @@ export const choices = (
 };
 
 // Earlier builds kept whole values under `homework-draft-…`; this shape gets a key of its own.
-const draftKey = (key: string) => `homework-touched-${key}`;
+const draftKey = (key: string) => `${Drafts.forms.homework}${key}`;
 
 /**
  * What the student touched in the sheet under its `HomeworkInput.draftKey`, kept across a restart

@@ -9,6 +9,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -239,6 +240,41 @@ it.effect("refuses to sign out when a change was saved after the question, and k
   }).pipe(Effect.provide(engines("engines-unsent"))),
 );
 
+// Swiped away with something in it: nothing but this device holds it.
+it.effect("refuses to sign out when a form still holds what the student wrote", () =>
+  Effect.gen(function* () {
+    const engines = yield* AccountEngine.Engines;
+    yield* lenasEngine;
+    const sql = Context.get(yield* engines.context("lena"), SqlClient.SqlClient);
+    const before = yield* shown;
+
+    yield* Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+      store.set("homework-touched-new", '{"title":"Aufsatz"}'),
+    ).pipe(
+      Effect.provide(
+        KeyValueStore.layerSql().pipe(Layer.provide(Layer.succeed(SqlClient.SqlClient)(sql))),
+      ),
+    );
+
+    const text = yield* Effect.flip(engines.forget("lena", Option.some(before), erase("lena")));
+    const asked = yield* shown;
+
+    // A photo chosen for a lesson's homework, whose sheet has no word yet.
+    yield* sql`
+      insert into homework_draft_photo (draft, hash, ref, ct) values ('new-c-1-2026-11-20', 'h', '{}', x'00')
+    `;
+
+    const photo = yield* Effect.flip(engines.forget("lena", Option.some(asked), erase("lena")));
+
+    const more = "AccountEngine.MoreUnsent";
+    assert.deepStrictEqual([text._tag, photo._tag], [more, more]);
+    assert.deepStrictEqual((yield* shown).drafts, [
+      { key: "homework-touched-new" },
+      { key: "homework-touched-new-c-1-2026-11-20" },
+    ]);
+  }).pipe(Effect.provide(engines("engines-draft"))),
+);
+
 // A change saved after the question can settle before the answer: it comes back refused, or it took
 // away another device's text. It left the outbox by then, and a card holds the only copy.
 it.effect("refuses to sign out when a card came after the question, and keeps it", () =>
@@ -447,9 +483,23 @@ it.effect("refuses to sign out when a change was saved after the outbox was renu
     assert.deepStrictEqual(
       { before, refused: refused._tag, now },
       {
-        before: { clientId: before.clientId, count: 3, newest: 3, refusals: [], replaced: [] },
+        before: {
+          clientId: before.clientId,
+          count: 3,
+          newest: 3,
+          refusals: [],
+          replaced: [],
+          drafts: [],
+        },
         refused: "AccountEngine.MoreUnsent",
-        now: { clientId: "renumbered", count: 2, newest: 2, refusals: [], replaced: [] },
+        now: {
+          clientId: "renumbered",
+          count: 2,
+          newest: 2,
+          refusals: [],
+          replaced: [],
+          drafts: [],
+        },
       },
     );
   }).pipe(Effect.provide(engines("engines-renumbered"))),
@@ -525,7 +575,14 @@ it.effect("reads the outbox and its client id together while a renumber lands", 
     assert.deepStrictEqual(
       { read, refuses: AccountEngine.moreThan(read, question) },
       {
-        read: { clientId: question.clientId, count: 2, newest: 4, refusals: [], replaced: [] },
+        read: {
+          clientId: question.clientId,
+          count: 2,
+          newest: 4,
+          refusals: [],
+          replaced: [],
+          drafts: [],
+        },
         refuses: true,
       },
     );
