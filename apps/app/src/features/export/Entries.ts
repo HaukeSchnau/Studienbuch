@@ -10,6 +10,7 @@ import {
 import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import type { ReplacedVersion } from "@stu/domain-ui/replaced/ReplacedCard";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -78,6 +79,8 @@ export interface Source {
   readonly homework: ReadonlyArray<HomeworkState.Stored>;
   readonly absences: AbsencesState.Reading;
   readonly courses: ReadonlyMap<string, Course>;
+  /** The versions a change on this device replaced, which no list shows. */
+  readonly replaced: ReadonlyArray<ReplacedVersion>;
   /** Now at the school, when the file is made. */
   readonly now: School.Now;
   /** When the device last pulled from the server, in epoch milliseconds. */
@@ -309,6 +312,26 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
+/** Last, after what is in the notebook and what waits for the server. */
+const replaced = (source: Source): ReadonlyArray<Pdf.Block> =>
+  source.replaced.length === 0
+    ? []
+    : [
+        block("heading", "Ersetzte Fassungen"),
+        block("note", "Diese Texte und Unterschriften wurden auf einem deiner Geräte ersetzt."),
+        ...source.replaced.flatMap(({ about, texts, signatures = [], drawing }) => [
+          lead(about),
+          ...texts.map((text) => block("body", text, 1)),
+          ...[
+            ...signatures,
+            ...(drawing === undefined ? [] : [{ name: drawing.day, strokes: drawing.strokes }]),
+          ].map(({ name, strokes }) => ({
+            ...block("note", name, 1),
+            drawing: { ...Signature.box, strokes: Signature.points(strokes) },
+          })),
+        ]),
+      ];
+
 /** The file's name, with the day it was made. */
 export const fileName = (now: School.Now) =>
   `Studienbuch-Eintraege-${CivilTime.format(now.date)}.pdf`;
@@ -347,6 +370,7 @@ export const document = (source: Source): Pdf.Document => {
       ...examSubjects(source),
       ...homework(source),
       ...absences(source),
+      ...replaced(source),
     ],
   });
 };

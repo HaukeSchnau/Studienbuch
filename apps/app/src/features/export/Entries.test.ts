@@ -101,6 +101,7 @@ const source: Entries.Source = {
       doneOn: date("2026-11-01"),
       course: "DE-G1",
       subject: Option.none(),
+      photos: [],
       waiting: false,
     },
     {
@@ -112,6 +113,7 @@ const source: Entries.Source = {
       doneOn: undefined,
       course: "MA-E1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -119,6 +121,7 @@ const source: Entries.Source = {
     notebook: Notebook.Id.make("nb-lena"),
     looks: new Map(),
     refusals: [],
+    replaced: [],
     terms: [earlier, winter],
     enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
@@ -155,6 +158,7 @@ const source: Entries.Source = {
       },
     ],
   },
+  replaced: [],
   courses: new Map([
     ["ma-1", { subject: "Mathematik", code: "MA-E1", taught: [taught("2026-12-07", "Müller")] }],
     ["de-1", { subject: "Deutsch", code: "DE-G1", taught: [] }],
@@ -278,5 +282,54 @@ it("names who taught a course on which day, a substitution by whom it replaced",
       names,
     ),
     new Map([["ma-1", [taught("2026-12-07", "Müller"), taught("2026-12-08", "Müller")]]]),
+  );
+});
+
+it("ends with the versions this device replaced, each text whole and a signature as drawn", () => {
+  const strokes = Signature.Strokes.make("M100 100l40 0");
+
+  const document = Entries.document({
+    ...source,
+    replaced: [
+      {
+        about: "Beschreibung: Aufsatz",
+        sentence: "",
+        texts: ["Quellen: Kapitel 3 und 4"],
+        take: "",
+        leave: "",
+      },
+      {
+        about: "Gelöscht: Fehlzeit Di, 8.12.",
+        sentence: "",
+        texts: ["Krank"],
+        signatures: [{ name: "Unterschrift der Eltern vom 9. Dezember 2026", strokes }],
+        leave: "",
+      },
+      {
+        about: "Unterschrift der Eltern: Fehlzeit Mo, 7.12.",
+        sentence: "",
+        texts: [],
+        drawing: { strokes, day: "Mi, 9.12." },
+        leave: "",
+      },
+    ],
+  });
+
+  const blocks = document._tag === "Flow" ? document.blocks : [];
+  const last = blocks.slice(blocks.findIndex((each) => each.text === "Ersetzte Fassungen"));
+
+  assert.deepStrictEqual(
+    last.map((each) => [each.text, "drawing" in each]),
+    [
+      ["Ersetzte Fassungen", false],
+      ["Diese Texte und Unterschriften wurden auf einem deiner Geräte ersetzt.", false],
+      ["Beschreibung: Aufsatz", false],
+      ["Quellen: Kapitel 3 und 4", false],
+      ["Gelöscht: Fehlzeit Di, 8.12.", false],
+      ["Krank", false],
+      ["Unterschrift der Eltern vom 9. Dezember 2026", true],
+      ["Unterschrift der Eltern: Fehlzeit Mo, 7.12.", false],
+      ["Mi, 9.12.", true],
+    ],
   );
 });

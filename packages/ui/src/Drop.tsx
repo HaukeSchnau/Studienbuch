@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
 import Animated, { cubicBezier } from "react-native-reanimated";
 
 import { falling, useDrop } from "./useDrop.ts";
@@ -8,6 +9,8 @@ export interface DropProps {
   readonly falls: boolean;
   /** It is out of sight. With reduced motion that is at once. */
   readonly onGone: () => void;
+  /** Its frame, where it has to fill one. */
+  readonly style?: StyleProp<ViewStyle>;
   readonly children: ReactNode;
 }
 
@@ -26,13 +29,14 @@ const drop = {
  * A thing that comes loose and falls off its place once, such as a deleted homework's sheet.
  * Drop.web.tsx is the same in CSS.
  */
-export function Drop({ children, ...drops }: DropProps) {
+export function Drop({ children, style, ...drops }: DropProps) {
   const seen = useDrop(drops);
 
   return (
     <Animated.View
       pointerEvents={drops.falls ? "none" : "auto"}
-      style={
+      style={[
+        style,
         seen
           ? {
               animationName: drop,
@@ -40,8 +44,8 @@ export function Drop({ children, ...drops }: DropProps) {
               animationTimingFunction: cubicBezier(0.42, 0, 1, 1),
               animationFillMode: "forwards",
             }
-          : null
-      }
+          : null,
+      ]}
     >
       {children}
     </Animated.View>

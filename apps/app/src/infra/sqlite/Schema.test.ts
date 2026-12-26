@@ -110,6 +110,7 @@ const released = {
     description: "text",
     dueOn: "text",
     doneOn: "text",
+    attachments: "json",
   },
   Grade: {
     courseId: "text",
