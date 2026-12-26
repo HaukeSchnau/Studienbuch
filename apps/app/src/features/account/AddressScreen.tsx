@@ -17,14 +17,15 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 
 import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { StackOptions } from "../../ui/navigation/StackOptions.ts";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { OwnRoute } from "../../ui/OwnRoute.tsx";
 import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
@@ -169,7 +170,7 @@ function Step({ title, children }: { readonly title: string; readonly children?:
   return (
     <HeroScreen title={title} back="/profil" bar={{}} field>
       {/* The new card's pages bring iOS's header (`Confirmed`), and this one has its own way back. */}
-      <Stack.Screen options={{ headerShown: false }} />
+      <OwnRoute options={{ headerShown: false }} />
       {children}
     </HeroScreen>
   );
@@ -375,7 +376,7 @@ function WaitingForCode({
   readonly asksPassword: boolean;
   readonly typed: Typed;
 }) {
-  const router = useRouter();
+  const leave = OnSecondPage.useLeave("/profil");
   const { email } = waiting;
   const steps = useWaitSteps();
   const [result, confirm] = useAtom(steps.confirm, { mode: "promiseExit" });
@@ -511,7 +512,7 @@ function WaitingForCode({
           variant="subhead"
           onPress={() => {
             cancel();
-            Navigate.back(router, "/profil");
+            leave();
           }}
         />
       </View>
@@ -713,12 +714,15 @@ function Confirmed({
 
   const busy = asked.waiting || made.waiting || removed.waiting;
 
+  // The new card shows here alone, and a press on Profil's list would take it away.
+  OnSecondPage.useWhole(Option.isSome(cardFirst));
+
   if (Option.isSome(cardFirst)) {
     const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
       <>
-        <Stack.Screen options={StackOptions.overHero} />
+        <OwnRoute options={StackOptions.overHero} />
         <ReadBackCard
           accountId={accountId}
           text={text}

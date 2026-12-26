@@ -17,6 +17,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
 import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { ProblemText, reasonOf, reasonOfExit } from "../account/AccountForm.tsx";
@@ -101,6 +102,9 @@ function Keys({ accountId }: { readonly accountId: string }) {
     Option.flatten,
     Option.filter((card) => card.replaced),
   );
+
+  // The device may be the only one to show it, and a press on Profil's list would take it away.
+  OnSecondPage.useWhole(Option.isSome(replaced) || Option.isSome(screen.card));
 
   const showsAnother = Option.exists(
     Option.all([replaced, screen.card]),

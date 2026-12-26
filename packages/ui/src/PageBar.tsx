@@ -14,9 +14,14 @@ export interface PageBarProps {
   /** The title's own colour, white on homework's blue. */
   readonly titleColor?: string | undefined;
   /** The page's one thing to do, at the right, such as "Note eintragen". */
-  readonly action?:
-    | { readonly label: string; readonly icon: IconName; readonly onPress: () => void }
-    | undefined;
+  readonly action?: PageAction | undefined;
+}
+
+/** One thing to do on a page, as a glyph beside its title or its way back. */
+export interface PageAction {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly onPress: () => void;
 }
 
 /**
@@ -45,16 +50,14 @@ export function PageBar({ color, onBack, title, titleColor, action }: PageBarPro
   );
 }
 
-function Glyph({
+/** A glyph to press, whose target reaches past what it draws. */
+export function Glyph({
   label,
   icon,
   color,
   onPress,
-}: {
-  readonly label: string;
-  readonly icon: IconName;
+}: PageAction & {
   readonly color: string;
-  readonly onPress: () => void;
 }) {
   return (
     <Press

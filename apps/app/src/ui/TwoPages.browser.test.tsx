@@ -6,7 +6,8 @@ import { Text, TextInput, View } from "react-native";
 
 import { render } from "../infra/testing/render.tsx";
 import { HeroScreen, type Scroller } from "./HeroScreen.tsx";
-import { SecondPage, TwoPages, usePages, usePlaces } from "./TwoPages.tsx";
+import { SecondPage } from "./SecondPage.tsx";
+import { TwoPages, usePages, usePlaces } from "./TwoPages.tsx";
 
 const folded = [466, 678] as const;
 const open = [852, 883] as const;
