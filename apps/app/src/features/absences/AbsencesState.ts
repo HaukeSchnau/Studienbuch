@@ -471,16 +471,23 @@ export const settleExam = Atom.family((accountId: string) =>
   ),
 );
 
-/** Deletes an absence on this device at once; the engine sends it later. */
+/**
+ * Deletes an absence on this device at once; the engine sends it later, and keeps what came in after
+ * the question on a card. `seen` is the absence as it was on screen when the student was asked.
+ */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string }>()(
-    ({ notebook, id }) =>
-      Effect.flatMap(SyncClient.Service, (sync) =>
-        sync.mutateOrFile(
-          Absence.delete,
-          { notebook, id: Absence.Id.make(id) },
-          { open: noForm, entry: id },
-        ),
-      ).pipe(AccountEngine.inEngineScope),
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly seen: AbsenceBook.Stored;
+  }>()(({ notebook, seen }) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
+
+      return yield* sync.mutateOrFile(
+        Absence.delete,
+        { notebook, id: Absence.Id.make(seen.id) },
+        { open: noForm, entry: seen.id, seen: yield* SyncClient.stored(Absence.Row, seen) },
+      );
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );
