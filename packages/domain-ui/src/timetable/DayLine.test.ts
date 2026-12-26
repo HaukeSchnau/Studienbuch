@@ -290,7 +290,7 @@ describe("DayLine", () => {
   });
 
   // A new required course waits for an answer, and its lesson may come before the first one here.
-  it("names no start and no break while a course is missing", () => {
+  it("names the next lesson, but no start and no break, while a course is missing", () => {
     const lacking = { start: date("2026-12-01"), end: date("2027-01-31") };
     const biology = lesson(wednesday, "bi", "11:40-13:10");
     const next = lesson("2026-12-17", "de", "9:50-11:20");
@@ -299,10 +299,20 @@ describe("DayLine", () => {
       read(dayAt([maths, biology, next], wednesday, time, { lacking }).rest);
 
     expect(["7:20", "10:20", "11:30", "13:20"].map(now)).toEqual([
-      "16. Dezember | Mittwoch | ",
+      "16. Dezember | Mittwoch | Um 9:50 Mathematik, Raum A101",
       "Jetzt, noch 60 Minuten | Mathematik | Brandt, Raum A101",
-      "16. Dezember | Mittwoch | ",
-      // When Deutsch is, which says nothing of a lesson before it.
+      "16. Dezember | Mittwoch | Um 11:40 Biologie, Raum NW1",
+      "16. Dezember | Mittwoch | Morgen um 9:50 Deutsch, Raum A102",
+    ]);
+
+    // Before, between and after the lessons, where a finger on the wave asks.
+    expect(
+      dayAt([maths, biology, next], wednesday, "10:20", { lacking })
+        .parts.filter((part) => part.stop === undefined)
+        .map(({ words }) => read(words)),
+    ).toEqual([
+      "16. Dezember | Mittwoch | Um 9:50 Mathematik, Raum A101",
+      "16. Dezember | Mittwoch | Um 11:40 Biologie, Raum NW1",
       "16. Dezember | Mittwoch | Morgen um 9:50 Deutsch, Raum A102",
     ]);
   });
@@ -445,6 +455,12 @@ describe("DayLine", () => {
       "Sonntag, 10. Januar | Noch 1 Tag frei | Weihnachtsferien bis 9. Januar",
       "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Raum A101",
     ]);
+
+    // A missing course takes nothing from when Mathematik is.
+    const lacking = { start: date("2027-01-01"), end: date("2027-07-31") };
+    const beside = dayAt([back], "2026-12-24", "10:00", { ...holidays, lacking });
+
+    expect(read(beside.parts[18]?.words ?? eve.rest)).toContain("Um 8:00 Mathematik");
 
     const signs = (day: string, held = [back]) =>
       dayAt(held, day, "10:00", holidays).holidays?.signs.map(({ name, date: on, sign }) => [

@@ -438,7 +438,8 @@ export const mayMiss = (
 
 /**
  * Whether nobody can say here when `date` starts or has a break: it {@link mayMiss} a lesson, or a
- * course is missing (`Plan.lacking`), whose times the device doesn't know.
+ * course is missing (`Plan.lacking`), whose times the device doesn't know. Beside a missing course the
+ * lessons it holds may still be named with their times.
  */
 export const mayHide = (
   { unsure, lacking }: Pick<Plan<Timed>, "unsure" | "lacking">,
@@ -564,7 +565,7 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
       ...closure.value,
       resumes,
       first:
-        covered(plan, resumes) && !mayHide(plan, resumes)
+        covered(plan, resumes) && !mayMiss(plan, resumes, resumes)
           ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson)).pipe(
               Option.filter(
                 (lesson) => !examsOn(plan, resumes).some((exam) => exam.start < lesson.start),
