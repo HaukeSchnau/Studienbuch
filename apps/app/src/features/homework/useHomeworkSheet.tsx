@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Notebook } from "@stu/core";
 import { type Beside, HomeworkDetail } from "@stu/domain-ui/homework/HomeworkDetail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
@@ -173,6 +173,7 @@ function Photos({
   const onFeel = useHaptics();
   const photos = usePhotos({ accountId, place: { notebook, id }, refs });
   const send = useAtomSet(HomeworkPhotos.remove(accountId));
+  const [holds, onHold] = useAtom(HomeworkPhotos.inHand(id));
   const remove = (blob: string) => send({ notebook, id, blob });
 
   const removeUnseen = async (blob: string) => {
@@ -189,6 +190,7 @@ function Photos({
       insets={insets}
       onRemove={remove}
       onRemoveUnseen={(blob) => void removeUnseen(blob)}
+      hand={{ holds, onHold }}
       onFeel={onFeel}
     />
   );

@@ -13,7 +13,7 @@ import { PhotoChoice, type PhotoChoiceProps } from "./PhotoChoice.tsx";
 import { PhotoPrint } from "./PhotoPrint.tsx";
 import { PhotoViewer, type PhotoViewerProps } from "./PhotoViewer.tsx";
 import type { Feel } from "./useHomeworkList.tsx";
-import { useLifted } from "./useLifted.ts";
+import { type Hand, useLifted } from "./useLifted.ts";
 import { useNewcomers } from "./useNewcomers.ts";
 import { usePhotoChoice } from "./usePhotoChoice.ts";
 
@@ -31,6 +31,7 @@ export interface PagePhotosProps {
   readonly onRemove: (id: string) => void;
   /** Asks before a photo goes that nobody can pick up, because it isn't here. */
   readonly onRemoveUnseen: (id: string) => void;
+  readonly hand: Hand;
   readonly insets: PhotoViewerProps["insets"];
   readonly onFeel: Feel;
 }
@@ -48,6 +49,7 @@ export function PagePhotos({
   ownCopy,
   onRemove,
   onRemoveUnseen,
+  hand,
   insets,
   onFeel,
 }: PagePhotosProps) {
@@ -55,7 +57,7 @@ export function PagePhotos({
   const { color } = Theme.useTheme();
   const isNew = useNewcomers(photos.map((each) => each.id));
   const choice = usePhotoChoice(reading, onFeel);
-  const { lifted, lift, putDown, print, from, pictures } = useLifted(photos);
+  const { lifted, viewed, lift, putDown, print, from, pictures } = useLifted(photos, hand);
   const count = photos.length + (reading ? 1 : 0);
   const adds = onChoose !== undefined && !reading;
 
@@ -116,10 +118,10 @@ export function PagePhotos({
         </View>
       </Unfold>
       {problem === undefined ? null : <FormProblem problem={problem} />}
-      {lifted === undefined ? null : (
+      {viewed === undefined ? null : (
         <PhotoViewer
           pictures={pictures}
-          shown={lifted}
+          shown={viewed}
           onShow={lift}
           onClose={putDown}
           onRemove={onRemove}

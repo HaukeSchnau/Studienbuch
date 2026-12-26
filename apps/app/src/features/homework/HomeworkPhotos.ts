@@ -346,6 +346,14 @@ export const picture = Atom.family(
     runtime(accountId).atom(Picture.live(ref)).pipe(Atom.setIdleTTL(0)),
 );
 
+/**
+ * The photo of the homework `id` in the student's hand. When the device folds, the homework moves from
+ * beside the list to a page of its own or back, and that page takes the photo over.
+ */
+export const inHand = Atom.family((_id: string) =>
+  Atom.make<string | undefined>(undefined).pipe(Atom.setIdleTTL("5 seconds")),
+);
+
 /** The photos `refs` name as the screens draw them. `offline` says what one on its way waits for. */
 export const shown = Atom.family(
   ({
