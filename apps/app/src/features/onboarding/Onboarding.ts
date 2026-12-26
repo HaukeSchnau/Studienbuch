@@ -548,7 +548,7 @@ export type Step = "waiting" | "who" | "courses" | "done";
  * The step the student is on. The name comes first. Then a course choice for today's term is
  * required whenever the term offers courses to some grade, unless the last one goes on into it
  * (`TermChange`), and one the server refused, or this device after its steps had gone, brings the
- * course step back.
+ * course step back. So does one from before its Jahrgang had a course ({@link neverAsked}).
  */
 export const next = (reading: Reading): Step => {
   if (reading._tag === "Waiting") return "waiting";
@@ -561,20 +561,31 @@ export const next = (reading: Reading): Step => {
 
   if (Option.isSome(refused)) return "courses";
 
-  return Option.exists(
-    term,
-    (choices) =>
-      gradeLevels(choices).length > 0 &&
-      Option.isNone(choices.enrollment) &&
-      (Option.isNone(choices.previous) ||
-        Option.exists(
-          asked,
-          (each) => each.change._tag === "Choose" && each.term.id === choices.id,
-        )),
+  return Option.exists(term, (choices) =>
+    Option.match(choices.enrollment, {
+      onNone: () =>
+        gradeLevels(choices).length > 0 &&
+        (Option.isNone(choices.previous) ||
+          Option.exists(
+            asked,
+            (each) => each.change._tag === "Choose" && each.term.id === choices.id,
+          )),
+      onSome: (chosen) => neverAsked(choices, chosen),
+    }),
   )
     ? "courses"
     : "done";
 };
+
+/**
+ * Whether a Kurswahl was saved while its Jahrgang had no course yet, and by now has one to choose. It
+ * keeps the Jahrgang and class, by which the server adds the required courses. Nobody leaves it empty
+ * on purpose: the course step waits for a subject where none is required.
+ */
+const neverAsked = (term: TermChoices, chosen: Enrollment.Row) =>
+  chosen.courseIds.length === 0 &&
+  electiveGroups(term, chooser(term, chosen.gradeLevel, Option.fromNullishOr(chosen.classId)))
+    .length > 0;
 
 /**
  * Whether the first start asks about a Notfallkarte before the name (D39). A student with a name,

@@ -9,8 +9,9 @@ Confidence: established
 "Fertig" ends the first start: it stores the student's name and "volljährig" in the notebook and the
 Jahrgang, Klasse and courses as the term's course choice, required courses included. From then on
 every start in the same term opens the tabs, greets the student by name and lists the chosen
-courses, without asking again. The course step comes back only when the choice is
-refused, or when a new term with courses or classes begins without one.
+courses, without asking again. The course step comes back only when the choice is refused, when a new
+term with courses or classes begins without one, or when the Jahrgang had no course yet at "Fertig" and
+now has one to choose.
 
 The first start closes with "Fertig, <name>!", whose "Studienbuch öffnen" leads to the tabs. It shows
 once: after a restart, a new term's choice or an edit the tabs open directly.

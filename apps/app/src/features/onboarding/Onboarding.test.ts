@@ -200,6 +200,31 @@ it("needs no course choice without a term, or when the term offers nothing to an
   assert.strictEqual(Onboarding.next(ready({ term: nothing })), "done");
 });
 
+it.each([
+  { name: "no course yet", offerings: [offering("ma")], step: "done" },
+  {
+    name: "a subject to choose",
+    offerings: [offering("ma"), offering("ku", { gradeLevels: [11], groupKey: "ku" })],
+    step: "courses",
+  },
+  {
+    name: "required courses only, which the server adds",
+    offerings: [offering("ma"), offering("ph", { gradeLevels: [11] })],
+    step: "done",
+  },
+])("a Kurswahl without a course, in a Jahrgang with $name: $step", ({ offerings, step }) => {
+  const empty = {
+    termId: term,
+    gradeLevel: 11,
+    classId: SchoolClass.Id.make("c11"),
+    courseIds: [],
+  };
+
+  const now = Option.some({ ...choices, offerings, enrollment: Option.some(empty) });
+
+  assert.strictEqual(Onboarding.next(ready({ term: now })), step);
+});
+
 it("brings the course step back when the server refused the course choice", () => {
   const refused = Option.some({
     termId: term,

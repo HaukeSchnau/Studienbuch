@@ -14,13 +14,14 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { userEvent } from "vite-plus/test/browser";
 
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { Choices, type Flow, OnboardingScreen } from "./OnboardingScreen.tsx";
-import type { Onboarding } from "./Onboarding.ts";
+import { Onboarding } from "./Onboarding.ts";
 import { OnboardingState } from "./OnboardingState.ts";
 
 const term = Term.Id.make("winter");
@@ -308,5 +309,43 @@ it.effect.each<{
     yield* result(OnboardingState.finish(account));
 
     expect(yield* waiting).toEqual(saves);
+  }).pipe(Effect.scoped),
+);
+
+// Jahrgang 11 has its class, and its courses come later than Jahrgang 10's.
+it.effect("a Jahrgang without a course yet lets the student in, and asks once it has one", () =>
+  Effect.gen(function* () {
+    const account = "skips-later";
+
+    const { registry, screen, result, pulls, waiting } = yield* firstStart(account, [
+      offers("ma", 10),
+      ["demo", "SchoolClass", "11.1", { schoolYearId: "y", name: "11.1", gradeLevel: 11 }],
+    ]);
+
+    const reading = OnboardingState.reading(account);
+    const next = Effect.map(AtomRegistry.getResult(registry, reading), Onboarding.next);
+
+    yield* Effect.promise(() => screen.getByRole("button", { name: "Fertig" }).click());
+    yield* result(OnboardingState.finish(account));
+    expect(yield* next).toBe("done");
+
+    // Its Jahrgang and class, by which the server adds the required courses.
+    expect(yield* waiting).toEqual([Enrollment.set.name, NotebookProfile.update.name]);
+
+    yield* pulls([offers("ku", 11, { groupKey: "ku" })]);
+
+    yield* AtomRegistry.toStreamResult(registry, reading).pipe(
+      Stream.filter((now) => Onboarding.next(now) === "courses"),
+      Stream.runHead,
+    );
+
+    yield* Effect.promise(async () => {
+      await expect.element(screen.getByRole("heading", { name: "Deine Fächer" })).toBeVisible();
+      await screen.getByRole("button", { name: /^ku/ }).click();
+      await screen.getByRole("button", { name: /^Fertig/ }).click();
+    });
+
+    yield* result(OnboardingState.finish(account));
+    expect(yield* next).toBe("done");
   }).pipe(Effect.scoped),
 );
