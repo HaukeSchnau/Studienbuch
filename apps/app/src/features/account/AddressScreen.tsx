@@ -17,14 +17,15 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 
 import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { StackOptions } from "../../ui/navigation/StackOptions.ts";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { OwnRoute } from "../../ui/OwnRoute.tsx";
 import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
@@ -169,7 +170,7 @@ function Step({ title, children }: { readonly title: string; readonly children?:
   return (
     <HeroScreen title={title} back="/profil" bar={{}} field>
       {/* The new card's pages bring iOS's header (`Confirmed`), and this one has its own way back. */}
-      <Stack.Screen options={{ headerShown: false }} />
+      <OwnRoute options={{ headerShown: false }} />
       {children}
     </HeroScreen>
   );
@@ -375,7 +376,7 @@ function WaitingForCode({
   readonly asksPassword: boolean;
   readonly typed: Typed;
 }) {
-  const router = useRouter();
+  const leave = OnSecondPage.useLeave("/profil");
   const { email } = waiting;
   const steps = useWaitSteps();
   const [result, confirm] = useAtom(steps.confirm, { mode: "promiseExit" });
@@ -511,7 +512,7 @@ function WaitingForCode({
           variant="subhead"
           onPress={() => {
             cancel();
-            Navigate.back(router, "/profil");
+            leave();
           }}
         />
       </View>
@@ -574,8 +575,19 @@ export function useRemoval() {
   const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
   const [after, setAfter] = useState(Option.none<{ readonly agreed: Option.Option<Agreed> }>());
   const [stopped, setStopped] = useState(Option.none<Stopped>());
+  // The new card is written down, and the address still has to go, maybe after "Kurz bestätigen".
+  const [ending, setEnding] = useState(false);
 
-  return { cardFirst, setCardFirst, after, setAfter, stopped, setStopped };
+  return {
+    cardFirst,
+    setCardFirst,
+    after,
+    setAfter,
+    stopped,
+    setStopped,
+    ending,
+    setEnding,
+  };
 }
 
 const by = (email: string) =>
@@ -626,7 +638,9 @@ function Confirmed({
   useEndsWithPage(WaysInState.withoutAddress(accountId));
   useEndsWithPage(KeysState.createSignInCard(accountId));
   const whileShown = useWhileShown();
-  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
+
+  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped, ending, setEnding } =
+    useRemoval();
 
   // The removal needs the notebook's new key first. Where only the passkey brings it, a password
   // would confirm nothing and the page would ask again. The notice above the tabs says why.
@@ -635,7 +649,12 @@ function Confirmed({
     (waits) => waits.byPasskey,
   );
 
-  const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
+  const halt = (why: Stopped) => {
+    setEnding(false);
+    setStopped(Option.some(why));
+  };
+
+  const stop = (reason: Address.Reason) => halt({ at: "address", reason });
 
   /** "Kurz bestätigen" where `exit` asks for it, and then on, or why it stops here. */
   const failed = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<Agreed>) => {
@@ -649,7 +668,7 @@ function Confirmed({
             Option.getOrElse(() => "failed" as const),
           ),
         ),
-      onSome: (reason) => setStopped(Option.some({ at: "card", reason })),
+      onSome: (reason) => halt({ at: "card", reason }),
     });
   };
 
@@ -685,7 +704,7 @@ function Confirmed({
 
     const agreed = Option.exists(earlier, (yes) => yes.left === left) ? earlier : await agree(left);
 
-    if (Option.isNone(agreed)) return;
+    if (Option.isNone(agreed)) return setEnding(false);
 
     if (!needsCard(left)) {
       const gone = await remove(agreed.value.email);
@@ -713,12 +732,15 @@ function Confirmed({
 
   const busy = asked.waiting || made.waiting || removed.waiting;
 
+  // The new card shows here alone, and a press on Profil's list would take it away, or end what follows.
+  OnSecondPage.useWhole(Option.isSome(cardFirst) || ending);
+
   if (Option.isSome(cardFirst)) {
     const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
       <>
-        <Stack.Screen options={StackOptions.overHero} />
+        <OwnRoute options={StackOptions.overHero} />
         <ReadBackCard
           accountId={accountId}
           text={text}
@@ -730,6 +752,8 @@ function Confirmed({
               : "Dann entfernen wir deine E-Mail-Adresse."
           }
           onDone={() => {
+            // The card promised that the address goes next.
+            setEnding(true);
             setCardFirst(Option.none());
             void go(Option.some({ email: agreedTo, left: "card" }));
           }}

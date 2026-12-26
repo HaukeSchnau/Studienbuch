@@ -16,7 +16,8 @@ import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen, type Scroller } from "../../ui/HeroScreen.tsx";
 import { locked, Notice } from "../../ui/Notice.tsx";
-import { SecondPage, TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
+import { SecondPage } from "../../ui/SecondPage.tsx";
+import { TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -154,6 +155,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   return (
     <TwoPages
       arrangement={arrangement}
+      sheet
       onTouch={(page) => show(page === "Second" ? AbsencesRoutes.termView : "offen")}
       first={
         <HeroScreen
@@ -233,7 +235,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         </HeroScreen>
       }
       second={
-        <SecondPage arrangement={arrangement}>
+        <SecondPage arrangement={arrangement} sheet>
           <View style={styles.content}>
             {termView}
             {closed}

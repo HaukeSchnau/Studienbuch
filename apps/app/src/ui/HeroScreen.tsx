@@ -35,8 +35,11 @@ import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { Scroll } from "./scroll-around.ts";
+import { OnSecondPage } from "./OnSecondPage.ts";
+import { SecondHead } from "./SecondHead.tsx";
+import { SecondPage } from "./SecondPage.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
-import { useClearTop } from "./useClearTop.ts";
+import { useHeroTop } from "./useHeroTop.ts";
 
 /** What a screen can ask of its page. */
 export interface Scroller {
@@ -121,7 +124,48 @@ export interface HeroScreenProps {
  * A tab's root screen, and most pages above one: its title and the content under it. The header is
  * content, so it scrolls under the native header and tab bar (design-language.md, section 3, rule 6).
  */
-export function HeroScreen({
+export function HeroScreen(props: HeroScreenProps) {
+  const second = OnSecondPage.use();
+
+  return second === undefined || second.whole ? (
+    <OwnPage {...props} leave={second?.leave} />
+  ) : (
+    <BesidePage {...props} {...second} />
+  );
+}
+
+/** The same as what stands beside a list, whose page has the title and the way back. */
+function BesidePage({
+  title,
+  subtitle,
+  leading,
+  status,
+  bar,
+  refresh,
+  field,
+  children,
+  arrangement,
+  sheet,
+  focuses,
+}: HeroScreenProps & OnSecondPage.Standing) {
+  return (
+    <SecondPage arrangement={arrangement} sheet={sheet} refresh={refresh} field={field}>
+      <View style={styles.second}>
+        <SecondHead
+          leading={leading}
+          title={title}
+          subtitle={subtitle}
+          action={bar?.action}
+          focuses={focuses}
+        />
+        {status}
+        {children}
+      </View>
+    </SecondPage>
+  );
+}
+
+function OwnPage({
   title,
   day,
   sky,
@@ -142,7 +186,11 @@ export function HeroScreen({
   field = false,
   scroller,
   children,
-}: HeroScreenProps) {
+  leave,
+}: HeroScreenProps & {
+  /** The way back of a page that took the place of the list and what was beside it. */
+  readonly leave: (() => void) | undefined;
+}) {
   const { color } = Theme.useTheme();
   const wave = day !== undefined;
   const router = useRouter();
@@ -162,7 +210,9 @@ export function HeroScreen({
 
   return (
     <View ref={page} style={[styles.screen, { backgroundColor: color.canvas }]}>
-      {back === undefined || bar !== undefined ? null : <HeaderBack to={back} />}
+      {back === undefined || bar !== undefined || leave !== undefined ? null : (
+        <HeaderBack to={back} />
+      )}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}
@@ -234,8 +284,10 @@ export function HeroScreen({
                   action={bar.action}
                   title={bar.titled === true ? title : undefined}
                   color={color.accent}
-                  onBack={() => Navigate.back(router, back)}
+                  onBack={leave ?? (() => Navigate.back(router, back))}
                 />
+              ) : leave !== undefined ? (
+                <PageBar color={color.accent} onBack={leave} />
               ) : Platform.OS === "ios" ? undefined : (
                 <Pill icon="back" label="Zurück" onPress={() => Navigate.back(router, back)} />
               )
@@ -352,17 +404,6 @@ export function useHeroCover(statusBar: number) {
 }
 
 /**
- * The space above a screen's title. iOS insets the scroll view below the status bar itself, but not
- * below the dots of an iPad's window (`useClearTop`).
- */
-export function useHeroTop(space: number) {
-  const { top } = useSafeAreaInsets();
-  const clear = useClearTop();
-
-  return Platform.select({ android: clear + space, default: clear - top + space });
-}
-
-/**
  * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its
  * tab bar over the screen, and counts it into the safe area's `inset`.
  */
@@ -384,6 +425,12 @@ const headed = 400;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  second: {
+    width: "100%",
+    maxWidth: Tokens.layout.contentMaxWidth,
+    alignSelf: "center",
+    gap: Tokens.space.lg,
+  },
   grow: { flexGrow: 1 },
   overscroll: { position: "absolute", top: 0, left: 0, right: 0, height: "50%" },
   underscroll: { position: "absolute", bottom: 0, left: 0, right: 0, height: "50%" },

@@ -27,6 +27,8 @@ export interface GradeCurveProps {
   readonly slot: Tokens.SubjectSlot;
   /** Its width where that is known before anything is drawn, as on the landing page. */
   readonly width?: number;
+  /** Half as high, on a page that has to show the grades below it too. */
+  readonly low?: boolean;
 }
 
 /**
@@ -41,16 +43,24 @@ export function GradeCurve(props: GradeCurveProps) {
     <View
       onLayout={props.width === undefined ? onLayout : undefined}
       aria-hidden
-      style={styles.curve}
+      style={{ height: tallOf(props.low) }}
     >
       {width === undefined ? null : <Line {...props} width={width} />}
     </View>
   );
 }
 
-function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonly width: number }) {
+function Line({
+  scale,
+  grades,
+  dates,
+  slot,
+  width,
+  low,
+}: GradeCurveProps & { readonly width: number }) {
   const { color, subject } = Theme.useTheme();
   const first = useFirstGrades(grades);
+  const tall = tallOf(low);
   const box = `0 0 ${String(width)} ${String(tall)}`;
   const placed = grades.filter(({ otherScale }) => otherScale === undefined).reverse();
 
@@ -58,6 +68,10 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
     scale,
     placed.map(({ value }) => value),
   );
+
+  // A low one has no room for the numbers between the ends.
+  const ticks =
+    low === true ? axis.ticks.filter((_, at, all) => at % (all.length - 1) === 0) : axis.ticks;
 
   const days = Math.max(1, CivilTime.daysUntil(dates.start, dates.end));
 
@@ -68,7 +82,7 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
       size,
     ) + numbers;
 
-  const down = (value: number) => top + (1 - GradeText.position(axis, value)) * plot;
+  const down = (value: number) => top + (1 - GradeText.position(axis, value)) * plotOf(low);
 
   const points = Spread.apart(
     placed.map(({ date, value }) => ({ x: across(date), y: down(value) })),
@@ -77,19 +91,19 @@ function Line({ scale, grades, dates, slot, width }: GradeCurveProps & { readonl
   );
 
   return (
-    <View style={styles.curve}>
+    <View style={{ height: tall }}>
       <Vector
         width={width}
         height={tall}
         viewBox={box}
-        paths={axis.ticks.map((tick) => ({
+        paths={ticks.map((tick) => ({
           d: `M0 ${String(down(tick))}H${String(width)}`,
           stroke: color.rule,
           strokeWidth: 2,
         }))}
         style={styles.lines}
       />
-      {axis.ticks.map((tick) => (
+      {ticks.map((tick) => (
         <Text
           key={tick}
           variant="footnote"
@@ -196,13 +210,12 @@ const numbers = 22;
 
 const top = size / 2 + 2;
 
-const plot = 128;
+const plotOf = (low = false) => (low ? 48 : 128);
 
 /** With the months under the line. */
-const tall = top + plot + size / 2 + 22;
+const tallOf = (low?: boolean) => top + plotOf(low) + size / 2 + 22;
 
 const styles = StyleSheet.create({
-  curve: { height: tall },
   lines: { position: "absolute", left: 0, top: 0 },
   tick: { position: "absolute", left: 0 },
   month: { position: "absolute", bottom: 0 },
