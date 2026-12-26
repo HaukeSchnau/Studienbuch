@@ -385,6 +385,15 @@ function Entry({
   return (
     <Sheet
       label={label}
+      heading={{
+        heading: isNew ? `Note in ${course.subject}` : "Note bearbeiten",
+        about: CivilTime.contains(term.dates, today) ? undefined : term.name,
+        leave: !isNew
+          ? { label: "Abbrechen", onPress: drop }
+          : Object.keys(touched).length > 0
+            ? { label: "Verwerfen", onPress: drop }
+            : undefined,
+      }}
       onClose={onClosed}
       closing={closing}
       footer={
@@ -396,15 +405,6 @@ function Entry({
       }
     >
       <GradeForm
-        heading={isNew ? `Note in ${course.subject}` : "Note bearbeiten"}
-        about={CivilTime.contains(term.dates, today) ? undefined : term.name}
-        leave={
-          !isNew
-            ? { label: "Abbrechen", onPress: drop }
-            : Object.keys(touched).length > 0
-              ? { label: "Verwerfen", onPress: drop }
-              : undefined
-        }
         scale={scale}
         values={values}
         onChange={(changes) => {

@@ -1,18 +1,14 @@
-import { Heading } from "@stu/ui/Heading";
 import { Link } from "@stu/ui/Link";
 import { Shake } from "@stu/ui/Shake";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
 import { GradeDial } from "./GradeDial.tsx";
 
 export interface ExamResultFormProps {
-  /** The subject and its Prüfungsfach, such as "Mathematik (P1)". */
-  readonly about: string;
   /** What the dial shows, or `null` until the student turns it. */
   readonly points: number | null;
   readonly onChange: (points: number) => void;
@@ -32,7 +28,6 @@ export interface ExamResultFormProps {
 
 /** Entering an Abitur exam's result in points on the dial, or removing it. Its button stands below. */
 export function ExamResultForm({
-  about,
   points,
   onChange,
   onTick,
@@ -43,18 +38,9 @@ export function ExamResultForm({
   onRemove,
 }: ExamResultFormProps) {
   const { color } = Theme.useTheme();
-  const title = useFocusOnMount();
 
   return (
     <View style={styles.form}>
-      <View ref={title} tabIndex={-1} style={styles.head}>
-        <Heading variant="dates" accessibilityRole="header">
-          Prüfungsergebnis
-        </Heading>
-        <Text variant="subhead" weight="bold" style={{ color: color.inkSoft }}>
-          {about}
-        </Text>
-      </View>
       <Shake times={shakes}>
         <View style={busy ? styles.still : null}>
           <GradeDial
@@ -86,7 +72,6 @@ export function ExamResultForm({
 
 const styles = StyleSheet.create({
   form: { gap: Tokens.space.md, marginBottom: Tokens.space.lg },
-  head: { borderRadius: Tokens.radius.cell },
   still: { pointerEvents: "none" },
   delete: { alignItems: "flex-start" },
 });

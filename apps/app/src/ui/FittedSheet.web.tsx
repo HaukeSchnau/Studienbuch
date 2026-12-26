@@ -8,6 +8,8 @@ import { SheetFrame, useDialog } from "./SheetFrame.tsx";
 import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useSheetMotion } from "./useSheetMotion.web.ts";
+import { useStandingHeading } from "./useStandingHeading.ts";
+import { useWindowHeight } from "./useWindowHeight.ts";
 
 /**
  * The new look's sheet on the web (`Sheet` with a `footer`): it springs up from the window's bottom, and
@@ -16,6 +18,7 @@ import { useSheetMotion } from "./useSheetMotion.web.ts";
 export function FittedSheet({
   label,
   onClose,
+  heading,
   footer,
   closing = false,
   steady,
@@ -26,6 +29,8 @@ export function FittedSheet({
   const keyboard = useKeyboardHeight();
   const motion = useSheetMotion({ closing, dialog: wide, onClose });
   const { sheet, dim, looks, follow, grab, leave, leaveBeside } = motion;
+
+  const standing = useStandingHeading(useWindowHeight() * tallest[wide ? "dialog" : "sheet"]);
 
   useFocusKeptInside(sheet);
 
@@ -64,6 +69,9 @@ export function FittedSheet({
           )}
           <SheetFrame>
             <SheetBody
+              heading={heading}
+              standing={standing}
+              onCross={wide ? leave : undefined}
               footer={footer}
               below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
               steady={steady}
@@ -77,13 +85,16 @@ export function FittedSheet({
   );
 }
 
+/** How much of the window a sheet takes at most. */
+const tallest = { sheet: 0.96, dialog: 0.9 };
+
 const styles = StyleSheet.create({
   window: { flex: 1, overflow: "hidden" },
   bottom: { justifyContent: "flex-end" },
   centred: { justifyContent: "center", alignItems: "center", padding: Tokens.space.xl },
   dim: { backgroundColor: "rgba(15, 28, 22, 0.45)" },
   sheet: {
-    maxHeight: "96%",
+    maxHeight: `${tallest.sheet * 100}%`,
     paddingTop: Tokens.space.xl,
     borderTopLeftRadius: Tokens.radius.panel,
     borderTopRightRadius: Tokens.radius.panel,
@@ -91,7 +102,7 @@ const styles = StyleSheet.create({
   dialog: {
     width: "100%",
     maxWidth: Tokens.layout.dialogWidth,
-    maxHeight: "90%",
+    maxHeight: `${tallest.dialog * 100}%`,
     paddingTop: Tokens.space.lg,
     borderRadius: Tokens.radius.card,
   },

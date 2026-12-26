@@ -4,7 +4,6 @@ import { Checkbox } from "@stu/ui/Checkbox";
 import { Drawing } from "@stu/ui/Drawing";
 import { Link } from "@stu/ui/Link";
 import { Shake } from "@stu/ui/Shake";
-import { SheetHeading } from "@stu/ui/SheetHeading";
 import { StandOut } from "@stu/ui/StandOut";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -14,8 +13,7 @@ import { WritingField } from "@stu/ui/WritingField";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
-import { MonthPicker } from "../calendar/MonthPicker.tsx";
+import { type Calendar, DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
 import { Pickable } from "../calendar/Pickable.ts";
 import { NewerText } from "../refusal/NewerText.tsx";
 import { GradeArt } from "./GradeArt.ts";
@@ -44,12 +42,6 @@ export type Change = Partial<{
 }>;
 
 export interface GradeFormProps {
-  /** "Note in Mathematik" or "Note bearbeiten". */
-  readonly heading: string;
-  /** The Halbjahr the grade goes into, where it isn't the one running now. */
-  readonly about: string | undefined;
-  /** The word beside the heading that drops what was entered, once there is something to drop. */
-  readonly leave: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly scale: Graded;
   readonly values: Values;
   readonly onChange: (changes: Change) => void;
@@ -76,9 +68,6 @@ export interface GradeFormProps {
  * Zwischenstand, not for the Zeugnisnote.
  */
 export function GradeForm({
-  heading,
-  about,
-  leave,
   scale,
   values,
   onChange,
@@ -92,6 +81,7 @@ export function GradeForm({
   onDelete,
   children,
 }: GradeFormProps) {
+  const calendar = useDateCalendar();
   const whole = values.value === null ? null : Math.floor(values.value);
   const endOfTerm = values.kind === "Overall" && values.endOfTerm;
 
@@ -106,7 +96,6 @@ export function GradeForm({
 
   return (
     <View>
-      <SheetHeading heading={heading} about={about} leave={leave} />
       <Shake times={form.shakes.kind}>
         <Kinds value={values.kind} onPick={pickKind} />
       </Shake>
@@ -132,6 +121,7 @@ export function GradeForm({
         <WritingField
           short
           label="Thema, wenn du magst"
+          onFocus={calendar.giveWay}
           value={values.note}
           // One line of text that wraps. The return key closes the keyboard.
           onChangeText={(note) => onChange({ note: note.replaceAll(/\s*\n\s*/gu, " ") })}
@@ -145,6 +135,7 @@ export function GradeForm({
           onChange={(date) => onChange({ date })}
           days={days}
           today={today}
+          calendar={calendar}
         />
         {children}
         {onDelete === undefined ? null : (
@@ -164,13 +155,14 @@ function GradeDay({
   onChange,
   days,
   today,
+  calendar,
 }: Pick<GradeFormProps, "days" | "today"> & {
+  readonly calendar: Calendar;
   readonly label: string;
   readonly value: CivilTime.PlainDate | null;
   readonly onChange: (date: CivilTime.PlainDate) => void;
 }) {
   const { color } = Theme.useTheme();
-  const calendar = useDateCalendar();
   const isToday = value !== null && CivilTime.order(value, today) === 0;
 
   return (
@@ -186,22 +178,10 @@ function GradeDay({
             ? [{ label: "Heute", chosen: isToday, onPress: () => onChange(today) }]
             : []
         }
-        picked={value === null || isToday ? undefined : value}
+        dates={[{ kind: "Date", picked: !isToday, value, onChange, days }]}
+        today={today}
         calendar={calendar}
       />
-      {calendar.open ? (
-        <MonthPicker
-          value={value}
-          onChange={(date) => {
-            onChange(date);
-            // The picked day unmounts with the calendar, and its focus would fall to the page.
-            calendar.refocus();
-            calendar.close();
-          }}
-          days={days}
-          today={today}
-        />
-      ) : null}
     </View>
   );
 }
