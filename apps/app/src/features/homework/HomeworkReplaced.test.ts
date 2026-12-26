@@ -43,6 +43,15 @@ it.each([
   { homework: "back without them", photos: [], shown: "ab", take: "Fotos wieder hinzufügen" },
   { homework: "back with one", photos: ["b"], shown: "a", take: "Foto wieder hinzufügen" },
   { homework: "back with both", photos: ["a", "b"], shown: "", take: undefined },
+  // The server has the photo no more, and neither has this device: a press could add nothing.
+  {
+    homework: "back, one gone",
+    photos: [],
+    gone: "a",
+    shown: "ab",
+    take: "Foto wieder hinzufügen",
+  },
+  { homework: "back, both gone", photos: [], gone: "ab", shown: "ab", take: undefined },
 ])("the card of a deleted homework that is $homework shows the photos it lacks", (expected) => {
   const version = (part: ReadonlyArray<string>, attachments: Homework.Row["attachments"]) => ({
     key: { space: "nb-lena", table: Homework.Row.name, id: "hw-1", part, at: part.length },
@@ -58,6 +67,7 @@ it.each([
     // A text of it was replaced before, whose card holds no photos.
     replaced: [version([], [photo("a"), photo("b")]), version(["title"], undefined)],
     homework: now,
+    gone: (blob) => expected.gone?.includes(blob.slice(0, 1)) === true,
   });
 
   expect(

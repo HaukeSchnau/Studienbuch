@@ -1461,12 +1461,17 @@ export const make = Effect.fnUntraced(function* (
           args: { space, id, part, row },
         });
 
-        // An entry that is back stays as it is and gets the files it lacks (`Restore`). Its version
-        // goes once the entry holds all of it: until then the student decides about the rest.
+        // An entry that is back stays as it is and gets the files it lacks (`Restore`), or returns
+        // as it is now if another device deletes it first. Its version goes once the entry holds all
+        // of it: until then the student decides about the rest.
         if (replaced.part.length === 0 && now !== null) {
           return whole.pipe(
-            Option.filter(({ at, row }) => at === replaced.at && Attachments.lacks(now, row)),
-            Option.map(command),
+            Option.filter(({ at }) => at === replaced.at),
+            Option.map((value) => ({ value, files: Attachments.lacking(now, value.row) })),
+            Option.filter(({ files }) => files.length > 0),
+            Option.map(({ value, files }) =>
+              command({ ...value, row: { ...now, [Attachments.field]: files } }),
+            ),
           );
         }
 

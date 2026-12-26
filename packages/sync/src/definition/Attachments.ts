@@ -79,24 +79,26 @@ export const without = (row: Readonly<Record<string, Schema.Json>>, hash: string
   return left.length === 0 ? rest : { ...rest, [field]: left };
 };
 
-/** Whether `other` has files beyond those of `row`, which {@link joined} would add. */
-export const lacks = (
+/** The files `other` has beyond those of `row`. */
+export const lacking = (
   row: Readonly<Record<string, Schema.Json>>,
   other: Readonly<Record<string, Schema.Json>>,
-) => joined(row, other) !== row;
+): ReadonlyArray<Schema.Json> => {
+  const own = new Set(hashesOf(JSON.stringify(row)));
+  const { [field]: files } = other;
 
-/** `row` with the files `other` has beyond its own. `row` itself if there are none. */
+  return (Array.isArray(files) ? files : []).filter((each) =>
+    Option.exists(decodeNamed(each), ({ blob }) => !own.has(blob)),
+  );
+};
+
+/** `row` with the files `other` has beyond its own. */
 export const joined = (
   row: Readonly<Record<string, Schema.Json>>,
   other: Readonly<Record<string, Schema.Json>>,
 ) => {
-  const own = new Set(hashesOf(JSON.stringify(row)));
   const { [field]: files } = row;
-  const { [field]: others } = other;
-
-  const more = (Array.isArray(others) ? others : []).filter((each) =>
-    Option.exists(decodeNamed(each), ({ blob }) => !own.has(blob)),
-  );
+  const more = lacking(row, other);
 
   return more.length === 0
     ? row

@@ -23,6 +23,17 @@ export function HomeworkRefusals({
 }) {
   const titles = new Map(reading.homework.map((each) => [each.id, each.title]));
 
+  const photos = useAtomValue(
+    HomeworkPhotos.shown({
+      accountId,
+      refs: reading.replaced.flatMap(({ row }) => row.attachments ?? []),
+    }),
+  );
+
+  const gone = new Set(
+    photos.flatMap(({ id, picture }) => (picture._tag === "Missing" ? [id] : [])),
+  );
+
   return (
     <>
       <Refusals
@@ -46,9 +57,9 @@ export function HomeworkRefusals({
       />
       <ReplacedCards
         accountId={accountId}
-        cards={HomeworkReplaced.all(reading)}
-        pictures={(photos) =>
-          photos.length === 0 ? null : <Photos accountId={accountId} refs={photos} />
+        cards={HomeworkReplaced.all({ ...reading, gone: (blob) => gone.has(blob) })}
+        pictures={(refs) =>
+          refs.length === 0 ? null : <Photos accountId={accountId} refs={refs} />
         }
       />
     </>

@@ -16,12 +16,14 @@ type Now = Pick<HomeworkState.Stored, "title" | "photos">;
 
 /**
  * `now` is the homework as it is, absent once it is deleted. `photos` are those of the version that
- * was deleted whole, which comes back with any of its texts.
+ * was deleted whole, which comes back with any of its texts. `gone` tells those that neither this
+ * device nor the server has any more.
  */
 export const card = (
   { key, row }: Pick<Versions.Version<Homework.Row>, "key" | "row">,
   now: Now | undefined,
   photos: Photos,
+  gone: (blob: string) => boolean = () => false,
 ): ReplacedVersion => {
   const [field] = key.part;
   const description = row.description === undefined ? [] : [row.description];
@@ -40,15 +42,14 @@ export const card = (
 
   if (field === undefined) {
     const lacking = photos.filter(({ blob }) => !now.photos.some((each) => each.blob === blob));
+    const left = lacking.filter(({ blob }) => !gone(blob)).length;
 
     return {
       about: `Geändert: ${now.title}`,
       sentence,
       texts,
       photos: lacking,
-      ...(lacking.length === 0
-        ? ReplacedText.choices.back
-        : ReplacedText.addPhotos(lacking.length)),
+      ...(left === 0 ? ReplacedText.choices.back : ReplacedText.addPhotos(left)),
     };
   }
 
@@ -64,8 +65,10 @@ export const card = (
 export const all = ({
   replaced,
   homework,
+  gone,
 }: Pick<HomeworkState.Reading, "replaced"> & {
   readonly homework: ReadonlyArray<Now & Pick<HomeworkState.Stored, "id">>;
+  readonly gone?: (blob: string) => boolean;
 }): ReadonlyArray<Versions.Shown> => {
   const byId = new Map(homework.map((each) => [each.id, each]));
 
@@ -76,6 +79,6 @@ export const all = ({
   );
 
   return Versions.cards(replaced, (version) =>
-    card(version, byId.get(version.key.id), photos.get(version.key.id) ?? []),
+    card(version, byId.get(version.key.id), photos.get(version.key.id) ?? [], gone),
   );
 };
