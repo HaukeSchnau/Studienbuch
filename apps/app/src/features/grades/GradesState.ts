@@ -311,6 +311,8 @@ export type Save = Data.TaggedEnum<{
     readonly courseId: string;
     readonly termId: string;
     readonly valid: GradeInput.Valid;
+    /** The scale the sheet showed. */
+    readonly scale: GradeRules.Graded;
     /** The grades of the same day and kind that the student chose to replace. */
     readonly replaces: ReadonlyArray<string>;
     /** The draft as it was at the press. */
@@ -365,13 +367,14 @@ export const save = Atom.family((accountId: string) =>
         const saved = yield* save._tag === "Create"
           ? sync
               .mutateOrFile(
-                Grade.add,
+                Grade.enter,
                 {
                   notebook: save.notebook,
                   id: Grade.Id.make(save.id),
                   courseId: Course.Id.make(save.courseId),
                   termId: Term.Id.make(save.termId),
                   ...save.valid,
+                  scale: save.scale,
                   enteredAt: yield* DateTime.now,
                   replaces: save.replaces.map((id) => Grade.Id.make(id)),
                 },

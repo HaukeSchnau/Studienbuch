@@ -407,6 +407,41 @@ describe("grade.add", () => {
   );
 });
 
+// It may wait on the device for days, behind a photo, while another one corrects the Jahrgang.
+describe("grade.enter", () => {
+  it.effect("keeps the scale the grade was typed on, whatever Jahrgang it finds", () =>
+    Effect.gen(function* () {
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      const typed = Effect.fnUntraced(function* (value: number, gradeLevel: number) {
+        const db = yield* school(gradeLevel);
+
+        yield* Fixture.run(db, Grade.enter, {
+          ...recorded,
+          value,
+          enteredAt,
+          scale: "Points",
+          replaces: [],
+        });
+
+        return stored(db);
+      });
+
+      for (const value of [2, 12]) {
+        expect(yield* typed(value, 11)).toMatchObject({ value, scale: "Points" });
+        expect(yield* typed(value, 10)).toEqual(yield* typed(value, 11));
+      }
+
+      expect(yield* Effect.flip(typed(16, 11))).toBeInstanceOf(Grade.OffScale);
+
+      // An older app names no scale, so its waiting grade is read on the one it finds.
+      const older = yield* school(10);
+      yield* Fixture.run(older, Grade.add, { ...recorded, value: 2, enteredAt, replaces: [] });
+      expect(stored(older)).toMatchObject({ value: 2, scale: "Marks" });
+    }),
+  );
+});
+
 describe("grade.update", () => {
   it.effect("changes the fields it is given and keeps the rest, also a newer app's field", () =>
     Effect.gen(function* () {

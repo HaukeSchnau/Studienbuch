@@ -2507,6 +2507,100 @@
       },
       "definitions": {}
     },
+    "grade.enter@1": {
+      "dialect": "draft-2020-12",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "notebook": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "format": "uuid"
+          },
+          "courseId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "termId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["Written", "Oral", "Overall"]
+          },
+          "value": {
+            "type": "number"
+          },
+          "date": {
+            "$ref": "#/$defs/PlainDateEncoded"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endOfTerm": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enteredAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "replaces": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "format": "uuid"
+            }
+          },
+          "scale": {
+            "type": "string",
+            "enum": ["Points", "Marks"]
+          }
+        },
+        "required": [
+          "notebook",
+          "id",
+          "courseId",
+          "termId",
+          "kind",
+          "value",
+          "date",
+          "enteredAt",
+          "replaces",
+          "scale"
+        ],
+        "additionalProperties": true
+      },
+      "definitions": {
+        "PlainDateEncoded": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
     "grade.add@1": {
       "dialect": "draft-2020-12",
       "schema": {
