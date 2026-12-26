@@ -4,9 +4,11 @@ import { HomeworkPhoto } from "@stu/domain-ui/homework/HomeworkPhoto";
 import { PagePhotos } from "@stu/domain-ui/homework/PagePhotos";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { Text } from "react-native";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../infra/testing/render.tsx";
+import { usePages } from "../../ui/TwoPages.tsx";
 import { usePhotoInHand } from "./usePhotoInHand.ts";
 
 const here = HomeworkPhoto.Picture.Here({ uri: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" });
@@ -38,7 +40,12 @@ const narrow = [500, 834] as const;
 function Device() {
   const on = useAtomValue(shown);
 
-  return on === "None" ? null : <Photos key={on} on={on} />;
+  return (
+    <>
+      <Text>{usePages() === "One" ? "Eine Seite" : "Zwei Seiten"}</Text>
+      {on === "None" ? null : <Photos key={on} on={on} />}
+    </>
+  );
 }
 
 it("a photo in the hand is still there on the page the homework moves to", async () => {
@@ -62,6 +69,8 @@ it("a photo in the hand is still there on the page the homework moves to", async
 
   registry.set(picture, HomeworkPhoto.Picture.Loading({ offline: false }));
   await page.viewport(...narrow);
+  // The app moves the homework only once it knows the new width.
+  await expect.element(page.getByText("Eine Seite")).toBeInTheDocument();
   registry.set(shown, "Own");
   await expect.element(viewer).not.toBeInTheDocument();
   registry.set(picture, here);
@@ -69,6 +78,7 @@ it("a photo in the hand is still there on the page the homework moves to", async
 
   // Unfolded again, too.
   await page.viewport(...wide);
+  await expect.element(page.getByText("Zwei Seiten")).toBeInTheDocument();
   registry.set(shown, "Beside");
   await expect.element(viewer).toBeVisible();
 
