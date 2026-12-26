@@ -987,12 +987,36 @@ it.effect('"Weiter" asks where the device can\'t read whether the last save fail
   }).pipe(Effect.scoped),
 );
 
+it.effect("a save that breaks before it could note anything says so too", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-broken";
+
+    const registry = yield* heldWith(accountId, {
+      get give(): HandOver.HandOver["give"] {
+        // oxlint-disable-next-line schnau/no-throwing-errors -- a fault in the app itself is the test's subject
+        throw new Error("Broken");
+      },
+    });
+
+    const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByText(/^Das Sichern hat gerade nicht geklappt\./u)).toBeVisible(),
+    );
+  }).pipe(Effect.scoped),
+);
+
 const unsavedYet = /^Sichere sie vorher, wenn du noch keine PDF hast, in der alles steht\./u;
 
 // A PDF from Profil may lack what was entered since, and only a notebook read whole can be empty.
 it.effect.each([
   { name: "nothing-tried", asks: true },
-  { name: "saved-on-profil", onProfil: true, asks: true },
+  { name: "saved-on-profil", onProfil: "before", asks: true },
+  { name: "saved-across-the-end", onProfil: "across", asks: true },
+  { name: "failed-on-profil", onProfil: "fails", asks: true },
   { name: "nothing-entered", homework: 0, asks: false },
   { name: "still-arriving", homework: 0, arriving: true, asks: true },
   { name: "only-begun", homework: 0, begun: true, asks: true },
@@ -1000,9 +1024,25 @@ it.effect.each([
   Effect.gen(function* () {
     const accountId = `last-step-${row.name}`;
     const files: Array<HandOver.File> = [];
+    const opens = yield* Deferred.make<void, HandOver.Refused>();
+    const { give, ...phone } = handing("phone", files);
+
+    let first = true;
+
+    // The first file waits until the row lets the print view open, or not.
+    const print: HandOver.HandOver = {
+      ...phone,
+      give: (file) =>
+        Effect.suspend(() => {
+          const answer = first ? Deferred.await(opens) : Effect.void;
+          first = false;
+
+          return Effect.andThen(answer, give(file));
+        }),
+    };
 
     const registry = AtomRegistry.make({
-      initialValues: [[PdfFile.handOver, Option.some(handing("phone", files))]],
+      initialValues: [[PdfFile.handOver, Option.some(print)]],
     });
 
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
@@ -1034,18 +1074,33 @@ it.effect.each([
       );
     }
 
-    if ("onProfil" in row) {
-      const save = EntriesState.save(accountId);
-      registry.mount(save);
-      registry.set(save, "with-photos");
-      yield* Effect.promise(() => expect.poll(() => files.length).toBe(1));
-      yield* AtomRegistry.getResult(registry, save, { suspendOnWaiting: true });
-    }
+    const onProfil = "onProfil" in row ? row.onProfil : undefined;
+    const save = EntriesState.save(accountId);
 
-    yield* here(
+    const ended = here(
       registry,
       Effect.flatMap(SessionStore.Service, (store) => store.holdAtSchoolEnd(accountId)),
     );
+
+    if (onProfil !== undefined) {
+      registry.mount(save);
+      registry.set(save, "with-photos");
+      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(true));
+    }
+
+    if (onProfil === "across") yield* ended;
+
+    yield* onProfil === "fails"
+      ? Deferred.fail(opens, HandOver.Refused.make())
+      : Deferred.succeed(opens, undefined);
+
+    if (onProfil !== undefined) {
+      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(false));
+    }
+
+    if (onProfil !== "across") yield* ended;
+
+    const before = files.length;
 
     const view = yield* step(registry, accountId);
     const next = view.getByRole("button", { name: "Weiter" });
@@ -1072,8 +1127,9 @@ it.effect.each([
     }
 
     yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).not.toBeInTheDocument());
     yield* Effect.promise(() => view.getByRole("button", { name: "Jetzt sichern" }).click());
-    yield* Effect.promise(() => expect.poll(() => files.length).toBe("onProfil" in row ? 2 : 1));
+    yield* Effect.promise(() => expect.poll(() => files.length).toBe(before + 1));
     yield* Effect.promise(() => expect.element(next).toBeEnabled());
     yield* Effect.promise(() => next.click());
     yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
