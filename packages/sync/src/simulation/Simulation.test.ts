@@ -729,6 +729,21 @@ const cases = {
       "settled b idle",
     ],
   },
+  // b's photo runs again on a's new title and goes through. Its backup from before sends it once more,
+  // as a command the server doesn't know in that form.
+  "a photo a restored phone sends again is on its note once": {
+    seed: 2,
+    steps: [
+      ...apart,
+      Simulation.Attach.make({ device: "b", pick: 0 }),
+      Simulation.Sync.make({ device: "a" }),
+      Simulation.Backup.make({ device: "b" }),
+      Simulation.Offline.make({ device: "b", offline: false }),
+      Simulation.Sync.make({ device: "b" }),
+      Simulation.Restore.make({ device: "b" }),
+      Simulation.Sync.make({ device: "b" }),
+    ],
+  },
   // The same, but the server has deleted the photo by the time b takes the note back. b loaded it for
   // its card before, and sends it along.
   "a note taken back after the server deleted its photo brings it along": {

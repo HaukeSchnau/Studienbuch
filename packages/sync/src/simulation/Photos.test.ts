@@ -41,12 +41,16 @@ const phones = Effect.gen(function* () {
 
   /** Lets time pass once the server answered until `read` is `expected`, for up to 90 seconds. */
   const settles = Effect.fnUntraced(function* <A>(read: Effect.Effect<A>, expected: A) {
-    for (let tick = 0; tick < 900 && !Equal.equals(yield* read, expected); tick++) {
+    let now = yield* read;
+
+    for (let tick = 0; tick < 900 && !Equal.equals(now, expected); tick++) {
       yield* world.quiet;
       yield* TestClock.adjust("100 millis");
+      now = yield* read;
     }
 
-    expect(yield* read).toEqual(expected);
+    // Not read again: a phone at rest may have begun its next round by then.
+    expect(now).toEqual(expected);
   });
 
   const on = <A, E>(
