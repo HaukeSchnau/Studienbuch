@@ -33,7 +33,7 @@ import { WeekLabel } from "../school/WeekLabel.ts";
 
 export * as Studienbuch from "./Studienbuch.ts";
 
-export const version = 22;
+export const version = 24;
 
 export const tables = [
   School.Row,
@@ -68,6 +68,7 @@ export const mutators = [
   Homework.setDone,
   Homework.delete,
   Enrollment.set,
+  Enrollment.carry,
   NotebookProfile.set,
   NotebookProfile.update,
   DeviceName.set,
@@ -80,6 +81,7 @@ export const mutators = [
   CourseHistory.keep,
   CourseHistory.record,
   CourseHistory.remove,
+  CourseHistory.note,
   Absence.record,
   Absence.enter,
   Absence.settleExam,
@@ -91,8 +93,11 @@ export const mutators = [
   ExamSubjects.enterResult,
 ] as const;
 
-/** A part of the app whose screens show the refused changes of its mutators, and no others. */
-export type RefusalArea = "homework" | "grades" | "absences" | "courseChoice";
+/**
+ * A part of the app whose screens show the refused changes of its mutators, and no others. What the app
+ * did by itself (`automatic`) shows nowhere, as the student did nothing that could be refused.
+ */
+export type RefusalArea = "homework" | "grades" | "absences" | "courseChoice" | "automatic";
 
 /**
  * The area that shows each mutator's refusals. A new mutator fails the typecheck until it names
@@ -109,6 +114,7 @@ const refusalAreas = {
   [DeviceName.set.name]: "homework",
   [CourseHistory.keep.name]: "homework",
   [Enrollment.set.name]: "courseChoice",
+  [Enrollment.carry.name]: "automatic",
   [Grade.add.name]: "grades",
   [Grade.record.name]: "grades",
   [Grade.update.name]: "grades",
@@ -118,6 +124,7 @@ const refusalAreas = {
   [ExamSubjects.enterResult.name]: "grades",
   [CourseHistory.record.name]: "grades",
   [CourseHistory.remove.name]: "grades",
+  [CourseHistory.note.name]: "automatic",
   [Absence.record.name]: "absences",
   [Absence.enter.name]: "absences",
   [Absence.settleExam.name]: "absences",

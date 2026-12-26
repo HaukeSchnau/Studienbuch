@@ -105,7 +105,12 @@ const decodeOffering = Schema.decodeUnknownEffect(CourseOffering.Row.codec);
 const decodeNotebook = Schema.decodeUnknownEffect(Notebook.Row.codec);
 
 /** A school with one term and its courses, each with a Course space under the school. */
-const school = Effect.fn("SyncTest.school")(function* (id: string, courses: ReadonlyArray<string>) {
+const school = Effect.fn("SyncTest.school")(function* (
+  id: string,
+  courses: ReadonlyArray<string>,
+  /** The group a student takes one of the courses from. Without it, each is required. */
+  groupKey?: string,
+) {
   const spaces = yield* Spaces.Service;
   const writer = yield* SyncWriter.Service;
   const year = `${id}-2026-27`;
@@ -144,7 +149,13 @@ const school = Effect.fn("SyncTest.school")(function* (id: string, courses: Read
       Object.fromEntries(
         courses.map((course) => [
           `${course}@${term}`,
-          { courseId: course, termId: term, gradeLevels: [11], classIds: [] },
+          {
+            courseId: course,
+            termId: term,
+            gradeLevels: [11],
+            classIds: [],
+            groupKey: groupKey ?? null,
+          },
         ]),
       ),
     ),
@@ -179,11 +190,12 @@ const enroll = (
   notebook: string,
   termId: string,
   courseIds: ReadonlyArray<string>,
+  { name, version }: { readonly name: string; readonly version: number } = Enrollment.set,
 ) =>
   Command.Mutate.make({
     mutationId,
-    name: Enrollment.set.name,
-    version: Enrollment.set.version,
+    name,
+    version,
     args: { notebook, termId, gradeLevel: 11, courseIds },
     at: DateTime.makeUnsafe(0),
   });
@@ -220,12 +232,15 @@ const decodeCourse3 = Schema.decodeUnknownEffect(
   }).codec,
 );
 
-const courses = Effect.flatMap(SqlClient.SqlClient, (sql) =>
-  sql<{ readonly space: string }>`
-    select m.space_id as space from space_member m join space s on s.id = m.space_id
-    where m.account_id = 'lena' and s.kind = 'course' order by m.space_id
-  `.pipe(Effect.map((rows) => rows.map((row) => row.space))),
-);
+const coursesOf = (account: string) =>
+  Effect.flatMap(SqlClient.SqlClient, (sql) =>
+    sql<{ readonly space: string }>`
+      select m.space_id as space from space_member m join space s on s.id = m.space_id
+      where m.account_id = ${account} and s.kind = 'course' order by m.space_id
+    `.pipe(Effect.map((rows) => rows.map((row) => row.space))),
+  );
+
+const courses = coursesOf("lena");
 
 describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition", () => {
   layer(engine)((it) => {
@@ -265,6 +280,30 @@ describe.skipIf(Postgres18.socket === null)("Sync with Studienbuch's definition"
             after: [],
           });
         }),
+    );
+
+    // Tom's phone queued the save of its own on 22 February and lost its connection until the 24th.
+    it.effect("a save of the app's own that arrives late leaves the answer in between", () =>
+      Effect.gen(function* () {
+        yield* SchoolTesting.account("tom");
+        const { id, term } = yield* school("late", ["late-ku", "late-mu"], "ku-mu");
+        yield* admit("tom", id, "tom-late");
+
+        const enrolled = Effect.map(coursesOf("tom"), (all) => all.join());
+        const chosen = yield* pushAs("tom", "laptop", [enroll(1, "tom-late", term, ["late-mu"])]);
+        const before = yield* enrolled;
+
+        const late = yield* pushAs("tom", "phone", [
+          enroll(1, "tom-late", term, ["late-ku"], Enrollment.carry),
+        ]);
+
+        expect([chosen, before, late, yield* enrolled]).toEqual([
+          ["1 Applied"],
+          "late-mu",
+          ["1 Applied"],
+          "late-mu",
+        ]);
+      }),
     );
 
     it.effect("the app one release back chooses its courses and pulls the new rows unharmed", () =>

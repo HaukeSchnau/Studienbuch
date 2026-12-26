@@ -145,6 +145,17 @@ const past =
       yield* requireNoKurswahl(notebook, term.id);
     });
 
+const NotRecorded = Schema.Union([
+  Enrollment.UnknownTerm,
+  TermOpen,
+  KurswahlHeld,
+  Enrollment.ClassRequired,
+  Enrollment.CourseNotOffered,
+  Enrollment.TwoInOneGroup,
+  Enrollment.InvalidId,
+  NoCourses,
+]);
+
 /**
  * Enters the courses the student took in an ended term without a Kurswahl, such as a Halbjahr
  * before they used Studienbuch, with `enrollment.set`'s checks (`Enrollment.check`). It replaces
@@ -154,16 +165,7 @@ const past =
 export const record = Sync.mutator("courseHistory.record", {
   version: 1,
   args: Args,
-  error: Schema.Union([
-    Enrollment.UnknownTerm,
-    TermOpen,
-    KurswahlHeld,
-    Enrollment.ClassRequired,
-    Enrollment.CourseNotOffered,
-    Enrollment.TwoInOneGroup,
-    Enrollment.InvalidId,
-    NoCourses,
-  ]),
+  error: NotRecorded,
   writes: [Row],
   spaces: (args) => [args.notebook],
   run: Effect.fn("CourseHistory.record")(function* (args) {
@@ -172,6 +174,24 @@ export const record = Sync.mutator("courseHistory.record", {
     if (entry.courseIds.length === 0) return yield* NoCourses.make({ termId: args.termId });
 
     yield* put(args.notebook, entry);
+  }),
+});
+
+/**
+ * Notes the courses the app read an ended term with that nobody answered for, as {@link record}, but
+ * writes only while the notebook says nothing of the term: no Kurswahl, no entry, and none the student
+ * took back ({@link remove}). The app sends it by itself, so a late one never undoes what they did.
+ */
+export const note = Sync.mutator("courseHistory.note", {
+  version: 1,
+  args: Args,
+  error: NotRecorded,
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: Effect.fn("CourseHistory.note")(function* (args) {
+    const said = (yield* choices(args.notebook)).some(({ termId }) => termId === args.termId);
+
+    if (!said) yield* record.run(args);
   }),
 });
 

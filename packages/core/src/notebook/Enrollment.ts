@@ -357,6 +357,28 @@ export const set = Sync.mutator("enrollment.set", {
   run: (args) => choose(args, open),
 });
 
+/**
+ * Saves the courses the app went on with in a term nobody answered for, as {@link set}, but writes only
+ * while the term has no choice. The app sends it by itself, and it may wait on a device for days: an
+ * answer the student gave elsewhere meanwhile stays.
+ */
+export const carry = Sync.mutator("enrollment.carry", {
+  version: 1,
+  args: Args,
+  error: Refusal,
+  writes: [Row],
+  spaces: (args) => (isMadeId(args.notebook) ? [args.notebook] : []),
+  run: Effect.fn("Enrollment.carry")(function* (args) {
+    const tx = yield* Tx.Service;
+
+    // `choose` refuses an id of another form.
+    const answered =
+      idsOf(args).every(isMadeId) && Option.isSome(yield* tx.get(Row, args.notebook, args.termId));
+
+    if (!answered) yield* choose(args, open);
+  }),
+});
+
 const choiceIn = (enrollments: ReadonlyArray<Row>, term: Tx.Entry<Term.Row>) =>
   Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
 

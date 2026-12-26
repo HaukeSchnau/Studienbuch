@@ -11,7 +11,7 @@ nothing stands in front of the app. Once the plan of the new Halbjahr's first tw
 there, a slip on the Übersicht asks "Neues Halbjahr, gleiche Kurse?". "Stimmt so" answers it, and
 "Ändern" opens the new Halbjahr's courses. A course that doesn't go on is named instead: it is gone,
 has become another course, or has split into groups to choose from. While one is missing, no gap
-of a day is called free. Where three or more are missing, or none goes on, the course step asks from
+of a day is called free, and no day. Where three or more are missing, or none goes on, the course step asks from
 the Halbjahr's first day.
 
 Something for the whole Jahrgang, such as project days, reaches a student only with an answer. Until then
@@ -42,4 +42,5 @@ lessons are still missing, and calls no gap free.
 | What the slip says and each answer saves  | `TermChangeSlip.test.ts`                                      |
 | The step asks only where too much changed | `Onboarding.test.ts`, "asks about a new Halbjahr on the slip" |
 | The app saves only right after a pull     | `TermChangeState.browser.test.ts`                             |
+| A late save leaves an answer as it is     | `Sync.test.ts`, `Enrollment.test.ts`, `CourseHistory.test.ts` |
 | The days say what only an answer brings   | `CourseNotes.test.ts`, `TimetableState.browser.test.ts`       |

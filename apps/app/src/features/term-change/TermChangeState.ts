@@ -1,4 +1,4 @@
-import { CivilTime, Enrollment, Notebook } from "@stu/core";
+import { CivilTime, Enrollment, Notebook, Studienbuch, Term } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -93,11 +93,11 @@ export const owed = Atom.family((accountId: string) =>
 /** How old a pull may be for the app to act on it, in milliseconds. */
 const fresh = 60_000;
 
+const decodeTerm = Schema.decodeUnknownOption(Schema.Struct({ termId: Term.Id }));
+
 /**
- * Writes what is owed, but only while connected and right after a pull: a round sends the device's
- * commands before it pulls, so one saved offline would replace an answer another device gave
- * meanwhile. `unlocked` says that the device can write the encrypted history. A write that fails
- * waits for the next pull, and its tag goes to the log.
+ * Writes what is owed, right after a pull and while connected. Both commands write only where nothing
+ * stands yet, as they may reach the server days later. `unlocked`: the device can write the history.
  */
 export const write = Effect.fn("TermChangeState.write")(function* (
   { notebook, syncedAt, kurswahl, ended }: Owed,
@@ -108,9 +108,18 @@ export const write = Effect.fn("TermChangeState.write")(function* (
 
   if (connection !== "online" || (yield* Clock.currentTimeMillis) - syncedAt > fresh) return;
 
-  if (Option.isSome(kurswahl)) {
+  const refused = (yield* SyncClient.refusals.run())
+    .filter(Studienbuch.shownIn("automatic"))
+    .flatMap(({ args }) => Option.toArray(decodeTerm(args)));
+
+  // No screen shows such a refusal, and trying again would only repeat it.
+  const isOpen = ({ termId }: Enrollment.Row) => !refused.some((each) => each.termId === termId);
+
+  const unanswered = Option.filter(kurswahl, isOpen);
+
+  if (Option.isSome(unanswered)) {
     yield* sync
-      .mutate(Enrollment.set, { notebook, ...kurswahl.value })
+      .mutate(Enrollment.carry, { notebook, ...unanswered.value })
       .pipe(
         Effect.catch(({ _tag: reason }) =>
           Effect.logWarning("The courses of an unanswered Halbjahr weren't saved", { reason }),
@@ -120,7 +129,7 @@ export const write = Effect.fn("TermChangeState.write")(function* (
 
   if (!unlocked) return;
 
-  yield* OnboardingState.note(notebook, ended);
+  yield* OnboardingState.note(notebook, ended.filter(isOpen));
 });
 
 /** Writes what the app owes ({@link write}) after each pull, while the account is signed in. */

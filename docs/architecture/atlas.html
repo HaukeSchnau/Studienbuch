@@ -576,7 +576,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
   <p>Every write starts the same way: the mutator from packages/core runs on the device, the row and the command land in SQLite in one transaction, and the screen updates before any network. The two paths split at the push. A readable command carries the mutator's arguments and the server runs the mutator again, so it can refuse. An encrypted command carries the sealed result, and the server checks only what it can see.</p>
   <div class="dia wide" data-d="seq"></div>
   <p class="scrollhint">Scroll the diagram sideways.</p>
-  <p class="hint">Only <code>enrollment.set</code> takes the readable path today, because the server derives course memberships from it. <code>homework.*</code> and <code>notebookProfile.update</code> take the encrypted path.</p>
+  <p class="hint">Only <code>enrollment.set</code> and <code>enrollment.carry</code>, the save the app makes by itself, take the readable path today, because the server derives course memberships from them. <code>homework.*</code> and <code>notebookProfile.update</code> take the encrypted path.</p>
 </section>
 
 <section id="keys">

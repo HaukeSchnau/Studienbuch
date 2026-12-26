@@ -38,6 +38,8 @@ import v19 from "./schema.v19.json" with { type: "json" };
 import v20 from "./schema.v20.json" with { type: "json" };
 import v21 from "./schema.v21.json" with { type: "json" };
 import v22 from "./schema.v22.json" with { type: "json" };
+// Version 23 is the photos of a homework, which reach the main line in their own pull request.
+import v24 from "./schema.v24.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -84,6 +86,7 @@ const committed = Effect.forEach(
     v20,
     v21,
     v22,
+    v24,
   ],
   (snapshot) => decodeSnapshot(snapshot),
   {

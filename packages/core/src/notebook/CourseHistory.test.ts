@@ -407,36 +407,53 @@ describe("courseHistory.record", () => {
   );
 });
 
-// What the app notes by itself once a Halbjahr nobody answered for is over (`TermChange.unanswered`).
-it.effect(
-  "two devices note one Halbjahr alike, and an answer that comes late replaces the note",
-  () =>
+// What the app notes by itself once a Halbjahr nobody answered for is over (`Enrollment.carriedToEnd`).
+describe("courseHistory.note", () => {
+  const chosen = { termId: nextTerm, gradeLevel: 11, classId: Fixture.class111 };
+  const noted = { notebook, ...chosen, courseIds: [Fixture.mathE] };
+  const note = (db: MemoryTx.Database) => counted(db, CourseHistory.note, noted);
+
+  const over = Effect.gen(function* () {
+    const db = yield* Fixture.make;
+
+    yield* Fixture.offerSummer(db);
+    yield* yearOver(db);
+
+    return db;
+  });
+
+  it.effect("notes a Halbjahr once, and an answer that comes late replaces the note", () =>
     Effect.gen(function* () {
-      const [first, second] = [yield* Fixture.make, yield* Fixture.make];
-      const chosen = { termId: nextTerm, gradeLevel: 11, classId: Fixture.class111 };
-      const noted = { notebook, ...chosen, courseIds: [Fixture.mathE] };
+      const db = yield* over;
       const answer = { ...chosen, courseIds: [Fixture.mathG] };
 
-      for (const db of [first, second]) {
-        yield* Fixture.offerSummer(db);
-        yield* yearOver(db);
-        yield* record(db, noted);
-      }
+      // The second is another device's.
+      expect([yield* note(db), yield* note(db)]).toEqual([1, 0]);
+      expect(stored(db)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-e"] }] });
 
-      // The first device's note replays on the second's.
-      const again = yield* record(first, noted);
+      // The answer arrives with a pull, and the device copies it as any Kurswahl.
+      yield* enrolled(db, answer);
+      yield* keep(db, answer);
 
-      // The answer reaches the second device with its next pull, which copies it as any Kurswahl.
-      yield* enrolled(second, answer);
-      const late = yield* Effect.flip(record(second, noted));
-      yield* keep(second, answer);
-
-      expect(again).toBe(0);
-      expect(stored(first)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-e"] }] });
-      expect(late._tag).toBe("CourseHistory.KurswahlHeld");
-      expect(stored(second)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-g"] }] });
+      expect(yield* note(db)).toBe(0);
+      expect(stored(db)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-g"] }] });
     }),
-);
+  );
+
+  it.effect("leaves what the student entered or took back in Noten meanwhile", () =>
+    Effect.gen(function* () {
+      const [entered, removed] = [yield* over, yield* over];
+
+      yield* record(entered, { ...noted, courseIds: [Fixture.mathG] });
+      yield* note(removed);
+      yield* remove(removed, nextTerm);
+
+      expect([yield* note(entered), yield* note(removed)]).toEqual([0, 0]);
+      expect(stored(entered)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-g"] }] });
+      expect(stored(removed)).toMatchObject({ enrollments: [{ courseIds: [] }] });
+    }),
+  );
+});
 
 describe("courseHistory.remove", () => {
   it.effect("empties a recorded term's courses and keeps its Jahrgang", () =>

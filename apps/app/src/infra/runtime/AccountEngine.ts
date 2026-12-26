@@ -182,11 +182,20 @@ export const moreThan = (now: Unsent, shown: Unsent) =>
   now.refusals.some(({ key }) => !shown.refusals.some((each) => each.key === key)) ||
   (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
-/** `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. */
+/**
+ * `Unsent` now, both tables read in one transaction, so a change that settles is in one of them. What the
+ * app did by itself and the server refused is nothing the student could lose.
+ */
 export const onlyHere = SyncQuery.read({
   tables: [],
   queries: [SyncClient.outbox, SyncClient.refusals],
-  run: () => Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), unsentOf),
+  run: () =>
+    Effect.zipWith(SyncClient.outbox.run(), SyncClient.refusals.run(), (waiting, refusals) =>
+      unsentOf(
+        waiting,
+        refusals.filter((each) => !Studienbuch.shownIn("automatic")(each)),
+      ),
+    ),
 });
 
 /** `Engines` on the device's layers, one per device. */

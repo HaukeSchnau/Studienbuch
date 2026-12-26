@@ -27,6 +27,32 @@ const choice = {
 const stored = (db: MemoryTx.Database) =>
   Option.getOrUndefined(db.stored(notebook, Enrollment.Row.name, term));
 
+// The app's own save, which may reach the server days after the student answered on another device.
+describe("enrollment.carry", () => {
+  it.effect.each(["client", "server"] as const)(
+    "saves where the term has no choice, and leaves an answer as it is, on the %s",
+    (location) =>
+      Effect.gen(function* () {
+        const db = yield* Fixture.make;
+        const answer = { ...choice, courseIds: [Fixture.mathG, Fixture.german] };
+
+        yield* Fixture.run(db, Enrollment.carry, choice, location);
+        const saved = stored(db);
+
+        yield* Fixture.run(db, Enrollment.set, answer, location);
+        const answered = stored(db);
+
+        yield* Fixture.run(db, Enrollment.carry, choice, location);
+        // Not even a choice that `set` would refuse is, once there is an answer.
+        yield* Fixture.run(db, Enrollment.carry, { ...choice, courseIds: [Fixture.art] }, location);
+
+        expect(saved).toMatchObject({ courseIds: ["demo-de-11.2", "demo-ma-e"] });
+        expect(answered).toMatchObject({ courseIds: ["demo-de-11.2", "demo-ma-g"] });
+        expect(stored(db)).toEqual(answered);
+      }),
+  );
+});
+
 /** The Course spaces the import created. Kunst has none, so no rule may grant it. */
 const courseSpaces = new Set<string>([Fixture.mathE, Fixture.mathG, Fixture.german]);
 

@@ -342,7 +342,7 @@ export const note = Effect.fn("OnboardingState.note")(function* (
     rows,
     (row) =>
       sync
-        .mutate(CourseHistory.record, { notebook, ...row })
+        .mutate(CourseHistory.note, { notebook, ...row })
         .pipe(
           Effect.catch(({ _tag: reason }) =>
             Effect.logWarning("The courses of an unanswered Halbjahr weren't noted", { reason }),

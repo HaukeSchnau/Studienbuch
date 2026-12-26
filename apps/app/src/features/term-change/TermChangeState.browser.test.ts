@@ -71,83 +71,156 @@ const summer: Enrollment.Row = {
   courseIds: [Course.Id.make("ma")],
 };
 
+/** Lena's engine with {@link seed}, on a public computer, so it keeps its data in memory. */
+const engine = Effect.gen(function* () {
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+  yield* AtomRegistry.getResult(
+    registry,
+    Atom.runtime(AccountEngine.device).atom(
+      Effect.flatMap(SessionStore.Service, (store) =>
+        store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
+      ),
+    ),
+  );
+
+  const runtime = Atom.runtime(AccountEngine.app(accountId));
+  registry.mount(runtime);
+
+  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
+    AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+
+  yield* onEngine(seed);
+
+  return { registry, onEngine };
+});
+
+/** The app acts on a pull `ago` milliseconds old. */
+const act = Effect.fnUntraced(function* (
+  owed: Pick<TermChangeState.Owed, "kurswahl" | "ended">,
+  {
+    ago = 0,
+    connection = "online" as const,
+    unlocked = true,
+  }: {
+    readonly ago?: number;
+    readonly connection?: "online" | "offline";
+    readonly unlocked?: boolean;
+  } = {},
+) {
+  const sync = yield* SyncClient.Service;
+  const now = yield* Clock.currentTimeMillis;
+
+  const connected = SyncClient.Service.of({
+    ...sync,
+    status: {
+      ...sync.status,
+      get: Effect.map(sync.status.get, (status) => ({ ...status, connection })),
+    },
+  });
+
+  yield* TermChangeState.write({ notebook, syncedAt: now - ago, ...owed }, unlocked).pipe(
+    Effect.provideService(SyncClient.Service, connected),
+  );
+});
+
+/** The import's Stand on the device. */
+const stand = (observedAt: string, coveredUntil: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      update base_row set data = ${json({ observedAt, coveredUntil })} where tbl = 'ImportStatus'
+    `,
+  );
+
+// The save waited on this device while the student chose elsewhere. It runs again on that answer, on the
+// server and here, so the screens show the answer, and nothing says that a change was refused.
+it.effect("a late save of its own leaves the answer from another device, without a word", () =>
+  Effect.gen(function* () {
+    const { onEngine } = yield* engine;
+
+    const seen = yield* onEngine(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const answer = { termId: "summer", gradeLevel: 11, courseIds: ["mu"] };
+
+        yield* stand("2027-02-17T05:00:00.000Z", "2027-03-16");
+        yield* sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('nb-lena', 'Enrollment', 'summer', 2, ${json(answer)})
+        `;
+        yield* act({ kurswahl: Option.some(summer), ended: [] });
+
+        const held = yield* OnboardingState.query.run();
+
+        return {
+          courses: held._tag === "Ready" ? held.school.enrollments.map((row) => row.courseIds) : [],
+          refused: (yield* SyncClient.refusals.run()).length,
+        };
+      }),
+    );
+
+    assert.deepStrictEqual(seen, { courses: [[Course.Id.make("mu")]], refused: 0 });
+  }).pipe(Effect.scoped),
+);
+
+const ended = Schema.encodeSync(Enrollment.carry.refusal)(
+  Enrollment.TermEnded.make({ termId: summer.termId }),
+);
+
+it.effect("doesn't repeat a save of its own that the server refused, nor tell of it", () =>
+  Effect.gen(function* () {
+    const { onEngine } = yield* engine;
+
+    const seen = yield* onEngine(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* stand("2027-02-17T05:00:00.000Z", "2027-03-16");
+        yield* sql`
+          insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
+          values ('c', 1, ${Enrollment.carry.name}, 1, ${json({ notebook, ...summer })}, 0,
+            ${json(ended)})
+        `;
+        yield* act({ kurswahl: Option.some(summer), ended: [] });
+
+        const { count, refusals } = yield* AccountEngine.onlyHere.run();
+
+        return { listed: (yield* SyncClient.refusals.run()).length, count, refusals };
+      }),
+    );
+
+    assert.deepStrictEqual(seen, { listed: 1, count: 0, refusals: [] });
+  }).pipe(Effect.scoped),
+);
+
 it.effect(
   "saves by itself only while connected and right after a pull, and notes with the key",
   () =>
     Effect.gen(function* () {
-      const registry = AtomRegistry.make();
-      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const { onEngine } = yield* engine;
 
-      // Signed in on a public computer, so the engine keeps its data in memory.
-      yield* AtomRegistry.getResult(
-        registry,
-        Atom.runtime(AccountEngine.device).atom(
-          Effect.flatMap(SessionStore.Service, (store) =>
-            store.signedIn({ accountId, token: Redacted.make("token"), demo: false }, true),
-          ),
-        ),
-      );
-
-      const runtime = Atom.runtime(AccountEngine.app(accountId));
-      registry.mount(runtime);
-
-      const onEngine = <A, E>(
-        effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>,
-      ) => AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
-
-      yield* onEngine(seed);
-
-      /** The commands that wait after the app acted on a pull `ago` milliseconds old. */
-      const after = (
-        owed: Pick<TermChangeState.Owed, "kurswahl" | "ended">,
-        {
-          ago = 0,
-          connection = "online" as const,
-          unlocked = true,
-        }: {
-          readonly ago?: number;
-          readonly connection?: "online" | "offline";
-          readonly unlocked?: boolean;
-        } = {},
-      ) =>
+      /** The commands that wait after the app acted. */
+      const after = (...args: Parameters<typeof act>) =>
         onEngine(
-          Effect.gen(function* () {
-            const sync = yield* SyncClient.Service;
-            const now = yield* Clock.currentTimeMillis;
-
-            const connected = SyncClient.Service.of({
-              ...sync,
-              status: {
-                ...sync.status,
-                get: Effect.map(sync.status.get, (status) => ({ ...status, connection })),
-              },
-            });
-
-            yield* TermChangeState.write({ notebook, syncedAt: now - ago, ...owed }, unlocked).pipe(
-              Effect.provideService(SyncClient.Service, connected),
-            );
-
-            return (yield* SyncClient.pending.run()).map(({ name }) => name);
-          }),
+          Effect.andThen(
+            act(...args),
+            Effect.map(SyncClient.pending.run(), (commands) => commands.map(({ name }) => name)),
+          ),
         );
 
       // The Halbjahr runs, and its two school weeks are over.
-      yield* onEngine(
-        Effect.flatMap(
-          SqlClient.SqlClient,
-          (sql) => sql`
-          update base_row set data = ${json({ observedAt: "2027-02-17T05:00:00.000Z", coveredUntil: "2027-03-16" })}
-          where tbl = 'ImportStatus'
-        `,
-        ),
-      );
+      yield* onEngine(stand("2027-02-17T05:00:00.000Z", "2027-03-16"));
 
       const unanswered = { kurswahl: Option.some(summer), ended: [] };
 
       assert.deepStrictEqual(yield* after(unanswered, { connection: "offline" }), []);
       assert.deepStrictEqual(yield* after(unanswered, { ago: 120_000 }), []);
       // The Kurswahl is readable, so it needs no key.
-      assert.deepStrictEqual(yield* after(unanswered, { unlocked: false }), [Enrollment.set.name]);
+      assert.deepStrictEqual(yield* after(unanswered, { unlocked: false }), [
+        Enrollment.carry.name,
+      ]);
 
       // Next year's August, without that answer.
       yield* onEngine(
@@ -170,10 +243,10 @@ it.effect(
       assert.deepStrictEqual(yield* after(ended, { connection: "offline" }), []);
       assert.deepStrictEqual(yield* after(ended, { ago: 120_000 }), []);
       assert.deepStrictEqual(yield* after(ended, { unlocked: false }), []);
-      assert.deepStrictEqual(yield* after(ended), [CourseHistory.record.name]);
+      assert.deepStrictEqual(yield* after(ended), [CourseHistory.note.name]);
       // The next pull finds it noted already.
       assert.deepStrictEqual(yield* after({ kurswahl: Option.none(), ended: [] }), [
-        CourseHistory.record.name,
+        CourseHistory.note.name,
       ]);
     }).pipe(Effect.scoped),
 );

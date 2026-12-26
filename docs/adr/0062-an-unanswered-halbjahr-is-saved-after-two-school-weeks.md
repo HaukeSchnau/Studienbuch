@@ -7,7 +7,7 @@ A Halbjahr without a Kurswahl is read with the last one ([ADR 0061](0061-a-halbj
 **What the app asks** (`TermChange.on`, for each student by their own lessons), once the plan reaches ten school days into the Halbjahr, an A and a B week:
 
 - **Every course goes on:** the slip asks whether the courses are the same.
-- **One or two don't:** the slip names them. No gap of the day is called a free period meanwhile, as it may be the missing lesson.
+- **One or two don't:** the slip names them. No gap is called a free period meanwhile, and no day free or over, as the missing lesson may be there.
 - **More don't, or none goes on:** the course step asks, not before the Halbjahr begins, and starts from what is left.
 
 **When a course doesn't go on.** It stopped early in the Halbjahr, and the plan holds no lesson of it for weeks after. Both are needed. Jahrgang 13's lessons end before Easter, and a slip that called those courses missing would take their grades out of the Schnitt with one tap. How early and how long depends on what the student can choose instead:
@@ -23,8 +23,8 @@ A lesson in the past is no sign that a course goes on, because it stays on the d
 
 **What the app saves by itself** (`TermChangeState.write`):
 
-- After two school weeks without an answer, and while every course goes on, it sends them as an ordinary `enrollment.set`. The two weeks also run from the day this device first showed the slip that says so (`TermChange.savesOn`), and anew if the slip named a course in between (`Onboarding.noted`). A phone opened again on 22 February would otherwise save before the student could read it.
-- Once a Halbjahr is over and still has no answer, it notes the courses in the notebook's encrypted history (`courseHistory.record`), as if the student had entered them. Its grades would leave the Schnitt otherwise. The student corrects them in Noten like any past Halbjahr's.
+- After two school weeks without an answer, and while every course goes on, it sends them as `enrollment.carry`. The two weeks also run from the day this device first showed the slip that says so (`TermChange.savesOn`), and anew if the slip named a course in between (`Onboarding.noted`). A phone opened again on 22 February would otherwise save before the student could read it.
+- Once a Halbjahr is over and still has no answer, it notes the courses in the notebook's encrypted history (`courseHistory.note`), as if the student had entered them. Its grades would leave the Schnitt otherwise. The student corrects them in Noten like any past Halbjahr's.
 
 **Never across a school year.** The student may have left, and the choice can show a religion.
 
@@ -32,6 +32,6 @@ A lesson in the past is no sign that a course goes on, because it stays on the d
 
 **Who ignores a named course stays without a Kurswahl.** The app never saves while something is missing, and from the middle of March it may stop asking. Such a student gets no project days until they answer. The line under the Halbjahr's days says that something for their Jahrgang is missing, and opens the courses. Saving the rest by itself would take the missing course out, and its grades out of the Schnitt.
 
-What it costs: two devices can disagree for a moment. The app saves only while connected, after a whole pull, and within a minute of it, because a round sends a device's commands before it pulls. An answer another device gives in that minute can still be replaced, and the student has to give it again. A mutator that writes only where no row exists would close the gap, for a new schema version.
+**Neither command ever replaces what stands there.** A command waits in the outbox until the device is connected, so a save queued on 22 February can reach the server on the 24th, after the student chose something else on another device. `enrollment.carry` and `courseHistory.note` therefore write only while the term has no choice, no entry and none the student took back in Noten. The server and every replay decide it anew, so the late device shows the answer after its next pull. If the server refuses such a save, no screen says so, because the student did nothing. The device keeps the refusal and doesn't try again.
 
 Rejected: asking until the student answers. The project days would stay away without a word, and the question would become wallpaper.
