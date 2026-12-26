@@ -14,19 +14,28 @@ import { WeekState } from "./WeekState.ts";
 
 // A browser test only because the engine's imports need a browser.
 
-/** Meine Woche's card at a school without a timetable, whose rows have all arrived, or not yet. */
-const card = Effect.fnUntraced(function* (accountId: string, arrived: boolean) {
+/** Meine Woche's card without a timetable, on a device that holds the `arrived` ones of its schools whole. */
+const card = Effect.fnUntraced(function* (
+  accountId: string,
+  { schools, arrived }: { schools: ReadonlyArray<string>; arrived: ReadonlyArray<string> },
+) {
   const { registry, result } = yield* AccountEngineTesting.offline(accountId, [
     ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
   ]);
 
   yield* result(
     Atom.runtime(AccountEngine.app(accountId)).atom(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) =>
-          sql`update sync_space set first_synced_at = ${arrived ? 1 : null} where id = 'demo'`,
-      ),
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        for (const school of schools) {
+          yield* sql`
+            insert into sync_space (id, kind, role, version, first_synced_at)
+            values (${school}, 'school', 'reader', 1, ${arrived.includes(school) ? 1 : null})
+            on conflict (id) do update set first_synced_at = excluded.first_synced_at
+          `;
+        }
+      }),
     ),
   );
 
@@ -45,9 +54,21 @@ const card = Effect.fnUntraced(function* (accountId: string, arrived: boolean) {
   );
 });
 
-it.effect("says that a plan is missing only once the school's rows have all arrived", () =>
-  Effect.gen(function* () {
-    assert.deepStrictEqual(yield* card("week-arriving", false), Option.some("Reading"));
-    assert.deepStrictEqual(yield* card("week-arrived", true), Option.some("NoTimetable"));
-  }).pipe(Effect.scoped),
+it.effect.each([
+  { name: "one-arriving", schools: ["demo"], arrived: [], says: "Reading" },
+  { name: "one-arrived", schools: ["demo"], arrived: ["demo"], says: "NoTimetable" },
+  // The other school says nothing about the plan of the student's own.
+  { name: "other-arrived", schools: ["demo", "other"], arrived: ["other"], says: "Reading" },
+  {
+    name: "both-arrived",
+    schools: ["demo", "other"],
+    arrived: ["demo", "other"],
+    says: "NoTimetable",
+  },
+])(
+  "$name: a plan is missing only once every school's rows have arrived",
+  ({ name, says, ...held }) =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* card(`week-${name}`, held), Option.some(says));
+    }),
 );
