@@ -23,6 +23,7 @@ import { isIPad } from "./is-ipad.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
+import { Scroll } from "./scroll-around.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 import { useClearTop } from "./useClearTop.ts";
 
@@ -210,7 +211,7 @@ export function HeroScreen({
             top={top}
             maxWidth={maxWidth}
           >
-            {children}
+            <Scroll value={scroll}>{children}</Scroll>
           </PageHeader>
         )}
         {columns ? (

@@ -95,6 +95,7 @@ const held: HomeworkState.Reading = {
   ],
   terms: [],
   enrollments: [],
+  carried: [],
   courses: new Map(),
 };
 

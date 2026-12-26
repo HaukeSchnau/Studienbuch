@@ -216,8 +216,8 @@ export function Datenschutz() {
       </ul>
       <p>
         Nur verschlüsselt erreichen uns: Noten und Unterschriften, Fehlzeiten mit Gründen,
-        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse, die Sie für vergangene
-        Halbjahre nachtragen.
+        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse vergangener Halbjahre, die Sie
+        nachtragen oder die die App für Sie festhält.
       </p>
       <p>
         Einige weitere Angaben, etwa den Tag der letzten Nutzung oder Zeitpunkt und Grund einer

@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 
+import type { NextTermPlan } from "../course-history/NextTermPlan.ts";
 import { Onboarding } from "./Onboarding.ts";
 import { SubjectChoice } from "./SubjectChoice.ts";
 
@@ -146,6 +147,9 @@ const ready = (overrides: Partial<Onboarding.Snapshot> = {}): Onboarding.Reading
       profile: { displayName: "Lena", adult: false },
       term: Option.some(choices),
       refused: Option.none(),
+      asked: Option.none(),
+      ahead: Option.none(),
+      refusedAhead: Option.none(),
       examSubjects: new Map(),
       ...overrides,
     },
@@ -197,6 +201,7 @@ it("needs no course choice without a term, or when the term offers nothing to an
 
 it("brings the course step back when the server refused the course choice", () => {
   const refused = Option.some({
+    termId: term,
     clientId: "device",
     mutationId: 3,
     reason: Enrollment.CourseNotOffered.make({ courseId: Course.Id.make("ma") }),
@@ -322,6 +327,11 @@ const winterChoice: Enrollment.Row = {
   courseIds: ["fr", "ku", "ma"].map((id) => Course.Id.make(id)),
 };
 
+const chose = (...courses: ReadonlyArray<string>): Enrollment.Row => ({
+  ...winterChoice,
+  courseIds: courses.map((id) => Course.Id.make(id)),
+});
+
 const school: Onboarding.SchoolRows = {
   settings: {},
   terms: halves([
@@ -338,8 +348,16 @@ const school: Onboarding.SchoolRows = {
       offering(id, { termId: summer, groupKey: "kunst-musik", choiceRequired: true }),
     ),
   ],
-  courses: choices.courses,
-  subjects: choices.subjects,
+  courses: new Map([
+    ...choices.courses,
+    ["ma", { name: "MA1", subjectId: Subject.Id.make("ma") }],
+    ["ku", { name: "KU1", subjectId: Subject.Id.make("ku") }],
+  ]),
+  subjects: new Map([
+    ...choices.subjects,
+    ["ma", { name: "Mathematik", shortName: "MA" }],
+    ["ku", { name: "Kunst", shortName: "KU" }],
+  ]),
   teachers: choices.teachers,
   enrollments: [winterChoice],
   kept: [],
@@ -350,6 +368,7 @@ const holding = (
   rows: Onboarding.SchoolRows,
   examSubjects: Onboarding.Student["examSubjects"] = new Map(),
   arriving = false,
+  refused: Onboarding.Student["refused"] = Option.none(),
 ) =>
   Onboarding.Held.Ready({
     arriving,
@@ -357,24 +376,46 @@ const holding = (
       id: Notebook.Id.make("lena"),
       schoolName: "Demoschule am Wiesengrund",
       profile: { displayName: "Lena", adult: false },
-      refused: Option.none(),
+      refused,
       examSubjects,
     },
     school: rows,
   });
 
-/** The reading on the summer's first day. */
+const unread: NextTermPlan.Held = {
+  plan: { lessons: [], closures: [], coveredUntil: undefined },
+  arriving: false,
+  lastRead: Option.none(),
+};
+
+/** The summer's plan on the device, read to the end of March, with lessons of each course. */
+const ahead = (...courseIds: ReadonlyArray<string>): NextTermPlan.Held => ({
+  ...unread,
+  plan: {
+    lessons: courseIds.flatMap((id) =>
+      ["2027-02-03", "2027-02-24", "2027-03-17"].map((day) => ({
+        courseId: Course.Id.make(id),
+        date: date(day),
+        status: "Regular" as const,
+      })),
+    ),
+    closures: [],
+    coveredUntil: date("2027-03-31"),
+  },
+});
+
+/** The reading on the summer's first day, when none of the winter's courses goes on. */
 const onFirstOfSummer = (
   rows: Onboarding.SchoolRows,
   examSubjects: Onboarding.Student["examSubjects"] = new Map(),
-) => Onboarding.on(holding(rows, examSubjects), date("2027-02-01"));
+) => Onboarding.on(holding(rows, examSubjects), date("2027-02-01"), ahead());
 
 const termOf = (reading: Onboarding.Reading) =>
   reading._tag === "Ready" ? Option.getOrUndefined(reading.snapshot.term) : undefined;
 
 it("lets a student in while the notebook arrives, but asks nothing before its last page", () => {
   const arriving = (rows: Onboarding.SchoolRows) =>
-    Onboarding.on(holding(rows, new Map(), true), date("2027-02-01"));
+    Onboarding.on(holding(rows, new Map(), true), date("2027-02-01"), ahead());
 
   // The summer's course choice may be on a page still to come.
   assert.strictEqual(Onboarding.next(onFirstOfSummer(school)), "courses");
@@ -389,9 +430,173 @@ it("lets a student in while the notebook arrives, but asks nothing before its la
   );
 });
 
+it("asks about a new Halbjahr on the slip, and with the course step only where too much changed", () => {
+  const asks = (today: string, plan: NextTermPlan.Held, rows = school) => {
+    const reading = Onboarding.on(holding(rows), date(today), plan);
+
+    return [
+      Onboarding.next(reading),
+      reading._tag === "Ready"
+        ? Option.getOrUndefined(Option.map(reading.snapshot.asked, ({ change }) => change._tag))
+        : undefined,
+    ];
+  };
+
+  assert.deepStrictEqual(asks("2027-01-20", ahead("ma", "ku")), ["done", "Named"]);
+  assert.deepStrictEqual(asks("2027-02-01", ahead("ma", "ku")), ["done", "Named"]);
+  // Nothing goes on, so the student chooses again, once the Halbjahr begins.
+  assert.deepStrictEqual(asks("2027-01-31", ahead()), ["done", "Choose"]);
+  assert.deepStrictEqual(asks("2027-02-01", ahead()), ["courses", "Choose"]);
+  // A plan that doesn't reach far enough, and lessons still on their way to a new device.
+  assert.deepStrictEqual(asks("2027-02-01", unread), ["done", undefined]);
+  assert.deepStrictEqual(asks("2027-02-01", { ...ahead(), arriving: true }), ["done", undefined]);
+  // The school has classes and no course yet: a choice would stay empty.
+  assert.deepStrictEqual(
+    asks("2027-02-01", ahead(), { ...school, offerings: [], enrollments: [] }),
+    ["done", undefined],
+  );
+});
+
+it("keeps a refused answer for the Halbjahr to come off today's step until it begins", () => {
+  const refused = Option.some({
+    termId: summer,
+    clientId: "device",
+    mutationId: 3,
+    reason: Enrollment.CourseNotOffered.make({ courseId: Course.Id.make("ma") }),
+  });
+
+  const answered = { ...school, enrollments: [winterChoice, { ...winterChoice, termId: summer }] };
+
+  const shown = (today: string, rows = school, plan = ahead("ma", "ku", "fr")) => {
+    const reading = Onboarding.on(holding(rows, new Map(), false, refused), date(today), plan);
+
+    return [
+      Onboarding.next(reading),
+      reading._tag === "Ready" && Option.isSome(reading.snapshot.refusedAhead),
+    ];
+  };
+
+  assert.deepStrictEqual(shown("2027-01-31"), ["done", true]);
+  assert.deepStrictEqual(shown("2027-01-25", answered), ["done", true]);
+  // Also while the plan can't say yet what to ask.
+  assert.deepStrictEqual(shown("2027-01-25", school, unread), ["done", true]);
+  assert.deepStrictEqual(shown("2027-02-01"), ["courses", false]);
+});
+
+it("saves by itself only for a student whose device showed the slip two school weeks ago", () => {
+  const held = ahead("ma", "ku");
+
+  const rows = { ...school, enrollments: [chose("ku", "ma")] };
+
+  const reading = Onboarding.on(holding(rows), date("2027-02-22"), held);
+
+  const saved = (seenOn: string | undefined, pulledOn: string, termId = "summer") =>
+    reading._tag === "Ready" &&
+    Option.isSome(
+      Onboarding.unanswered(
+        reading.snapshot,
+        held.plan,
+        seenOn === undefined ? {} : { termId, on: date(seenOn) },
+        date(pulledOn),
+      ),
+    );
+
+  // Ten school days from 1 February end on the 12th, without holidays here.
+  assert.deepStrictEqual(
+    [saved("2027-01-20", "2027-02-12"), saved("2027-01-20", "2027-02-15")],
+    [false, true],
+  );
+  // Never seen, seen today for the first time, and seen for another Halbjahr.
+  assert.deepStrictEqual(
+    [
+      saved(undefined, "2027-02-22"),
+      saved("2027-02-22", "2027-02-22"),
+      saved("2027-02-22", "2027-03-08"),
+      saved("2027-01-20", "2027-02-22", "winter"),
+    ],
+    [false, false, false, false],
+  );
+  assert.isTrue(saved("2027-02-22", "2027-03-09"));
+});
+
+it("counts the two weeks anew once the slip has named a course", () => {
+  const today = date("2027-02-08");
+  const rows = { ...school, enrollments: [chose("ku", "ma")] };
+
+  const noted = (shown: Onboarding.Shown, ...goOn: ReadonlyArray<string>) => {
+    const reading = Onboarding.on(holding(rows), today, ahead(...goOn));
+
+    return reading._tag === "Ready"
+      ? Option.getOrUndefined(Onboarding.noted(reading.snapshot, shown, today))
+      : undefined;
+  };
+
+  const seen = { termId: "summer", on: date("2027-01-20") };
+
+  assert.deepStrictEqual(noted({}, "ma", "ku"), { termId: "summer", on: today });
+  assert.deepStrictEqual(noted(seen, "ma", "ku"), undefined);
+  // Kunst is missing.
+  assert.deepStrictEqual(noted(seen, "ma"), {});
+  assert.deepStrictEqual(noted({}, "ma"), undefined);
+});
+
+it("notes the courses of a Halbjahr that ended without an answer, once", () => {
+  const ended = (rows: Onboarding.SchoolRows, day: string) =>
+    Onboarding.ended(holding(rows), { ...unread, lastRead: Option.some(date(day)) }).map(
+      ({ termId, courseIds }) => [termId, ...courseIds],
+    );
+
+  // As the summer offers them: without Französisch, and with Deutsch for the class.
+  const noted = [["summer", "de", "ku", "ma"]];
+  const kept = [{ ...winterChoice, termId: summer, courseIds: [] }];
+
+  assert.deepStrictEqual(ended(school, "2027-07-31"), []);
+  assert.deepStrictEqual<unknown>(ended(school, "2027-08-01"), noted);
+  // Noted already, or taken out by the student ("Halbjahr entfernen").
+  assert.deepStrictEqual(ended({ ...school, kept }, "2027-08-01"), []);
+});
+
+it("names a course as the step does, by the student's own Jahrgang", () => {
+  const sport = (id: string, gradeLevel: number) =>
+    offering(id, { termId: summer, groupKey: id, gradeLevels: [gradeLevel] });
+
+  const named = (jahrgang: number) => {
+    const rows = {
+      ...choices,
+      offerings: [sport("sp", 9), sport("st", jahrgang)],
+      courses: new Map([
+        ["sp", { name: "SP1", subjectId: Subject.Id.make("sp") }],
+        ["st", { name: "ST1", subjectId: Subject.Id.make("st") }],
+      ]),
+      subjects: new Map([
+        ["sp", { name: "Sport", shortName: "SP" }],
+        ["st", { name: "Sport", shortName: "ST" }],
+      ]),
+      id: summer,
+      previous: Option.some(winterChoice),
+    };
+
+    return Onboarding.courseNames(rows, [Course.Id.make("sp")]).get("sp");
+  };
+
+  assert.deepStrictEqual([named(11), named(9)], ["Sport", "Sport (SP)"]);
+});
+
+it("starts the step from what goes on, without the courses that have no lesson any more", () => {
+  const reading = onFirstOfSummer(school);
+  const summerTerm = termOf(reading);
+
+  assert.isDefined(summerTerm);
+  // Kunst and Mathematik are still offered, but only Deutsch is new and required.
+  assert.deepStrictEqual(
+    Option.getOrUndefined(Option.map(Onboarding.earlier(summerTerm), ({ courseIds }) => courseIds)),
+    [Course.Id.make("de")],
+  );
+});
+
 it("starts a past term from its recorded courses, else from its school year's other term's", () => {
   const past = (rows: Onboarding.SchoolRows, id: string) =>
-    Option.flatMap(Onboarding.past(holding(rows), id), (snapshot) => snapshot.term);
+    Option.flatMap(Onboarding.steps(holding(rows), id), (snapshot) => snapshot.term);
 
   const fromWinter = Option.getOrUndefined(past(school, summer));
 
@@ -415,7 +620,9 @@ it("starts a past term from its recorded courses, else from its school year's ot
 });
 
 it("starts the new term from last term's class and the electives it still offers", () => {
-  const summerChoices = termOf(onFirstOfSummer(school));
+  const summerChoices = Option.getOrUndefined(
+    Option.flatMap(Onboarding.steps(holding(school), summer), (snapshot) => snapshot.term),
+  );
 
   assert.isDefined(summerChoices);
   assert.isTrue(Onboarding.isChange(summerChoices));

@@ -1,5 +1,5 @@
 import { assert, expect, it } from "@effect/vitest";
-import { Absence, CivilTime, Course, Notebook, Signature, Term } from "@stu/core";
+import { Absence, CivilTime, Course, Notebook, SchoolYear, Signature, Term } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -122,9 +122,55 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
   }).pipe(Effect.scoped),
 );
 
+const date = Schema.decodeSync(CivilTime.PlainDate);
+
+it("offers February's courses from its first day, before the student has answered", () => {
+  const term = (id: string, start: string, end: string) => ({
+    id,
+    row: {
+      schoolYearId: SchoolYear.Id.make("2026"),
+      name: id,
+      dates: {
+        start: date(start),
+        end: date(end),
+      },
+    },
+  });
+
+  const chosen = (termId: string) => ({
+    termId: Term.Id.make(termId),
+    gradeLevel: 11,
+    courseIds: [Course.Id.make("ma")],
+  });
+
+  const held: AbsencesState.Reading = {
+    notebook: Notebook.Id.make("nb-lena"),
+    terms: [term("2026-1", "2026-08-01", "2027-01-31"), term("2026-2", "2027-02-01", "2027-07-31")],
+    enrollments: [chosen("2026-1")],
+    kept: [],
+    carried: [chosen("2026-2")],
+    absences: [],
+    refusals: [],
+    ofAge: false,
+    school: {},
+    courses: new Map(),
+    codes: new Map(),
+    looks: new Map(),
+    replaced: [],
+  };
+
+  const terms = (today: string) =>
+    AbsencesState.shown(held, { readable: true, disconnected: false }, date(today)).enrollments.map(
+      ({ termId }) => termId,
+    );
+
+  expect(terms("2027-01-31")).toEqual(["2026-1"]);
+  expect(terms("2027-02-01")).toEqual(["2026-1", "2026-2"]);
+});
+
 const notebook = Notebook.Id.make("nb-lena");
-const day = Schema.decodeSync(CivilTime.PlainDate)("2026-11-05");
-const missedOn = Schema.decodeSync(CivilTime.PlainDate)("2026-09-10");
+const day = date("2026-11-05");
+const missedOn = date("2026-09-10");
 const stored = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
 
 const signature: Signature.Drawn = {

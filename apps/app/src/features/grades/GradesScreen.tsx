@@ -64,7 +64,11 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   }
 
   const { today, offline, reading } = status.value;
-  const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const books = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.terms(held, today),
+  });
 
   const missing = Option.match(reading, {
     onNone: () => [],

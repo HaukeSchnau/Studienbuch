@@ -66,7 +66,12 @@ function AccountCourse({
   }
 
   const { today, offline, reading } = status.value;
-  const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const books = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.terms(held, today),
+  });
+
   const term = Term.shown(books, today, termId);
 
   const course = Option.flatMap(term, (each) =>

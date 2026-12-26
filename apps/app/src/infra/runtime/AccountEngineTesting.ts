@@ -83,6 +83,16 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  /** {@link waiting} once there are `count`, for a write that reads before it. */
+  const waitingAfter = (count: number) =>
+    AtomRegistry.toStreamResult(registry, SyncQuery.family(runtime, SyncClient.pending)()).pipe(
+      Stream.map((commands) => commands.map((each) => each.name)),
+      Stream.filter((names) => names.length >= count),
+      Stream.runHead,
+      Effect.raceFirst(TestClock.withLive(Effect.as(Effect.sleep("5 seconds"), Option.none()))),
+      Effect.map(Option.getOrElse((): ReadonlyArray<string> => [])),
+    );
+
   /**
    * The refused changes the cards show, once there are `count`: each one's name and its reason's
    * tag. None after a second without them.
@@ -110,6 +120,7 @@ export const offline = Effect.fnUntraced(function* (
     registry,
     result,
     waiting,
+    waitingAfter,
     refused: Effect.suspend(() => refusedAfter(1)),
     refusedAfter,
     pressAndClose,

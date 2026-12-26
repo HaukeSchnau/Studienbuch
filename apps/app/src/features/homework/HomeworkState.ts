@@ -1,6 +1,7 @@
 import {
   CivilTime,
   Course,
+  CourseOffering,
   Enrollment,
   Homework,
   Notebook,
@@ -42,6 +43,7 @@ import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Versions } from "../replaced/Versions.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
@@ -80,6 +82,8 @@ export interface Reading {
   /** The school's terms and the notebook's course choices, which `choices` picks Fach from. */
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly enrollments: ReadonlyArray<HomeworkInput.Chosen>;
+  /** The courses of a Halbjahr without a choice (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<HomeworkInput.Chosen>;
   /** The school's courses by id, named and marked as homework shows them. */
   readonly courses: ReadonlyMap<string, CourseChoice>;
 }
@@ -245,6 +249,11 @@ const read = Effect.gen(function* () {
     replacedAnywhere,
     terms,
     enrollments,
+    carried: yield* CarriedCourses.read({
+      schoolId: notebook.schoolId,
+      chosen: enrollments,
+      terms,
+    }),
     courses: new Map(
       courses.map((course) => [
         course.id,
@@ -269,7 +278,15 @@ const read = Effect.gen(function* () {
  * its rows in `pending_row` change, so `Homework` covers which of them wait.
  */
 export const query = SyncQuery.read({
-  tables: [Notebook.Row, Course.Row, Subject.Row, Homework.Row, Term.Row, Enrollment.Row],
+  tables: [
+    Notebook.Row,
+    Course.Row,
+    Subject.Row,
+    Homework.Row,
+    Term.Row,
+    Enrollment.Row,
+    CourseOffering.Row,
+  ],
   queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
@@ -419,7 +436,8 @@ export const choices = (
   today: CivilTime.PlainDate,
   kept?: string,
 ): ReadonlyArray<CourseChoice> => {
-  const offered = Enrollment.chosenOn(reading.enrollments, reading.terms, today);
+  const taken = [...reading.enrollments, ...reading.carried];
+  const offered = Enrollment.chosenOn(taken, reading.terms, today);
   const ids = kept === undefined || offered.includes(kept) ? offered : [...offered, kept];
 
   return ids

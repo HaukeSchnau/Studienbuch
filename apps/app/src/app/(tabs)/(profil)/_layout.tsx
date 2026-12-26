@@ -22,6 +22,10 @@ export default function ProfileLayout() {
         name="konto-loeschen"
         options={{ title: "Konto löschen", headerShown: false }}
       />
+      <Stack.Screen
+        name="neues-halbjahr"
+        options={{ title: "Neues Halbjahr", headerShown: false }}
+      />
       <Stack.Screen name="ueber" options={{ title: "Über die App", headerShown: false }} />
       <Stack.Screen
         name="lizenzen"

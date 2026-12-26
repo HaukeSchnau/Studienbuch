@@ -174,6 +174,7 @@ const read = Effect.gen(function* () {
     terms,
     enrollments,
     kept,
+    carried: Enrollment.carried(CourseHistory.taken(enrollments, kept), terms, offerings),
     offerings,
     lastRead: Enrollment.lastRead(school, status),
     grades,
