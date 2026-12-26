@@ -3953,15 +3953,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const before = yield* standing(account);
             yield* requestAddress(token, email);
 
-            const kept = Effect.map(
-              sql`select 1 from auth_verification where strpos(identifier, ${email}) > 0`,
-              (rows) => rows.length,
-            );
+            const codes = sql<{ readonly expiresAt: Date }>`
+              select "expiresAt" from auth_verification where strpos(identifier, ${email}) > 0
+            `;
 
-            const now = yield* databaseNow;
-            yield* Expiry.sweep(DateTime.add(now, { minutes: 14 }));
+            const kept = Effect.map(codes, (rows) => rows.length);
+            const [code] = yield* codes;
+            assert.isDefined(code);
+            const expiry = DateTime.fromDateUnsafe(code.expiresAt);
+            yield* Expiry.sweep(DateTime.subtract(expiry, { minutes: 1 }));
             const waiting = yield* kept;
-            yield* Expiry.sweep(DateTime.add(now, { minutes: 16 }));
+            yield* Expiry.sweep(DateTime.add(expiry, { minutes: 1 }));
 
             assert.deepStrictEqual(
               [waiting, yield* kept, yield* standing(account)],
