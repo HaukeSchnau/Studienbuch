@@ -86,11 +86,15 @@ function AccountSign({
     slip: AbsenceBook.largeSlip(absence, read),
   }));
 
-  // It went while somebody was signing, as when another device deletes it. The page stays and says so.
-  const gone = Option.flatMap(held, (read) =>
-    Option.isNone(here) && last !== undefined
-      ? Option.some(AbsenceBook.largeSlip(last, read))
-      : Option.none(),
+  // Another device can delete it while somebody is signing. The page stays with its slip and says so.
+  const gone = Option.isSome(held) && Option.isNone(here);
+
+  const shown = Option.orElse(
+    Option.map(page, ({ slip }) => slip),
+    () =>
+      Option.flatMap(held, (read) =>
+        last === undefined ? Option.none() : Option.some(AbsenceBook.largeSlip(last, read)),
+      ),
   );
 
   // Nobody signs here once another device has their signature, or removed the parent's before a
@@ -105,7 +109,7 @@ function AccountSign({
   );
 
   const back = () =>
-    Option.isSome(gone)
+    gone
       ? router.dismissTo(AbsencesRoutes.list)
       : Navigate.back(router, AbsencesRoutes.signatures(id));
 
@@ -118,14 +122,11 @@ function AccountSign({
           {Option.exists(status, (current) => current.locked) ? (
             <Notice {...locked("Deine Fehlzeiten")} />
           ) : null}
-          {Option.match(
-            Option.orElse(gone, () => Option.map(page, ({ slip }) => slip)),
-            {
-              onNone: () => null,
-              onSome: (slip) => <LargeSlip slip={slip} least={closedSlip} />,
-            },
-          )}
-          {Option.isSome(gone) ? (
+          {Option.match(shown, {
+            onNone: () => null,
+            onSome: (slip) => <LargeSlip slip={slip} least={closedSlip} />,
+          })}
+          {gone ? (
             <AbsenceGone />
           ) : (
             <View style={styles.leave}>

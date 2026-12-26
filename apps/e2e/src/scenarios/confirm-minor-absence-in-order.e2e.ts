@@ -78,6 +78,12 @@ RunSchool.test(
     ).toHaveCount(1);
     await expect(a.getByRole("button", { name: "Speichern" })).toHaveCount(0);
 
+    // It says so after a reload too, when the page never saw the absence.
+    await a.reload();
+    await expect(
+      a.getByText("Diese Fehlzeit gibt es nicht mehr").filter({ visible: true }),
+    ).toHaveCount(1);
+
     await a.getByRole("button", { name: "Alle Fehlzeiten" }).filter({ visible: true }).click();
     await expect(a).toHaveURL(/\/fehlzeiten(\?|$)/);
 
