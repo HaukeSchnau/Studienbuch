@@ -103,17 +103,36 @@ export const grey = (document: string) =>
     return `#${shade}${shade}${shade}`;
   });
 
+export interface Extras {
+  /** Cut through all of it, so what lies behind shows. */
+  readonly holes?: string;
+  /** The way it came, dashed in white, for one on the sky. It has no edge, as it is no piece. */
+  readonly trail?: string;
+}
+
 /** The sticker as a whole SVG document, its 24-unit grid inset by the edge's 1.5 units. */
-export const svg = (pieces: ReadonlyArray<Piece>) => {
+export const svg = (pieces: ReadonlyArray<Piece>) => svgWith(pieces, {});
+
+/** `svg` for a large drawing that has more than its pieces. */
+export const svgWith = (pieces: ReadonlyArray<Piece>, { holes, trail }: Extras) => {
   const all = outlines(pieces);
 
-  return (
-    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 -1.5 27 27' stroke-linecap='round' stroke-linejoin='round'>` +
-    `<defs>${all.map(({ d }, index) => `<path id='o${String(index)}' d='${d}'/>`).join("")}</defs>` +
+  const sticker =
     layer(all, color.navy, edge + 1.2, ` opacity='.1'`) +
     layer(all, color.navy, edge, ` opacity='.18' transform='translate(0 .9)'`) +
     layer(all, color.white, edge) +
-    pieces.map(drawn).join("") +
+    pieces.map(drawn).join("");
+
+  return (
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='-1.5 -1.5 27 27' stroke-linecap='round' stroke-linejoin='round'>` +
+    `<defs>${all.map(({ d }, index) => `<path id='o${String(index)}' d='${d}'/>`).join("")}${holes === undefined ? "" : mask(holes)}</defs>` +
+    (trail === undefined
+      ? ""
+      : `<path d='${trail}' fill='none' stroke='${color.white}' stroke-width='.9' stroke-dasharray='1.5 2'/>`) +
+    (holes === undefined ? sticker : `<g mask='url(#cut)'>${sticker}</g>`) +
     `</svg>`
   );
 };
+
+const mask = (holes: string) =>
+  `<mask id='cut' maskUnits='userSpaceOnUse' x='-1.5' y='-1.5' width='27' height='27'><path d='M-1.5-1.5h27v27h-27Z' fill='#FFFFFF'/><path d='${holes}' fill='#000000'/></mask>`;

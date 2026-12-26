@@ -156,6 +156,24 @@ export const values = (touched: Draft, today: CivilTime.PlainDate, days: Pickabl
   return { start, end, reason: touched.reason ?? "" };
 };
 
+/**
+ * The draft once the student changed a field of `shown`, the sheet's values. Other days held other
+ * lessons, so all of them start as missed again. A new first day moves a single day whole, while an
+ * absence of several days keeps its last.
+ */
+export const change = (draft: Draft, shown: Values, changes: Partial<Values>): Draft => {
+  const { start, end, reason } = changes;
+
+  if (reason !== undefined) return { ...draft, start: shown.start, ...changes };
+
+  const { skipped: _skipped, notWritten: _notWritten, ...kept } = draft;
+  const next = { ...kept, start: shown.start, ...changes };
+
+  return start !== undefined && end === undefined && sameDay(shown.start, shown.end)
+    ? { ...next, end: start }
+    : next;
+};
+
 /** The lessons of one course at one time of a day, a double period as one. */
 interface Block {
   readonly courseId: Course.Id;

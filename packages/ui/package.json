@@ -109,6 +109,7 @@
       "react-native": "./src/Shake.tsx",
       "default": "./src/Shake.web.tsx"
     },
+    "./SheetClose": "./src/SheetClose.tsx",
     "./SheetHeading": "./src/SheetHeading.tsx",
     "./Shine": {
       "react-native": "./src/Shine.tsx",

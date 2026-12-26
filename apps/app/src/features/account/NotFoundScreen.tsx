@@ -3,6 +3,7 @@ import { Text } from "@stu/ui/Text";
 import { useRouter } from "expo-router";
 
 import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { SceneArt } from "../../ui/SceneArt.ts";
 import { AccountState } from "./AccountState.ts";
 import { Sheet } from "./AccountForm.tsx";
 
@@ -31,7 +32,7 @@ export function NotFoundScreen() {
         />
       }
     >
-      <SceneBody>
+      <SceneBody art={SceneArt.plane}>
         <Sheet>
           <Text>
             Diese Adresse gibt es in Studienbuch nicht. Vielleicht hat sich ein Tippfehler
