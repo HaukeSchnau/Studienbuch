@@ -23,11 +23,11 @@ And setup is complete with the class's required courses
 
 ## Evidence contract
 
-| Outcome                                 | Executable evidence                                                    |
-| --------------------------------------- | ---------------------------------------------------------------------- |
-| The sole class needs no manual choice   | No "Klasse" choice shows, and the saved choice names the seeded class  |
-| No step without a question              | "Fertig" on the name step leads to "Fertig, <name>!"                   |
-| Required courses are retained           | After completion, Noten's "Kurse" lists the seeded required course     |
+| Outcome                               | Executable evidence                                                   |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| The sole class needs no manual choice | No "Klasse" choice shows, and the saved choice names the seeded class |
+| No step without a question            | "Fertig" on the name step leads to "Fertig, <name>!"                  |
+| Required courses are retained         | After completion, Noten's "Kurse" lists the seeded required course    |
 
 ## State
 
