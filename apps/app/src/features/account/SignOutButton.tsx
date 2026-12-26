@@ -48,6 +48,7 @@ export function SignOutButton({
   offerRefusals = false,
   plain = false,
   link = false,
+  atFoot = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
@@ -55,6 +56,8 @@ export function SignOutButton({
   readonly plain?: boolean;
   /** For the green, such as a scene's corner. A failure shows below it, so the link stays put. */
   readonly link?: boolean;
+  /** For a `link` at the foot of its screen, where a failure has room only above it. */
+  readonly atFoot?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -70,6 +73,7 @@ export function SignOutButton({
         offerRefusals={offerRefusals}
         plain={plain}
         link={link}
+        atFoot={atFoot}
       />
     ),
   });
@@ -81,12 +85,14 @@ function SignOut({
   offerRefusals,
   plain,
   link,
+  atFoot,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
   readonly plain: boolean;
   readonly link: boolean;
+  readonly atFoot: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -151,6 +157,7 @@ function SignOut({
   };
 
   const problem = <ProblemText reason={reasonOf(result)} />;
+  const below = link && !atFoot;
 
   // Not `busy`: that disables the button, which then loses the focus the dialog returns.
   const start = () => {
@@ -159,17 +166,15 @@ function SignOut({
 
   return (
     <>
-      {link ? null : plain ? <View style={styles.line}>{problem}</View> : problem}
+      {below ? null : plain ? <View style={styles.line}>{problem}</View> : problem}
       {link ? (
-        <>
-          <SkyLink label="Abmelden" onPress={start} />
-          {problem}
-        </>
+        <SkyLink label="Abmelden" onPress={start} />
       ) : plain ? (
         <Link tone="accent" label="Abmelden" onPress={start} />
       ) : (
         <Button kind="quiet" label="Abmelden" onPress={start} />
       )}
+      {below ? problem : null}
       {confirm.dialog}
     </>
   );

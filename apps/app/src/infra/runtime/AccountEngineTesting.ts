@@ -24,14 +24,16 @@ export type Pulled = readonly [space: string, table: string, id: string, data: o
 
 /**
  * `accountId` signed in on a public computer, so its engine keeps its data in memory, offline, with
- * the notebook `nb-lena` and `rows` pulled.
+ * the notebook `nb-lena` and `rows` pulled. `initialValues` go to the registry, as for a phone's own
+ * services.
  */
 export const offline = Effect.fnUntraced(function* (
   accountId: string,
   rows: ReadonlyArray<Pulled>,
+  initialValues: NonNullable<Parameters<typeof AtomRegistry.make>[0]>["initialValues"] = [],
 ) {
   // As long as the app's own registry keeps the atoms of a screen that closed.
-  const registry = AtomRegistry.make({ defaultIdleTTL: 400 });
+  const registry = AtomRegistry.make({ defaultIdleTTL: 400, initialValues });
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
 
   const result = <A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
