@@ -107,10 +107,9 @@ export const turnToLevel = async (page: Page, level: number) => {
   await expect(dial).toHaveAttribute("aria-valuenow", String(level));
 };
 
-/** The first start: the name, then every course the run's school offers, which it all requires. */
+/** The first start: the name alone, because the run's school requires every course it offers. */
 export const firstStart = async (page: Page, name: string) => {
   await page.getByRole("textbox", { name: "Wie soll die App dich nennen?" }).fill(name);
-  await page.getByRole("button", { name: "Weiter" }).click();
   await page.getByRole("button", { name: "Fertig" }).click();
   await page.getByRole("button", { name: "Studienbuch öffnen" }).click();
   await expect(page.getByRole("heading", { name: `Moin, ${name}!` })).toBeVisible();

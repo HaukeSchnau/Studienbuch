@@ -159,6 +159,9 @@ const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { 
 const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
 
+/** What every test's comparisons run through, which each vite.config.ts names. */
+const comparisons = "tools/test-comparisons/Comparisons.setup.ts";
+
 /**
  * The sync simulation every night: 500 random workloads on each database from the night's seed,
  * where a pull request runs 10 from a fixed one. A failure prints its replay token and the shrunk
@@ -241,7 +244,7 @@ const tests = [
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
     ],
-    inputs: Files.of("vite.config.ts"),
+    inputs: Files.of("vite.config.ts", comparisons),
     vitest: ["vp", "test"],
   }),
   // Both app steps take every test file in the app and its vite.config.ts picks the project that runs
@@ -258,6 +261,7 @@ const tests = [
     inputs: Files.union(
       Files.of(
         "apps/app/vite.config.ts",
+        comparisons,
         "apps/app/licenses/native.json",
         "apps/app/public/sw.js",
         "bun.lock",
@@ -277,7 +281,7 @@ const tests = [
     dir: "apps/app",
     tests: ["**/*.browser.test.ts", "**/*.browser.test.tsx"],
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", comparisons),
       Files.imports([
         "apps/app/src/**/*.web.ts",
         "apps/app/src/**/*.web.tsx",
@@ -294,7 +298,7 @@ const tests = [
     setup: install,
     dir: "apps/server",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -305,7 +309,7 @@ const tests = [
     setup: install,
     dir: "apps/e2e",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/e2e/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -329,7 +333,7 @@ const tests = [
       "src/sync/BlobRoutes.test.ts",
       "src/updates/Updates.test.ts",
     ],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["bun", "--bun", "vp", "test"],
   }),
@@ -341,6 +345,7 @@ const tests = [
     tests: ["src/**/*.test.ts"],
     inputs: Files.of(
       "packages/sync/vite.config.ts",
+      comparisons,
       postgresSetup,
       "packages/sync/src/testing/FileFetch.setup.ts",
     ),
@@ -400,7 +405,7 @@ const e2e = Task.make("e2e", {
   platform: "x86_64-linux",
   setup: x86Install,
   inputs: Files.union(
-    Files.of("apps/e2e", "nix/start-release.sh"),
+    Files.of("apps/e2e", "nix/start-bucket.sh", "nix/start-release.sh"),
     Files.imports(["apps/e2e/playwright.config.ts", "apps/e2e/src/**/*.ts"]),
   ),
   // Each failed scenario's trace, error context and screenshots, and the server's log, at the step's
@@ -470,6 +475,27 @@ const importEvalSyntheticGate = Action.make(
   },
 );
 
+/**
+ * Evaluates every output of the flake for every system and builds none, on pull requests that change what
+ * defines them. A run on main plans the TestFlight build with the Mac's shell, which no pull request
+ * needs: a tool that nixpkgs lacks on macOS stopped every run on main while planning (26.12., Garage).
+ * Nix's error ends with advice, so the log ends with the output and the package it names.
+ */
+const flakeEvaluates = Task.make("flake-evaluates", {
+  shell,
+  inputs: Files.of("flake.nix", "flake.lock", "nix", ".calder"),
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "log=$(mktemp)",
+    `trap 'rm -f "$log"' EXIT`,
+    'nix flake check --all-systems --no-build 2>&1 | tee "$log" || {',
+    `  echo "The flake doesn't evaluate for every system, so a run on main would stop:"`,
+    `  grep -E "while checking the derivation|error: ." "$log"`,
+    "  exit 1",
+    "}",
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
+
 // The native app: its TestFlight and Play internal builds, and its over-the-air updates.
 
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
@@ -496,6 +522,28 @@ const appFiles = Files.union(
   ]),
   Files.of("bun.lock", "patches", "apps/app/metro.config.js", "apps/app/metro.transformer.js"),
 );
+
+/**
+ * Bundles the phones' JavaScript for both platforms, on pull requests that change what goes into it. Only
+ * a native bundle runs the worklets plugin and takes the `.native.tsx` files, so what breaks there passes
+ * every other check (26.12.: a spread in `useRise.ts`), and `ota-export` would first fail on main. Metro's
+ * error names the file. `ota-export` can't run here instead: it is keyed by the whole repository.
+ */
+const nativeBundles = Task.make("native-bundles", {
+  shell,
+  // Where hermesc runs.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  env: app.env,
+  inputs: appFiles,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "out=$(mktemp -d)",
+    `trap 'rm -rf "$out"' EXIT`,
+    `cd ${app.dir}`,
+    'node_modules/.bin/expo export --platform ios --platform android --output-dir "$out"',
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
 
 /**
  * The TestFlight and Play internal builds, once `ready` says beta runs this commit, so a tester's build
@@ -760,7 +808,14 @@ export default Environments.project({
       { stack: previewStack, artifacts, readiness },
       { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
     ),
-    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([
+      e2e,
+      importEvalSynthetic,
+      importEvalSyntheticGate,
+      nativeFingerprint,
+      nativeBundles,
+      flakeEvaluates,
+    ]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),

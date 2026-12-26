@@ -10,12 +10,14 @@ import {
 import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import type { ReplacedVersion } from "@stu/domain-ui/replaced/ReplacedCard";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 
 import { Pdf } from "../../infra/pdf/Pdf.ts";
+import type { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
 import { AbsenceBook } from "../absences/AbsenceBook.ts";
 import type { AbsencesState } from "../absences/AbsencesState.ts";
 import { Gradebook } from "../grades/Gradebook.ts";
@@ -78,6 +80,8 @@ export interface Source {
   readonly homework: ReadonlyArray<HomeworkState.Stored>;
   readonly absences: AbsencesState.Reading;
   readonly courses: ReadonlyMap<string, Course>;
+  /** The versions a change on this device replaced, which no list shows. */
+  readonly replaced: ReadonlyArray<ReplacedVersion>;
   /** Now at the school, when the file is made. */
   readonly now: School.Now;
   /** When the device last pulled from the server, in epoch milliseconds. */
@@ -142,7 +146,9 @@ const halbjahr = (term: Gradebook.TermBook, source: Source): ReadonlyArray<Pdf.B
       [
         term.name,
         `Jahrgang ${String(term.gradeLevel)}`,
-        ...(term.editable ? ["nachgetragen"] : []),
+        ...(source.grades.kept.some(({ termId }) => termId === term.id) && term.editable
+          ? ["nachgetragen"]
+          : []),
       ].join(" · "),
     ),
     ...term.courses.flatMap((course) => [
@@ -211,7 +217,42 @@ const examSubjects = (source: Source): ReadonlyArray<Pdf.Block> => {
 
 const byDue = Order.mapInput(CivilTime.order, (item: HomeworkState.Stored) => item.dueOn);
 
-const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
+type Photos = PhotoFiles.Read["found"];
+
+/** `blocks` with the photos of `refs` under the last of them, and a note for those that lack. */
+const withPhotos = (
+  blocks: Arr.NonEmptyReadonlyArray<Pdf.Block>,
+  refs: HomeworkState.Stored["photos"],
+  photos: Photos,
+): ReadonlyArray<Pdf.Block> => {
+  const images = refs.flatMap(({ blob }) => Option.toArray(Option.fromNullishOr(photos.get(blob))));
+  const missing = refs.length - images.length;
+
+  return [
+    ...Arr.initNonEmpty(blocks),
+    { ...Arr.lastNonEmpty(blocks), images },
+    ...(missing === 0
+      ? []
+      : [
+          block(
+            "note",
+            missing === 1
+              ? "Ein Foto fehlt. Es war nicht auf diesem Gerät."
+              : `${String(missing)} Fotos fehlen. Sie waren nicht auf diesem Gerät.`,
+            1,
+          ),
+        ]),
+  ];
+};
+
+/** Every photo the PDF shows, each once. */
+export const photosOf = ({ homework, replaced }: Source) => [
+  ...new Map(
+    [...homework, ...replaced].flatMap(({ photos = [] }) => photos.map((ref) => [ref.blob, ref])),
+  ).values(),
+];
+
+const homework = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> => {
   const open = Arr.sort(
     source.homework.filter((item) => item.doneOn === undefined),
     byDue,
@@ -230,10 +271,16 @@ const homework = (source: Source): ReadonlyArray<Pdf.Block> => {
         ...(each.doneOn === undefined ? [] : [`erledigt am ${date(each.doneOn)}`]),
       ].join(" · "),
     ),
-    block("body", each.title, 1),
-    ...(each.description === undefined || each.description.trim() === ""
-      ? []
-      : [block("body", each.description, 1)]),
+    ...withPhotos(
+      [
+        block("body", each.title, 1),
+        ...(each.description === undefined || each.description.trim() === ""
+          ? []
+          : [block("body", each.description, 1)]),
+      ],
+      each.photos,
+      photos,
+    ),
   ];
 
   return [
@@ -263,7 +310,7 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
 
   const read = {
     ...held,
-    enrollments: CourseHistory.taken(held.enrollments, held.kept),
+    enrollments: CourseHistory.takenBy(held, source.now.date, held.absences),
     courses: new Map(courses.map(([id, { subject }]) => [id, subject])),
     codes: new Map(courses.map(([id, { code }]) => [id, code])),
   };
@@ -309,22 +356,70 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
+/** Last, after what is in the notebook and what waits for the server. */
+const replaced = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> =>
+  source.replaced.length === 0
+    ? []
+    : [
+        block("heading", "Ersetzte Fassungen"),
+        block("note", "Diese Texte und Unterschriften wurden auf einem deiner Geräte ersetzt."),
+        ...source.replaced.flatMap(
+          ({ about, texts, signatures = [], drawing, photos: refs = [] }) => [
+            ...withPhotos(
+              [lead(about), ...texts.map((text) => block("body", text, 1))],
+              refs,
+              photos,
+            ),
+            ...[
+              ...signatures,
+              ...(drawing === undefined ? [] : [{ name: drawing.day, strokes: drawing.strokes }]),
+            ].map(({ name, strokes }) => ({
+              ...block("note", name, 1),
+              drawing: { ...Signature.box, strokes: Signature.points(strokes) },
+            })),
+          ],
+        ),
+      ];
+
+/**
+ * What the screen says after a file that lacks photos. Words approved by the legal thread on
+ * 26.12.2026. `again` is for a device where another try may help, which the last step at a school's
+ * end isn't.
+ */
+export const lacking = (missing: number, again: boolean) => {
+  const one = missing === 1;
+
+  return [
+    one
+      ? "In der PDF fehlt ein Foto, weil es nicht auf diesem Gerät ist."
+      : `In der PDF fehlen ${String(missing)} Fotos, weil sie nicht auf diesem Gerät sind.`,
+    again
+      ? "Versuch es noch einmal, wenn du Internet hast, oder sichere deine Einträge auf einem anderen Gerät."
+      : one
+        ? "Vielleicht ist es noch auf einem anderen Gerät."
+        : "Vielleicht sind sie noch auf einem anderen Gerät.",
+  ].join(" ");
+};
+
 /** The file's name, with the day it was made. */
 export const fileName = (now: School.Now) =>
   `Studienbuch-Eintraege-${CivilTime.format(now.date)}.pdf`;
 
 /** The PDF of everything the device holds of the notebook. */
-export const document = (source: Source): Pdf.Document => {
+export const document = (
+  source: Source,
+  { found: photos, asked }: Pick<PhotoFiles.Read, "found" | "asked">,
+): Pdf.Document => {
   const placement = [
     ...Option.toArray(source.facts.name),
     ...Option.toArray(Profile.placement(source.facts)),
     ...Option.toArray(source.facts.school),
   ];
 
-  const books = Gradebook.terms(source.grades);
+  const books = Gradebook.terms(source.grades, source.now.date);
 
   const footer = [
-    `Erstellt am ${moment(source.now)} auf diesem Gerät; dabei wurde nichts gesendet.`,
+    `Erstellt am ${moment(source.now)} auf diesem Gerät${asked ? "" : "; dabei wurde nichts gesendet"}.`,
     Option.match(source.synced, {
       onNone: () => "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.",
       onSome: (at) =>
@@ -345,8 +440,9 @@ export const document = (source: Source): Pdf.Document => {
       ...(books.length === 0 ? [block("note", "Keine Kurse eingetragen")] : []),
       ...books.flatMap((term) => halbjahr(term, source)),
       ...examSubjects(source),
-      ...homework(source),
+      ...homework(source, photos),
       ...absences(source),
+      ...replaced(source, photos),
     ],
   });
 };

@@ -94,6 +94,8 @@ export interface Device {
   readonly fired: Effect.Effect<ReadonlyArray<Faults.Event>>;
   /** Every line the engine logged so far. Its spans stay unrecorded, as the app records none. */
   readonly lines: () => ReadonlyArray<string>;
+  /** How many commands the device refused because it had lost their photo. */
+  readonly blobsLost: () => number;
   /** Runs an effect on the device's database, outside the engine: no stop counts or stops it. */
   readonly sql: <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) => Effect.Effect<A, E>;
   /** The ids of the notes the device shows, in id order. */
@@ -199,6 +201,8 @@ const receiptOf = Effect.fnUntraced(function* (operation: typeof Operation.Type)
 }, Effect.orDie);
 
 const isQuotaFull = Schema.is(Blobs.QuotaFull);
+
+const isNotAllowed = Schema.is(Blobs.NotAllowed);
 
 const isNotMember = Schema.is(Blobs.NotMember);
 
@@ -436,6 +440,7 @@ const makeDevice = Effect.fnUntraced(function* (
   const notebook = accounts[account];
   let statements = 0;
   let inTransaction = false;
+  let blobsLost = 0;
 
   let stop:
     | { readonly at: number | RegExp; readonly stopped: Deferred.Deferred<Stopped> }
@@ -505,7 +510,12 @@ const makeDevice = Effect.fnUntraced(function* (
 
   // Without the periodic pull only pokes and writes run rounds, so a lost poke leaves the device
   // behind instead of being covered by the timer.
-  const engineLayer = SyncClient.layer(Planner.schema, { pullEvery: Duration.infinity }).pipe(
+  const engineLayer = SyncClient.layer(Planner.schema, {
+    pullEvery: Duration.infinity,
+    blobLost: Effect.sync(() => {
+      blobsLost += 1;
+    }),
+  }).pipe(
     Layer.provide(
       Layer.mergeAll(
         sessions.client(id),
@@ -582,6 +592,7 @@ const makeDevice = Effect.fnUntraced(function* (
     faults,
     fired: PubSub.takeUpTo(events, Number.MAX_SAFE_INTEGER),
     lines: recorder.lines,
+    blobsLost: () => blobsLost,
     sql,
     notes: Effect.gen(function* () {
       const db = yield* DeviceDatabase.make;
@@ -600,7 +611,8 @@ const makeDevice = Effect.fnUntraced(function* (
       now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0
         ? sql(BlobCache.wanted).pipe(
             Effect.orDie,
-            Effect.map((wanted) => wanted.length === 0),
+            // The server may have deleted what only a card names, so that keeps no phone busy.
+            Effect.map((wanted) => [...wanted.values()].every((version) => version === 0)),
           )
         : Effect.succeed(false),
     ),
@@ -949,12 +961,15 @@ export const make = Effect.gen(function* () {
 
   const closes: Array<string> = [];
 
+  /** How much the server lets each account store. */
+  let blobQuota = Blobs.quotaBytes;
+
   const see = (frame: Network.Frame) =>
     Effect.sync(() => {
       frames.push(frame);
     });
 
-  /** The blob routes, which answer every failure but a full quota with a status to try again on. */
+  /** The blob routes, which answer every failure but a final one with a status to try again on. */
   const blobRoutes = ({ id, session }: Network.Device): ClientPorts.BlobRemote => {
     const unreachable = () => ClientPorts.TransferFailed.make({ reason: "unreachable" });
 
@@ -962,12 +977,15 @@ export const make = Effect.gen(function* () {
       upload: (hash, ct, from) =>
         see({ device: id, direction: "up", data: ct }).pipe(
           Effect.andThen(Blobs.put(session.accountId, hash, ct, from)),
+          Effect.provideService(Ports.BlobQuota, { bytesOf: () => blobQuota }),
           Effect.mapError((error) =>
             isQuotaFull(error)
               ? ClientPorts.TransferFailed.make({ reason: "quota-full" })
-              : isNotMember(error)
-                ? ClientPorts.TransferFailed.make({ reason: "not-member" })
-                : unreachable(),
+              : isNotAllowed(error)
+                ? ClientPorts.TransferFailed.make({ reason: "not-allowed" })
+                : isNotMember(error)
+                  ? ClientPorts.TransferFailed.make({ reason: "not-member" })
+                  : unreachable(),
           ),
           Effect.provide(server),
         ),
@@ -1293,6 +1311,10 @@ export const make = Effect.gen(function* () {
 
       return true;
     }),
+    /** Lets each account store `bytes` from now on. */
+    allowBlobs: (bytes: number) => {
+      blobQuota = bytes;
+    },
     /** Runs an effect against the server engine. */
     server: <A, E>(
       effect: Effect.Effect<

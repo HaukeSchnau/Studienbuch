@@ -6,6 +6,7 @@ import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "rea
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetRoom } from "./navigation/SheetRoom.ts";
+import { SheetFrame } from "./SheetFrame.tsx";
 import { below, useHeadedMotion, useSheetFrame } from "./useHeadedMotion.ts";
 
 export interface HeadedSheetProps {
@@ -36,7 +37,8 @@ export function HeadedSheet({ head, children, ...sheet }: HeadedSheetProps) {
   const { color } = Theme.useTheme();
   const { height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
-  const tallest = (SheetRoom.useHeight() ?? height) - top - Tokens.space.sm;
+  const banner = SheetRoom.useTakenByBanner();
+  const tallest = (SheetRoom.useHeight() ?? height) - Math.max(top, banner.inset) - Tokens.space.sm;
 
   const { onLayout, onFrame, onScroll, leave } = useHeadedMotion(sheet, {
     x: left,
@@ -64,7 +66,9 @@ export function HeadedSheet({ head, children, ...sheet }: HeadedSheetProps) {
       >
         <View style={[styles.card, { backgroundColor: color.sheet }]} />
         <View style={[styles.grabber, { backgroundColor: color.hairline }]} />
-        <View style={styles.headed}>{children(leave)}</View>
+        <View style={styles.headed}>
+          <SheetFrame>{children(leave)}</SheetFrame>
+        </View>
         <View pointerEvents="none" style={styles.head}>
           {head}
         </View>

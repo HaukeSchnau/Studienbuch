@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Calendar from "temporal-polyfill/fns/Calendar";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
-import type { AgendaItem } from "./AgendaItem.ts";
+import { AgendaItem } from "./AgendaItem.ts";
 import { WeekItem } from "./WeekItem.ts";
 import { WeekLayout } from "./WeekLayout.ts";
 
@@ -72,7 +72,7 @@ describe("WeekItem.week", () => {
         closures: [ferien("Brückentag", "2026-11-17", "2026-11-17")],
         coveredUntil: date("2026-11-18"),
       }),
-      spans: ["closure 1-1 Brückentag bis 17. November", "unpublished 3-4"],
+      spans: ["closure 1-1 Brückentag bis 17.\u00A0November", "unpublished 3-4"],
     },
     {
       name: "joins neighbouring days the server no longer keeps",
@@ -89,8 +89,8 @@ describe("WeekItem.week", () => {
         ],
       }),
       spans: [
-        "closure 2-2 Studientag bis 18. November",
-        "closure 3-4 Weihnachtsferien bis 9. Januar",
+        "closure 2-2 Studientag bis 18.\u00A0November",
+        "closure 3-4 Weihnachtsferien bis 9.\u00A0Januar",
       ],
     },
   ])("$name", ({ plan, spans, today = "2026-11-16" }) => {
@@ -248,8 +248,8 @@ describe("WeekItem words", () => {
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16. bis 20. November" },
-    { monday: "2026-11-16", days: 6, heading: "16. bis 21. November" },
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November" },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November" },
     { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
     { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
   ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {
@@ -257,8 +257,67 @@ describe("WeekItem words", () => {
   });
 });
 
+it("shows a Klausur without a lesson in its day and never as a free period", () => {
+  const klausur = lesson("2026-11-16 09:50-11:20", { teacherIds: [], roomIds: [] });
+
+  const shown = Timetable.week(
+    plan({
+      lessons: [
+        lesson("2026-11-16 08:00-09:30"),
+        lesson("2026-11-16 11:40-13:10"),
+        lesson("2026-11-18 09:50-11:20"),
+      ],
+      exams: [{ ...klausur, exam: { ...klausur, kind: "Klausur Sek2" } }],
+    }),
+    monday,
+    monday,
+  );
+
+  const now = moment("2026-11-16", "07:00");
+
+  expect(
+    WeekItem.day(shown, 0, names, now, []).items.map((item) => [
+      item.kind,
+      item.time,
+      item.kind === "lesson" ? item.exam : undefined,
+    ]),
+  ).toEqual([
+    ["lesson", "8:00 bis 9:30", undefined],
+    ["lesson", "9:50 bis 11:20", "Klausur Sek2"],
+    ["lesson", "11:40 bis 13:10", undefined],
+  ]);
+  expect(
+    WeekItem.week(shown, names, now, []).cells.flatMap(({ day, exam }) =>
+      exam === undefined ? [] : [[day, exam]],
+    ),
+  ).toEqual([[0, "Klausur Sek2"]]);
+});
+
+it("says that a day has no lessons only where no course of it may be missing", () => {
+  const notice = (lacking?: CivilTime.DateRange) => {
+    const shown = Timetable.week(
+      {
+        ...plan({ lessons: [lesson("2027-02-03 08:00-09:30")], coveredUntil: date("2027-02-26") }),
+        lacking,
+      },
+      date("2027-02-01"),
+      date("2027-01-30"),
+    );
+
+    return WeekItem.day(shown, 1, names, { date: date("2027-01-30"), time: 0 }, []).notice;
+  };
+
+  expect(notice()).toEqual({ lines: ["Kein Unterricht."] });
+  expect(notice({ start: date("2027-02-01"), end: date("2027-07-31") })).toBeUndefined();
+});
+
 describe("WeekItem.lastCourses", () => {
-  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+  const summer = [
+    {
+      dates: { start: date("2027-02-01"), end: date("2027-07-31") },
+      text: AgendaItem.lastCoursesLine,
+    },
+  ];
 
   /** Which of the week's lines show: the whole week's, then each day's for the day list. */
   const lines = (first: string, coveredUntil: string) => {

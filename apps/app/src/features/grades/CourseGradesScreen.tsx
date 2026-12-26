@@ -28,8 +28,8 @@ import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 
 /**
- * A course's grades in one term, one level below Noten (D83): its Stand, its Mitarbeit and its
- * Klausuren's mean on top, then every grade newest first, and "Note eintragen". A grade opens the
+ * A course's grades in one term, one level below Noten (D83): its Stand, its Klausuren's mean
+ * and its oral grade on top, then every grade newest first, and "Note eintragen". A grade opens the
  * sheet to correct or delete it.
  */
 export function CourseGradesScreen() {
@@ -66,7 +66,12 @@ function AccountCourse({
   }
 
   const { today, offline, reading } = status.value;
-  const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const books = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.terms(held, today),
+  });
+
   const term = Term.shown(books, today, termId);
 
   const course = Option.flatMap(term, (each) =>
@@ -158,7 +163,7 @@ function AccountCourse({
                 <CourseFigures
                   standing={course.value.standing}
                   parts={course.value.parts}
-                  today={today}
+                  year={term.value.year}
                 />
                 {large ||
                 course.value.entries.every(({ otherScale }) => otherScale !== undefined) ? null : (
@@ -174,7 +179,7 @@ function AccountCourse({
           })}
           <GradeList
             grades={course.value.entries}
-            today={today}
+            year={term.value.year}
             onOpen={
               Option.isSome(scale)
                 ? (id) => router.push(GradesRoutes.edit(courseId, id))

@@ -345,6 +345,7 @@
       no-repeat;
     background-size: 260% 100%;
     animation: gloss 9s ease-in-out infinite;
+    animation-play-state: var(--loops, running);
     content: "";
     pointer-events: none;
   }
@@ -495,7 +496,39 @@
 .subject-strip {
   overflow: hidden;
   background: var(--color-surface);
-  padding: 36px 0;
+  padding: 12px 0 36px;
+}
+
+.motion-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 12px 0 auto;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.motion-switch-icon {
+  width: 16px;
+  height: 16px;
+  fill: currentcolor;
+}
+
+/* Nothing moves then, so there is nothing to stop. */
+@media (prefers-reduced-motion: reduce) {
+  .subject-strip {
+    padding-top: 36px;
+  }
+
+  .motion-switch {
+    display: none;
+  }
 }
 
 .subject-strip .drifting-row {
@@ -524,6 +557,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .subject-tile {
     animation: bob 3.4s ease-in-out infinite alternate;
+    animation-play-state: var(--loops, running);
   }
 }
 

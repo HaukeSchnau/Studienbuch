@@ -1,4 +1,8 @@
 import { Pager } from "@stu/ui/Pager";
+import { Glide } from "@stu/ui/Glide";
+import { Icon } from "@stu/ui/Icon";
+import { Press } from "@stu/ui/Press";
+import { Springs } from "@stu/ui/Springs";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -39,9 +43,18 @@ export interface WeekGridProps {
    * `WeekItem.lastCourses` of a week by its number, under the grid. Given at all, the line keeps its
    * room in the weeks without one, so turning to another week moves nothing.
    */
-  readonly lastCourses?: ((page: number) => string | undefined) | undefined;
+  readonly lastCourses?: ((page: number) => AgendaItem.CourseLine | undefined) | undefined;
+  /** Opens the courses of the Halbjahr that line asks about. */
+  readonly onAnswer?: ((termId: string) => void) | undefined;
   /** Opens a lesson. Without it, cells open nothing. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** The lesson whose sheet is open beside the week. */
+  readonly chosen?: string | undefined;
+  /**
+   * How far the lessons move up under the days' names, for a sheet below that would hide one.
+   * `undefined` where no sheet can lie below.
+   */
+  readonly lift?: number | undefined;
 }
 
 // The weekdays' heads and the hours' rail at the left with its times, on a phone and from 768 points on.
@@ -86,8 +99,12 @@ export function WeekGrid({
   size,
   stand,
   lastCourses,
+  onAnswer,
   onOpen,
+  chosen,
+  lift,
 }: WeekGridProps) {
+  const { color } = Theme.useTheme();
   const measured = useLayout();
   const grewOn = useGrewOn(grown, page);
   // The neighbours' days follow unseen once this week's have come to rest, so a tap moves them at once.
@@ -103,6 +120,10 @@ export function WeekGrid({
     Tokens.type.caption.maxScale,
   );
 
+  // Until the lessons are back in their place, the names have a ground to hide them. At rest it would cut
+  // the red clock and now's dot, which stand higher than their minute.
+  const [rested] = useSettled(lift ?? 0, Springs.takes("sheetOpen"));
+  const covers = (lift ?? 0) > 0 || rested > 0;
   const shown = week(page);
 
   // The neighbours count too, so nothing moves as one of them becomes the shown week.
@@ -144,6 +165,9 @@ export function WeekGrid({
           still={each !== grewOn}
           onGrow={onGrow === undefined ? undefined : grow}
           onOpen={onOpen === undefined ? undefined : open}
+          chosen={chosen}
+          lift={lift}
+          covers={covers}
         />
       </View>
     );
@@ -153,10 +177,13 @@ export function WeekGrid({
     <View style={styles.screen}>
       <View
         onLayout={size === undefined ? measured.onLayout : undefined}
-        style={size === undefined ? [styles.grid, { minHeight: heads + least }] : size}
+        style={[
+          size === undefined ? [styles.grid, { minHeight: heads + least }] : size,
+          lift === undefined ? null : styles.cut,
+        ]}
       >
         {width === 0 ? null : (
-          <>
+          <Glide y={-(lift ?? 0)} spring="sheetOpen" style={StyleSheet.absoluteFill}>
             {onTurn === undefined ? (
               <View style={[styles.pages, { left: rail - lap }]}>{days(page)}</View>
             ) : (
@@ -177,10 +204,18 @@ export function WeekGrid({
               scale={scale}
               sizes={wide ? sizes.wide : sizes.phone}
             />
-          </>
+            {/* The times go under it as the lessons go under the days' names. */}
+            <Glide y={lift ?? 0} spring="sheetOpen" style={styles.corner}>
+              {covers ? (
+                <View style={{ width: rail, height: heads, backgroundColor: color.canvas }} />
+              ) : null}
+            </Glide>
+          </Glide>
         )}
       </View>
-      {lastCourses === undefined ? null : <LastCourses text={lastCourses(page)} />}
+      {lastCourses === undefined ? null : (
+        <LastCourses line={lastCourses(page)} onAnswer={onAnswer} />
+      )}
       {stand === undefined ? null : (
         <View style={styles.stand}>
           <StandFoot stand={stand} />
@@ -190,9 +225,38 @@ export function WeekGrid({
   );
 }
 
-/** The week's line on a card of its own, or only its room without `text`. */
-function LastCourses({ text }: { readonly text: string | undefined }) {
+/** The week's line on a card of its own, a button where it asks for an answer, or only its room. */
+function LastCourses({
+  line,
+  onAnswer,
+}: {
+  readonly line: AgendaItem.CourseLine | undefined;
+  readonly onAnswer: ((termId: string) => void) | undefined;
+}) {
   const { color } = Theme.useTheme();
+  const text = line?.text;
+  const onPress = line === undefined ? undefined : AgendaItem.opens(line, onAnswer);
+
+  if (onPress !== undefined) {
+    return (
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel={text}
+        onPress={onPress}
+        style={[
+          styles.stand,
+          styles.lastCourses,
+          styles.answers,
+          { backgroundColor: color.surface },
+        ]}
+      >
+        <Text variant="footnote" weight="bold" style={[styles.words, { color: color.ink }]}>
+          {text}
+        </Text>
+        <Icon name="chevron" color={color.inkSoft} size={18} />
+      </Press>
+    );
+  }
 
   return (
     <View
@@ -246,7 +310,7 @@ function Rail({
   }
 
   const written = (time: number) => {
-    const text = DateText.time(time).replace(/^0/u, "");
+    const text = DateText.time(time);
 
     const fitted = TextWidth.fit({ texts: [text] }, "700", { size: size * scale, room: rail - 6 });
 
@@ -292,6 +356,8 @@ function Rail({
 const styles = StyleSheet.create({
   screen: { flexGrow: 1 },
   grid: { flexGrow: 1 },
+  cut: { overflow: "hidden" },
+  corner: { position: "absolute", top: 0, left: 0, pointerEvents: "none" },
   stand: {
     marginHorizontal: Tokens.space.md,
     marginTop: Tokens.space.sm,
@@ -299,6 +365,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   lastCourses: { paddingHorizontal: Tokens.space.md, paddingVertical: Tokens.space.md },
+  answers: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm, cursor: "pointer" },
+  words: { flex: 1 },
   unseen: { opacity: 0 },
   pages: { position: "absolute", top: 0, right: 0, bottom: 0 },
   page: { position: "absolute", top: 0, right: edge, bottom: 0, left: lap },

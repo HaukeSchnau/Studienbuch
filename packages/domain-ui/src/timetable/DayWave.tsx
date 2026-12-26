@@ -1,5 +1,5 @@
 import { Drawing } from "@stu/ui/Drawing";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -27,11 +27,11 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
-import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
+import { DayStop, heightOf, labelled, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
-import { QuietLine, StandLine } from "./StandFoot.tsx";
+import { CoursesLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
@@ -40,7 +40,9 @@ export interface DayWaveProps {
   /** The Stand under the wave, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** `AgendaItem.lastCourses`, under the wave. */
-  readonly lastCourses?: string | undefined;
+  readonly lastCourses?: AgendaItem.CourseLine | undefined;
+  /** Opens the courses of the Halbjahr that line asks about. */
+  readonly onAnswer?: ((termId: string) => void) | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
   readonly wide?: boolean;
   readonly onOpen: (id: string) => void;
@@ -59,6 +61,7 @@ export function DayWave({
   note,
   stand,
   lastCourses,
+  onAnswer,
   wide = false,
   onOpen,
   onTake,
@@ -91,11 +94,11 @@ export function DayWave({
       : { ...usual, grown: Math.max(usual.rest, Math.min(usual.grown, clear / usual.size)) };
   };
 
-  const stops = day.stops.map((stop, index) => {
+  const stops = labelled(day.stops, slot, fontScale, look).map(({ stop, label }, index) => {
     const x = across((index + 0.5) / day.stops.length);
     const words = day.parts.find((each) => each.stop === index)?.words ?? day.rest;
 
-    return { stop, x, label: labelOf(stop, slot, fontScale, look), crowd: crowdAt(x, words) };
+    return { stop, x, label, crowd: crowdAt(x, words) };
   });
 
   // The longest label sets the wave's height, so nothing below moves with the finger.
@@ -187,7 +190,7 @@ export function DayWave({
         ))}
       </Trail>
       <View style={{ paddingHorizontal: margin, backgroundColor: color.canvas }}>
-        {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+        {lastCourses === undefined ? null : <CoursesLine line={lastCourses} onAnswer={onAnswer} />}
         {note}
         {stand === undefined ? null : <StandLine stand={stand} />}
       </View>
@@ -225,7 +228,7 @@ const resting = (day: DayLine.Day) =>
 export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
   const [held, setHeld] = useState<{ readonly part: number; readonly of: string }>();
   const { layout, onLayout } = useLayout();
-  const screen = ScreenWidth.useScreenWidth();
+  const frame = Frame.useFrame();
   const of = [...day.stops.map((stop) => stop.id), day.holidays?.days.length ?? ""].join(" ");
   const part = held?.of === of ? held.part : undefined;
 
@@ -237,7 +240,7 @@ export function useShown(day: DayLine.Day, onLesson: (() => void) | undefined) {
       part === undefined
         ? undefined
         : day.parts.slice(0, part).filter((each) => each.stop !== undefined).length,
-    width: layout?.width ?? screen ?? 0,
+    width: layout?.width ?? frame.width,
     onLayout,
     // The part it stands in, whose own words may differ from those of now: in a short break, or with
     // two lessons at once.

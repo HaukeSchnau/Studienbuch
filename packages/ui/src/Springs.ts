@@ -36,6 +36,11 @@ export const springs = {
   grade: { stiffness: 190, damping: 15 },
   /** A dial runs out to the value it rests on. */
   dial: { stiffness: 240, damping: 26 },
+  /** A photo flies up into the hand, and back to its place. */
+  photoUp: { stiffness: 240, damping: 24 },
+  photoDown: { stiffness: 260, damping: 28 },
+  /** A lifted photo gets larger or smaller, or springs back after a drag. */
+  photoMove: { stiffness: 260, damping: 26 },
   /** What was pressed springs back. */
   release: { stiffness: 420, damping: 19 },
 } as const satisfies Record<string, Spring>;

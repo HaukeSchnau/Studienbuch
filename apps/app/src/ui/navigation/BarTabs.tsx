@@ -27,6 +27,7 @@ import Svg, { Path } from "react-native-svg";
 
 import appIcon from "../../../assets/icon.png";
 import type { AppTabsProps } from "./AppTabs.tsx";
+import { PageFrame } from "./PageFrame.tsx";
 import { SheetRoom } from "./SheetRoom.ts";
 import { type Arrangement, useArrangement } from "./useArrangement.ts";
 import { useCurrentTab, usePlaces } from "./useCurrentTab.ts";
@@ -91,6 +92,7 @@ export function BarTabs({ student }: AppTabsProps) {
   const { places, place } = usePlaces(arrangement);
   const at = current === undefined ? undefined : places[current];
   const { layout, onLayout } = useLayout();
+  const pillWidth = Math.min(pill.width, at?.width ?? pill.width);
 
   const contents = (
     <>
@@ -99,13 +101,13 @@ export function BarTabs({ student }: AppTabsProps) {
           // Each arrangement places it anew, and it doesn't fly between them.
           key={arrangement}
           spring="tab"
-          x={beside ? at.x : at.x + (at.width - pill.width) / 2}
+          x={beside ? at.x : at.x + (at.width - pillWidth) / 2}
           y={at.y}
           style={[
             styles.pill,
             beside
               ? { width: at.width, height: at.height, backgroundColor: color.railPill }
-              : { ...pill, backgroundColor: color.tabPill },
+              : { ...pill, width: pillWidth, backgroundColor: color.tabPill },
           ]}
         />
       )}
@@ -162,7 +164,11 @@ export function BarTabs({ student }: AppTabsProps) {
       {bar ? null : list}
       <View role="main" onLayout={onLayout} style={styles.screen}>
         <SheetRoom.Provider value={layout?.height}>
-          <TabSlot renderFn={Platform.OS === "web" ? defaultTabsSlotRender : builtAhead} />
+          <PageFrame
+            beside={bar ? 0 : beside ? Tokens.layout.sidebarWidth : Tokens.layout.railWidth}
+          >
+            <TabSlot renderFn={Platform.OS === "web" ? defaultTabsSlotRender : builtAhead} />
+          </PageFrame>
         </SheetRoom.Provider>
       </View>
       {bar ? list : null}
@@ -249,7 +255,7 @@ const glyphHeight = 24;
 /** Keeps the browser's focus ring around an item inside the bar's or the rail's edges. */
 const ringRoom = Tokens.space.xs;
 
-/** The highlight behind a glyph with its name below. */
+/** The highlight behind a glyph with its name below, narrower where a tab is: in a browser at 200 %. */
 const pill = { width: 66, height: 34 };
 
 const styles = StyleSheet.create({
@@ -261,14 +267,14 @@ const styles = StyleSheet.create({
     paddingTop: Tokens.space.sm,
     paddingHorizontal: ringRoom,
   },
-  rail: { width: 96, flexGrow: 0, flexShrink: 0 },
+  rail: { width: Tokens.layout.railWidth, flexGrow: 0, flexShrink: 0 },
   railContent: {
     flexGrow: 1,
     alignItems: "center",
     gap: Tokens.space.md,
     paddingVertical: Tokens.space.xl,
   },
-  sidebar: { width: 216 },
+  sidebar: { width: Tokens.layout.sidebarWidth },
   sidebarContent: { alignItems: "stretch", gap: 0, paddingHorizontal: Tokens.space.md },
   icon: {
     width: 48,
@@ -292,7 +298,7 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   pill: { position: "absolute", left: 0, top: 0, borderRadius: Tokens.radius.pill },
-  glyph: { ...pill, alignItems: "center", justifyContent: "center" },
+  glyph: { ...pill, maxWidth: "100%", alignItems: "center", justifyContent: "center" },
   glyphBeside: { width: 27, alignItems: "center" },
 });
 
@@ -306,7 +312,11 @@ const items = StyleSheet.create({
     gap: Tokens.space.xs,
     paddingBottom: Tokens.space.sm - ringRoom,
   },
-  rail: { minWidth: 96 - 2 * ringRoom, gap: Tokens.space.xs, paddingBottom: Tokens.space.sm },
+  rail: {
+    minWidth: Tokens.layout.railWidth - 2 * ringRoom,
+    gap: Tokens.space.xs,
+    paddingBottom: Tokens.space.sm,
+  },
   sidebar: {
     borderRadius: Tokens.radius.pill,
     flexDirection: "row",

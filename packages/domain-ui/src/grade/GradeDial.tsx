@@ -1,4 +1,5 @@
 import { GradeRules } from "@stu/core";
+import { Frame } from "@stu/ui/Frame";
 import { Checkable } from "@stu/ui/Checkable";
 import { Dial } from "@stu/ui/Dial";
 import { Text } from "@stu/ui/Text";
@@ -6,14 +7,14 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import type { Graded } from "./GradeOverview.tsx";
 import { GradeText } from "./GradeText.ts";
 
 export interface GradeDialProps {
   readonly scale: Graded;
-  /** The value entered so far, or `null`, which shows as a dash. */
+  /** The value entered so far, or `null`, which shows the number the dial rests on, faint. */
   readonly value: number | null;
   /** Whether the grade may be a half, which "+½" adds (D84). */
   readonly halves: boolean;
@@ -92,13 +93,16 @@ function Value({
   readonly beside: boolean;
 }) {
   const { color } = Theme.useTheme();
-  const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
+  const narrow = Frame.useFrame().width < Tokens.layout.phoneWidth;
   const large = useLargeFont();
 
+  const shown = value ?? rests[scale];
+
+  // The empty line keeps the place of the mark that comes with a number.
   const mark =
-    scale === "Points" && value !== null
-      ? Option.getOrElse(GradeText.mark(value), () => undefined)
-      : undefined;
+    value === null
+      ? " "
+      : Option.getOrUndefined(Option.map(GradeText.mark(value), (each) => `Note ${each}`));
 
   return (
     <View
@@ -113,18 +117,20 @@ function Value({
           styles.digits,
           narrow ? styles.narrow : null,
           large ? styles.loose : null,
+          // As faint as the numbers at the dial's ends, or it would look chosen.
           { color: value === null ? color.inkSoft : color.ink },
+          value === null ? styles.faint : null,
         ]}
       >
-        {value === null ? "–" : GradeText.value(value)}
+        {GradeText.value(shown)}
       </Text>
-      <View>
+      <View style={large ? styles.centred : null}>
         <Text variant="headline" weight="bold" style={{ color: color.inkSoft }}>
-          {scale === "Marks" ? "Note" : value === 1 ? "Punkt" : "Punkte"}
+          {scale === "Marks" ? "Note" : shown === 1 ? "Punkt" : "Punkte"}
         </Text>
-        {scale === "Marks" ? null : (
+        {scale === "Marks" || mark === undefined ? null : (
           <Text variant="headline" weight="heavy">
-            {mark === undefined ? " " : `Note ${mark}`}
+            {mark}
           </Text>
         )}
       </View>
@@ -145,6 +151,8 @@ const styles = StyleSheet.create({
   },
   // At large text the words stand under the number.
   stacked: { flexDirection: "column", gap: 0 },
+  faint: { opacity: 0.25 },
+  centred: { alignItems: "center" },
   beside: { marginRight: halfWidth + Tokens.space.sm },
   digits: { fontSize: 92, lineHeight: 112, letterSpacing: -4, fontVariant: ["tabular-nums"] },
   // As in `DialNumber`, or Android leaves a gap of the text's full scale around it.

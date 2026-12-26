@@ -45,6 +45,7 @@ const held: HomeworkState.Reading = {
       course: "MA23",
       courseId: "c-1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -65,18 +66,47 @@ const held: HomeworkState.Reading = {
       reason: encodeNotMember(Refusal.NotMember.make({ space: notebook })),
     },
   ],
+  replaced: [
+    {
+      key: {
+        space: notebook,
+        table: Homework.Row.name,
+        id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+        part: ["description"],
+        at: 0,
+      },
+      row: {
+        courseId: Course.Id.make("c-1"),
+        title: Schema.decodeSync(Homework.Title)("Vokabeln lernen"),
+        description: Schema.decodeSync(Homework.Description)("Unit 5, vom Laptop"),
+        dueOn,
+      },
+    },
+  ],
+  replacedAnywhere: [
+    {
+      space: notebook,
+      table: Homework.Row.name,
+      id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+      part: ["description"],
+      at: 0,
+      row: { description: "Unit 5, vom Laptop" },
+    },
+  ],
   terms: [],
   enrollments: [],
+  carried: [],
   courses: new Map(),
 };
 
-it("a locked notebook shows no homework title, and its refusals return with the key", () => {
-  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten"];
+it("a locked notebook shows no homework text, and its cards return with the key", () => {
+  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten", "Unit 5"];
   const locked = JSON.stringify(HomeworkState.shown(held, { readable: false, disconnected: true }));
   const unlocked = HomeworkState.shown(held, { readable: true, disconnected: true });
 
   for (const title of titles) assert.notInclude(locked, title);
   assert.deepStrictEqual(unlocked.refusals, held.refusals);
+  assert.deepStrictEqual(unlocked.replaced, held.replaced);
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
@@ -206,6 +236,9 @@ const gone = () => false;
 
 const homeworkA = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 const homeworkB = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+/** What the page showed of a homework when it asked whether to delete it. */
+const seen = { title: "Gedicht lernen", description: undefined, photos: [] };
 const deletedElsewhere = "0b5c1f5e-52f0-4d3b-9a55-7c1d0f7f3c11";
 
 /** The refused commands the engine keeps, as each card's name and arguments. */
@@ -228,7 +261,7 @@ it.effect(
       const remove = HomeworkState.remove(accountId);
 
       registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
-      registry.set(remove, { notebook, id: homeworkB });
+      registry.set(remove, { notebook, id: homeworkB, seen });
       yield* Effect.all([result(setDone), result(remove)], { concurrency: "unbounded" });
       registry.set(setDone, { notebook, id: homeworkA, doneOn: undefined });
       yield* result(setDone);
@@ -387,7 +420,7 @@ it.effect("a delete that works lets the homework's refused tick go too", () =>
 
     assert.lengthOf(yield* result(refusedBy(accountId)), 1);
 
-    registry.set(remove, { notebook, id: homeworkA });
+    registry.set(remove, { notebook, id: homeworkA, seen });
     yield* result(remove);
 
     assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);

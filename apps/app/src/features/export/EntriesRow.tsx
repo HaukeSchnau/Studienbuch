@@ -9,15 +9,24 @@ import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { EntriesState } from "./EntriesState.ts";
-
-const title = "Einträge sichern";
+import { LackingPhotos } from "./LackingPhotos.tsx";
 
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
  * the device. It reads them, and loads the writer, while it shows, so a press hands the file over
- * at once. A locked notebook opens first, and a public computer gets no file.
+ * at once. A locked notebook opens first, and a public computer gets no file. "Konto löschen" has it
+ * too, as "Einträge vorher sichern".
  */
-export function EntriesRow({ accountId }: { readonly accountId: string }) {
+export function EntriesRow({
+  accountId,
+  title = "Einträge sichern",
+  tooLate = false,
+}: {
+  readonly accountId: string;
+  readonly title?: string;
+  /** The entries are being deleted, which would cut off a file begun now. */
+  readonly tooLate?: boolean;
+}) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
   const status = useAtomValue(DeviceStatus.status(accountId));
@@ -52,14 +61,18 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
     return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  const ready = status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+  const ready =
+    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
-    <SettingsRow
-      {...row}
-      detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
-      pending={!ready}
-      {...(ready ? { onPress: press.run } : { disabled: true as const })}
-    />
+    <>
+      <SettingsRow
+        {...row}
+        detail="Noten, Hausaufgaben und Fehlzeiten als PDF"
+        pending={!ready}
+        {...(ready ? { onPress: press.run } : { disabled: true as const })}
+      />
+      <LackingPhotos accountId={accountId} />
+    </>
   );
 }

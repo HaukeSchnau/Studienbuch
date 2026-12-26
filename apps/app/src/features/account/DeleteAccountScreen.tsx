@@ -1,6 +1,6 @@
-import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
+import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
+import { Alert } from "@stu/ui/Alert";
+import { HoldButton } from "@stu/ui/HoldButton";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -10,21 +10,25 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { Redirect } from "expo-router";
-import { useState } from "react";
+import { use, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
+import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
-import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { EntriesRow } from "../export/EntriesRow.tsx";
+import { EntriesState } from "../export/EntriesState.ts";
+import { ConfirmSignInHere } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { AccountState } from "./AccountState.ts";
 import { Deletion } from "./Deletion.ts";
 
 /**
- * "Konto löschen", behind Profil: what goes, the question before it goes, and a fresh
- * sign-in when the last one is older than `Keys.freshSignInMinutes`. Once the account is gone,
- * the gates lead to the start.
+ * "Konto löschen", behind Profil: what goes, the entries as a file first, and a button that has to be
+ * held, or pressed for a question. A sign-in older than `Keys.freshSignInMinutes` is renewed in the
+ * button's place. Once the account is gone, the gates lead to the start.
  */
 export function DeleteAccountScreen() {
   const account = KeysState.useAccountId();
@@ -46,19 +50,42 @@ const isProblem = Schema.is(Deletion.Problem);
 const reasonOf = (error: { readonly _tag: string }): Option.Option<Deletion.Reason> =>
   isProblem(error) ? Option.some(error.reason) : Option.none();
 
+const gone =
+  "Dein Konto, dein Notizbuch und alle Wege hinein sind dann weg. Niemand kann sie zurückholen, auch Studienbuch nicht.";
+
 function DeleteAccount({ accountId }: { readonly accountId: string }) {
-  const { color } = Theme.useTheme();
+  const registry = use(RegistryContext);
   const confirm = useConfirm();
+  const haptic = useHaptics();
   const [waiting, setWaiting] = useWaitingForSignIn();
   const [deleted, deleteAccount] = useAtom(AccountState.deleteAccount, { mode: "promiseExit" });
   const lifecycle = AsyncResult.value(useAtomValue(AppLifecycle.state));
   const offline = Option.exists(lifecycle, (state) => !state.online);
+  const ended = AccountState.useAccess() === "ended";
+  const problem = useAtomValue(AccountState.deletionProblem);
+  const reader = useAtomValue(screenReaderOn);
+  // The file is made of what the button deletes, with photos that may still come from the server. Its
+  // print sheet also comes over the button while the finger may rest on it.
+  const making = useAtomValue(EntriesState.making(accountId));
 
-  const reason = Option.orElse(useAtomValue(AccountState.deletionProblem), () =>
-    offline ? Option.some<Deletion.Reason>("offline") : Option.none(),
+  const away: Option.Option<Deletion.Reason> = ended
+    ? Option.some("signed-out")
+    : offline
+      ? Option.some("offline")
+      : Option.none();
+
+  // Why there is nothing to hold or press. A deletion under way keeps its button, which says so.
+  const blocked = Option.filter(problem, Deletion.isFinal).pipe(
+    Option.orElse(() => (deleted.waiting ? Option.none() : away)),
   );
 
+  // The server deleted it already, and only this device's copy is left.
+  const isGone = Option.exists(blocked, (reason) => reason !== "demo" && Deletion.isFinal(reason));
+
   const run = async () => {
+    // The student can start the file while they sign in again. The button then stands there and waits.
+    if (registry.get(EntriesState.making(accountId))) return;
+
     const exit = await deleteAccount();
 
     const stale =
@@ -74,9 +101,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const press = async () => {
     const answer = await confirm.ask({
       title: "Konto endgültig löschen?",
-      paragraphs: [
-        "Dein Konto, dein Notizbuch und alle Wege hinein sind dann weg. Niemand kann sie zurückholen, auch Studienbuch nicht.",
-      ],
+      paragraphs: [gone],
       proceed: "Endgültig löschen",
     });
 
@@ -84,14 +109,60 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   };
 
   return (
-    <HeroScreen
-      title="Konto löschen"
-      subtitle="Das lässt sich nicht rückgängig machen."
-      back="/profil"
-      field
-    >
-      <Card padded>
-        <Text>
+    <HeroScreen title="Konto löschen" back="/profil" bar={{}} field>
+      {isGone ? null : <What accountId={accountId} deleting={deleted.waiting} />}
+      {waiting ? (
+        <ConfirmSignInHere
+          accountId={accountId}
+          purpose="deletes"
+          why="Bevor du dein Konto löschst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät dein Konto löschen."
+          onConfirmed={() => {
+            setWaiting(false);
+            void run();
+          }}
+          onCancel={() => setWaiting(false)}
+        />
+      ) : (
+        Option.match(blocked, {
+          onSome: (reason) => <Sentence reason={reason} />,
+          onNone: () => (
+            <View style={styles.actions}>
+              <HoldButton
+                label="Zum Löschen halten"
+                holdingLabel="Weiter halten …"
+                hint="Du kannst nicht halten? Tipp kurz, dann fragen wir noch einmal nach."
+                busy={deleted.waiting}
+                waits={making}
+                onlyAsks={reader}
+                onTake={() => haptic("light")}
+                onHeld={() => {
+                  haptic("firm");
+                  void run();
+                }}
+                onAsk={press}
+              />
+              {Option.match(
+                Option.filter(problem, (found) => found !== "not-fresh"),
+                { onNone: () => null, onSome: (reason) => <Sentence reason={reason} /> },
+              )}
+            </View>
+          ),
+        })
+      )}
+      {confirm.dialog}
+    </HeroScreen>
+  );
+}
+
+/** What goes and what stays, and the way to keep the entries. */
+function What({ accountId, deleting }: { readonly accountId: string; readonly deleting: boolean }) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <>
+      <View style={styles.text}>
+        <Text weight="bold">Das lässt sich nicht rückgängig machen. {gone}</Text>
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
           Wir löschen dein Konto mit allem, was dazugehört: deine Hausaufgaben und dein ganzes
           Notizbuch, deine Passkeys und deine Notfallkarten. Eine Notfallkarte öffnet danach nichts
           mehr.
@@ -103,47 +174,27 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
           In unseren Datensicherungen bleiben deine Daten noch bis zu 35 Tage, deine Einträge nur
           verschlüsselt.
         </Text>
-      </Card>
-      {waiting ? (
-        <ConfirmSignIn
-          accountId={accountId}
-          purpose="deletes"
-          why="Bevor du dein Konto löschst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät dein Konto löschen."
-          onConfirmed={() => {
-            setWaiting(false);
-            void run();
-          }}
-        />
-      ) : (
-        <View style={styles.actions}>
-          {Option.exists(reason, Deletion.isFinal) ? null : (
-            <Button
-              label="Konto löschen"
-              kind="danger"
-              block
-              busy={deleted.waiting}
-              disabled={offline}
-              onPress={() => void press()}
-            />
-          )}
-          {Option.match(
-            Option.filter(reason, (found) => found !== "not-fresh"),
-            {
-              onNone: () => null,
-              onSome: (found) => (
-                <Text variant="subhead" style={{ color: color.danger }}>
-                  {Deletion.sentence[found]}
-                </Text>
-              ),
-            },
-          )}
-        </View>
-      )}
-      {confirm.dialog}
-    </HeroScreen>
+      </View>
+      <EntriesRow accountId={accountId} title="Einträge vorher sichern" tooLate={deleting} />
+    </>
+  );
+}
+
+/** Why the account can't be deleted, or wasn't. */
+function Sentence({ reason }: { readonly reason: Deletion.Reason }) {
+  const { color } = Theme.useTheme();
+  const text = Deletion.sentence[reason];
+
+  return (
+    <Alert announcement={text}>
+      <Text weight="bold" style={{ color: color.danger }}>
+        {text}
+      </Text>
+    </Alert>
   );
 }
 
 const styles = StyleSheet.create({
+  text: { gap: Tokens.space.md },
   actions: { gap: Tokens.space.md },
 });

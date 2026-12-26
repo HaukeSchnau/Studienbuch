@@ -1,3 +1,4 @@
+import type { SheetHeadingProps } from "@stu/ui/SheetHeading";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
@@ -8,9 +9,11 @@ import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-
 import { isIPad } from "./is-ipad.ts";
 import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { SheetFrame } from "./SheetFrame.tsx";
 import { useClearTop } from "./useClearTop.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useNaturalHeight } from "./useNaturalHeight.ts";
+import { useStandingHeading } from "./useStandingHeading.ts";
 import { useWhen } from "./useWhen.ts";
 
 export interface SheetProps {
@@ -23,6 +26,8 @@ export interface SheetProps {
    * always in view and above the keyboard. Its route is `StackOptions.useSheet`'s `fitted`.
    */
   readonly footer?: ReactNode;
+  /** What a fitted sheet is called. It stands still above its content (`useStandingHeading`). */
+  readonly heading?: SheetHeadingProps | undefined;
   /** Its work is done: a fitted sheet goes, and `onClose` follows. */
   readonly closing?: boolean;
   /**
@@ -38,12 +43,16 @@ export interface SheetProps {
  * draws the frame and closes on a swipe down; `Sheet.web.tsx` draws its own on the web.
  */
 export function Sheet({ footer, children, ...sheet }: SheetProps) {
-  return footer === undefined ? (
-    <Full>{children}</Full>
-  ) : (
-    <Fitted footer={footer} {...sheet}>
-      {children}
-    </Fitted>
+  return (
+    <SheetFrame>
+      {footer === undefined ? (
+        <Full>{children}</Full>
+      ) : (
+        <Fitted footer={footer} {...sheet}>
+          {children}
+        </Fitted>
+      )}
+    </SheetFrame>
   );
 }
 
@@ -61,12 +70,13 @@ const homeIndicator = initialWindowMetrics?.insets.bottom ?? 0;
  */
 const tallestFloating = 640;
 
-function Fitted({ footer, closing = false, steady, onClose, children }: SheetProps) {
+function Fitted({ heading, footer, closing = false, steady, onClose, children }: SheetProps) {
   const { color } = Theme.useTheme();
   const { bottom } = useSafeAreaInsets();
   const banner = SheetRoom.useTakenByBanner();
   const clear = Math.max(useClearTop(), banner.inset);
   const keyboard = useKeyboardHeight();
+  // oxlint-disable-next-line studienbuch/no-window-width -- a sheet narrower than the window floats.
   const { height: window, width } = useWindowDimensions();
   const frame = useLayout();
   const floats = isIPad && frame.layout !== undefined && frame.layout.width < width;
@@ -76,7 +86,13 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
   // Above the keyboard, whose height on Android leaves out the navigation bar below it. Android lifts
   // a sheet no higher than the top inset below the banner, so both come off.
   const above = window - keyboard - (android ? bottom + banner.height : 0) - clear;
-  const { height, onContent, onFooter } = useNaturalHeight({ chrome: top, most, keyboard });
+  const standing = useStandingHeading(most - top, above - top);
+
+  const { height, onContent, onFooter } = useNaturalHeight({
+    chrome: top + standing.height,
+    most,
+    keyboard,
+  });
 
   useWhen(closing, onClose);
 
@@ -95,6 +111,9 @@ function Fitted({ footer, closing = false, steady, onClose, children }: SheetPro
           {android ? <Grabber /> : null}
         </View>
         <SheetBody
+          heading={heading}
+          standing={standing}
+          onCross={floats ? onClose : undefined}
           footer={footer}
           below={Tokens.space.lg}
           steady={steady}

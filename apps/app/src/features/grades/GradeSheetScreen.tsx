@@ -197,7 +197,7 @@ const open = (
   },
 ): Option.Option<Opened> =>
   Option.gen(function* () {
-    const term = yield* Term.shown(Gradebook.terms(reading), today, termId);
+    const term = yield* Term.shown(Gradebook.terms(reading, today), today, termId);
     const course = yield* Option.fromNullishOr(term.courses.find((each) => each.id === courseId));
     const current = course.entries.find((each) => each.id === id);
 
@@ -262,6 +262,7 @@ function Entry({
     scale,
     days,
     firstDay: Gradebook.firstDay(term, today),
+    end: term.lastSchoolDay,
   });
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
@@ -302,6 +303,7 @@ function Entry({
             courseId: course.id,
             termId: term.id,
             valid,
+            scale,
             replaces: replacing ? sameDay.value.map((each) => each.id) : [],
             touched,
           })
@@ -341,14 +343,14 @@ function Entry({
     },
   });
 
-  const askToDelete = async (id: string) => {
+  const askToDelete = async (seen: Gradebook.Stored) => {
     if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || done) return;
 
     // Until it has gone, the sheet shows the grade as it is now, with what was touched over it.
     send(touched);
     opened.keep();
 
-    const exit = await remove({ notebook, id, open: isOpen });
+    const exit = await remove({ notebook, seen, open: isOpen });
 
     if (!Exit.isSuccess(exit)) {
       opened.release();
@@ -370,7 +372,7 @@ function Entry({
       <SameDayChoice
         scale={scale}
         date={values.date}
-        today={today}
+        year={term.year}
         grades={sameDay.value}
         replacing={replacing}
         onChange={(replace) => {
@@ -385,6 +387,15 @@ function Entry({
   return (
     <Sheet
       label={label}
+      heading={{
+        heading: isNew ? `Note in ${course.subject}` : "Note bearbeiten",
+        about: CivilTime.contains(term.dates, today) ? undefined : term.name,
+        leave: !isNew
+          ? { label: "Abbrechen", onPress: drop }
+          : Object.keys(touched).length > 0
+            ? { label: "Verwerfen", onPress: drop }
+            : undefined,
+      }}
       onClose={onClosed}
       closing={closing}
       footer={
@@ -396,15 +407,6 @@ function Entry({
       }
     >
       <GradeForm
-        heading={isNew ? `Note in ${course.subject}` : "Note bearbeiten"}
-        about={CivilTime.contains(term.dates, today) ? undefined : term.name}
-        leave={
-          !isNew
-            ? { label: "Abbrechen", onPress: drop }
-            : Object.keys(touched).length > 0
-              ? { label: "Verwerfen", onPress: drop }
-              : undefined
-        }
         scale={scale}
         values={values}
         onChange={(changes) => {
@@ -422,7 +424,7 @@ function Entry({
         days={days}
         today={today}
         form={form}
-        onDelete={isNew ? undefined : () => void askToDelete(current.id)}
+        onDelete={isNew ? undefined : () => void askToDelete(current)}
       >
         {pinned ? null : question}
       </GradeForm>

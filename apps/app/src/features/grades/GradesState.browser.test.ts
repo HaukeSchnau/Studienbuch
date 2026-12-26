@@ -154,7 +154,7 @@ const closing: ReadonlyArray<
   ]
 > = [
   [
-    Grade.add.name,
+    Grade.enter.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(GradesState.save(accountId), {
         open: gone,
@@ -165,6 +165,7 @@ const closing: ReadonlyArray<
           courseId: Course.Id.make("ma"),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched: { kind: "Written", value: 12 },
         }),
@@ -188,7 +189,11 @@ const closing: ReadonlyArray<
   [
     Grade.delete.name,
     (accountId, { pressAndClose }) =>
-      pressAndClose(GradesState.remove(accountId), { notebook, id: stored, open: gone }),
+      pressAndClose(GradesState.remove(accountId), {
+        notebook,
+        seen: { id: stored, note: undefined },
+        open: gone,
+      }),
   ],
   [
     ExamSubjects.enterResult.name,
@@ -338,6 +343,7 @@ it.effect.each([
         scale: "Points",
         days: { range },
         firstDay: date,
+        end: date,
       });
 
       const shown = orals(yield* AtomRegistry.getResult(engine.registry, reading));
@@ -359,6 +365,7 @@ it.effect.each([
           courseId: Course.Id.make("ma"),
           termId: Term.Id.make("2026-1"),
           valid: Option.getOrThrow(GradeInput.decode(values, "Points", { range })),
+          scale: "Points",
           replaces: replace ? sameDay.map((grade) => grade.id) : [],
           touched,
         }),
@@ -398,7 +405,7 @@ const refusing: ReadonlyArray<
   ]
 > = [
   [
-    Grade.add.name,
+    Grade.enter.name,
     "Grade.CourseNotChosen",
     (accountId, { pressAndClose }) =>
       pressAndClose(GradesState.save(accountId), {
@@ -410,6 +417,7 @@ const refusing: ReadonlyArray<
           courseId: Course.Id.make("kunst"),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched: { kind: "Written", value: 12 },
         }),
@@ -450,13 +458,13 @@ it.effect.each(refusing)(
 // The device or a card holds the grade that was sent. Only what was picked after the press stays, so
 // the next sheet doesn't offer the same grade a second time.
 it.effect.each([
-  ["saved", "ma", true, [Grade.add.name], []],
+  ["saved", "ma", true, [Grade.enter.name], []],
   [
     "refused after its sheet closed",
     "kunst",
     false,
     [],
-    [[Grade.add.name, "Grade.CourseNotChosen"]],
+    [[Grade.enter.name, "Grade.CourseNotChosen"]],
   ],
 ] as const)(
   "a grade %s leaves only what was picked since",
@@ -481,6 +489,7 @@ it.effect.each([
           courseId: Course.Id.make(course),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched,
         }),

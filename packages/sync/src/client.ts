@@ -8,6 +8,8 @@ export { Ports } from "./client/Ports.ts";
 
 export { Rejoin } from "./client/Rejoin.ts";
 
+export type { Replaced } from "./client/Replaced.ts";
+
 export { SqliteTx } from "./client/SqliteTx.ts";
 
 export { SyncClient } from "./client/SyncClient.ts";

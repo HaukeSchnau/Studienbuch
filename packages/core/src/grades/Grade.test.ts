@@ -136,6 +136,70 @@ describe("grade.record", () => {
     }),
   );
 
+  // On the device that enters it, and replayed there on the answer another device gave meanwhile.
+  it.effect(
+    "takes last term's course in a term without a choice, and keeps it when the choice drops it",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = {
+          ...recorded,
+          termId: Fixture.nextTerm,
+          date: date("2027-02-10"),
+        };
+
+        const open = yield* school();
+        yield* Fixture.offerSummer(open);
+
+        const notTaken = yield* Effect.flip(
+          Fixture.run(open, Grade.record, { ...inSummer, courseId: Fixture.mathG }),
+        );
+
+        const answered = yield* school();
+        yield* Fixture.offerSummer(answered);
+        yield* Fixture.enroll(answered, [Fixture.german, Fixture.mathG], Fixture.nextTerm);
+
+        // The year is over and its Kurswahlen are deleted, so only the winter's copy is left.
+        const over = yield* Fixture.make;
+        yield* graded(over, {});
+        yield* Fixture.offerSummer(over);
+        yield* over.seed(notebook, CourseHistory.Row, Sync.idIn(CourseHistory.Row, notebook), {
+          enrollments: [{ termId: term, gradeLevel: 11, courseIds: [Fixture.mathE] }],
+        });
+
+        yield* Fixture.run(open, Grade.record, inSummer);
+        yield* Fixture.run(answered, Grade.record, inSummer);
+        yield* Fixture.run(over, Grade.record, inSummer);
+
+        expect(stored(over)).toEqual(stored(open));
+        expect(notTaken).toBeInstanceOf(Grade.CourseNotChosen);
+        expect(stored(open)).toMatchObject({ courseId: "demo-ma-e", value: 12, scale: "Points" });
+        expect(stored(answered)).toEqual(stored(open));
+      }),
+  );
+
+  // The answer from another device put Lena in Jahrgang 10, where 2 points would read as the mark 2.
+  it.effect(
+    "keeps the scale of the Jahrgang the student had a course in that the answer drops",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = { ...recorded, termId: Fixture.nextTerm, date: date("2027-02-10") };
+
+        for (const value of [2, 12]) {
+          const answered = yield* school(11);
+          yield* Fixture.offerSummer(answered);
+          yield* Fixture.write(answered, Enrollment.Row, notebook, [
+            [
+              Fixture.nextTerm,
+              { termId: Fixture.nextTerm, gradeLevel: 10, courseIds: [Fixture.german] },
+            ],
+          ]);
+          yield* Fixture.run(answered, Grade.record, { ...inSummer, value });
+
+          expect(stored(answered)).toMatchObject({ value, scale: "Points" });
+        }
+      }),
+  );
+
   // D84: Klausuren take whole points, Mitarbeit and Zwischenstand halves; Sek I has whole marks.
   const scales: ReadonlyArray<{
     readonly rule: string;
@@ -340,6 +404,41 @@ describe("grade.add", () => {
           Option.some(12),
         );
       }),
+  );
+});
+
+// It may wait on the device for days, behind a photo, while another one corrects the Jahrgang.
+describe("grade.enter", () => {
+  it.effect("keeps the scale the grade was typed on, whatever Jahrgang it finds", () =>
+    Effect.gen(function* () {
+      const enteredAt = yield* instant("2026-10-21T16:00:00.000Z");
+
+      const typed = Effect.fnUntraced(function* (value: number, gradeLevel: number) {
+        const db = yield* school(gradeLevel);
+
+        yield* Fixture.run(db, Grade.enter, {
+          ...recorded,
+          value,
+          enteredAt,
+          scale: "Points",
+          replaces: [],
+        });
+
+        return stored(db);
+      });
+
+      for (const value of [2, 12]) {
+        expect(yield* typed(value, 11)).toMatchObject({ value, scale: "Points" });
+        expect(yield* typed(value, 10)).toEqual(yield* typed(value, 11));
+      }
+
+      expect(yield* Effect.flip(typed(16, 11))).toBeInstanceOf(Grade.OffScale);
+
+      // An older app names no scale, so its waiting grade is read on the one it finds.
+      const older = yield* school(10);
+      yield* Fixture.run(older, Grade.add, { ...recorded, value: 2, enteredAt, replaces: [] });
+      expect(stored(older)).toMatchObject({ value: 2, scale: "Marks" });
+    }),
   );
 });
 

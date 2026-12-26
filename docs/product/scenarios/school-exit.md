@@ -14,7 +14,8 @@ opens Profil. From the deletion day on, the banner says "Studienbuch ist an dein
 Sichere deine Einträge jetzt. Beim nächsten Abgleich fragt die App noch einmal; erst mit „Weiter“
 werden sie von diesem Gerät gelöscht." On a device that can't save them (below), it says "Beim
 nächsten Abgleich werden deine Einträge von diesem Gerät gelöscht. Sichere sie vorher auf einem
-Gerät, auf dem dein Notizbuch geöffnet ist.", without the link. A student
+Gerät, auf dem dein Notizbuch geöffnet ist.", without the link. Where another notice above the tabs
+leaves the banner no room, a yellow note on the Übersicht says the same. A student
 who confirms their address after the record gets an account at no school, which the deletion removes,
 and the operator's `access admit` refuses the school. Until the deletion day, the school's students
 keep using the app as before, and each can save their entries as a PDF in Profil under "Einträge

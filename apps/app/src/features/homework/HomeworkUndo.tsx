@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Arrive } from "@stu/ui/Arrive";
+import type { Pages } from "@stu/ui/Pages";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -15,14 +16,49 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { floatingBottom } from "../../ui/HeroScreen.tsx";
 import { HomeworkState } from "./HomeworkState.ts";
 
-/**
- * "Rückgängig" above the tab bar while the last homework marked done can be opened again
- * (`HomeworkState.undoable`). Place it after the screen's scroll view. While it has the keyboard focus
- * it stays, and a press hands the focus to the box of the homework it brings back.
- */
-export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
-  const { color, elevation } = Theme.useTheme();
+export interface HomeworkUndoProps {
+  readonly accountId: string;
+  /** Where the list is the first of two pages, it stands in that page's middle, where the row returns. */
+  readonly arrangement?: Pages.Arrangement;
+  /** What a sheet on the page covers from its right and from its lower edge, which it keeps clear of. */
+  readonly covered?: { readonly right: number; readonly bottom: number };
+}
+
+/** `UndoPill` above the tab bar. Place it after the screen's scroll view. */
+export function HomeworkUndo({ accountId, arrangement = "One", covered }: HomeworkUndoProps) {
   const insets = useSafeAreaInsets();
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.place,
+        arrangement === "One"
+          ? { right: Tokens.layout.margin + (covered?.right ?? 0) }
+          : styles.middle,
+        // Only a page that ends where the window does has the tab bar over it.
+        {
+          bottom:
+            covered !== undefined && covered.bottom > 0
+              ? covered.bottom + Tokens.space.sm
+              : arrangement === "Below"
+                ? Tokens.space.lg
+                : floatingBottom(insets.bottom),
+        },
+      ]}
+    >
+      <UndoPill accountId={accountId} />
+    </View>
+  );
+}
+
+/**
+ * "Rückgängig" while the last homework marked done can be opened again (`HomeworkState.undoable`). While
+ * it has the keyboard focus it stays, and a press hands the focus to the box of the homework it brings
+ * back.
+ */
+export function UndoPill({ accountId }: Pick<HomeworkUndoProps, "accountId">) {
+  const { color, elevation } = Theme.useTheme();
   const haptic = useHaptics();
   const undoable = useAtomValue(HomeworkState.undoable(accountId));
   const toggle = useAtomSet(HomeworkState.setDone(accountId));
@@ -45,11 +81,7 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
   useAnnounceStatus(Option.isSome(shown) ? "Rückgängig" : undefined);
 
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      pointerEvents="box-none"
-      style={[styles.place, { bottom: floatingBottom(insets.bottom) }]}
-    >
+    <View accessibilityLiveRegion="polite" pointerEvents="box-none">
       {Option.isNone(shown) ? null : (
         <Arrive key={shown.value.id} duration={320}>
           <Press
@@ -74,7 +106,8 @@ export function HomeworkUndo({ accountId }: { readonly accountId: string }) {
 }
 
 const styles = StyleSheet.create({
-  place: { position: "absolute", right: Tokens.layout.margin },
+  place: { position: "absolute" },
+  middle: { left: 0, right: 0, alignItems: "center" },
   undo: {
     minHeight: Tokens.layout.minTarget,
     justifyContent: "center",

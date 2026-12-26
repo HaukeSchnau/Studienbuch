@@ -4,6 +4,7 @@ import {
   CivilTime,
   Course,
   CourseHistory,
+  CourseOffering,
   Enrollment,
   Notebook,
   NotebookProfile,
@@ -33,7 +34,9 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Versions } from "../replaced/Versions.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
@@ -54,8 +57,12 @@ export interface Reading extends AbsenceBook.Source {
   readonly notebook: Notebook.Id;
   /** The absence changes the server or this device refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
-  /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
+  /** The versions this device replaced unseen, oldest first. */
+  readonly replaced: ReadonlyArray<Versions.Version<Absence.Row>>;
+  /** The notebook's copies of its Kurswahlen, which `CourseHistory.takenBy` falls back to. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
+  /** The courses of a Halbjahr without a Kurswahl (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<Enrollment.Row>;
   readonly looks: AbsenceBook.Desk["looks"];
 }
 
@@ -127,17 +134,24 @@ const read = Effect.gen(function* () {
   const [school] = inSchool(yield* Effect.flatMap(db.select().from(Device.School), decode.school));
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
+  const replaced = yield* Versions.of(Absence.Row);
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),
     terms,
     enrollments,
     kept,
+    carried: yield* CarriedCourses.read({
+      schoolId: notebook.schoolId,
+      chosen: CourseHistory.taken(enrollments, kept),
+      terms,
+    }),
     absences,
     // A minor until the student says otherwise, as the onboarding's answer starts.
     ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
     school: school ?? {},
     refusals,
+    replaced,
     courses: new Map(
       courses.map((course) => [
         course.id,
@@ -177,11 +191,12 @@ const query = SyncQuery.read({
     Subject.Row,
     Term.Row,
     Enrollment.Row,
+    CourseOffering.Row,
     CourseHistory.Row,
     NotebookProfile.Row,
     Absence.Row,
   ],
-  queries: [SyncClient.refusals],
+  queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -199,23 +214,24 @@ export interface Screen extends DeviceStatus.Status {
 
 /**
  * What the screens show of `held`. Without the notebook's key, no absences or refused changes (the
- * device may hold them decrypted from before it locked). With it, each term's Kurswahl or its copy
- * (`CourseHistory.taken`), so a past term keeps its absences. A waiting marker shows only offline,
- * as homework's does: online, a change settles within a second.
+ * device may hold them decrypted from before it locked). With it, the courses taken by `today`
+ * (`CourseHistory.takenBy`). A waiting marker shows only offline, as homework's does: online, a
+ * change settles within a second.
  */
-const shown = (
+export const shown = (
   held: Reading,
   device: Pick<DeviceStatus.Status, "readable" | "disconnected">,
+  today: CivilTime.PlainDate,
 ): Reading =>
   device.readable
     ? {
         ...held,
-        enrollments: CourseHistory.taken(held.enrollments, held.kept),
+        enrollments: CourseHistory.takenBy(held, today, held.absences),
         absences: held.absences.map((each) =>
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
       }
-    : { ...held, absences: [], refusals: [] };
+    : { ...held, absences: [], refusals: [], replaced: [] };
 
 /**
  * The device's status, today at the school and what the screens show of the notebook. `None` until all
@@ -234,7 +250,7 @@ export const screen = Atom.family((accountId: string) =>
     return Option.some({
       ...device,
       today: today.value,
-      reading: Option.map(held.value, (value) => shown(value, device)),
+      reading: Option.map(held.value, (value) => shown(value, device, today.value)),
     });
   }).pipe(Atom.withEquality(Equal.equals)),
 );
@@ -455,16 +471,23 @@ export const settleExam = Atom.family((accountId: string) =>
   ),
 );
 
-/** Deletes an absence on this device at once; the engine sends it later. */
+/**
+ * Deletes an absence on this device at once; the engine sends it later, and keeps what came in after
+ * the question on a card. `seen` is the absence as it was on screen when the student was asked.
+ */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string }>()(
-    ({ notebook, id }) =>
-      Effect.flatMap(SyncClient.Service, (sync) =>
-        sync.mutateOrFile(
-          Absence.delete,
-          { notebook, id: Absence.Id.make(id) },
-          { open: noForm, entry: id },
-        ),
-      ).pipe(AccountEngine.inEngineScope),
+  runtime(accountId).fn<{
+    readonly notebook: Notebook.Id;
+    readonly seen: AbsenceBook.Stored;
+  }>()(({ notebook, seen }) =>
+    Effect.gen(function* () {
+      const sync = yield* SyncClient.Service;
+
+      return yield* sync.mutateOrFile(
+        Absence.delete,
+        { notebook, id: Absence.Id.make(seen.id) },
+        { open: noForm, entry: seen.id, seen: yield* SyncClient.stored(Absence.Row, seen) },
+      );
+    }).pipe(AccountEngine.inEngineScope),
   ),
 );

@@ -45,7 +45,10 @@ export interface Objects {
   readonly put: (key: string, body: Uint8Array, sha256: string) => Effect.Effect<void, Unavailable>;
   readonly get: (key: string) => Effect.Effect<Option.Option<Uint8Array>, Unavailable>;
   readonly holds: (key: string) => Effect.Effect<boolean, Unavailable>;
-  /** Deleting an object that is gone succeeds. */
+  /**
+   * Deleting an object that is gone succeeds. Asks the bucket once: a deletion it didn't confirm may
+   * still happen, which a second one that succeeds would hide.
+   */
   readonly remove: (key: string) => Effect.Effect<void, Unavailable>;
   /** The objects whose key starts with `folder`. */
   readonly list: (folder: string) => Stream.Stream<Stored, Unavailable>;
@@ -91,10 +94,11 @@ export const make = Effect.fn("S3.make")(function* (options: Settings, pageSize 
   const { endpoint, bucket, region, accessKeyId, secretAccessKey } = options;
   const root = `${endpoint.href.replace(/\/$/u, "")}/${bucket}`;
 
-  const client = (yield* HttpClient.HttpClient).pipe(
+  const once = (yield* HttpClient.HttpClient).pipe(
     AwsClient.sign({ service: "s3", region, credentials: { accessKeyId, secretAccessKey } }),
-    HttpClient.retryTransient({ times: 2 }),
   );
+
+  const client = HttpClient.retryTransient(once, { times: 2 });
 
   const refused = (response: HttpClientResponse.HttpClientResponse) =>
     Refused.make({ status: response.status });
@@ -191,7 +195,7 @@ export const make = Effect.fn("S3.make")(function* (options: Settings, pageSize 
     }, bounded),
 
     remove: Effect.fnUntraced(function* (key) {
-      const response = yield* client.execute(HttpClientRequest.delete(urlOf(key)));
+      const response = yield* once.execute(HttpClientRequest.delete(urlOf(key)));
 
       // S3 answers 204 for an object that is gone too, and some servers of its API 404.
       if (![200, 204, 404].includes(response.status)) return yield* refused(response);

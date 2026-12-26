@@ -10,6 +10,8 @@ const date = Schema.decodeSync(CivilTime.PlainDate);
 // The winter term up to Monday, 16 November 2026.
 const days = { range: { start: date("2026-08-01"), end: date("2026-11-16") } };
 
+const end = date("2027-01-29");
+
 const filled = {
   kind: "Oral",
   value: 10.5,
@@ -56,22 +58,70 @@ describe("GradeInput.decode", () => {
 // A draft can be older than what it is shown over: the student corrected the Jahrgang, or another device
 // changed the grade's kind. What no longer fits would leave a button that does nothing.
 describe("GradeInput.values", () => {
-  const context = { scale: "Points", days, firstDay: days.range.end } as const;
+  const context = {
+    scale: "Points",
+    days,
+    firstDay: days.range.end,
+    end,
+  } as const;
 
   it.each([
     ["keeps what fits", { kind: "Oral", value: 10.5 }, "Points", 10.5],
     ["makes a half whole for a Klausur", { kind: "Written", value: 10.5 }, "Points", 10],
     [
-      "makes a half whole for a Zeugnisnote",
+      "keeps a half over the Zeugnis's mark",
       { kind: "Overall", value: 9.5, endOfTerm: true },
       "Points",
-      9,
+      9.5,
     ],
     ["drops points off the marks", { kind: "Written", value: 12 }, "Marks", null],
     ["drops points that would read as a mark", { value: 5, scale: "Points" }, "Marks", null],
     ["keeps a mark on its scale", { value: 5, scale: "Marks" }, "Marks", 5],
   ] as const)("%s", (_, touched, scale, value) => {
     expect(GradeInput.values(undefined, touched, { ...context, scale }).value).toBe(value);
+  });
+
+  // Whether an `Overall` stands in the Zeugnis, for a term that ends on 29 January 2027.
+  describe("the mark", () => {
+    const whole = { range: { start: days.range.start, end } };
+    const early = date("2026-12-31");
+    const late = date("2027-01-01");
+    const interim = { ...current, kind: "Overall", date: late } as const;
+
+    it.each([
+      ["29 days before the end", undefined, { date: early }, false],
+      ["28 days before the end", undefined, { date: late }, true],
+      ["the last day, which an ended term starts on", undefined, {}, true],
+      ["a half", undefined, { date: late, value: 9.5 }, false],
+      ["said to be the Zeugnis's, early", undefined, { date: early, endOfTerm: true }, true],
+      ["said to be a Zwischenstand, late", undefined, { date: late, endOfTerm: false }, false],
+      ["an entered Zwischenstand, late", interim, {}, false],
+      [
+        "an entered Zeugnis grade moved early",
+        { ...interim, endOfTerm: true },
+        { date: early },
+        true,
+      ],
+      ["a late grade of another kind", { ...current, date: late }, {}, true],
+    ] as const)("%s", (_, now, touched, endOfTerm) => {
+      const shown = GradeInput.values(
+        now,
+        { kind: "Overall", scale: "Points", ...touched },
+        { scale: "Points", days: whole, firstDay: end, end },
+      );
+
+      expect(shown.endOfTerm).toBe(endOfTerm);
+    });
+  });
+
+  // November, unticked by hand, with and without a "+½" tapped by mistake.
+  it.each([
+    [9, true],
+    [9.5, false],
+  ])("a student's own mark stands at %s: %s", (value, endOfTerm) => {
+    const touched = { kind: "Overall", value, scale: "Points", endOfTerm: true } as const;
+
+    expect(GradeInput.values(undefined, touched, context)).toMatchObject({ value, endOfTerm });
   });
 
   it("drops a half another device's change of the kind no longer takes, and saves nothing for it", () => {
@@ -99,7 +149,7 @@ describe("GradeInput.changes", () => {
     const values = GradeInput.values(
       current,
       { value: 10, kind: "Written", note: "" },
-      { scale: "Points", days, firstDay: days.range.end },
+      { scale: "Points", days, firstDay: days.range.end, end },
     );
 
     const valid = Option.getOrThrow(GradeInput.decode(values, "Points", days));
@@ -122,6 +172,7 @@ describe("GradeInput.changes", () => {
       scale: "Points",
       days,
       firstDay: days.range.end,
+      end,
     });
 
     const valid = Option.getOrThrow(GradeInput.decode(values, "Points", days));
@@ -145,7 +196,7 @@ describe("GradeInput.sameDay", () => {
 
   it.each([
     [{ kind: "Oral" as const, endOfTerm: false }, ["oral"]],
-    // The mark stays in a draft whose kind changed since, and says nothing about a Mitarbeit.
+    // The mark stays in a draft whose kind changed since, and says nothing about an oral grade.
     [{ kind: "Oral" as const, endOfTerm: true }, ["oral"]],
     [{ kind: "Written" as const, endOfTerm: false }, ["klausur"]],
     [{ kind: "Overall" as const, endOfTerm: false }, ["zwischenstand"]],

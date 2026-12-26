@@ -1,5 +1,7 @@
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ComponentRef, RefObject } from "react";
+import { StyleSheet, View } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { Checkable } from "./Checkable.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
@@ -14,14 +16,16 @@ export interface ChipsProps {
     readonly chosen: boolean;
     readonly onPress: () => void;
   }>;
+  /** Holds the chip of that word, where something has to give it the focus back. */
+  readonly refOf?: (word: string) => RefObject<ComponentRef<typeof View> | null> | undefined;
 }
 
 /** A sheet's few answers to one question as chips in a row, the chosen one blue. */
-export function Chips({ label, choices }: ChipsProps) {
+export function Chips({ label, choices, refOf }: ChipsProps) {
   return (
     <View accessibilityRole="radiogroup" aria-label={label} style={chipRow}>
       {choices.map(({ label: word, chosen, onPress }) => (
-        <Checkable key={word} kind="radio" checked={chosen} onPress={onPress}>
+        <Checkable key={word} ref={refOf?.(word)} kind="radio" checked={chosen} onPress={onPress}>
           <Chip chosen={chosen}>{word}</Chip>
         </Checkable>
       ))}
@@ -38,7 +42,7 @@ export function Chip({
   readonly children: string;
 }) {
   const { color } = Theme.useTheme();
-  const narrow = useWindowDimensions().width < Tokens.layout.phoneWidth;
+  const narrow = Frame.useFrame().width < Tokens.layout.phoneWidth;
   const large = useLargeFont();
 
   return (

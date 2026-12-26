@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { type CivilTime, Course, type Lesson, Room, Teacher, Timetable } from "@stu/core";
+import { type CivilTime, Course, DateText, type Lesson, Room, Teacher, Timetable } from "@stu/core";
 import * as Option from "effect/Option";
 import * as Calendar from "temporal-polyfill/fns/Calendar";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
@@ -79,11 +79,11 @@ describe("AgendaItem", () => {
     };
 
     expect([word("09:00"), word("09:50"), word("10:30"), word("11:19"), word("11:20")]).toEqual([
-      ["09:50–11:20", "later", undefined],
-      ["09:50–11:20", "now", "Noch 90 Minuten"],
-      ["09:50–11:20", "now", "Noch 50 Minuten"],
-      ["09:50–11:20", "now", "Noch 1 Minute"],
-      ["09:50–11:20", "past", undefined],
+      ["9:50 bis 11:20", "later", undefined],
+      ["9:50 bis 11:20", "now", "Noch 90 Minuten"],
+      ["9:50 bis 11:20", "now", "Noch 50 Minuten"],
+      ["9:50 bis 11:20", "now", "Noch 1 Minute"],
+      ["9:50 bis 11:20", "past", undefined],
     ]);
   });
 
@@ -126,12 +126,12 @@ describe("AgendaItem", () => {
         Option.some(lesson({ date: date("2026-11-20"), start: at("08:00") })),
       ),
     ).toEqual({
-      day: "Mittwoch, 18. November",
+      day: "Mittwoch, 18.\u00A0November",
       hours: "9:50 bis 11:20",
       note: "Vertretung",
       off: undefined,
       phrase: undefined,
-      due: "Fällig zur nächsten Stunde: Fr, 20.11., 8:00",
+      due: "Fällig zur nächsten Stunde: Fr,\u00A020.11., 8:00",
     });
 
     expect([
@@ -262,8 +262,8 @@ describe("AgendaItem", () => {
       "Das steht heute an:",
       "Das steht morgen an:",
       "Das steht am Montag an:",
-      "Das steht am Mi, 25.11. an:",
-      "Das steht am Mo, 4.1.2027 an:",
+      "Das steht am Mi,\u00A025.11. an:",
+      "Das steht am Mo,\u00A04.1. an:",
     ]);
 
     const rows = AgendaItem.agenda(
@@ -273,7 +273,7 @@ describe("AgendaItem", () => {
       [],
     ).card?.items;
 
-    expect(rows).toEqual([{ kind: "free", id: "free-42000000", time: "11:40–13:10" }]);
+    expect(rows).toEqual([{ kind: "free", id: "free-42000000", time: "11:40 bis 13:10" }]);
   });
 
   it("says when the school hasn't published the next school day yet", () => {
@@ -325,9 +325,9 @@ describe("AgendaItem", () => {
       card: {
         items: [],
         notice: {
-          title: "Herbstferien bis Freitag, 30. Oktober",
+          title: "Herbstferien bis Freitag, 30.\u00A0Oktober",
           lines: [
-            "Weiter geht’s am Montag, 2. November.",
+            "Weiter geht’s am Montag, 2.\u00A0November.",
             "Um 8:00 mit Mathematik, Raum\u00A0A101.",
           ],
         },
@@ -359,8 +359,8 @@ describe("AgendaItem", () => {
       closed("2026-12-28", "Weihnachtsferien", "2027-01-08", "2027-01-11", Option.none()).card
         ?.notice,
     ).toEqual({
-      title: "Weihnachtsferien bis Freitag, 8. Januar",
-      lines: ["Weiter geht’s am Montag, 11. Januar."],
+      title: "Weihnachtsferien bis Freitag, 8.\u00A0Januar",
+      lines: ["Weiter geht’s am Montag, 11.\u00A0Januar."],
     });
   });
 
@@ -368,7 +368,7 @@ describe("AgendaItem", () => {
     expect(
       AgendaItem.agenda(Timetable.Shown.None(), names, moment(wednesday, "09:00"), []),
     ).toEqual({
-      heading: "Mittwoch, 18. November",
+      heading: "Mittwoch, 18.\u00A0November",
       card: undefined,
     });
   });
@@ -381,22 +381,74 @@ describe("AgendaItem", () => {
       AgendaItem.stand(moment("2026-11-17", "15:05"), today, true),
       AgendaItem.stand(moment("2026-11-13", "06:30"), today, true),
     ]).toEqual([
-      { title: "Stand: heute, 07:40", hint: "Neuere Vertretungen fehlen vielleicht." },
+      { title: "Stand: heute, 7:40", hint: "Neuere Vertretungen fehlen vielleicht." },
       {
         title: "Stand: gestern, 15:05",
         hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
       {
-        title: "Stand: Fr, 13.11., 06:30",
+        title: "Stand: Fr,\u00A013.11., 6:30",
         hint: "Neuere Vertretungen siehst du erst, wenn du wieder online bist.",
       },
     ]);
   });
 });
 
+// A student who never answered for the Halbjahr finds the way to the courses here, once no lesson is left.
+it("keeps the line that explains a day without lessons, and its list, while they may be missing", () => {
+  const unsure = { start: date("2027-02-01"), end: date("2027-03-31") };
+  const now = moment("2027-02-10", "09:00");
+  const plan = { lessons: [], closures: [], coveredUntil: date("2027-02-26"), unsure };
+  const shown = Timetable.shown<AgendaItem.Source>(plan, now);
+  const notes = [{ dates: unsure, text: "Es fehlt etwas.", answers: "summer", explains: true }];
+
+  expect(AgendaItem.lastCoursesOf(shown, notes)?.answers).toBe("summer");
+  expect(AgendaItem.lastCoursesOf(shown, [{ dates: unsure, text: "Bisher." }])).toBeUndefined();
+  expect(AgendaItem.agenda(shown, names, now, [])).toEqual({
+    heading: DateText.long(now.date),
+    card: { items: [] },
+  });
+});
+
+// Musik was added offline: the page withholds what may be wrong, and says why.
+it("says which lessons are awaited wherever it withholds the next ones for them", () => {
+  const year = { start: date("2026-08-01"), end: date("2027-07-31") };
+  const later = { start: date("2027-02-01"), end: date("2027-07-31") };
+  const ferien = { start: date("2027-01-27"), end: date("2027-01-31") };
+
+  const says = (
+    lessons: ReadonlyArray<AgendaItem.Source>,
+    unsure: CivilTime.DateRange,
+    more: Partial<Timetable.Plan<AgendaItem.Source>> = {},
+  ) => {
+    const plan = { lessons, closures: [], coveredUntil: date("2027-02-26"), unsure, ...more };
+    const shown = Timetable.shown(plan, moment("2027-01-28", "09:00"));
+    const notes = [{ dates: unsure, text: "Musik fehlt.", awaits: true }];
+
+    return [shown._tag, AgendaItem.lastCoursesOf(shown, notes)?.text];
+  };
+
+  const on = (day: string) => lesson({ date: date(day) });
+
+  expect([
+    says([on("2027-01-29")], year),
+    // Only the later Halbjahr misses something, so the note's dates don't hold today.
+    says([on("2027-02-03")], later),
+    says([on("2027-02-01")], year, { closures: [{ name: "Halbjahresferien", dates: [ferien] }] }),
+    // After an offline first start everything is missing, and the page names the day alone.
+    says([], year),
+  ]).toEqual([
+    ["Unsure", "Musik fehlt."],
+    ["Unsure", "Musik fehlt."],
+    ["Closed", "Musik fehlt."],
+    ["Unsure", undefined],
+  ]);
+});
+
 describe("AgendaItem.lastCoursesOf", () => {
   const line = AgendaItem.lastCoursesLine;
-  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+  const dates = { start: date("2027-02-01"), end: date("2027-07-31") };
+  const summer = [{ dates, text: line }];
 
   const holidays = (first: Option.Option<AgendaItem.Source>) =>
     Timetable.Shown.Closed({
@@ -411,35 +463,51 @@ describe("AgendaItem.lastCoursesOf", () => {
     {
       name: "a day of the Halbjahr read with them",
       shown: day("2027-02-03"),
-      carried: summer,
+      notes: summer,
       line,
     },
-    { name: "a day before it", shown: day("2027-01-29"), carried: summer, line: undefined },
+    { name: "a day before it", shown: day("2027-01-29"), notes: summer, line: undefined },
     {
       name: "a day once courses are chosen",
       shown: day("2027-02-03"),
-      carried: [],
+      notes: [],
       line: undefined,
     },
     {
       name: "holidays that name its first lesson",
       shown: holidays(Option.some(lesson())),
-      carried: summer,
+      notes: summer,
       line,
     },
     {
       name: "holidays that name none",
       shown: holidays(Option.none()),
-      carried: summer,
+      notes: summer,
       line: undefined,
     },
     {
       name: "a day not in the plan yet",
       shown: Timetable.Shown.Unpublished({ date: date("2027-03-01") }),
-      carried: summer,
+      notes: summer,
       line: undefined,
     },
-  ])("$name", ({ shown, carried, line: expected }) => {
-    expect(AgendaItem.lastCoursesOf(shown, carried)).toBe(expected);
+    {
+      name: "a day without a lesson because no course is chosen",
+      shown: Timetable.Shown.Unpublished({ date: date("2027-03-01") }),
+      notes: [{ dates, text: AgendaItem.noCoursesLine, explains: true }],
+      line: AgendaItem.noCoursesLine,
+    },
+  ])("$name", ({ shown, notes, line: expected }) => {
+    expect(AgendaItem.lastCoursesOf(shown, notes)?.text).toBe(expected);
   });
+});
+
+it.each([
+  [["Musik"], "Musik"],
+  [["Kunst", "Musik"], "Kunst und Musik"],
+  [["Bio", "Kunst", "Musik"], "Bio, Kunst und Musik"],
+])("names the courses whose lessons wait for the server", (subjects, named) => {
+  expect(AgendaItem.awaited(subjects)).toBe(
+    `Die Stunden von ${named} fehlen hier noch. Dafür muss dein Gerät einmal online sein.`,
+  );
 });

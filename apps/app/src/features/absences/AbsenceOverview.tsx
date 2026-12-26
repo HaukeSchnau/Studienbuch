@@ -14,7 +14,14 @@ import { AbsencesState } from "./AbsencesState.ts";
  * Fehlzeiten on the Übersicht, what is open first, with the refused absence changes above it, which
  * wait there until the student picks what happens to them.
  */
-export function AbsenceOverview({ accountId }: { readonly accountId: string }) {
+export function AbsenceOverview({
+  accountId,
+  column,
+}: {
+  readonly accountId: string;
+  /** `AbsenceGlanceProps.column` */
+  readonly column: boolean;
+}) {
   const router = useRouter();
   const haptic = useHaptics();
   const status = useAtomValue(AbsencesState.screen(accountId));
@@ -40,6 +47,7 @@ export function AbsenceOverview({ accountId }: { readonly accountId: string }) {
               visible={visible}
               reader={reader}
               landed={landed}
+              column={column}
               onStamp={() => {
                 haptic("success");
                 setLanded(landed + 1);

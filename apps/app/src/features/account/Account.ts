@@ -23,7 +23,6 @@ import { Keychain } from "../../infra/keychain/Keychain.ts";
 import { Passkeys } from "../../infra/passkeys/Passkeys.ts";
 import { Forgetting } from "../../infra/runtime/Forgetting.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
-import { WaysIn } from "../ways-in/WaysIn.ts";
 
 // Signing up, in and out on this device. Signing in needs the network once; after that the device
 // works on its own data, and an ended session only pauses sync until the same account signs in
@@ -1233,10 +1232,10 @@ export const signOut = Effect.fn("Account.signOut")(function* <E, R>(
 export interface SignOutWarning {
   readonly paragraphs: ReadonlyArray<string>;
   /**
-   * What the dialog offers first: a new `card` where only devices open the notebook, or a look at the
-   * `code` this device still shows.
+   * What the dialog offers first: a new `card` where only devices open the notebook, a look at the
+   * `code` this device still shows, or the `entries` as a file where nobody knows what is lost.
    */
-  readonly offer: "card" | "code" | "nothing";
+  readonly offer: "card" | "code" | "entries" | "nothing";
 }
 
 const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änderungen`);
@@ -1245,17 +1244,29 @@ const changes = (count: number) => (count === 1 ? "1 Änderung" : `${count} Änd
 export const unsentSummary = (count: number): Option.Option<string> =>
   count === 0 ? Option.none() : Option.some(`${changes(count)} noch nicht übertragen`);
 
-/** The changes only this device holds: those the server hasn't settled, and the refused ones. */
+const versions = (count: number) =>
+  count === 1 ? "1 ersetzte Fassung" : `${count} ersetzte Fassungen`;
+
+/**
+ * What only this device holds: the changes the server hasn't settled, the refused ones, the
+ * versions a change here replaced, and the forms with something in them that wasn't entered.
+ */
 export interface OnlyHere {
   readonly count: number;
   readonly refusals: ReadonlyArray<unknown>;
+  readonly replaced: ReadonlyArray<unknown>;
+  readonly drafts: ReadonlyArray<unknown>;
 }
 
 /**
  * Why a tab that keeps its account in memory only stays when another tab asks for "Hier verwenden":
  * leaving would sign the account out there, with the changes only that tab holds.
  */
-export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyHere) =>
+export const heldInAnotherTab = ({
+  count,
+  refusals: { length: refused },
+  replaced: { length: replaced },
+}: OnlyHere) =>
   [
     "Im anderen Tab ist jemand angemeldet, ohne etwas auf diesem Computer zu speichern.",
     ...(count === 0
@@ -1264,6 +1275,9 @@ export const heldInAnotherTab = ({ count, refusals: { length: refused } }: OnlyH
     ...(refused === 0
       ? []
       : [`Dort ${refused === 1 ? "wurde" : "wurden"} ${changes(refused)} nicht übernommen.`]),
+    ...(replaced === 0
+      ? []
+      : [`Dort ${replaced === 1 ? "steht" : "stehen"} noch ${versions(replaced)}.`]),
     "Melde dich dort ab oder schließe den Tab, dann geht es hier weiter.",
   ].join(" ");
 
@@ -1287,25 +1301,55 @@ const refusedLoss = (refused: number): Option.Option<string> => {
   );
 };
 
+const replacedLoss = (replaced: number): Option.Option<string> => {
+  if (replaced === 0) return Option.none();
+
+  return Option.some(
+    replaced === 1
+      ? `${versions(1)} steht nur auf diesem Gerät. Meldest du dich ab, ist sie weg.`
+      : `${versions(replaced)} stehen nur auf diesem Gerät. Meldest du dich ab, sind sie weg.`,
+  );
+};
+
+/** Words approved by the legal thread on 26.12.2026. */
+const draftLoss = (drafts: number): Option.Option<string> =>
+  drafts === 0
+    ? Option.none()
+    : Option.some(
+        "Du hast etwas angefangen und noch nicht eingetragen. Wenn du dich jetzt abmeldest, ist es weg.",
+      );
+
 const changesLoss = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
 ): ReadonlyArray<Option.Option<string>> =>
   AsyncResult.isSuccess(onlyHere)
-    ? [unsentLoss(onlyHere.value.count), refusedLoss(onlyHere.value.refusals.length)]
+    ? [
+        draftLoss(onlyHere.value.drafts.length),
+        unsentLoss(onlyHere.value.count),
+        refusedLoss(onlyHere.value.refusals.length),
+        replacedLoss(onlyHere.value.replaced.length),
+      ]
     : [
         Option.some(
           "Dieses Gerät kann gerade nicht prüfen, ob alle Änderungen übertragen sind. Wenn du dich jetzt abmeldest, sind nicht übertragene Änderungen weg.",
         ),
       ];
 
+/** Where the question before "Abmelden" stands. */
+export interface SignOutPlace {
+  /** The app lock's screen, where no other page opens. */
+  readonly behindLock?: boolean;
+  /** False where the student gets no file, as on a public computer (`EntriesRow`). */
+  readonly savesFiles?: boolean;
+}
+
 /**
- * What signing out takes from the notebook, or from a card that waits here. `behindLock` is the app
- * lock's screen, where no other page opens. Words about a card approved by the legal thread on
- * 26.12.2026.
+ * What signing out takes from the notebook, or from a card that waits here. Words about a card, and
+ * for a device that can't check, approved by the legal thread on 26.12.2026.
  */
 const notebookLoss = (
   atSignOut: NotebookKeys.AtSignOut,
-  behindLock: boolean,
+  { behindLock = false, savesFiles = true }: SignOutPlace,
 ): Option.Option<string> => {
   const waits = `${NotebookKeys.unconfirmedCard} Meldest du dich jetzt ab, öffnet sie dein Notizbuch nicht. ${behindLock ? "Entsperre vorher die App und dann dein Notizbuch." : "Entsperre vorher dein Notizbuch."}`;
 
@@ -1328,33 +1372,49 @@ const notebookLoss = (
       return Option.some(waits);
     case "login-waits":
       return Option.some(`${waits} Wirf sie aber nicht weg: Mit ihr meldest du dich an.`);
+    // It names no card or passkey as a way back: after a restore the server may have lost the account.
     case "unknown":
       return Option.some(
-        `${WaysIn.unchecked("dieses Gerät")} Hast du keine Notfallkarte, dann bleib angemeldet, sonst können deine Einträge weg sein. Manche Passkeys melden dich nur an und öffnen dein Notizbuch nicht.`,
+        `Dieses Gerät kann gerade nicht prüfen, ob du nach dem Abmelden wieder an deine Einträge kommst. Bleib am besten angemeldet, oder ${savesFiles ? "sichere sie vorher als PDF" : "schreib sie dir vorher ab"}. Sonst können sie weg sein.`,
       );
   }
 };
 
+const offerFor = (
+  atSignOut: NotebookKeys.AtSignOut,
+  { behindLock = false, savesFiles = true }: SignOutPlace,
+): SignOutWarning["offer"] => {
+  switch (atSignOut) {
+    case "lost":
+    case "devices":
+      return "card";
+    case "code":
+      return "code";
+    case "unknown":
+      return savesFiles && !behindLock ? "entries" : "nothing";
+    case "kept":
+    case "card-waits":
+    case "login-waits":
+      return "nothing";
+  }
+};
+
 /**
- * What signing out would lose: the notebook (`NotebookKeys.atSignOut`) and the changes only this
- * device holds. Both are lost unless known otherwise, so a count or a key check still under way
+ * What signing out would lose, the heaviest first: the notebook (`NotebookKeys.atSignOut`), then what
+ * only this device holds. Both are lost unless known otherwise, so a count or a key check still under way
  * asks too.
  */
 export const signOutWarning = (
   onlyHere: AsyncResult.AsyncResult<OnlyHere, unknown>,
   notebook: AsyncResult.AsyncResult<NotebookKeys.AtSignOut, unknown>,
-  behindLock = false,
+  place: SignOutPlace = {},
 ): Option.Option<SignOutWarning> => {
   const atSignOut = AsyncResult.isSuccess(notebook) ? notebook.value : "unknown";
-  const loss = notebookLoss(atSignOut, behindLock);
+  const loss = notebookLoss(atSignOut, place);
   const paragraphs = Arr.getSomes([loss, ...changesLoss(onlyHere)]);
-  const byCard = atSignOut === "lost" || atSignOut === "devices";
 
   return Arr.isReadonlyArrayNonEmpty(paragraphs)
-    ? Option.some({
-        paragraphs,
-        offer: atSignOut === "code" ? "code" : byCard ? "card" : "nothing",
-      })
+    ? Option.some({ paragraphs, offer: offerFor(atSignOut, place) })
     : Option.none();
 };
 

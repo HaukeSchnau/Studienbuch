@@ -12,7 +12,7 @@ import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { ProfileButton } from "@stu/ui/ProfileButton";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Segments } from "@stu/ui/Segments";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -29,13 +29,17 @@ import { Demo } from "./Demo.ts";
 /** How wide the phones are, in points. */
 export const phone = 390;
 
+export const phoneFrame = { width: phone, height: 844 };
+
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
   return (
-    <ScreenWidth.Pictured value={phone}>
-      <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
-    </ScreenWidth.Pictured>
+    <Frame.Provider value={phoneFrame}>
+      <Frame.Pictured value>
+        <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
+      </Frame.Pictured>
+    </Frame.Provider>
   );
 }
 
@@ -145,7 +149,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       title={name}
     >
       <View style={styles.grades}>
-        <CourseFigures standing={standing} parts={parts} today={Demo.date} />
+        <CourseFigures standing={standing} parts={parts} year={Demo.term.dates} />
         <GradeCurve
           scale="Points"
           grades={grades}
@@ -153,7 +157,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
           slot={mark.slot}
           width={phone - 2 * Tokens.layout.margin}
         />
-        <GradeList grades={grades} today={Demo.date} />
+        <GradeList grades={grades} year={Demo.term.dates} />
       </View>
     </PhonePage>
   );

@@ -85,7 +85,7 @@ function AccountSheet({
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
   if (Option.isNone(status) || Option.isNone(reading)) return wayOut(null);
 
-  const books = Gradebook.terms(reading.value);
+  const books = Gradebook.terms(reading.value, status.value.today);
 
   const exam = Option.flatMap(Gradebook.abitur(books, reading.value), (projection) =>
     Gradebook.examsWritten(books, status.value.today)
@@ -178,6 +178,7 @@ function Result({
   return (
     <Sheet
       label={heading}
+      heading={{ heading, about: `${name} (${GradeText.examSubject(exam.examSubject)})` }}
       onClose={onClosed}
       closing={closing}
       footer={
@@ -205,7 +206,6 @@ function Result({
       }
     >
       <ExamResultForm
-        about={`${name} (${GradeText.examSubject(exam.examSubject)})`}
         points={points}
         onChange={(to) => {
           if (running() || closing) return;

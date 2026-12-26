@@ -243,6 +243,7 @@ Copies outside the database run out on fixed clocks, which the Löschbestätigun
 - Command-log entries of accounts kept at another school, without readable arguments, 90 days
   after the server processed them.
 - Backups within 35 days.
+- Encrypted photos at Scaleway within 35 days: the daily cleanup deletes them after 32 (`Blobs.keptDays`).
 - The list of deletions, within 35 days: the school's id with its AVV's day, and the random id of each
   account ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). The letter names it once the list has been written.
   **No school ends before beta's list runs:** without its keys the entries would wait in the database,

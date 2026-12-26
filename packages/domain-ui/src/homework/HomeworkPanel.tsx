@@ -1,7 +1,7 @@
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -63,7 +63,7 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
-  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const { width } = Frame.useFrame();
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 

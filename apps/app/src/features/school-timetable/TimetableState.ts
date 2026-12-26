@@ -15,18 +15,22 @@ import {
   Timetable,
   WeekLabel,
 } from "@stu/core";
+import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
-import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
-import { eq, gte, inArray } from "drizzle-orm";
+import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
+import { eq, gte } from "drizzle-orm";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
+import { GrantedCourses } from "../course-history/GrantedCourses.ts";
 
 // The school's timetable as the device holds it, for the Übersicht's card, Meine Woche, the lesson
 // sheet, homework and Fehlzeiten: the student's lessons from a date on with their courses and exams, and the school's
@@ -45,9 +49,24 @@ export interface Reading {
   readonly observedAt: Option.Option<number>;
   /** The school's label of a week, such as "A", by ISO week (`CivilTime.isoWeek`). */
   readonly weekLabels: ReadonlyMap<string, string>;
-  /** The dates of the terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
-  readonly carried: ReadonlyArray<CivilTime.DateRange>;
+  /** The terms read with the last Kurswahl, until they have one (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<{
+    readonly termId: string;
+    readonly dates: CivilTime.DateRange;
+    /** `Enrollment.hasMore`: lessons are missing until the student answers. */
+    readonly hasMore: boolean;
+  }>;
+  /**
+   * The terms with courses the student just chose and the server hasn't confirmed, whose lessons the
+   * device can't have yet (`Enrollment.courseMembership`), by their subjects. Project days have none.
+   */
+  readonly ungranted: ReadonlyArray<{
+    readonly dates: CivilTime.DateRange;
+    readonly subjects: ReadonlyArray<string>;
+  }>;
 }
+
+const dateOf = Schema.decodeSync(CivilTime.PlainDate);
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
@@ -61,7 +80,6 @@ const decode = {
   exam: DeviceSchema.decodeView(Exam.Row),
   term: DeviceSchema.decodeView(Term.Row),
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
-  offering: DeviceSchema.decodeView(CourseOffering.Row),
   weekLabel: DeviceSchema.decodeView(WeekLabel.Row),
 };
 
@@ -121,34 +139,21 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
     decode.enrollment,
   )).filter((row) => row.space === notebook.id);
 
+  const granted = yield* GrantedCourses.read(notebook.id);
+
   const weekLabels = inSchool(
     yield* Effect.flatMap(db.select().from(Device.WeekLabel), decode.weekLabel),
   );
 
-  // For most of the year no lesson falls in such a term, and the offerings are never read.
-  const following = Enrollment.following(enrollments, terms).filter(({ term }) =>
-    lessons.some(({ date }) => CivilTime.contains(term.row.dates, date)),
+  // For most of the year the plan doesn't reach such a term, or it is over.
+  const carried = yield* CarriedCourses.read(
+    { schoolId: notebook.schoolId, chosen: enrollments, terms },
+    ({ dates }) =>
+      CivilTime.format(dates.end) >= from &&
+      status?.coveredUntil !== undefined &&
+      CivilTime.order(dates.start, status.coveredUntil) <= 0,
   );
 
-  const offerings =
-    following.length === 0
-      ? []
-      : inSchool(
-          yield* Effect.flatMap(
-            db
-              .select()
-              .from(Device.CourseOffering)
-              .where(
-                inArray(
-                  Device.CourseOffering.termId,
-                  following.map(({ term }) => term.id),
-                ),
-              ),
-            decode.offering,
-          ),
-        );
-
-  const carried = Enrollment.carried(enrollments, terms, offerings);
   const taken = [...enrollments, ...carried];
 
   const chosen = (row: Pick<Lesson.Row, "courseId" | "date">) =>
@@ -156,20 +161,60 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const written = exams.filter(chosen);
 
-  const named = new Map(courses.map((course) => [course.id, course]));
+  const byId = new Map(courses.map((course) => [course.id, course]));
+
+  const attended = lessons.filter(chosen);
+
+  /** A lesson, or an exam without one, as the screens read it. */
+  const source = <A extends Pick<Lesson.Row, "courseId">>(row: A) => {
+    const course = byId.get(row.courseId);
+
+    return {
+      ...row,
+      course: course?.name ?? "",
+      subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
+    };
+  };
+
+  const held = attended.map((lesson) => ({
+    ...source(lesson),
+    exam: Option.getOrUndefined(Timetable.examOf(written, lesson)),
+  }));
+
+  // The server confirms a Kurswahl and lists its courses' spaces in one answer. Which space is which
+  // course's only their lessons say, so one still arriving leaves every Halbjahr open.
+  const arriving = (yield* SyncClient.spaces.run()).some(
+    (space) => space.kind === Course.Space.name && space.arriving,
+  );
+
+  // What a carried Halbjahr adds waits for an answer, not for its lessons (`hasMore`).
+  const ever = new Set(enrollments.flatMap(({ courseIds }) => courseIds));
+
+  const awaited = taken.flatMap(({ termId, courseIds }) =>
+    arriving || courseIds.some((each) => ever.has(each) && !granted.has(each))
+      ? terms.flatMap(({ id, row }) =>
+          id === termId && CivilTime.format(row.dates.end) >= from ? [row.dates] : [],
+        )
+      : [],
+  );
+
+  // Without one lesson of theirs, nothing published says that a day is free.
+  const none =
+    attended.length === 0 && status !== undefined && CivilTime.format(status.coveredUntil) >= from
+      ? { start: dateOf(from), end: status.coveredUntil }
+      : undefined;
+
+  const unsure = Timetable.span([none, ...awaited]);
 
   return Option.some<Reading>({
     plan: {
-      lessons: lessons.filter(chosen).map((lesson) => {
-        const course = named.get(lesson.courseId);
-
-        return {
-          ...lesson,
-          course: course?.name ?? "",
-          subject: Option.fromNullishOr(subjects.get(course?.subjectId ?? "")),
-          exam: Option.getOrUndefined(Timetable.examOf(written, lesson)),
-        };
-      }),
+      unsure,
+      exams: written.flatMap((exam) =>
+        held.some((lesson) => lesson.exam === exam)
+          ? []
+          : [{ ...source(exam), teacherIds: [], roomIds: [], status: "Regular", exam }],
+      ),
+      lessons: held,
       closures,
       coveredUntil: status?.coveredUntil,
     },
@@ -181,9 +226,41 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
       DateTime.toEpochMillis(row.observedAt),
     ),
     weekLabels: new Map(weekLabels.map((row) => [row.id, row.label])),
-    carried: terms.flatMap(({ id, row }) =>
-      carried.some(({ termId }) => termId === id) ? [row.dates] : [],
+    carried: Enrollment.following(enrollments, terms).flatMap(({ term, last }) =>
+      carried.flatMap((row) =>
+        row.termId === term.id
+          ? [
+              {
+                termId: term.id,
+                dates: term.row.dates,
+                hasMore: Enrollment.hasMore(row, last.courseIds),
+              },
+            ]
+          : [],
+      ),
     ),
+    ungranted: terms.flatMap(({ id, row }) => {
+      const chosen = enrollments.find(({ termId }) => termId === id)?.courseIds ?? [];
+      const waiting = chosen.filter((courseId) => !granted.has(courseId));
+
+      const named = waiting.flatMap((courseId) => {
+        const course = byId.get(courseId);
+        const subject = subjects.get(course?.subjectId ?? "");
+
+        return course === undefined || subject === undefined
+          ? []
+          : [SubjectMark.named(course.name, Option.some(subject)).subject];
+      });
+
+      return waiting.length === 0
+        ? []
+        : [
+            {
+              dates: row.dates,
+              subjects: Arr.dedupe(named).sort((a, b) => a.localeCompare(b, "de")),
+            },
+          ];
+    }),
   });
 });
 
@@ -206,6 +283,7 @@ const tables = [
 /** The timetable from a date on, again whenever a table it reads changes. */
 export const query = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (from: string) => read(from).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -225,21 +303,28 @@ export const thisWeek = (accountId: string, today: CivilTime.PlainDate) =>
     from: CivilTime.format(CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today))),
   });
 
-/** One lesson the device holds, with the timetable from its day on. */
+/** One lesson the device holds, or an exam without one, with the timetable from its day on. */
 export interface Held {
   readonly reading: Reading;
   /** With the other half of its double period, as the card shows it (`Timetable.blocks`). */
   readonly lesson: AgendaItem.Source;
 }
 
-/** The lesson `id` and the timetable from its day on, `None` once it is gone or not chosen. */
+/** The entry `id` and the timetable from its day on, `None` once it is gone or not chosen. */
 const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string) {
   const db = yield* DeviceDatabase.make;
 
-  const [row] = yield* Effect.flatMap(
+  const [lessonRow] = yield* Effect.flatMap(
     db.select().from(Device.Lesson).where(eq(Device.Lesson.id, id)),
     decode.lesson,
   );
+
+  const [examRow] = yield* Effect.flatMap(
+    db.select().from(Device.Exam).where(eq(Device.Exam.id, id)),
+    decode.exam,
+  );
+
+  const row = lessonRow ?? examRow;
 
   if (row === undefined) return Option.none<Held>();
 
@@ -247,7 +332,12 @@ const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string)
 
   return Option.flatMap(held, (reading) =>
     Arr.findFirst(Timetable.blocks(reading.plan.lessons), (lesson) => lesson.id === id).pipe(
-      Option.orElse(() => Arr.findFirst(reading.plan.lessons, (lesson) => lesson.id === id)),
+      Option.orElse(() =>
+        Arr.findFirst(
+          [...reading.plan.lessons, ...(reading.plan.exams ?? [])],
+          (lesson) => lesson.id === id,
+        ),
+      ),
       Option.map((lesson) => ({ reading, lesson })),
     ),
   );
@@ -256,6 +346,7 @@ const readLesson = Effect.fn("TimetableState.readLesson")(function* (id: string)
 /** One lesson by its id, again whenever a table it reads changes. */
 export const lessonQuery = SyncQuery.read({
   tables,
+  queries: [SyncClient.spaces],
   run: (id: string) => readLesson(id).pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 

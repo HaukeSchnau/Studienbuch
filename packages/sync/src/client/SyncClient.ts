@@ -31,7 +31,8 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { Attachments } from "../definition/Attachments.ts";
+import { Attachments } from "../definition/Attachments.ts";
+import { Restore } from "../definition/Restore.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Bounds } from "../protocol/Bounds.ts";
 import { Command } from "../protocol/Command.ts";
@@ -47,6 +48,7 @@ import { Rebase } from "./Rebase.ts";
 import { Replication } from "./Replication.ts";
 import { Keyring } from "./Keyring.ts";
 import { Rejoin } from "./Rejoin.ts";
+import { Replaced } from "./Replaced.ts";
 import { Sealing } from "./Sealing.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 import { Supervisor } from "./Supervisor.ts";
@@ -103,6 +105,7 @@ interface Bound<out E> {
   readonly spaces: ReadonlyArray<string>;
   readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
   readonly blobs: ReadonlyArray<SealedBlob.Sealed>;
+  readonly seen: Restore.Stored | undefined;
 }
 
 export interface CallOptions {
@@ -112,6 +115,12 @@ export interface CallOptions {
    * `Attachments.Ref`, and the mutator puts it into its row, or the call dies.
    */
   readonly blobs?: ReadonlyArray<SealedBlob.Sealed>;
+  /**
+   * What the student saw of the entry when they were asked whether to delete it, as the row stores
+   * it: what its table keeps, and its files. What came in before their answer goes on a card, like
+   * what a replay takes away. Left out, the entry counts as seen the way the command finds it.
+   */
+  readonly seen?: Restore.Stored | undefined;
 }
 
 /** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
@@ -134,6 +143,7 @@ export const call = <
         spaces: mutator.spaces(decoded),
         run: mutator.run(decoded),
         blobs: options?.blobs ?? [],
+        seen: options?.seen,
       })),
     ),
     Effect.mapError(() =>
@@ -143,7 +153,7 @@ export const call = <
 });
 
 /** What `mutateOrFile` asks about a change the student made. */
-export interface Filing {
+export interface Filing extends Pick<CallOptions, "seen"> {
   /**
    * Whether the form the change came from is still open and can show `refused` itself. Asked once
    * the device refused the change, which may be after the form has gone.
@@ -157,9 +167,29 @@ export interface Filing {
   readonly entry?: string | undefined;
 }
 
+/** A row as `table` stores it, for `CallOptions.seen`. */
+export const stored = <T extends Sync.Any>(table: T, row: Sync.Row<T>) =>
+  Schema.encodeEffect(table.codec)(row).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Restore.Stored)),
+    // The screen drew the row from the device, which decoded it by the same codec.
+    Effect.orDie,
+  );
+
 /** The refusal `mutateOrFile` filed for `mutator` about `entry`, to dismiss. */
 export const filed = (mutator: Sync.AnyMutator, entry: string) =>
   Outbox.filedAt(mutator.name, entry);
+
+/**
+ * Whether a refused restore of a whole entry waits: `replaced` holds a newer version of that entry,
+ * which the student decides about first. `redo` changes nothing until then.
+ */
+export const waitsForNewer = (
+  refused: Pick<Outbox.Rejected, "name" | "args">,
+  replaced: ReadonlyArray<Replaced.Kept>,
+) =>
+  Option.exists(Restore.wholeOf(refused), (whole) =>
+    replaced.some((each) => each.part.length === 0 && Replaced.sameRow(each, whole)),
+  );
 
 export interface Status {
   /** Whether the engine has a connection to the server. */
@@ -230,6 +260,15 @@ export interface Interface {
     filing: Filing,
   ) => Effect.Effect<Option.Option<Mutation>, MutateError<E>>;
   /**
+   * `mutateOrFile` for a change of several commands, such as a homework and its photos, in one local
+   * transaction. Once the form has gone, each refused one is filed alone, with its new files, and
+   * the others are queued. The answers are in the calls' order.
+   */
+  readonly mutateAllOrFile: <C extends Call<{ readonly _tag: string }>>(
+    calls: ReadonlyArray<C>,
+    filing: Pick<Filing, "open">,
+  ) => Effect.Effect<ReadonlyArray<Option.Option<Mutation>>, MutateError<CallError<C>>>;
+  /**
    * Queues several commands in one local transaction, in order: all of them, or none when one fails
    * or the app stops first. The screens read again once. From then on each command settles or is
    * refused on its own. Every other read and write of the database waits until the call committed.
@@ -239,8 +278,9 @@ export interface Interface {
   ) => Effect.Effect<ReadonlyArray<Mutation>, MutateError<CallError<C>>>;
   /**
    * Runs a refused command again from its stored arguments and drops the refusal, in one
-   * transaction. `None` when the refusal is gone already, as after a second tap. When the run
-   * fails, the refusal stays.
+   * transaction. `None` when the refusal is gone already, as after a second tap, or when it was to
+   * bring back an entry that is back: that is among the replaced ones again. The refusal stays
+   * when the run fails, and while a newer version of that entry is among the replaced ones.
    */
   readonly redo: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
@@ -251,6 +291,20 @@ export interface Interface {
   readonly dismiss: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * Writes a value of `replaced` back into its entry, or the whole entry where it is gone, and drops
+   * it from `replaced`, in one transaction. A whole entry that is back only gets the files it lacks,
+   * and the value stays for as long as the entry holds other texts. `None` when it is gone, a newer
+   * one took its place or there is nothing to add. When the write fails, it stays.
+   */
+  readonly restore: (
+    replaced: Replaced.Key,
+  ) => Effect.Effect<
+    Option.Option<Mutation>,
+    MutateError<{ readonly _tag: string }> | Refusal.UnknownMutator
+  >;
+  /** Drops a value of `replaced`: the entry stays as it is. */
+  readonly forget: (replaced: Replaced.Key) => Effect.Effect<void, SqlError.SqlError>;
   readonly status: {
     readonly get: Effect.Effect<Status>;
     /** The status now, then each change. */
@@ -358,6 +412,16 @@ export const refusals: SyncQuery.SyncQuery<
 > = {
   keys: [keys.refusals],
   run: () => Outbox.rejected,
+};
+
+/** What a command of this device took away unseen on another device's rows, oldest first. */
+export const replaced: SyncQuery.SyncQuery<
+  void,
+  ReadonlyArray<Replaced.Kept>,
+  SqlError.SqlError
+> = {
+  keys: [keys.replaced],
+  run: () => Replaced.list,
 };
 
 /** The commands waiting for the server, oldest first, as the Sync Lab lists them. */
@@ -483,18 +547,27 @@ const encodeRevoked = Schema.encodeEffect(Protocol.DeviceRevoked);
 
 const encodeRefusal = Schema.encodeEffect(Refusal.Device);
 
-const SpaceRow = Schema.Struct({ id: Schema.String, kind: Schema.String, role: Schema.String });
+const SpaceRow = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  role: Schema.String,
+  restored: Schema.BooleanFromBit,
+});
 
 const decodeSpaces = Schema.decodeUnknownEffect(Schema.Array(SpaceRow));
 
-/** The kind and the account's role of each of `spaces` that the device knows. */
+/** Each of `spaces` that the device knows, with the account's role. */
 const knownSpaces = Effect.fnUntraced(function* (spaces: ReadonlyArray<string>) {
   const sql = yield* SqlClient.SqlClient;
 
   if (spaces.length === 0) return new Map<string, typeof SpaceRow.Type>();
 
   const rows = yield* Effect.orDie(
-    decodeSpaces(yield* sql`select id, kind, role from sync_space where ${sql.in("id", spaces)}`),
+    decodeSpaces(
+      yield* sql`
+        select id, kind, role, restored from sync_space where ${sql.in("id", spaces)}
+      `,
+    ),
   );
 
   return new Map(rows.map((row) => [row.id, row]));
@@ -513,6 +586,8 @@ export interface Options {
    * `opened` by a screen, on a public computer, which keeps them in memory.
    */
   readonly downloads?: Transfers.Downloads;
+  /** Runs each time the device refuses a command for a blob it lost (`Refusal.BlobLost`), a bug. */
+  readonly blobLost?: Effect.Effect<void>;
 }
 
 export const make = Effect.fnUntraced(function* (
@@ -580,12 +655,15 @@ export const make = Effect.fnUntraced(function* (
   const waiterKey = (clientId: string, mutationId: number) => `${mutationId} ${clientId}`;
 
   /**
-   * Runs the commands in order on the device's rows and queues them, inside the caller's
-   * transaction. Each one's declared spaces must be valid ids the device knows, its mutator must
-   * succeed, and the account's role must allow each row it wrote (`Sync.mayWrite`), as the server
-   * checks. What they share is read once, so the time per command doesn't grow with their number.
+   * Runs the commands in order and queues them, inside the caller's transaction, as the server would
+   * take them: spaces the device knows, a mutator that succeeds, a role that may write each row
+   * (`Sync.mayWrite`). What they share is read once, so the time per command doesn't grow with their
+   * number. `onRun` hears each command before it runs, so its caller knows which was refused.
    */
-  const queue = Effect.fnUntraced(function* <E>(commands: Arr.NonEmptyReadonlyArray<Bound<E>>) {
+  const queue = Effect.fnUntraced(function* <E>(
+    commands: Arr.NonEmptyReadonlyArray<Bound<E>>,
+    onRun?: (command: Bound<E>) => void,
+  ) {
     const at = yield* Clock.currentTimeMillis;
     const { lastMutationId } = yield* Outbox.meta;
     const blobs = commands.flatMap((each) => each.blobs);
@@ -596,6 +674,7 @@ export const make = Effect.fnUntraced(function* (
 
     const run = Effect.fnUntraced(function* (command: Bound<E>, index: number) {
       const { mutator, version, args } = command;
+      onRun?.(command);
 
       if (!command.spaces.every(isId)) {
         return yield* Refusal.InvalidArgs.make({ mutator: mutator.name, version });
@@ -632,7 +711,7 @@ export const make = Effect.fnUntraced(function* (
 
       if (entry.mode === "Mutate") {
         return command.blobs.length === 0
-          ? { ...entry, writes: null }
+          ? { ...entry, writes: null, saw: null, lost: null }
           : yield* Effect.die(`${mutator.name} writes readable rows, which hold no blobs`);
       }
 
@@ -668,7 +747,17 @@ export const make = Effect.fnUntraced(function* (
 
       writers.wrote(mutationId, writes);
 
-      return { ...entry, writes };
+      // What the student sees may be newer than what comes back (`Outbox.restore`).
+      const saw = command.spaces.some((space) => spaces.get(space)?.restored === true)
+        ? null
+        : yield* Replaced.saw(definition, rows, command.seen);
+
+      const lost =
+        saw === null || command.seen === undefined
+          ? []
+          : yield* Replaced.lost(definition, saw, [], rows);
+
+      return { ...entry, writes, saw, lost: lost.length === 0 ? null : lost };
     });
 
     const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
@@ -1026,16 +1115,31 @@ export const make = Effect.fnUntraced(function* (
     );
 
   /** Refuses the command that brought a blob the server will never have, and runs the rest again. */
-  const refuseBlob = (hash: string, refusal: Refusal.Device) =>
+  const refuseBlob = (
+    hash: string,
+    refusal: Refusal.BlobLost | Refusal.BlobQuotaFull | Refusal.BlobNotAllowed,
+  ) =>
     commit(
       Effect.gen(function* () {
         const reason = yield* Effect.orDie(encodeRefusal(refusal));
 
-        if (!(yield* BlobCache.refuse(hash, reason))) return { tables: [] };
+        const lost = refusal._tag === "SyncClient.BlobLost";
 
-        return { tables: [...(yield* Rebase.replay(definition, actor)), keys.outbox] };
+        // Only a full storage has room again once the user deletes something.
+        const gone = refusal._tag !== "SyncClient.BlobQuotaFull";
+        const came = yield* BlobCache.refuse(hash, reason, gone);
+
+        return {
+          tables:
+            came === "none" ? [] : [...(yield* Rebase.replay(definition, actor)), keys.outbox],
+          isBug: lost && came === "refused",
+        };
       }),
-    ).pipe(Effect.andThen(PubSub.publish(writes, undefined)), Effect.asVoid);
+    ).pipe(
+      Effect.tap(({ isBug }) => (isBug ? (options.blobLost ?? Effect.void) : Effect.void)),
+      Effect.andThen(PubSub.publish(writes, undefined)),
+      Effect.asVoid,
+    );
 
   const transfers = yield* Transfers.make({
     downloads: options.downloads ?? "all",
@@ -1048,7 +1152,11 @@ export const make = Effect.fnUntraced(function* (
       Effect.andThen(BlobCache.uploaded(hash), PubSub.publish(writes, undefined)).pipe(
         Effect.asVoid,
       ),
-    quotaFull: (hash) => refuseBlob(hash, Refusal.BlobQuotaFull.make()),
+    refused: (hash, why) =>
+      refuseBlob(
+        hash,
+        why === "quota-full" ? Refusal.BlobQuotaFull.make() : Refusal.BlobNotAllowed.make(),
+      ),
     arrived: reactivity.invalidate([keys.blobs]),
   });
 
@@ -1104,7 +1212,9 @@ export const make = Effect.fnUntraced(function* (
 
   yield* retryBoxes;
   yield* BlobCache.sweep;
-  yield* Keyring.forgetExpired(yield* Clock.currentTimeMillis);
+  const startedAt = yield* Clock.currentTimeMillis;
+  yield* Keyring.forgetExpired(startedAt);
+  yield* Replaced.prune(definition, startedAt);
 
   const rounds = yield* Semaphore.make(1);
 
@@ -1127,6 +1237,14 @@ export const make = Effect.fnUntraced(function* (
         : Effect.die(`${mutator.name} isn't a mutator of the engine's definition`),
     );
 
+  const allBound = <C extends Call<{ readonly _tag: string }>>(calls: ReadonlyArray<C>) => {
+    // A call is a `Call` of its own error, which TypeScript doesn't follow through `infer`.
+    // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above
+    const typed = calls as unknown as ReadonlyArray<Call<CallError<C>>>;
+
+    return Effect.forEach(typed, bound, { concurrency: 1 });
+  };
+
   const mutate = Effect.fn("SyncClient.mutate")(function* <
     Args,
     E extends { readonly _tag: string },
@@ -1138,59 +1256,111 @@ export const make = Effect.fnUntraced(function* (
     return Arr.headNonEmpty(mutations);
   });
 
+  /**
+   * Queues the commands in one transaction, and files those this device refuses once their form has
+   * gone. A refusal rolls the round back, and the next one runs without that command. No savepoints:
+   * after SQLite rolls back by itself, as on a full disk, one ends with a defect, and the student
+   * would read nothing.
+   */
+  const queueOrFile = Effect.fnUntraced(function* <E extends { readonly _tag: string }>(
+    commands: ReadonlyArray<Bound<E>>,
+    { open, entry }: Filing,
+  ) {
+    const refused = new Map<Bound<E>, Refusal.Reason>();
+    // One key and a number each, so the refusals of one call keep its order.
+    const key = entry ?? (yield* withSuite(Ids.random));
+    let running = commands[0];
+
+    const fileAt = Effect.fnUntraced(function* (command: Bound<E>, reason: Refusal.Reason) {
+      const { mutator, version, args, blobs } = command;
+
+      yield* Outbox.file({
+        clientId: Outbox.filedAt(mutator.name, key).clientId,
+        mutationId: commands.indexOf(command) + 1,
+        name: mutator.name,
+        version,
+        args,
+        at: yield* Clock.currentTimeMillis,
+        reason,
+      });
+
+      for (const blob of blobs) yield* BlobCache.keep(blob, "made");
+    });
+
+    const round = Effect.gen(function* () {
+      const tables = new Set<string>(refused.size === 0 ? [] : [keys.refusals, keys.blobs]);
+      const mutations = new Map<Bound<E>, Mutation>();
+      const going = commands.filter((command) => !refused.has(command));
+
+      if (Arr.isReadonlyArrayNonEmpty(going)) {
+        const queued = yield* queue(going, (command) => {
+          running = command;
+        });
+
+        for (const [command, mutation] of Arr.zip(going, queued.mutations)) {
+          mutations.set(command, mutation);
+
+          if (entry === undefined) continue;
+          const { clientId, mutationId } = Outbox.filedAt(command.mutator.name, entry);
+
+          if (Option.isSome(yield* Outbox.take(clientId, mutationId))) tables.add(keys.refusals);
+        }
+
+        for (const table of queued.tables) tables.add(table);
+      }
+
+      for (const [command, reason] of refused) yield* fileAt(command, reason);
+
+      return {
+        tables,
+        answers: commands.map((each) => Option.fromUndefinedOr(mutations.get(each))),
+      };
+    });
+
+    const settle: Effect.Effect<ReadonlyArray<Option.Option<Mutation>>, MutateError<E>> = commit(
+      round,
+    ).pipe(
+      Effect.map(({ answers }) => answers),
+      Effect.catch((error: MutateError<E>) =>
+        Effect.gen(function* () {
+          if (running === undefined || open(error)) return yield* Effect.fail(error);
+          const reason = yield* Sync.verdict(running.mutator, running.version, Cause.fail(error));
+
+          if (Option.isNone(reason)) return yield* Effect.fail(error);
+          refused.set(running, reason.value);
+
+          return yield* settle;
+        }),
+      ),
+    );
+
+    const answers = yield* settle;
+    yield* PubSub.publish(writes, undefined);
+
+    return answers;
+  });
+
   const mutateOrFile = Effect.fn("SyncClient.mutateOrFile")(function* <
     Args,
     E extends { readonly _tag: string },
     Writes extends ReadonlyArray<Sync.Any>,
-  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, { open, entry }: Filing) {
-    const command = yield* bound(call(mutator, args));
+  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, filing: Filing) {
+    const command = yield* bound(call(mutator, args, { seen: filing.seen }));
+    const answers = yield* queueOrFile([command], filing);
 
-    const run = Effect.gen(function* () {
-      const { mutations, tables } = yield* queue([command]);
-      const mutation = Option.some(Arr.headNonEmpty(mutations));
+    return Option.flatten(Arr.head(answers));
+  });
 
-      if (entry === undefined) return { mutation, tables };
-      const { clientId, mutationId } = Outbox.filedAt(mutator.name, entry);
-      const earlier = yield* Outbox.take(clientId, mutationId);
-
-      return { mutation, tables: Option.isSome(earlier) ? [...tables, keys.refusals] : tables };
-    });
-
-    const fileRefused = Effect.fnUntraced(function* (refused: MutateError<E>) {
-      if (open(refused)) return yield* Effect.fail(refused);
-      const { version } = command;
-      const reason = yield* Sync.verdict(mutator, version, Cause.fail(refused));
-
-      if (Option.isNone(reason)) return yield* Effect.fail(refused);
-
-      yield* commit(
-        Outbox.file({
-          ...Outbox.filedAt(mutator.name, entry ?? (yield* withSuite(Ids.random))),
-          name: mutator.name,
-          version,
-          args: command.args,
-          at: yield* Clock.currentTimeMillis,
-          reason: reason.value,
-        }).pipe(Effect.as({ tables: [keys.refusals] })),
-      );
-
-      return Option.none<Mutation>();
-    });
-
-    return yield* commit(run).pipe(
-      Effect.map(({ mutation }) => mutation),
-      Effect.tap(() => PubSub.publish(writes, undefined)),
-      Effect.catch(fileRefused),
-    );
+  const mutateAllOrFile = Effect.fn("SyncClient.mutateAllOrFile")(function* <
+    C extends Call<{ readonly _tag: string }>,
+  >(calls: ReadonlyArray<C>, filing: Pick<Filing, "open">) {
+    return yield* queueOrFile(yield* allBound(calls), filing);
   });
 
   const mutateAll = Effect.fn("SyncClient.mutateAll")(function* <
     C extends Call<{ readonly _tag: string }>,
   >(calls: ReadonlyArray<C>) {
-    // A call is a `Call` of its own error, which TypeScript doesn't follow through `infer`.
-    // oxlint-disable-next-line anti-slop/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- see above
-    const typed = calls as unknown as ReadonlyArray<Call<CallError<C>>>;
-    const commands = yield* Effect.forEach(typed, bound, { concurrency: 1 });
+    const commands = yield* allBound(calls);
 
     if (!Arr.isReadonlyArrayNonEmpty(commands)) return [];
     const { mutations } = yield* commit(queue(commands));
@@ -1199,14 +1369,26 @@ export const make = Effect.fnUntraced(function* (
     return mutations;
   });
 
-  const redo: Interface["redo"] = (rejected) =>
+  /** Runs the command `taken` took from the engine's table `key`, unless it was gone. */
+  const again = <E>(
+    key: string,
+    taken: Effect.Effect<
+      Option.Option<Pick<Outbox.Command, "name" | "version" | "args">>,
+      E,
+      SqlClient.SqlClient
+    >,
+  ) =>
     commit(
       Effect.gen(function* () {
-        const taken = yield* Outbox.take(rejected.clientId, rejected.mutationId);
+        const command = yield* taken;
 
-        if (Option.isNone(taken)) return { mutation: Option.none<Mutation>(), tables: [] };
-        const { name, version, args } = taken.value;
-        const mutator = definition.mutators.find((each) => each.name === name);
+        if (Option.isNone(command)) {
+          return { mutation: Option.none<Mutation>(), tables: [key, keys.replaced] };
+        }
+
+        const { name, version, args } = command.value;
+        const { Mutate, Seal } = definition.byName.mutators;
+        const mutator = Mutate.get(name) ?? Seal.get(name);
 
         if (mutator === undefined) return yield* Refusal.UnknownMutator.make({ mutator: name });
 
@@ -1215,11 +1397,16 @@ export const make = Effect.fnUntraced(function* (
         );
 
         // The device kept its blobs with the refusal, and an upload that failed starts over.
-        const queued = yield* queue([{ mutator, version, args, ...invocation, blobs: [] }]);
+        const queued = yield* queue([
+          { mutator, version, args, ...invocation, blobs: [], seen: undefined },
+        ]);
+
+        // The entry may hold other kept values again, as those of one that came back whole.
+        const pruned = yield* Replaced.prune(definition, yield* Clock.currentTimeMillis);
 
         return {
           mutation: Option.some(Arr.headNonEmpty(queued.mutations)),
-          tables: [...queued.tables, keys.refusals],
+          tables: [...queued.tables, key, ...(pruned ? [keys.replaced] : [])],
         };
       }),
     ).pipe(
@@ -1227,6 +1414,87 @@ export const make = Effect.fnUntraced(function* (
       Effect.tap((mutation) =>
         Option.isSome(mutation) ? PubSub.publish(writes, undefined) : Effect.void,
       ),
+    );
+
+  const redo: Interface["redo"] = ({ clientId, mutationId }) =>
+    again(
+      keys.refusals,
+      Effect.gen(function* () {
+        const refused = Arr.findFirst(
+          yield* Outbox.rejected,
+          (each) => each.clientId === clientId && each.mutationId === mutationId,
+        );
+
+        const whole = Option.flatMap(refused, Restore.wholeOf);
+
+        if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) {
+          return yield* Outbox.take(clientId, mutationId);
+        }
+
+        // The entry is back. Run as new, the restore would count the texts it leaves out as seen.
+        // Its card takes no newer one's place, which the student hasn't decided about.
+        const kept = yield* Replaced.list;
+
+        if (!Option.exists(refused, (each) => waitsForNewer(each, kept))) {
+          yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
+          yield* Outbox.take(clientId, mutationId);
+        }
+
+        return Option.none();
+      }),
+    );
+
+  const restore: Interface["restore"] = (replaced) =>
+    again(
+      keys.replaced,
+      Effect.gen(function* () {
+        const now = yield* Replaced.entry(replaced);
+
+        const whole = Arr.findFirst(
+          yield* Replaced.list,
+          (each) => each.part.length === 0 && Replaced.sameRow(each, replaced),
+        );
+
+        const command = ({ space, table, id, part, row }: Replaced.Lost) => ({
+          name: Restore.nameOf(table),
+          version: 1,
+          args: { space, id, part, row },
+        });
+
+        // An entry that is back stays as it is and gets the files it lacks (`Restore`), or returns
+        // as it is now if another device deletes it first. Its version goes once the entry holds all
+        // of it: until then the student decides about the rest.
+        if (replaced.part.length === 0 && now !== null) {
+          return whole.pipe(
+            Option.filter(({ at }) => at === replaced.at),
+            Option.map((value) => ({ value, files: Attachments.lacking(now, value.row) })),
+            Option.filter(({ files }) => files.length > 0),
+            Option.map(({ value, files }) =>
+              command({ ...value, row: { ...now, [Attachments.field]: files } }),
+            ),
+          );
+        }
+
+        const taken = yield* Replaced.take(replaced);
+
+        // A deleted entry comes back with its files, which only its own version holds.
+        return Option.map(taken, (value) =>
+          command({
+            ...value,
+            row: Option.match(whole, {
+              onSome: (deleted) =>
+                now === null ? Attachments.joined(value.row, deleted.row) : value.row,
+              onNone: () => value.row,
+            }),
+          }),
+        );
+      }),
+    );
+
+  const forget: Interface["forget"] = (replaced) =>
+    Replaced.take(replaced).pipe(
+      Effect.andThen(reactivity.invalidate([keys.replaced])),
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
 
   const dismiss: Interface["dismiss"] = (rejected) =>
@@ -1285,10 +1553,13 @@ export const make = Effect.fnUntraced(function* (
   return Service.of({
     mutate,
     mutateOrFile,
+    mutateAllOrFile,
     mutateAll,
     file,
     redo,
     dismiss,
+    restore,
+    forget,
     replicate,
     unlock,
     accountKeys,

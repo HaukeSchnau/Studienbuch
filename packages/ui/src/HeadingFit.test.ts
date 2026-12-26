@@ -58,6 +58,35 @@ describe("HeadingFit", () => {
     expect(fitted.size?.points ?? screen.size * fontScale).toBe(points);
   });
 
+  it("lets joined words part before it shrinks for them", () => {
+    const week = "21. bis 25.\u00A0Dezember";
+
+    const at = (fontScale: number) =>
+      HeadingFit.fit(week, "900", { size: 26, line: 32, room: 250, fontScale });
+
+    expect(at(1.4)).toEqual({ text: week, hyphenated: false, size: undefined });
+    expect(at(1.9)).toEqual({ text: "21. bis 25. Dezember", hyphenated: false, size: undefined });
+
+    // As small as "Dezember" alone needs.
+    expect(at(3)).toEqual(
+      HeadingFit.fit("21. bis 25. Dezember", "900", {
+        size: 26,
+        line: 32,
+        room: 250,
+        fontScale: 3,
+      }),
+    );
+  });
+
+  it("breaks a long word of joined ones at a syllable, once they have parted", () => {
+    const at = (room: number) =>
+      HeadingFit.fit("Mittwoch, 30.\u00A0September", "900", { ...screen, room, fontScale: 2 });
+
+    // Both words fit a line of their own, so none breaks.
+    expect(at(220)).toMatchObject({ text: "Mittwoch, 30. September", hyphenated: false });
+    expect(shown(at(150).text)).toBe("Mitt|woch, 30. Sep|tem|ber");
+  });
+
   it("breaks a word where it says, and only once it must", () => {
     const title = "Haus\u00ADaufgaben";
     const frame = { size: 26, line: 32, fontScale: 2 };
@@ -73,6 +102,36 @@ describe("HeadingFit", () => {
     const { text } = HeadingFit.fit(name, "900", { ...screen, room: 200, fontScale: 2 });
 
     expect(shown(text)).toBe(broken);
+  });
+
+  it.each([
+    {
+      name: "a little",
+      text: "Versuchsprotokoll",
+      room: 280,
+      points: 31,
+      shown: "Versuchsprotokoll",
+    },
+    {
+      name: "no further than 85 %, and then breaks",
+      text: "Naturwissenschaften",
+      room: 200,
+      points: 28.9,
+      shown: "Na|tur|wis|sen|schaf|ten",
+    },
+    { name: "as a room does", text: "A101", room: 80, points: 31, shown: "A101" },
+    {
+      name: "and an address takes no hyphen",
+      text: "magdalena@beispielschule.example",
+      room: 200,
+      points: 28.9,
+      shown: "magdalena@beispielschule.example",
+    },
+  ])("shrinks a label $name", ({ text, room, points, shown: expected }) => {
+    const fitted = HeadingFit.fit(text, "800", { size: 17, line: 22, room, fontScale: 2 });
+
+    expect(shown(fitted.text)).toBe(expected);
+    expect(fitted.size?.points).toBeCloseTo(points);
   });
 
   it("stays larger than body text and hyphenates only the word that is too long", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Absence, CivilTime, Course, SchoolYear, Signature, Term } from "@stu/core";
+import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
@@ -108,6 +109,25 @@ describe("AbsenceBook.terms", () => {
 
     expect(books.map(({ id, courseIds }) => ({ id, courseIds }))).toEqual([
       { id: "2025-2", courseIds: [] },
+    ]);
+  });
+
+  it("keeps a term's absences when the device holds no course choice for it any more", () => {
+    const books = AbsenceBook.terms({
+      terms: [
+        term("2025-1", "2025-08-01", "2026-01-31"),
+        term("2025-2", "2026-02-01", "2026-07-31"),
+      ],
+      enrollments: [],
+      courses: new Map(),
+      ofAge: false,
+      codes: new Map(),
+      school: {},
+      absences: [absence("a", "2025-2", "2026-03-02", "2026-03-02", ["2026-03-02"])],
+    });
+
+    expect(books.map(({ id, courseIds, counted }) => ({ id, courseIds, counted }))).toEqual([
+      { id: "2025-2", courseIds: [], counted: { absences: 1, days: 1, lessons: 1, open: 1 } },
     ]);
   });
 });
@@ -256,6 +276,49 @@ describe("AbsenceBook.board", () => {
     });
   });
 
+  // The absence that notes the Klausur is signed by everyone.
+  const withKlausur = (settled: boolean) => ({
+    ...source,
+    absences: [
+      absence("unsigned", "2026-1", "2026-11-16", "2026-11-16", ["2026-11-16"]),
+      {
+        ...absence("excused", "2026-1", "2026-12-10", "2026-12-11", ["2026-12-10"]),
+        ...signed,
+        exams: [exam("ma-1", "2026-12-10", settled)] as const,
+      },
+    ],
+  });
+
+  it.each([
+    { klausur: "a missed Klausur", settled: false, open: 2, on: "2026-12-10" },
+    { klausur: "one that is sorted out", settled: true, open: 1, on: "2026-11-16" },
+  ])("counts the same with $klausur on the Übersicht and in the Halbjahr", (row) => {
+    const held = withKlausur(row.settled);
+    const today = date("2026-12-16");
+    const [book] = AbsenceBook.thisYear(AbsenceBook.terms(held), today);
+
+    const opens = AbsenceBook.opensOn(
+      AbsenceBook.calendar(
+        { dates: { start: date("2026-08-01"), end: date("2027-01-31") }, absences: held.absences },
+        held,
+        [],
+        today,
+      ),
+    );
+
+    expect({
+      overview: AbsenceText.openCount(AbsenceBook.board(held, today)),
+      term: book?.counted.open,
+      opens: opens === undefined ? undefined : CivilTime.format(opens),
+      courses: AbsenceBook.openCourses({ ...held, absences: held.absences.slice(1) }).size,
+    }).toEqual({
+      overview: row.open,
+      term: row.open,
+      opens: row.on,
+      courses: row.settled ? 0 : 1,
+    });
+  });
+
   it("names each line by the course, never by the teacher, with the code of two that share a subject", () => {
     const both = {
       ...absence("a", "2026-1", "2026-11-16", "2026-11-16", ["2026-11-16"]),
@@ -345,6 +408,7 @@ describe("AbsenceBook.board", () => {
           missed: {
             inPart: false,
             open: false,
+            examOpen: true,
             exams: ["Klausur in Mathematik verpasst"],
             absences: [
               { absence: "excused", text: "2 Stunden. Entschuldigt, Klausur in Mathe verpasst." },

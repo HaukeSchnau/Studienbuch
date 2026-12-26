@@ -1,16 +1,19 @@
 import { Press } from "@stu/ui/Press";
 import { Abitur } from "@stu/core";
+import { Fold } from "@stu/ui/Fold";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
 import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Option from "effect/Option";
 import { StyleSheet, View } from "react-native";
 
 import type { Figure } from "./Figures.tsx";
 import { GradeText } from "./GradeText.ts";
+import { useUnfolded } from "./useUnfolded.ts";
 
 export interface AbiturSectionProps {
   readonly projection: Abitur.Projection;
@@ -258,10 +261,37 @@ function Projected({
       <Missing missing={lacking} />
       <Exams exams={exams} subject={subject} onExam={onExam} />
       <Failing failing={failing} />
-      <Text variant="footnote" style={{ color: color.inkSoft }}>
-        {counting({ schwerpunkt, assumptions: taken, unchecked, subject })}
-      </Text>
+      <Counting text={counting({ schwerpunkt, assumptions: taken, unchecked, subject })} />
     </>
+  );
+}
+
+/** "So wird gerechnet", which folds out what the projection counted. */
+function Counting({ text }: { readonly text: string }) {
+  const { color } = Theme.useTheme();
+  const { open, toggle } = useUnfolded();
+
+  return (
+    <View>
+      <Press
+        accessibilityRole="button"
+        aria-expanded={open}
+        onPress={toggle}
+        style={({ pressed }) => [styles.unfold, pressed ? styles.pressed : null]}
+      >
+        <Icon name="info" color={color.inkSoft} size={20} />
+        <Text variant="subhead" weight="heavy" style={[styles.shrinks, { color: color.inkSoft }]}>
+          So wird gerechnet
+        </Text>
+      </Press>
+      {open ? (
+        <Fold arrives open>
+          <Text variant="footnote" style={{ color: color.inkSoft }}>
+            {text}
+          </Text>
+        </Fold>
+      ) : null}
+    </View>
   );
 }
 
@@ -310,13 +340,8 @@ function Exams({
   AbiturSectionProps,
   "subject" | "onExam"
 >) {
-  const { color } = Theme.useTheme();
-
   return onExam === undefined || exams.length === 0 ? null : (
-    <View style={styles.exams}>
-      <Text variant="footnote" style={{ color: color.inkSoft }}>
-        Trag deine Prüfungsergebnisse ein, sobald du sie kennst.
-      </Text>
+    <View>
       {exams.map((exam) => (
         <ExamRow
           key={exam.examSubject}
@@ -363,7 +388,7 @@ function ExamRow({
           {name}
         </Text>
         <Text variant="footnote" style={{ color: color.inkSoft }}>
-          {`${mark} · ${exam.estimated ? "noch nicht eingetragen" : "eingetragen"}`}
+          {mark}
         </Text>
       </View>
       <Text
@@ -373,7 +398,7 @@ function ExamRow({
       >
         {examPoints(exam)}
       </Text>
-      <Icon name="chevron" color={color.inkSoft} size={18} />
+      <Icon name="edit" color={color.inkSoft} size={20} />
     </Press>
   );
 }
@@ -388,10 +413,12 @@ function Block({
   readonly detail: string;
 }) {
   const { color } = Theme.useTheme();
+  // Beside the points, a word of the detail would break in the middle.
+  const large = useLargeFont();
 
   return (
-    <View style={styles.block}>
-      <View style={styles.shrink}>
+    <View style={large ? null : styles.block}>
+      <View style={large ? null : styles.shrink}>
         <Text variant="headline" weight="heavy">
           {name}
         </Text>
@@ -411,9 +438,17 @@ const styles = StyleSheet.create({
   shrink: { flex: 1, gap: Tokens.space.xxs },
   blocks: { borderTopWidth: 1, paddingTop: Tokens.space.sm, gap: Tokens.space.sm },
   block: { flexDirection: "row", alignItems: "center", gap: Tokens.space.md },
+  unfold: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Tokens.space.sm,
+    minHeight: Tokens.layout.minTarget,
+    cursor: "pointer",
+  },
+  shrinks: { flexShrink: 1 },
   points: { fontVariant: ["tabular-nums"] },
   broken: { gap: Tokens.space.xxs },
-  exams: { gap: Tokens.space.xs },
   missing: {
     alignItems: "flex-start",
     gap: Tokens.space.xxs,
@@ -427,6 +462,7 @@ const styles = StyleSheet.create({
     minHeight: Tokens.layout.minTarget,
     borderTopWidth: 1,
     paddingTop: Tokens.space.xs,
+    paddingBottom: Tokens.space.sm,
     cursor: "pointer",
   },
   pressed: { opacity: 0.7 },

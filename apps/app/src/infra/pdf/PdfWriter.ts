@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Base64 from "effect/encoding/Base64";
 import * as Result from "effect/Result";
 
@@ -117,6 +118,33 @@ const drawingWidth = 150;
 const drawnHeight = (drawing: Pdf.Drawing | undefined) =>
   drawing === undefined ? 0 : (drawingWidth * drawing.height) / drawing.width;
 
+const imageGap = 10;
+
+/** One alone may be as wide or high as this, so that a photographed page of handwriting reads. */
+const imageAlone = 400;
+
+/** The rows of a block's images in `room` points: two side by side, one alone in its row large. */
+const imageRows = (images: ReadonlyArray<Pdf.Image>, room: number) => {
+  const cell = (room - imageGap) / 2;
+
+  return Arr.chunksOf(images, 2).map((row) => {
+    const [wide, high] = row.length === 1 ? [imageAlone, imageAlone] : [cell, (cell * 4) / 3];
+
+    const placed = row.map((image, index) => {
+      const scale = Math.min(wide / image.width, high / image.height);
+
+      return {
+        image,
+        left: index * (cell + imageGap),
+        width: image.width * scale,
+        height: image.height * scale,
+      };
+    });
+
+    return { placed, height: Math.max(...placed.map(({ height }) => height)) + imageGap };
+  });
+};
+
 /** Lays the blocks out on pages, with the footer and page number on each. */
 const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
   const footerLines = wrap(footer, footerLook, page.width - margin.left - margin.right - 70);
@@ -134,8 +162,13 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
       keep: look.heading || block.keep === true,
       lines: wrap(block.text, look, page.width - margin.right - left),
       drawing: block.drawing,
+      rows: imageRows(block.images ?? [], page.width - margin.right - left),
     };
   });
+
+  /** What stands on the page of a block's last line, under it. */
+  const under = ({ drawing, rows }: (typeof laid)[number]) =>
+    drawnHeight(drawing) + (rows[0]?.height ?? 0);
 
   const newPage = () => {
     pages.push([]);
@@ -149,12 +182,16 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
 
     if (block === undefined) return 0;
 
-    const own = block.look.before + (block.keep ? block.lines.length : 1) * block.look.leading;
+    const own =
+      block.look.before +
+      (block.keep ? block.lines.length : 1) * block.look.leading +
+      (block.keep || block.lines.length === 1 ? under(block) : 0);
 
     return block.keep ? own + needed(index + 1) : own;
   };
 
-  laid.forEach(({ look, left, lines, drawing }, index) => {
+  laid.forEach((block, index) => {
+    const { look, left, lines, drawing, rows } = block;
     const atTop = top === margin.top;
     const before = atTop ? 0 : look.before;
     const startsRun = laid[index - 1]?.keep !== true;
@@ -164,7 +201,7 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
     else top += before;
 
     lines.forEach((text, line) => {
-      const drawn = line === lines.length - 1 ? drawnHeight(drawing) : 0;
+      const drawn = line === lines.length - 1 ? under(block) : 0;
 
       if (top + look.leading + drawn > bottom) newPage();
 
@@ -186,6 +223,20 @@ const flow = (blocks: ReadonlyArray<Pdf.Block>, footer: string) => {
       pages[pages.length - 1]?.push(Pdf.Mark.Strokes({ left, top, width: drawingWidth, drawing }));
       top += drawnHeight(drawing);
     }
+
+    for (const { placed, height } of rows) {
+      if (top + height > bottom) newPage();
+
+      for (const { left: offset, ...image } of placed) {
+        pages[pages.length - 1]?.push(
+          Pdf.Mark.Image({ ...image, left: left + offset, top: top + imageGap }),
+        );
+      }
+
+      top += height;
+    }
+
+    if (rows.length > 0) top += imageGap;
   });
 
   return pages.map((marks, index) => {
@@ -227,8 +278,15 @@ const utf16 = (text: string) =>
 
 const keys: Record<Pdf.Font, string> = { regular: "F1", bold: "F2" };
 
-/** A page's content stream, with each font's codes taken from `codes`. */
-const content = (marks: ReadonlyArray<Pdf.Mark>, codes: Record<Pdf.Font, Codes>) =>
+/** An image's name on its page, by its place among the document's. */
+const imageKey = (index: number) => `/P${String(index + 1)}`;
+
+/** A page's content stream, with each font's codes taken from `codes` and its images from `images`. */
+const content = (
+  marks: ReadonlyArray<Pdf.Mark>,
+  codes: Record<Pdf.Font, Codes>,
+  images: ReadonlyArray<Pdf.Image>,
+) =>
   marks
     .map(
       Pdf.Mark.$match({
@@ -257,6 +315,9 @@ const content = (marks: ReadonlyArray<Pdf.Mark>, codes: Record<Pdf.Font, Codes>)
             `${number(left)} ${number(page.height - top - height)} ${number(boxWidth)} ${number(height)} re S`,
             "Q",
           ].join("\n"),
+        // An image fills the unit square, which the matrix stretches.
+        Image: ({ left, top, width: wide, height, image }) =>
+          `q ${number(wide)} 0 0 ${number(height)} ${number(left)} ${number(page.height - top - height)} cm ${imageKey(images.indexOf(image))} Do Q`,
         // The page's y axis points up and the drawing's down, so the matrix flips it.
         Strokes: ({ left, top, width: drawnWidth, drawing: { width: field, strokes } }) => {
           const scale = drawnWidth / field;
@@ -359,16 +420,29 @@ const pagesOf = (document: Pdf.Document) =>
 export const make = (document: Pdf.Document): Uint8Array => {
   const codes: Record<Pdf.Font, Codes> = { regular: new Map(), bold: new Map() };
 
-  const contents = pagesOf(document).map((marks) => ascii(content(marks, codes)));
+  const pages = pagesOf(document);
+
+  const imagesOf = (marks: ReadonlyArray<Pdf.Mark>) =>
+    marks.flatMap((mark) => (mark._tag === "Image" ? [mark.image] : []));
+
+  const images = pages.flatMap(imagesOf);
+  const contents = pages.map((marks) => ascii(content(marks, codes, images)));
   const used = (["regular", "bold"] as const).filter((font) => codes[font].size > 0);
 
-  // Catalog, page tree and information first, then each font's six objects, then the pages.
+  // Catalog, page tree and information first, then each font's six objects, the images, the pages.
   const fontsAt = 4;
-  const pagesAt = fontsAt + used.length * 6;
+  const imagesAt = fontsAt + used.length * 6;
+  const pagesAt = imagesAt + images.length;
 
   const resources = used
     .map((font, index) => `/${keys[font]} ${String(fontsAt + index * 6)} 0 R`)
     .join(" ");
+
+  const xObjects = (marks: ReadonlyArray<Pdf.Mark>) =>
+    imagesOf(marks)
+      .map((image) => images.indexOf(image))
+      .map((index) => `${imageKey(index)} ${String(imagesAt + index)} 0 R`)
+      .join(" ");
 
   const objects: ReadonlyArray<PdfObject> = [
     { dictionary: "<< /Type /Catalog /Pages 2 0 R /Lang (de) >>" },
@@ -377,9 +451,15 @@ export const make = (document: Pdf.Document): Uint8Array => {
     },
     { dictionary: `<< /Title <FEFF${utf16(document.title)}> /Producer (Studienbuch) >>` },
     ...used.flatMap((font, index) => fontObjects(font, codes[font], fontsAt + index * 6)),
+    ...images.map(({ jpeg, width: wide, height, components }) =>
+      stream(
+        ` /Type /XObject /Subtype /Image /Width ${String(wide)} /Height ${String(height)} /ColorSpace /${components === 1 ? "DeviceGray" : "DeviceRGB"} /BitsPerComponent 8 /Filter /DCTDecode`,
+        jpeg,
+      ),
+    ),
     ...contents.flatMap((bytes, index): ReadonlyArray<PdfObject> => [
       {
-        dictionary: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(page.width)} ${String(page.height)}] /Resources << /Font << ${resources} >> >> /Contents ${String(pagesAt + index * 2 + 1)} 0 R >>`,
+        dictionary: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(page.width)} ${String(page.height)}] /Resources << /Font << ${resources} >> /XObject << ${xObjects(pages[index] ?? [])} >> >> /Contents ${String(pagesAt + index * 2 + 1)} 0 R >>`,
       },
       stream("", bytes),
     ]),

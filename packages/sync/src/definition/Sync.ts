@@ -40,6 +40,7 @@ import { Protocol } from "../protocol/Protocol.ts";
 import { Refusal } from "../protocol/Refusal.ts";
 import { CanonicalJson } from "../transaction/CanonicalJson.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { Restore } from "./Restore.ts";
 
 export * as Sync from "./Sync.ts";
 
@@ -152,6 +153,13 @@ export interface Table<
   /** Fields that `Tx.list` can filter on and the device indexes. */
   readonly indexes: ReadonlyArray<Index>;
   readonly writableBy: WritableBy;
+  /**
+   * The fields whose value stays on the device whose replay took it away unseen (`Replaced`): what
+   * a student wrote or drew, not what one tap sets again.
+   */
+  readonly keeps: ReadonlyArray<string>;
+  /** The same for a field of values by key, of which each stays on its own. */
+  readonly keepsEach: ReadonlyArray<string>;
   /** The row's JSON codec. Both engines store its encoded side as canonical JSON. */
   readonly codec: Schema.Codec<Schema.Struct.Type<TableFields>, unknown>;
   /** The JSON codec of one indexed field, wrapped in an object so optional fields encode too. */
@@ -168,10 +176,17 @@ export type Row<T extends Any> = Schema.Struct.Type<T["fields"]>;
 
 export type IndexOf<T extends Any> = T["indexes"][number];
 
-/** An encrypted table declares its id scheme, and a readable one none. */
-type IdsOption<TableClass extends Class, Scheme> = TableClass extends "encrypted"
-  ? { readonly ids: Scheme & IdScheme }
-  : { readonly ids?: undefined };
+/**
+ * An encrypted table declares its id scheme and may keep fields. A readable one has neither, as the
+ * server runs its commands again.
+ */
+type SealedOptions<TableClass extends Class, Scheme, Field> = TableClass extends "encrypted"
+  ? {
+      readonly ids: Scheme & IdScheme;
+      readonly keeps?: ReadonlyArray<Field>;
+      readonly keepsEach?: ReadonlyArray<Field>;
+    }
+  : { readonly ids?: undefined; readonly keeps?: undefined; readonly keepsEach?: undefined };
 
 /** Table names starting with `_` belong to the engine, such as the key boxes of a sealed space. */
 export const table = <
@@ -190,7 +205,7 @@ export const table = <
     readonly attachments?: Files;
     readonly indexes?: ReadonlyArray<Index>;
     readonly writableBy?: WritableBy;
-  } & IdsOption<TableClass, Scheme>,
+  } & SealedOptions<TableClass, Scheme, NoInfer<keyof TableFields & string>>,
 ): Table<Name, WithAttachments<TableFields, Files>, Index, TableClass, Scheme> => {
   const indexCodecs = new Map<string, IndexCodec>();
 
@@ -212,6 +227,8 @@ export const table = <
     fields,
     indexes: options.indexes ?? [],
     writableBy: options.writableBy ?? {},
+    keeps: options.keeps ?? [],
+    keepsEach: options.keepsEach ?? [],
     codec: Schema.toCodecJson(Schema.Struct(fields)),
     indexCodec: (index) => {
       const known = indexCodecs.get(index);
@@ -572,7 +589,10 @@ export interface Definition {
   readonly byName: {
     readonly spaceKinds: ReadonlyMap<string, SpaceKind>;
     readonly tables: ReadonlyMap<string, Any>;
-    /** By mode first, so a `Mutate` command never finds a mutator whose result is sealed. */
+    /**
+     * By mode first, so a `Mutate` command never finds a mutator whose result is sealed. `Seal`'s
+     * hold the engine's own as well (`Restore`).
+     */
     readonly mutators: { readonly [mode in Mode]: ReadonlyMap<string, AnyMutator> };
   };
   readonly contract: Protocol.Contract;
@@ -598,7 +618,10 @@ export const schema = (options: {
       tables: byName(parts.tables),
       mutators: {
         Mutate: byName(parts.mutators.filter((mutator) => mutator.mode === "Mutate")),
-        Seal: byName(parts.mutators.filter((mutator) => mutator.mode === "Seal")),
+        Seal: byName([
+          ...parts.mutators.filter((mutator) => mutator.mode === "Seal"),
+          ...Restore.mutators(parts.tables),
+        ]),
       },
     },
     contract: {

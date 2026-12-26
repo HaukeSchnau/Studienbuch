@@ -6,9 +6,11 @@ import {
   type AbiturSectionProps,
 } from "@stu/domain-ui/grade/AbiturSection";
 import { Figures } from "@stu/domain-ui/grade/Figures";
+import { GradeArt } from "@stu/domain-ui/grade/GradeArt";
 import { CourseRows } from "@stu/domain-ui/grade/GradeOverview";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
+import { Frame } from "@stu/ui/Frame";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Heading } from "@stu/ui/Heading";
@@ -19,11 +21,12 @@ import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
+import { StickerLine } from "../../ui/StickerLine.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -64,7 +67,11 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   }
 
   const { today, offline, reading } = status.value;
-  const books = Option.match(reading, { onNone: () => [], onSome: Gradebook.terms });
+
+  const books = Option.match(reading, {
+    onNone: () => [],
+    onSome: (held) => Gradebook.terms(held, today),
+  });
 
   const missing = Option.match(reading, {
     onNone: () => [],
@@ -126,9 +133,10 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
       {status.value.locked ? (
         <Notice {...locked("Deine Noten")} />
       ) : !status.value.readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
-        <Notice
-          title="Noch keine Kurse"
-          text="Deine Kurse wählst du, sobald sie hier stehen. Danach trägst du hier deine Noten ein."
+        <StickerLine
+          drawing={GradeArt.drawings.Overall}
+          text="Deine Kurse wählst du, sobald sie hier stehen."
+          more="Danach trägst du hier deine Noten ein."
         />
       ) : (
         <View style={styles.content}>
@@ -213,7 +221,7 @@ function TermGrades({
   readonly onChange: () => void;
 }) {
   const { color } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = Frame.useFrame().width >= Tokens.layout.widePage;
   const large = useLargeFont();
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
@@ -240,10 +248,16 @@ function TermGrades({
           ) : null}
         </View>
       ) : null}
-      <CourseRows scale={scale} courses={term.courses} today={today} onOpen={onOpen} />
+      <CourseRows
+        scale={scale}
+        courses={term.courses}
+        today={today}
+        year={term.year}
+        onOpen={onOpen}
+      />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
-          ≈ heißt geschätzt: aus Klausuren und Mitarbeit, bis du eine Gesamtnote einträgst.
+          ≈ heißt geschätzt: aus Klausuren und mündlichen Noten, bis du die Zeugnisnote einträgst.
         </Text>
       ) : null}
       {unmarked ? (
@@ -303,15 +317,14 @@ function TermGrades({
 
 /** A term without a scale to enter grades on: a Lernentwicklungsbericht, or rules core lacks. */
 function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
-  return Option.isSome(term.rules) ? (
-    <Notice
-      title="Keine Noten in diesem Halbjahr"
-      text={`In Jahrgang ${String(term.gradeLevel)} gibt es Lernentwicklungsberichte statt Noten.`}
-    />
-  ) : (
-    <Notice
-      title="Notenregeln fehlen"
-      text="Für deine Schule kennt Studienbuch die Notenregeln noch nicht. Sobald sie da sind, kannst du hier Noten eintragen."
+  return (
+    <StickerLine
+      drawing={GradeArt.drawings.Overall}
+      text={
+        Option.isSome(term.rules)
+          ? `In Jahrgang ${String(term.gradeLevel)} gibt es Lernentwicklungsberichte statt Noten.`
+          : "Für deine Schule kennt Studienbuch die Notenregeln noch nicht."
+      }
     />
   );
 }
