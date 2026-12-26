@@ -117,7 +117,7 @@ function AccountSign({
   // field, so nobody's drawing counts under a signature it wasn't given for.
   return Option.match(Option.all({ page, signer }), {
     onNone: () => (
-      <FieldPage width={slipWidth} onBack={back}>
+      <FieldPage width={slipWidth} onBack={back} scrolls>
         <View style={styles.closed}>
           {Option.exists(status, (current) => current.locked) ? (
             <Notice {...locked("Deine Fehlzeiten")} />

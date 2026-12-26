@@ -27,7 +27,7 @@ it.each([
   await using view = await render(
     <SafeAreaInsetsContext value={{ top: bars, left: 0, right: 0, bottom: 0 }}>
       <UnderMenu value={menu}>
-        <View style={{ position: "absolute", inset: 0 }}>
+        <View style={{ width: 1180, height: 820 }}>
           <PaperPage width={640} onBack={() => pressed.push("back")} status={<Text>Offline</Text>}>
             <View testID="papier" style={{ height: 1500 }} />
           </PaperPage>

@@ -100,7 +100,16 @@ export function PaperPage({
  * because Android's scroll view takes a fast stroke that starts in it before JavaScript can keep it: there
  * only the paper's words may scroll.
  */
-export function FieldPage({ width, onBack, status, children }: PaperPageProps) {
+export function FieldPage({
+  width,
+  onBack,
+  status,
+  scrolls = scrollsWhole,
+  children,
+}: PaperPageProps & {
+  /** Set where nobody draws, so that large text is reached to its end on the phones too. */
+  readonly scrolls?: boolean;
+}) {
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
   const top = useClearTop() + Tokens.space.lg;
@@ -114,7 +123,7 @@ export function FieldPage({ width, onBack, status, children }: PaperPageProps) {
   return (
     <View style={[styles.page, { backgroundColor: color.canvas, paddingBottom: insets.bottom }]}>
       <TopStatusBar style="auto" />
-      {scrollsWhole ? (
+      {scrolls ? (
         // oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the page has no header or tab bar to scroll under.
         <ScrollView
           style={styles.page}
@@ -129,7 +138,7 @@ export function FieldPage({ width, onBack, status, children }: PaperPageProps) {
   );
 }
 
-/** Whether `FieldPage` scrolls as a whole. */
+/** Whether `FieldPage` scrolls as a whole while it has a field. */
 export const scrollsWhole = Platform.OS === "web";
 
 function Column({
