@@ -10,14 +10,19 @@ import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { EntriesState } from "./EntriesState.ts";
 
-const title = "Einträge sichern";
-
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
  * the device. It reads them, and loads the writer, while it shows, so a press hands the file over
- * at once. A locked notebook opens first, and a public computer gets no file.
+ * at once. A locked notebook opens first, and a public computer gets no file. "Konto löschen" has it
+ * too, as "Einträge vorher sichern".
  */
-export function EntriesRow({ accountId }: { readonly accountId: string }) {
+export function EntriesRow({
+  accountId,
+  title = "Einträge sichern",
+}: {
+  readonly accountId: string;
+  readonly title?: string;
+}) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
   const status = useAtomValue(DeviceStatus.status(accountId));
