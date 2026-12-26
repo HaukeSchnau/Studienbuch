@@ -18,15 +18,15 @@ counts as a lesson: the day has a place for it and lasts until it ends.
 The school's own words are a stock phrase such as "Aufgaben", or any text the import may not store: it can
 name a student, so the lesson only carries a mark that there is one. The lesson's sheet then says "Deine
 Schule hat etwas dazugeschrieben. Du findest es in WebUntis." The wave says nothing about it. A text of
-only spaces, a dash or the short names of the lesson's own teachers doesn't count. Once the school removes its text,
-the next import takes the mark away, and an open device follows with its next pull.
+only spaces, a dash or the short names of the lesson's own teachers doesn't count. Once the school removes
+its text, the next import takes the mark away, and an open device follows with its next pull.
 
 The rule ends at a changed lesson's substitution text and its note for everyone. WebUntis has more places
 for words beside a lesson, such as `lessonInfo`, `texts`, `INFO` positions and the course's standing
-`lessonText`. The import doesn't read them, since a text that stands beside every lesson would end all
-good news. What a school writes elsewhere, in its news or in IServ alone, the app can't know. In these
-cases it celebrates. A lesson that takes place as planned carries no mark either, and its sheet says
-nothing.
+`lessonText`. None of them marks a lesson, since a text that stands beside every lesson would end all good
+news. The import counts how often a school uses the first three (`import status`), to decide which should.
+What a school writes elsewhere, in its news or in IServ alone, the app can't know. In these cases it
+celebrates. A lesson that takes place as planned carries no mark either, and its sheet says nothing.
 
 The lessons hop off the wave and the sun rises, or a cup lands, once per day and device. With reduced
 motion the picture just stands there.

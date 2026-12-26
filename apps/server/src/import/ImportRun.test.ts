@@ -1621,6 +1621,9 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
 
                 entry.status = "CANCELLED";
                 entry.substitutionText = text;
+
+                // Beside a lesson that takes place they are counted and mark nothing.
+                if (text !== null) firstEntryOn(body, "2026-11-10").notesAll = text;
               }),
             );
 
@@ -1658,6 +1661,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
 
           expect({
             counted: [first.report.otherTexts, second.report.otherTexts],
+            notes: [first, second].map(({ report }) => report.writtenBeside?.fields.notesAll),
             before: marks(before).filter(([status]) => status === "Cancelled"),
             // The run writes that one lesson, and the phone's next pull brings it.
             written: changed(second),
@@ -1665,6 +1669,10 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             holdsWords: [...rows, kept].some((each) => each.includes("Arbeitsblätter")),
           }).toEqual({
             counted: [2, 1],
+            notes: [
+              { changed: 0, planned: 1, fullWeeks: 0 },
+              { changed: 0, planned: 0, fullWeeks: 0 },
+            ],
             before: [["Cancelled", true]],
             written: { Lesson: { written: 1, removed: 0 } },
             after: [["Cancelled", undefined]],

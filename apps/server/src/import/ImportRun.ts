@@ -46,6 +46,7 @@ import { Projection } from "./Projection.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { SourceStore } from "./source/SourceStore.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as ImportRun from "./ImportRun.ts";
 
@@ -128,6 +129,8 @@ export const Report = Schema.Struct({
   unattributed: Schema.Int,
   /** Lessons beside which the school wrote words we drop. Reports before it was counted lack it. */
   otherTexts: Schema.optional(Schema.Int),
+  /** Which of WebUntis's text fields the school uses beside its lessons. */
+  writtenBeside: Schema.optional(WrittenBeside.Counts),
   /** Rows their tables refused, which stayed out of the publish. */
   rejected: Schema.Int,
   /** Reads the import asked for that the run's snapshot lacked: a plan the import outgrew. */
@@ -1217,6 +1220,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     pending: projection.pending.length,
     unattributed: result.unattributed.length,
     otherTexts: result.lessons.filter((lesson) => lesson.hasOtherText === true).length,
+    writtenBeside: result.writtenBeside,
     rejected: projection.rejected.length,
     unplanned: [...log.notCaptured, ...log.outOfRange],
   }));

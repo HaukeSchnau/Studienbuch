@@ -18,6 +18,7 @@ import { ImportJob } from "./ImportJob.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { Lease } from "./Lease.ts";
 import { SelfCheck } from "./SelfCheck.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as ImportCommand from "./ImportCommand.ts";
 
@@ -62,6 +63,21 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
     `  course identity: ${identity.split} of ${identity.realCourses} real courses split, ${identity.merged} of our ${identity.ourCourses} merge real ones`,
   ];
 };
+
+const Written = Schema.Struct({ otherTexts: Schema.Int, writtenBeside: WrittenBeside.Counts });
+const decodeWritten = Schema.decodeUnknownEffect(Written);
+
+/** How much the school writes beside its lessons that no row shows, by WebUntis's text field. */
+const writtenLines = (
+  startedAt: string,
+  { otherTexts, writtenBeside: { lessons, classWeeks, fields } }: typeof Written.Type,
+) => [
+  `written     beside the lessons of the run at ${startedAt}: ${lessons.changed} changed, ${lessons.planned} planned, ${classWeeks} class weeks; ${otherTexts} lessons marked`,
+  ...Object.entries(fields).map(
+    ([field, { changed, planned, fullWeeks }]) =>
+      `  ${field.padEnd(12)}  ${changed} changed, ${planned} planned, every lesson in ${fullWeeks} class weeks`,
+  ),
+];
 
 /**
  * The courses students take this Halbjahr, in counts: those with no lesson from `today` on, which a
@@ -124,7 +140,8 @@ export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* 
 
 /**
  * What `import status` prints: where the job runs, the pause and lease, the last retention sweep,
- * the chosen courses, today's budget, the last self-check and the last runs.
+ * the chosen courses, today's budget, the last self-check, what the school writes beside its lessons
+ * and the last runs.
  */
 export const status = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -167,6 +184,12 @@ export const status = Effect.gen(function* () {
     order by started_at desc limit 1
   `;
 
+  const [counted] = yield* sql<{ readonly startedAt: Date; readonly report: unknown }>`
+    select started_at as "startedAt", report
+    from import_run where school_id = ${profile.id} and report ? 'writtenBeside'
+    order by started_at desc limit 1
+  `;
+
   const [swept] = yield* sql<{
     readonly sweptAt: Date;
     readonly lessons: number | null;
@@ -192,6 +215,11 @@ export const status = Effect.gen(function* () {
       ? ["self-check  none yet"]
       : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
 
+  const written =
+    counted === undefined
+      ? ["written     not counted yet"]
+      : writtenLines(iso(counted.startedAt), yield* decodeWritten(counted.report));
+
   const exported = yield* latestExport;
 
   const leased =
@@ -214,6 +242,7 @@ export const status = Effect.gen(function* () {
     `courses     ${courses.chosen} chosen this Halbjahr: ${courses.empty} with no lesson ahead, in ${courses.emptyIn} notebooks; ${courses.shared} showing several groups, in ${courses.sharedIn} notebooks`,
     `today       ${today}: ${budget?.reserved ?? 0} of ${ImportRun.dailyCap} requests reserved by ${budget?.runs ?? 0} runs`,
     ...selfCheck,
+    ...written,
     ...(runs.length === 0
       ? ["last runs   none"]
       : [

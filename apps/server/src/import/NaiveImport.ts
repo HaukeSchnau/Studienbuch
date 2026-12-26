@@ -20,6 +20,7 @@ import { Plan } from "./Plan.ts";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 import { WebUntisEntry } from "./WebUntisEntry.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as NaiveImport from "./NaiveImport.ts";
 
@@ -125,28 +126,17 @@ const changeOf = (
   return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
-/** The words of `text` as the profile compares them, without spaces, dashes and other signs. */
-const wordsOf = (text: string) =>
-  SchoolProfile.comparable(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-
 /**
  * Whether the school wrote words beside a changed entry that `change.text` will not show: in its
- * substitution text or its note for everyone, beyond the short names of the entry's own teachers.
+ * substitution text or its note for everyone.
  */
 const hasOtherText = (profile: SchoolProfile.SchoolProfile, entry: TimetableEntry) => {
   const text = entry.substitutionText ?? "";
   const note = entry.notesAll ?? "";
   const isShown = Option.isSome(SchoolProfile.stockPhrase(profile, text));
+  const isRepeated = SchoolProfile.comparable(note) === SchoolProfile.comparable(text);
 
-  const { current, removed } = WebUntisEntry.names(entry, "TEACHER");
-  const named = new Set([...current, ...removed].flatMap(wordsOf));
-
-  return [
-    isShown ? "" : text,
-    SchoolProfile.comparable(note) === SchoolProfile.comparable(text) ? "" : note,
-  ]
-    .flatMap(wordsOf)
-    .some((word) => !named.has(word));
+  return WrittenBeside.hasWords(entry, [isShown ? "" : text, isRepeated ? "" : note]);
 };
 
 /** A course's name by its entries' subject. */
@@ -835,6 +825,13 @@ export const layer = Layer.effect(SchoolImport.Service)(
         covers,
         unattributed,
         diagnostics,
+        writtenBeside: WrittenBeside.count(
+          seen.map(({ entry, week, taughtTo }) => ({
+            entry,
+            week,
+            classIds: readOf(taughtTo).map(({ classId }) => classId),
+          })),
+        ),
       } satisfies SchoolImport.ImportResult;
     });
 
