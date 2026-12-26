@@ -1597,7 +1597,7 @@ const INFO = {
 
   "i-files": { t: "Device files", k: "infra", d: ["A small Expo module on iOS keeps the databases out of the iCloud backup (the keys stay behind anyway). Android leaves them out through backup rules at build time. The browser has neither."], f: ["apps/app/modules/device-files/ios/DeviceFilesModule.swift", "apps/app/src/infra/device/files.ts"] },
 
-  "i-notifications": { t: "Notifications", k: "infra", d: ["At its start the iOS app sets the number on its icon to 0 and removes the messages left in Notification Center. The app that had this bundle identifier before set both, and iOS keeps them across an update. The app sends no messages yet."], f: ["apps/app/modules/notifications/ios/NotificationReset.swift"] },
+  "i-notifications": { t: "Notifications", k: "infra", d: ["At its start the iOS app sets the number on its icon to 0 and removes the messages left in Notification Center. An earlier app with this bundle identifier can have left both, and iOS keeps them across an update. The app sends no messages yet."], f: ["apps/app/modules/notifications/ios/NotificationReset.swift"] },
 
   "i-crypto": { t: "WebCrypto everywhere", k: "infra", d: ["Hermes has no WebCrypto, so quick-crypto installs <code>crypto.subtle</code> and <code>getRandomValues</code> natively. Browsers bring their own. Every platform runs the same e2ee code."], f: ["apps/app/src/infra/crypto/runtime.ts", "apps/app/src/infra/crypto/runtime.web.ts"] },
 
