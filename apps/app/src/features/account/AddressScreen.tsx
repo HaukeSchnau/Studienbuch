@@ -6,10 +6,10 @@ import { Alert } from "@stu/ui/Alert";
 import { Button } from "@stu/ui/Button";
 import { Field } from "@stu/ui/Field";
 import { Link } from "@stu/ui/Link";
-import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useAddressFit } from "@stu/ui/useAddressFit";
 import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -364,6 +364,17 @@ function NewAddress({
   );
 }
 
+/** The address in a sentence. */
+function Named({ email }: { readonly email: string }) {
+  const { text, props } = useAddressFit(email, { ...Tokens.type.body, weight: "700" });
+
+  return (
+    <Text weight="bold" {...props}>
+      {text}
+    </Text>
+  );
+}
+
 function WaitingForCode({
   accountId,
   waiting,
@@ -452,8 +463,8 @@ function WaitingForCode({
     <Step title="Schau in dein Postfach">
       <Lead>
         <Text>
-          Wir haben einen Code an <Text weight="bold">{email}</Text> geschickt. Er gilt{" "}
-          {Accounts.codeMinutes} Minuten.
+          Wir haben einen Code an <Named email={email} /> geschickt. Er gilt {Accounts.codeMinutes}{" "}
+          Minuten.
         </Text>
         <Text variant="subhead">{`Dein Code gilt bis ${Dates.time(Address.validUntil(waiting))}.`}</Text>
       </Lead>
@@ -620,6 +631,7 @@ function Confirmed({
   readonly onRemoved: (staysBy: StaysBy) => void;
 }) {
   const confirm = useConfirm();
+  const shown = useAddressFit(email, { ...Tokens.type.title2, weight: "900", selectable: true });
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
   const [made, makeCard] = useAtom(KeysState.createSignInCard(accountId), { mode: "promiseExit" });
   const [removed, remove] = useAtom(AddressState.remove, { mode: "promiseExit" });
@@ -741,9 +753,9 @@ function Confirmed({
   return (
     <Step title="E-Mail-Adresse">
       <Lead>
-        <Heading variant="title2" weight="black" selectable>
-          {email}
-        </Heading>
+        <Text variant="title2" weight="black" selectable {...shown.props}>
+          {shown.text}
+        </Text>
         <Text>
           Damit meldest du dich auch mit Passwort an. Hast du dein Passwort vergessen, tipp bei der
           Anmeldung auf „Passwort vergessen“. Vor einer Löschung wegen langer Nichtnutzung schreiben

@@ -147,6 +147,7 @@
       "react-native": "./src/Turn.tsx",
       "default": "./src/Turn.web.tsx"
     },
+    "./useAddressFit": "./src/useAddressFit.ts",
     "./useAnnounce": "./src/useAnnounce.ts",
     "./useChanged": "./src/useChanged.ts",
     "./useConfetti": "./src/useConfetti.tsx",

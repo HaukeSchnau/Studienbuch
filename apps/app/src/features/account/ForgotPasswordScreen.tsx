@@ -22,7 +22,7 @@ import {
   reasonOfExit,
   Sheet,
   SkyLink,
-  SkyStrong,
+  SkyAddress,
   SkyWay,
   useCredentials,
 } from "./AccountForm.tsx";
@@ -267,8 +267,8 @@ function NewPassword({ email, where }: { readonly email: string; readonly where:
       title="Unterwegs zu dir"
       lead={
         <>
-          Falls ein Konto zu <SkyStrong>{email}</SkyStrong> gehört, haben wir einen Code geschickt.
-          Er gilt {Accounts.codeMinutes} Minuten.
+          Falls ein Konto zu <SkyAddress>{email}</SkyAddress> gehört, haben wir einen Code
+          geschickt. Er gilt {Accounts.codeMinutes} Minuten.
         </>
       }
       problem={<ProblemText reason={reason} />}

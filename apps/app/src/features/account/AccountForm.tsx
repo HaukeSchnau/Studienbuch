@@ -5,6 +5,7 @@ import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { useAddressFit } from "@stu/ui/useAddressFit";
 import { useFocusWhenLost } from "@stu/ui/useFocusWhenLost";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -15,7 +16,7 @@ import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
-import { SkyText } from "../../ui/Scene.tsx";
+import { skyColumn, SkyText } from "../../ui/Scene.tsx";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
@@ -35,9 +36,27 @@ export function Lead({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** A word in a lead that matters, such as the address a code went to. Everything on the green is white, so a line under it marks it. */
-export function SkyStrong({ children }: { readonly children: string }) {
-  return <SkyText style={styles.skyStrong}>{children}</SkyText>;
+/** The address a code went to, in a lead. Everything on the green is white, so a line under it marks it. */
+export function SkyAddress({
+  children,
+  after,
+}: {
+  readonly children: string;
+  /** The sign that follows it. */
+  readonly after?: string;
+}) {
+  const { text, props } = useAddressFit(children, {
+    ...Tokens.type.sky,
+    weight: "800",
+    column: skyColumn,
+    after,
+  });
+
+  return (
+    <SkyText {...props} style={[styles.skyAddress, props.style]}>
+      {text}
+    </SkyText>
+  );
 }
 
 /** What a step asks for or explains in small text, on a sheet of paper on the green. */
@@ -194,7 +213,7 @@ const styles = StyleSheet.create({
   problemText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   withLink: { gap: Tokens.space.sm },
   centred: { alignItems: "center" },
-  skyStrong: { textDecorationLine: "underline" },
+  skyAddress: { textDecorationLine: "underline" },
   sheet: { gap: Tokens.space.lg },
   skyWay: {
     flexDirection: "row",

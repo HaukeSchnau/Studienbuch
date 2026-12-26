@@ -366,7 +366,7 @@ const shortBelow = 700;
 const narrow = 360;
 
 /** The content's width with its margins, as on the phone the scene is drawn for. */
-const column = 393;
+export const skyColumn = 393;
 
 const styles = StyleSheet.create({
   scene: { flex: 1 },
@@ -380,7 +380,7 @@ const styles = StyleSheet.create({
   edge: { height: 0, zIndex: 1, pointerEvents: "none" },
   column: {
     width: "100%",
-    maxWidth: column,
+    maxWidth: skyColumn,
     alignSelf: "center",
     paddingHorizontal: Tokens.layout.margin,
   },
