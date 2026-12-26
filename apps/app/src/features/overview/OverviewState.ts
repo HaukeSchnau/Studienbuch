@@ -59,10 +59,11 @@ export const agendaAt = (
   const shown = Timetable.shown(plan, now);
   const list = AgendaItem.agenda(shown, held.names, now, homework);
   const stand = AgendaItem.staleStand(held.observedAt, now, disconnected);
+  const isFresh = Option.isSome(held.observedAt) && stand === undefined;
 
   return {
     ...list,
-    day: DayLine.day(plan, shown, held.names, now, homework, stand === undefined),
+    day: DayLine.day(plan, shown, held.names, now, homework, isFresh),
     stand: list.card === undefined ? undefined : stand,
     lastCourses: AgendaItem.lastCoursesOf(shown, notes),
   };

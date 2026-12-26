@@ -773,10 +773,17 @@ describe("Timetable.goodNews", () => {
       exams: [],
       end: "11:20",
     },
-  ])("keeps a day with $name on the page until $end", ({ taught, last, exams, end }) => {
+    {
+      name: "every lesson off, the first for its exam",
+      start: { ...cancelled, exam },
+      last: cancelled,
+      exams: [],
+      end: "9:30",
+    },
+  ])("keeps a day with $name on the page until $end", ({ taught, start, last, exams, end }) => {
     const plan = {
       lessons: [
-        chemistry(taught === true ? {} : cancelled),
+        chemistry(start ?? (taught === true ? {} : cancelled)),
         english(last),
         lesson("2026-11-19 8:00-9:30 ma"),
       ],

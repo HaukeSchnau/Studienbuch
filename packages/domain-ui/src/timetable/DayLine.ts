@@ -385,11 +385,17 @@ const newsWords = (
     });
   }
 
-  const [first] = stops.flatMap(lessonOf);
+  const taught = stops.flatMap(lessonOf);
+  const [first] = taught;
   const ids = new Set(news.missed.map(({ id }) => id));
 
+  // A subject that still comes today isn't off, such as one half of its double period.
   const missed = stops.flatMap((stop) =>
-    stop.kind === "lesson" && ids.has(stop.id) ? [stop] : [],
+    stop.kind === "lesson" &&
+    ids.has(stop.id) &&
+    !taught.some(({ subject }) => subject === stop.subject)
+      ? [stop]
+      : [],
   );
 
   return first === undefined || now.time >= first.start
@@ -397,7 +403,7 @@ const newsWords = (
     : Option.some({
         kicker: `Los geht’s um ${DateText.time(first.start)}`,
         title: "Ausschlafen!",
-        line: [{ text: missing(missed) }],
+        line: [{ text: missed.length === 0 ? `Mit ${where(first)}` : missing(missed) }],
       });
 };
 

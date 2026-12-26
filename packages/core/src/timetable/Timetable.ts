@@ -582,10 +582,9 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   const today = covered(plan, now.date) ? on(now.date) : [];
   const firstStart = Math.min(...today.map((lesson) => lesson.start));
 
-  // A day with every lesson off stays until school would have ended, and any day until its last exam has.
-  const lasting = today.every(isOff)
-    ? today
-    : today.filter((lesson) => !isOff(lesson) || lesson.exam !== undefined);
+  const needed = today.filter((lesson) => !isOff(lesson) || lesson.exam !== undefined);
+  // A day that needs the student for nothing stays until school would have ended.
+  const lasting = needed.length === 0 ? today : needed;
 
   if (
     lasting.some((lesson) => lesson.end > now.time) ||

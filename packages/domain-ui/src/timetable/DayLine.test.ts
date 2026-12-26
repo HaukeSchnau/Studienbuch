@@ -241,6 +241,9 @@ describe("DayLine", () => {
       at([...all, gone(biology), sport], "7:20"),
       // A double period split by a change is one subject.
       at([gone(german), gone(lesson(wednesday, "de", "9:50-11:20")), biology], "7:20"),
+      // Its other half takes place, so Deutsch isn't off.
+      at([gone(german), lesson(wednesday, "de", "9:50-11:20")], "7:20"),
+      at([...all, biology, lesson(wednesday, "ma", "13:50-14:35")], "7:20"),
     ]).toEqual([
       [`${free}, Raum A101`, "off", 2],
       [`${free}, Raum A101`, "off", 2],
@@ -254,6 +257,8 @@ describe("DayLine", () => {
       [`${late}Deutsch und Mathe fallen aus`, 2, 3],
       [`Los geht’s um 13:50 | Ausschlafen! | Deutsch, Mathe und Bio fallen aus`, 3, 4],
       [`${late}Deutsch fällt aus`, 2, 3],
+      ["Los geht’s um 9:50 | Ausschlafen! | Mit Deutsch, Raum A102", 1, 2],
+      [`${late}Deutsch fällt aus`, 2, 4],
     ]);
   });
 
