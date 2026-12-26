@@ -59,8 +59,8 @@ const sessionsOn = (keychain: Layer.Layer<Keychain.Store>) =>
     Layer.provide(Layer.mergeAll(keychain, phone, server)),
   );
 
-const storeOn = (keychain: Layer.Layer<Keychain.Store>) =>
-  Layer.merge(sessionsOn(keychain), nothingUnfinished);
+const storeOn = (keychain: Layer.Layer<Keychain.Store>, turns = nothingUnfinished) =>
+  Layer.mergeAll(sessionsOn(keychain), turns, keychain, phone, server);
 
 /** As `Engines.keep` runs them: one turn at a time, which reads the keychain first. */
 const oneTurnAtATime = Layer.effect(Forgetting.Service)(
@@ -336,7 +336,7 @@ describe("Account", () => {
           yield* Fiber.join(tom),
           yield* DeviceSessions.Service.use((each) => each.all),
         ] as const;
-      }).pipe(Effect.provide([sessionsOn(MemoryKeychain.layer()), oneTurnAtATime, api]));
+      }).pipe(Effect.provide([storeOn(MemoryKeychain.layer(), oneTurnAtATime), api]));
 
       // Whichever fiber's turn came first won; the other ended its own session only.
       const [winner, loser] = lena._tag === "Success" ? ["lena", "tom"] : ["tom", "lena"];
@@ -1039,6 +1039,42 @@ describe("Account", () => {
           afterRestart: { account: Option.none(), card: false },
         },
       );
+    }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
+  );
+
+  // Offline the server heard no word on a card, and the student confirms one within a fresh sign-in.
+  it.effect("asks again for a card's word that the last sign-in left unheard", () =>
+    Effect.gen(function* () {
+      const phone = yield* device;
+      const code = Redacted.make(new Uint8Array(16).fill(8));
+
+      const api = AuthApiTesting.layer({
+        signIn: () => Effect.succeed(signedIn("mia", "mia-2")),
+        signOut: () => Effect.void,
+      });
+
+      const late = yield* phone.run(
+        Effect.gen(function* () {
+          const sessions = yield* SessionStore.Service;
+          const secrets = Keychain.accountSecrets("mia");
+          yield* sessions.signedIn({ ...signedIn("mia", "mia-1"), demo: false }, false);
+
+          yield* Effect.provide(
+            NotebookKeys.holdCard({ code, endsAtSaved: true, unsaved: false }),
+            secrets,
+          );
+
+          yield* Account.signIn("mia@example.org", "ein-langes-passwort-1", false);
+
+          return Option.map(
+            yield* Effect.provide(NotebookKeys.pendingCard, secrets),
+            (card) => card.late,
+          );
+        }),
+        api,
+      );
+
+      assert.deepStrictEqual(late, Option.some(true));
     }).pipe(Effect.provide(TestCrypto.layer("Account.test card"))),
   );
 

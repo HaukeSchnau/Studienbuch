@@ -1350,20 +1350,19 @@ export const cardLogin = Effect.fn("NotebookKeys.cardLogin")(function* (
 export const unlockWithCode = Effect.fn("NotebookKeys.unlockWithCode")(function* (typed: string) {
   const code = yield* typedCard(typed);
 
-  const recover = Effect.andThen(
-    recoverWith("code", code, Keys.RecoveryCode.make({})),
-    Effect.flatMap(typedCounts(code), (refused) =>
-      // A public computer has no key of its own to renew with, so there the card is what a renewal
-      // goes to, once a passkey confirmed the sign-in.
-      Effect.when(
-        holdCard({ code, endsAtSaved: true, unsaved: false }),
-        Effect.map(
-          Device.PublicComputer,
-          (publicComputer) => publicComputer && Option.contains(refused, "not-fresh"),
-        ),
-      ),
-    ),
-  );
+  const recover = Effect.gen(function* () {
+    yield* recoverWith("code", code, Keys.RecoveryCode.make({}));
+    const refused = yield* typedCounts(code);
+
+    // A public computer has no key of its own to renew with, so there the card is what a renewal goes
+    // to, once a passkey confirmed the sign-in.
+    const keeps =
+      Option.contains(refused, "not-fresh") &&
+      (yield* Device.PublicComputer) &&
+      Option.isNone(yield* pendingCard);
+
+    if (keeps) yield* writeCard({ code, endsAtSaved: true, unsaved: false }, "typed");
+  });
 
   // An unlocked device whose key the account renewed elsewhere recovers the newest one.
   const renewedElsewhere = current.pipe(
@@ -2049,6 +2048,11 @@ export interface PendingCard {
    * once they say so again, with the code in view (`cardSaved`).
    */
   readonly late: boolean;
+  /**
+   * The student typed the code on this public computer, which proves that they have the card. So the
+   * word stands until a fresh sign-in, as nothing else may be there for a renewal to go to.
+   */
+  readonly typed: boolean;
 }
 
 /** Whether the student has the card, and the server hasn't heard so yet. */
@@ -2061,7 +2065,7 @@ export const unconfirmedCard = "Deine neue Notfallkarte ist noch nicht bestätig
 export const inCardStep = (card: PendingCard) => card.replaced || (card.unsaved && !card.replacing);
 
 /** A card the device takes in; its text follows from the code. */
-export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced" | "late">;
+export type CardIn = Omit<PendingCard, "text" | "replacing" | "replaced" | "late" | "typed">;
 
 const codeLength = 16;
 const endsAtSavedFlag = 1;
@@ -2069,6 +2073,7 @@ const unsavedFlag = 2;
 const replacingFlag = 4;
 const replacedFlag = 8;
 const lateFlag = 16;
+const typedFlag = 32;
 
 // `pending-card` holds the card's 16 bytes and a byte of flags.
 export const pendingCard = Effect.map(
@@ -2087,11 +2092,15 @@ export const pendingCard = Effect.map(
       replacing: (flags & replacingFlag) !== 0,
       replaced: (flags & replacedFlag) !== 0,
       late: (flags & lateFlag) !== 0,
+      typed: (flags & typedFlag) !== 0,
     });
   }),
 );
 
-const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" = "held") =>
+const writeCard = (
+  card: CardIn,
+  as: "held" | "replacing" | "replaced" | "late" | "typed" = "held",
+) =>
   Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
     secrets.set(
       "pending-card",
@@ -2101,20 +2110,29 @@ const writeCard = (card: CardIn, as: "held" | "replacing" | "replaced" | "late" 
           (card.unsaved ? unsavedFlag : 0) |
           (as === "replacing" ? replacingFlag : 0) |
           (as === "replaced" ? replacedFlag : 0) |
-          (as === "late" ? lateFlag : 0),
+          (as === "late" ? lateFlag : 0) |
+          (as === "typed" ? typedFlag : 0),
       ]),
     ),
   );
 
 /**
  * Keeps a card whose word came when the sign-in was too old. The student says it again with the code
- * in view (`PendingCard.late`), except on a public computer, whose tab ends with the student's
- * visit: there the word waits for the next sign-in.
+ * in view (`PendingCard.late`), unless they typed the code (`PendingCard.typed`).
  */
-const tooLate = (card: CardIn) =>
-  Effect.flatMap(Device.PublicComputer, (publicComputer) =>
-    writeCard(card, publicComputer ? "held" : "late"),
-  );
+const tooLate = (card: PendingCard) => writeCard(card, card.typed ? "typed" : "late");
+
+/**
+ * A new sign-in ends the word on a card that the server hasn't heard yet, as a press without a
+ * connection. It was given under the last sign-in, so it takes another press (`tooLate`).
+ */
+export const endWord = Effect.flatMap(
+  pendingCard,
+  Option.match({
+    onNone: () => Effect.void,
+    onSome: (card) => (isUnheard(card) ? tooLate(card) : Effect.void),
+  }),
+);
 
 /**
  * Takes a card into the device's key state. The same card again stays unsaved if it was, so the
@@ -2171,14 +2189,15 @@ const answered = Effect.fn("NotebookKeys.answered")(function* (
 ) {
   if (answer === "retired") return yield* writeCard(card, "replaced");
 
-  if (card.unsaved || card.late) return;
+  // The card step ends by a press. A late card is done once the student confirmed it on another device.
+  if (card.unsaved) return;
 
   if (answer === "counts") return yield* dropCard(card.code);
 
-  // The student says so again, with the code in view.
-  if (answer === "waits") return yield* writeCard(card, "late");
+  if (card.late) return;
 
-  if (answer === "not-fresh") yield* tooLate(card);
+  // The student says so again, with the code in view.
+  if (answer === "waits" || answer === "not-fresh") yield* tooLate(card);
 });
 
 /**

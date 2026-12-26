@@ -211,22 +211,9 @@ function Overview({
     Option.filter(NotebookKeys.isUnheard),
   );
 
-  // Entries that wait for "Kurz bestätigen" ask for it first (`ConfirmWaysIn`).
-  const entriesWait = Option.isSome(useAtomValue(WaysInState.unconfirmed(accountId)));
-  const unheard = entriesWait ? Option.none() : pending;
-
-  const ways = useAtomValue(KeysState.waysIn(accountId));
-
-  /**
-   * The code once more, for the word that came too late (`NotebookKeys.PendingCard`). Where another
-   * card signs in, this one takes over only once the student typed it back.
-   */
-  const showAgain = (text: Redacted.Redacted) => {
-    const replaces = AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value);
-    const readBack = replaces && Option.exists(AsyncResult.value(ways), (each) => each.card);
-
-    screen.setCard(Option.some({ text, readBack, replaces, again: false }));
-  };
+  // Entries that wait for "Kurz bestätigen" ask for it first.
+  const others = WaysInState.confirmsFirst.has(useAtomValue(KeysState.stands));
+  const unheard = others ? Option.none() : pending;
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =
@@ -263,13 +250,15 @@ function Overview({
     >
       {Option.match(unheard, {
         onNone: () => null,
-        onSome: ({ late, text }) => (
-          <UnheardCard
-            accountId={accountId}
-            replaces={screen.replaces}
-            onConfirmed={late ? Option.some(whileShown(() => showAgain(text))) : Option.none()}
-          />
-        ),
+        onSome: ({ late }) =>
+          late ? (
+            <LateCard
+              accountId={accountId}
+              onShown={(card) => whileShown(() => screen.setCard(Option.some(card)))()}
+            />
+          ) : (
+            <UnheardCard accountId={accountId} replaces={screen.replaces} />
+          ),
       })}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
@@ -404,35 +393,55 @@ function Overview({
   );
 }
 
+/** A card whose word came too late: "Kurz bestätigen" shows its code again (`LateCard.again`). */
+function LateCard({
+  accountId,
+  onShown,
+}: {
+  readonly accountId: string;
+  readonly onShown: (card: NotebookKeys.NewCard) => void;
+}) {
+  const [shown, show] = useAtom(WaysInState.lateCard(accountId), { mode: "promiseExit" });
+
+  return (
+    <>
+      <Card padded>
+        <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
+        <KeyProblem reason={keyReasonOf(shown)} />
+      </Card>
+      <ConfirmSignIn
+        accountId={accountId}
+        purpose="adds"
+        why={whyAdds}
+        onConfirmed={() =>
+          void show().then((exit) => (Exit.isSuccess(exit) ? onShown(exit.value) : undefined))
+        }
+      />
+    </>
+  );
+}
+
 /**
  * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
- * sign-in got too old for that meanwhile: then `onConfirmed` shows the code again, if it came `late`
- * (`NotebookKeys.PendingCard`). `replaces` says that an older card still counts.
+ * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
  */
 export function UnheardCard({
   accountId,
   replaces,
-  onConfirmed,
 }: {
   readonly accountId: string;
   readonly replaces: boolean;
-  readonly onConfirmed: Option.Option<() => void>;
 }) {
   const reason = useAtomValue(KeysState.cardProblem);
   const again = useAtomRefresh(KeysState.status(accountId));
 
-  if (Option.isSome(onConfirmed) || Option.contains(reason, "not-fresh")) {
+  if (Option.contains(reason, "not-fresh")) {
     return (
       <>
         <Card padded>
           <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
         </Card>
-        <ConfirmSignIn
-          accountId={accountId}
-          purpose="adds"
-          why={whyAdds}
-          onConfirmed={Option.getOrElse(onConfirmed, () => again)}
-        />
+        <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={again} />
       </>
     );
   }

@@ -16,7 +16,7 @@ it("a card confirmed without a connection says that it isn't confirmed yet", asy
 
   await using view = await render(
     <RegistryContext value={registry}>
-      <UnheardCard accountId="lena" replaces onConfirmed={Option.none()} />
+      <UnheardCard accountId="lena" replaces />
     </RegistryContext>,
   );
 
@@ -34,7 +34,7 @@ it("a card that waits on a locked device says to unlock first", async () => {
 
   await using view = await render(
     <RegistryContext value={registry}>
-      <UnheardCard accountId="lena" replaces={false} onConfirmed={Option.none()} />
+      <UnheardCard accountId="lena" replaces={false} />
     </RegistryContext>,
   );
 

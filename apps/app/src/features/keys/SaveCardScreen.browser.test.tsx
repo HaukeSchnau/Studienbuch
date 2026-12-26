@@ -38,6 +38,7 @@ it("the page of a card that no longer counts names its code", async () => {
           replacing: false,
           replaced: true,
           late: false,
+          typed: false,
         }}
       />
     </RegistryContext>,
@@ -68,6 +69,7 @@ it("on the keys' own page a card that no longer counts adds no main landmark", a
           replacing: false,
           replaced: true,
           late: false,
+          typed: false,
         }}
         onLeft={() => {}}
       />
@@ -104,6 +106,7 @@ it("a card the device can't open the key with isn't called a dead one", async ()
           replacing: false,
           replaced: false,
           late: false,
+          typed: false,
         }}
       />
     </RegistryContext>,
@@ -188,6 +191,7 @@ it.each([
           replacing: false,
           replaced: false,
           late: false,
+          typed: false,
         }}
       />
     </RegistryContext>,
