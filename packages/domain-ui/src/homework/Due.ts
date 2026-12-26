@@ -70,16 +70,11 @@ export const day = (date: CivilTime.PlainDate, today: CivilTime.PlainDate): stri
       : DateText.full(date, today);
 };
 
-/** "Freitag" within a week, else "11. Januar", with the year only where it could be another one. */
-const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
-  const days = Math.abs(PlainDateFns.diffDays(today, date));
-
-  return days < 7
+/** "Freitag" within a week, else "11. Januar", with the year outside this one and the school year. */
+const dayWithin = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  Math.abs(PlainDateFns.diffDays(today, date)) < 7
     ? DateText.weekday(date)
-    : days < 180
-      ? DateText.longDayMonth(date)
-      : DateText.formal(date);
-};
+    : DateText.inWords(date, today);
 
 /** The due date as a lesson's sheet and a screen reader say it. */
 export const label = (

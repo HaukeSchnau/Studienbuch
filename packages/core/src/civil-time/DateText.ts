@@ -112,6 +112,10 @@ export const formal = (date: CivilTime.PlainDate) =>
  */
 export const long = (date: CivilTime.PlainDate) => `${weekday(date)}, ${longDayMonth(date)}`;
 
-/** `long`, with the year where {@link dayMonth} has it: "Mittwoch, 27. Oktober 2027". */
+/** "9. Januar", or "9. Januar 2028" where {@link dayMonth} has the year. */
+export const inWords = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
+  isNear(date, today) ? longDayMonth(date) : `${longDayMonth(date)} ${String(date.year)}`;
+
+/** `long`, with the year as {@link inWords} has it: "Mittwoch, 27. Oktober 2027". */
 export const full = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) =>
-  isNear(date, today) ? long(date) : `${long(date)} ${String(date.year)}`;
+  `${weekday(date)}, ${inWords(date, today)}`;
