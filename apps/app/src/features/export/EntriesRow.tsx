@@ -20,17 +20,19 @@ import { LackingPhotos } from "./LackingPhotos.tsx";
 export function EntriesRow({
   accountId,
   title = "Einträge sichern",
-  tooLate = false,
+  noted = true,
 }: {
   readonly accountId: string;
   readonly title?: string;
-  /** The entries are being deleted, which would cut off a file begun now. */
-  readonly tooLate?: boolean;
+  /** Whether it says which photos the last PDF lacks. Beside a page with this row, that page does. */
+  readonly noted?: boolean;
 }) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
   const status = useAtomValue(DeviceStatus.status(accountId));
   const keepsNothing = useAtomValue(AccountState.keepsNothing);
+  // It would cut off a file begun now.
+  const deleting = useAtomValue(AccountState.deleteAccount).waiting;
 
   const row = { art: WayArt.sheet, title };
 
@@ -62,7 +64,7 @@ export function EntriesRow({
   }
 
   const ready =
-    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+    !deleting && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
 
   return (
     <>
@@ -72,7 +74,7 @@ export function EntriesRow({
         pending={!ready}
         {...(ready ? { onPress: press.run } : { disabled: true as const })}
       />
-      <LackingPhotos accountId={accountId} />
+      {noted ? <LackingPhotos accountId={accountId} /> : null}
     </>
   );
 }

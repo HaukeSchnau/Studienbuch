@@ -67,34 +67,19 @@ export function AddressScreen() {
   });
 }
 
-/** The way in that stays after a removal, as the screen says it. */
-type StaysBy = "mit deiner Notfallkarte" | "mit deinem Passkey";
-
-/**
- * The address typed for the next code, whether it replaces the one the account has, and what stays
- * after a removal here, in this screen's memory only. "Andere Adresse" brings the waiting one back
- * to correct.
- */
-export function useTypedAddress() {
-  const [email, setEmail] = useState("");
-  const [replacing, setReplacing] = useState(false);
-  const [removed, setRemoved] = useState(Option.none<StaysBy>());
+/** What the student typed and chose here (`AddressState.typed`). "Andere Adresse" brings a waiting one back. */
+export function useTypedAddress(accountId: string) {
+  const [typed, set] = useAtom(AddressState.typed(accountId));
 
   return {
-    email,
-    setEmail,
-    replacing,
-    replace: () => {
-      setReplacing(true);
-      setRemoved(Option.none());
-    },
-    done: () => {
-      setReplacing(false);
-      setEmail("");
-      setRemoved(Option.none());
-    },
-    removed,
-    remove: (staysBy: StaysBy) => setRemoved(Option.some(staysBy)),
+    email: typed.email,
+    setEmail: (email: string) => set((now) => ({ ...now, email })),
+    replacing: typed.replacing,
+    replace: () => set((now) => ({ ...now, replacing: true, removed: Option.none() })),
+    done: () => set(AddressState.untyped),
+    removed: typed.removed,
+    remove: (staysBy: AddressState.StaysBy) =>
+      set((now) => ({ ...now, removed: Option.some(staysBy) })),
   };
 }
 
@@ -114,7 +99,7 @@ type Typed = ReturnType<typeof useTypedAddress>;
 
 function Steps({ accountId }: { readonly accountId: string }) {
   const { known, waiting } = AddressState.useStanding(accountId);
-  const typed = useTypedAddress();
+  const typed = useTypedAddress(accountId);
 
   if (Option.isSome(waiting)) {
     return (
@@ -254,7 +239,7 @@ function Unanswered({ accountId }: { readonly accountId: string }) {
 }
 
 /** That a removal here worked, read out as it shows, above the form for a new address. */
-function Removed({ staysBy }: { readonly staysBy: StaysBy }) {
+function Removed({ staysBy }: { readonly staysBy: AddressState.StaysBy }) {
   const { color } = Theme.useTheme();
   const text = `Deine E-Mail-Adresse ist entfernt. Du meldest dich jetzt ${staysBy} an. Vor einer Löschung wegen langer Nichtnutzung warnt dich jetzt nur noch die App.`;
 
@@ -629,7 +614,7 @@ function Confirmed({
   readonly accountId: string;
   readonly email: string;
   readonly onChange: () => void;
-  readonly onRemoved: (staysBy: StaysBy) => void;
+  readonly onRemoved: (staysBy: AddressState.StaysBy) => void;
 }) {
   const confirm = useConfirm();
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });

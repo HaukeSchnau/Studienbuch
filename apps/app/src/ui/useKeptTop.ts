@@ -78,6 +78,7 @@ export function useKeptTop({
     onJump: (y: number) => {
       if (y <= 0) return;
 
+      at.current = y;
       until.current = 0;
       stood.current = false;
     },
