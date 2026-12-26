@@ -575,8 +575,19 @@ export function useRemoval() {
   const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
   const [after, setAfter] = useState(Option.none<{ readonly agreed: Option.Option<Agreed> }>());
   const [stopped, setStopped] = useState(Option.none<Stopped>());
+  // The new card is written down, and the address still has to go.
+  const [ending, setEnding] = useState(false);
 
-  return { cardFirst, setCardFirst, after, setAfter, stopped, setStopped };
+  return {
+    cardFirst,
+    setCardFirst,
+    after,
+    setAfter,
+    stopped,
+    setStopped,
+    ending,
+    setEnding,
+  };
 }
 
 const by = (email: string) =>
@@ -627,7 +638,9 @@ function Confirmed({
   useEndsWithPage(WaysInState.withoutAddress(accountId));
   useEndsWithPage(KeysState.createSignInCard(accountId));
   const whileShown = useWhileShown();
-  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
+
+  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped, ending, setEnding } =
+    useRemoval();
 
   // The removal needs the notebook's new key first. Where only the passkey brings it, a password
   // would confirm nothing and the page would ask again. The notice above the tabs says why.
@@ -714,8 +727,16 @@ function Confirmed({
 
   const busy = asked.waiting || made.waiting || removed.waiting;
 
-  // The new card shows here alone, and a press on Profil's list would take it away.
-  OnSecondPage.useWhole(Option.isSome(cardFirst));
+  /** The card promised that the address goes next. */
+  const end = async (agreed: Agreed) => {
+    setEnding(true);
+    setCardFirst(Option.none());
+    await go(Option.some(agreed));
+    setEnding(false);
+  };
+
+  // The new card shows here alone, and a press on Profil's list would take it away, or end what follows.
+  OnSecondPage.useWhole(Option.isSome(cardFirst) || ending);
 
   if (Option.isSome(cardFirst)) {
     const { email: agreedTo, text, replaces, again } = cardFirst.value;
@@ -733,10 +754,7 @@ function Confirmed({
               ? "Deine alte gilt dann nicht mehr, und wir entfernen deine E-Mail-Adresse."
               : "Dann entfernen wir deine E-Mail-Adresse."
           }
-          onDone={() => {
-            setCardFirst(Option.none());
-            void go(Option.some({ email: agreedTo, left: "card" }));
-          }}
+          onDone={() => void end({ email: agreedTo, left: "card" })}
         />
       </>
     );

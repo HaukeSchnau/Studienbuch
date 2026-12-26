@@ -12,6 +12,7 @@ import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { SecondPage } from "../../ui/SecondPage.tsx";
 import { TwoPages } from "../../ui/TwoPages.tsx";
 import { Links } from "../../ui/Links.ts";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
@@ -35,6 +36,7 @@ import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
+import { useReadOnReturn } from "../ways-in/useReadOnReturn.ts";
 import { AboutScreen } from "./AboutScreen.tsx";
 import { Avatar } from "./Avatar.tsx";
 import { useComesBack } from "./ComesBack.tsx";
@@ -63,7 +65,12 @@ export function ProfileScreen() {
 function AccountProfile({ accountId }: { readonly accountId: string }) {
   const { arrangement, chosen, whole, touch, standing, round, row } = useProfilePages();
 
-  useComesBack(accountId, chosen === "geraete" && arrangement !== "One");
+  const keysBeside = chosen === "geraete" && arrangement !== "One";
+  // As `OwnRows`' check: a page may ask the server, and the phones build this tab behind the first screen.
+  const shown = useShownOnce();
+
+  useComesBack(accountId, keysBeside);
+  useReadOnReturn(accountId, keysBeside);
 
   const { color } = Theme.useTheme();
   const large = useLargeFont();
@@ -121,7 +128,13 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       first={list}
       second={
         <OnSecondPage.Provider value={standing}>
-          <Page key={round} />
+          {shown ? (
+            <Page key={round} />
+          ) : (
+            <SecondPage arrangement={arrangement} sheet>
+              {null}
+            </SecondPage>
+          )}
         </OnSecondPage.Provider>
       }
     />

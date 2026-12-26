@@ -1,7 +1,7 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 
-import type { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
 import { usePages } from "../../ui/TwoPages.tsx";
 import { useSecond } from "../../ui/useSecond.ts";
 import { ProfilePages } from "./ProfilePages.ts";
@@ -10,11 +10,30 @@ import { ProfilePages } from "./ProfilePages.ts";
 export function useProfilePages() {
   const router = useRouter();
   const arrangement = usePages();
-  const { seite } = useLocalSearchParams<{ seite?: string }>();
-  const chosen = ProfilePages.isName(seite) ? seite : "geraete";
-  // The page took the list's place, and how often one was left, which starts it anew.
-  const [whole, takeWhole] = useState(false);
+  const { seite, ansicht } = useLocalSearchParams<{ seite?: string; ansicht?: string }>();
+  const both = arrangement !== "One";
+  const focused = useIsFocused();
+  const named = ProfilePages.isName(seite) ? seite : "geraete";
+  const { held, takeWhole, release } = OnSecondPage.useHeld(named, both);
+  const whole = held !== undefined;
+  const chosen = held ?? named;
+  // How often a page was left, which starts it anew.
   const [left, setLeft] = useState(0);
+  const [leaves, setLeaves] = useState(false);
+
+  // Not before the address says so: until then a phone that closed would open the page again (`useSecond`).
+  if (leaves && (both || ansicht !== ProfilePages.param)) {
+    setLeaves(false);
+    release();
+    setLeft(left + 1);
+  }
+
+  // The name in the web's rail leads to Profil without a page, and this one isn't done.
+  const lost = focused && whole && named !== held;
+
+  useEffect(() => {
+    if (lost) router.setParams({ [ProfilePages.param]: held });
+  }, [lost, held, router]);
 
   const { focuses, choose, touch } = useSecond({
     param: ProfilePages.param,
@@ -23,8 +42,6 @@ export function useProfilePages() {
     detail: (name) => ProfilePages.routes[ProfilePages.isName(name) ? name : "geraete"],
   });
 
-  const both = arrangement !== "One";
-
   const standing: OnSecondPage.Standing = {
     arrangement,
     sheet: true,
@@ -32,8 +49,9 @@ export function useProfilePages() {
     whole,
     takeWhole,
     leave: () => {
-      takeWhole(false);
-      setLeft(left + 1);
+      if (!both) router.setParams({ ansicht: undefined });
+
+      setLeaves(true);
     },
   };
 

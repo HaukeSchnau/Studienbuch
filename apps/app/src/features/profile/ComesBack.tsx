@@ -3,7 +3,7 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { use, useEffect } from "react";
 
 import { beside } from "../../ui/useSecond.ts";
@@ -15,15 +15,17 @@ const waits = Atom.make(false).pipe(Atom.keepAlive);
 
 /**
  * A new Notfallkarte takes the place of all tabs until the student has it, and they come back at the
- * Übersicht. Made beside Profil's list, it leads back there, where the page then says "Abgesichert".
+ * Übersicht. Made beside Profil's list, it leads back there, where the page then says "Abgesichert". One
+ * from anywhere else, such as the page a notice opens, finds Profil behind it and doesn't.
  */
 export function useComesBack(accountId: string, besideList: boolean) {
   const registry = use(RegistryContext);
+  const focused = useIsFocused();
 
   const note = useStableCallback(() => {
     const card = AsyncResult.value(registry.get(KeysState.pendingCard(accountId)));
 
-    if (besideList && Option.exists(Option.flatten(card), NotebookKeys.inCardStep)) {
+    if (focused && besideList && Option.exists(Option.flatten(card), NotebookKeys.inCardStep)) {
       registry.set(waits, true);
     }
   });

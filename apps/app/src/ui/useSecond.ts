@@ -86,16 +86,24 @@ interface Pressed {
 /** The list's address with `id` on its second page, which was touched last. */
 export const beside = (param: string, id: string) => ({ [param]: id, ansicht: param });
 
-/** Leads from a page of its own to the list with it beside, once two pages fit, where the list has it. */
+/**
+ * Leads from a page of its own to the list with it beside, once two pages fit, where the list has it. The
+ * page would start anew there, so one that calls the function returned, for `OnSecondPage.Own`, stays.
+ */
 export function useLeadsBeside(listed: boolean, lead: () => void) {
   const pages = usePages();
   const focused = useIsFocused();
   // It may stand beside that list already, on half a page that is as wide as two.
   const own = OnSecondPage.use() === undefined;
-  const leads = listed && own && focused && pages !== "One";
+  const [stays, setStays] = useState(false);
+  const leads = listed && own && focused && !stays && pages !== "One";
   const go = useStableCallback(lead);
 
   useEffect(() => {
     if (leads) go();
   }, [leads, go]);
+
+  return useStableCallback((whole: boolean) => {
+    if (whole) setStays(true);
+  });
 }

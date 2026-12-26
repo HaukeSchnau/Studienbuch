@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
 import { beside, useLeadsBeside } from "../../ui/useSecond.ts";
 import { ProfilePages } from "./ProfilePages.ts";
 
@@ -14,9 +15,9 @@ export function ProfilePage({
 }) {
   const router = useRouter();
 
-  useLeadsBeside(true, () =>
+  const stay = useLeadsBeside(true, () =>
     router.dismissTo({ pathname: "/profil", params: beside(ProfilePages.param, name) }),
   );
 
-  return children;
+  return <OnSecondPage.Own value={stay}>{children}</OnSecondPage.Own>;
 }
