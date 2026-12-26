@@ -18,6 +18,7 @@ export interface Group {
 const creates: ReadonlySet<string> = new Set([
   Homework.create.name,
   Grade.record.name,
+  Grade.enter.name,
   Grade.add.name,
   Absence.record.name,
   Absence.enter.name,

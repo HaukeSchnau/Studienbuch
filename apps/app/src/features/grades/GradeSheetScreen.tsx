@@ -302,6 +302,7 @@ function Entry({
             courseId: course.id,
             termId: term.id,
             valid,
+            scale,
             replaces: replacing ? sameDay.value.map((each) => each.id) : [],
             touched,
           })
