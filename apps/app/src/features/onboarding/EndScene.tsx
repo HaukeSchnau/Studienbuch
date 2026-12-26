@@ -179,6 +179,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     width: "100%",
     maxWidth: 344,
+    // In the middle between the sentence and the wave.
+    marginVertical: "auto",
     height: arc.middle + bag / 2,
   },
   bag: { position: "absolute", top: arc.middle - bag / 2 },
