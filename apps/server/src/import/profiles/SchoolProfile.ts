@@ -127,8 +127,8 @@ export const readsStudent = (
     Option.isSome(gradeLevelRead(profile, profile.classify(each.shortName))),
   );
 
-// Compatibility forms such as full-width letters and composed umlauts compare as their plain forms.
-const comparable = (text: string) =>
+/** A text for comparing: full-width letters and composed umlauts as their plain forms, in lower case. */
+export const comparable = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLocaleLowerCase("de");
 
 /**

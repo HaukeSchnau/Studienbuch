@@ -100,6 +100,8 @@ export const ImportedLesson = Schema.Struct({
       text: Schema.optional(Schema.String),
     }),
   ),
+  /** The school wrote words beside it that the projection drops (`Lesson.Row`). Never `false`. */
+  hasOtherText: Schema.optional(Schema.Boolean),
 });
 
 export type ImportedLesson = typeof ImportedLesson.Type;

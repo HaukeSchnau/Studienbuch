@@ -151,6 +151,21 @@ describe("AgendaItem", () => {
     ]);
   });
 
+  it("says in the sheet that the school wrote more than the import may show", () => {
+    const told = (source: Partial<AgendaItem.Source>) =>
+      AgendaItem.detail(lesson(source), names, Option.none(), date(wednesday)).elsewhere;
+
+    expect([
+      told({ ...changed("Cancelled", {}), hasOtherText: true }),
+      told({ ...changed("RoomChange", {}), hasOtherText: true }),
+      told(changed("Cancelled", {})),
+    ]).toEqual([
+      "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis.",
+      "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis.",
+      undefined,
+    ]);
+  });
+
   it("names the exam written in a lesson on its row, and on its sheet with its time where that isn't the lesson's", () => {
     const unnamed: Timetable.Written = {
       courseId: Course.Id.make("ma"),

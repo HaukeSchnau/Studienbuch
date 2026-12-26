@@ -23,7 +23,15 @@ export type Written = Pick<Exam.Row, "courseId" | "date" | "start" | "end" | "ki
 /** What the rules read of a lesson row, with the exam written in it (`examOf`). */
 export type Timed = Pick<
   Lesson.Row,
-  "courseId" | "date" | "start" | "end" | "teacherIds" | "roomIds" | "status" | "change"
+  | "courseId"
+  | "date"
+  | "start"
+  | "end"
+  | "teacherIds"
+  | "roomIds"
+  | "status"
+  | "change"
+  | "hasOtherText"
 > & { readonly exam?: Written | undefined };
 
 const minute = 60_000;
@@ -166,10 +174,19 @@ export const joined = <A extends Timed>(
   return groups;
 };
 
-/** The {@link joined} lessons as one each: the first half with the last half's end. */
+/**
+ * The {@link joined} lessons as one each: the first half with the last half's end, and with
+ * `hasOtherText` when either has it.
+ */
 export const blocks = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<A> =>
   joined(lessons).map((halves) =>
-    halves.length === 1 ? halves[0] : { ...halves[0], end: Arr.lastNonEmpty(halves).end },
+    halves.length === 1
+      ? halves[0]
+      : {
+          ...halves[0],
+          end: Arr.lastNonEmpty(halves).end,
+          hasOtherText: halves.some((half) => half.hasOtherText === true),
+        },
   );
 
 /** A row of a day: a lesson, or a free period between two. */
@@ -425,9 +442,13 @@ export const asks = (lesson: Pick<Timed, "status" | "change">): string | undefin
   return isOff(lesson) && text !== undefined && !plain.has(text) ? text : undefined;
 };
 
-/** Whether a lesson of `date` {@link asks}. */
+/** Whether a lesson of `date` {@link asks}, or may: the school wrote a text the import dropped. */
 export const asksOn = ({ lessons }: Pick<Plan<Timed>, "lessons">, date: CivilTime.PlainDate) =>
-  lessons.some((lesson) => sameDate(lesson.date, date) && asks(lesson) !== undefined);
+  lessons.some(
+    (lesson) =>
+      sameDate(lesson.date, date) &&
+      (asks(lesson) !== undefined || (isOff(lesson) && lesson.hasOtherText === true)),
+  );
 
 /** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
 export const mayMiss = (

@@ -234,7 +234,8 @@ interface Change {
 /**
  * What WebUntis showed in each version, by the slot's date and index in `plan`. Case: version 2,
  * seen on Wednesday of W45 at 10:00, withdraws the cancellation of `INF` and adds a substitution
- * that afternoon. Case: "Betreuung" is a supervision with a teacher, labelled `Supervised`.
+ * that afternoon. The cancellation carried words of the school's own, which stay out of rows.
+ * Case: "Betreuung" is a supervision with a teacher, labelled `Supervised`.
  */
 const changes = (version: 1 | 2): ReadonlyMap<string, Change> =>
   new Map<string, Change>([
@@ -242,7 +243,7 @@ const changes = (version: 1 | 2): ReadonlyMap<string, Change> =>
     ["2026-10-27 3", { status: "CANCELLED" }],
     ["2026-10-29 9", { status: "CHANGED", room: r105, text: "Raumänderung" }],
     ...(version === 1
-      ? [["2026-11-04 6", { status: "CANCELLED" }] as const]
+      ? [["2026-11-04 6", { status: "CANCELLED", text: "Arbeitsblätter liegen im Raum" }] as const]
       : [["2026-11-04 7", { status: "CHANGED", teacher: lb, text: "Vertretung" }] as const]),
     ["2026-11-06 11", { status: "CHANGED", teacher: ld, text: "Betreuung" }],
     ["2026-11-12 16", { status: "CANCELLED" }],

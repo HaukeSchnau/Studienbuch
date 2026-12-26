@@ -125,6 +125,33 @@ const changeOf = (
   return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
+/** The words of `text` as the profile compares them, without spaces, dashes and other signs. */
+const wordsOf = (text: string) =>
+  SchoolProfile.comparable(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether the school wrote words beside a changed entry that `change.text` will not show: in its
+ * substitution text or its note for everyone, beyond the teachers and rooms the entry names itself.
+ */
+const hasOtherText = (profile: SchoolProfile.SchoolProfile, entry: TimetableEntry) => {
+  const text = entry.substitutionText ?? "";
+  const note = entry.notesAll ?? "";
+  const isShown = Option.isSome(SchoolProfile.stockPhrase(profile, text));
+
+  const named = new Set(
+    (["TEACHER", "ROOM"] as const)
+      .map((type) => WebUntisEntry.names(entry, type))
+      .flatMap(({ current, removed }) => [...current, ...removed].flatMap(wordsOf)),
+  );
+
+  return [
+    isShown ? "" : text,
+    SchoolProfile.comparable(note) === SchoolProfile.comparable(text) ? "" : note,
+  ]
+    .flatMap(wordsOf)
+    .some((word) => !named.has(word));
+};
+
 /** A course's name by its entries' subject. */
 const nameOf = (subject: Option.Option<string>) => Option.getOrElse(subject, () => "?");
 
@@ -179,7 +206,12 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
       ? (changes[0]?.kind ?? "Other")
       : "Other";
 
-  const text = changes.find((change) => change.text !== undefined)?.text;
+  // One text can show, so another row's different one counts as dropped.
+  const texts = changes.flatMap(({ text = "" }) => (wordsOf(text).length === 0 ? [] : [text]));
+
+  const isOther =
+    lessons.some((lesson) => lesson.hasOtherText === true) ||
+    new Set(texts.map(SchoolProfile.comparable)).size > 1;
 
   return {
     ...first.lesson,
@@ -194,8 +226,9 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
             kind,
             previousTeacherIds: union(changes.map((change) => change.previousTeacherIds)),
             previousRoomIds: union(changes.map((change) => change.previousRoomIds)),
-            text,
+            text: texts[0],
           },
+    ...(isOther ? { hasOtherText: true } : undefined),
   };
 };
 
@@ -448,6 +481,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
                   previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                   previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
                 },
+          ...(status !== "Regular" && hasOtherText(profile, entry)
+            ? { hasOtherText: true }
+            : undefined),
         };
 
         for (const courseId of into) {

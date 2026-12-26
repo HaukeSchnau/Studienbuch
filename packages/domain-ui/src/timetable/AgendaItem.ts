@@ -202,6 +202,8 @@ export interface Detail {
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
+  /** Where to read what the school wrote beside it and the import may not show (`hasOtherText`). */
+  readonly elsewhere?: string | undefined;
   /** The exam written in it, with its time where that isn't the lesson's: "Klausur Sek2, 9:50 bis 10:35". */
   readonly exam?: string | undefined;
   /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 8:00". */
@@ -234,6 +236,10 @@ export const detail = (
           : `${ExamLine.name(source.exam)}, ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase: phrase === (off ?? note) ? undefined : phrase,
+    elsewhere:
+      source.hasOtherText === true
+        ? "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis."
+        : undefined,
     due: Option.match(next, {
       onNone: () => "Die nächste Stunde steht noch nicht im Plan.",
       onSome: (lesson) =>

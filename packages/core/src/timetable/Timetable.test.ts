@@ -346,6 +346,20 @@ describe("Timetable.blocks", () => {
     ).toEqual(["ma 9:50-10:35", "ma 10:35-11:20", "bi 11:40-12:25", "bi 12:25-13:10"]);
   });
 
+  // The words stand beside one half only, and the block still says so whichever half it is.
+  it.each([0, 1])("joins a double period the school wrote beside, in half %s", (half) => {
+    const blocks = Timetable.blocks(
+      ["9:50-10:35", "10:35-11:20"].map((hours, index) =>
+        lesson(`2026-11-18 ${hours} ma`, {
+          ...cancelled,
+          ...(index === half ? { hasOtherText: true } : undefined),
+        }),
+      ),
+    );
+
+    expect([times(blocks), blocks[0]?.hasOtherText]).toEqual([["ma 9:50-11:20"], true]);
+  });
+
   it("joins a double period an exam spans, and splits one it takes half of", () => {
     const exam = Timetable.examOf(
       [written("2026-11-18 9:50-11:20 ma")],
@@ -655,6 +669,8 @@ describe("Timetable.goodNews", () => {
     change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [], text },
   });
 
+  const wroteMore: Partial<Timetable.Timed> = { ...cancelled, hasOtherText: true };
+
   const released: Partial<Timetable.Timed> = {
     status: "Changed",
     change: { kind: "Released", previousTeacherIds: [], previousRoomIds: [], text: "Freisetzung" },
@@ -697,6 +713,16 @@ describe("Timetable.goodNews", () => {
       name: "every lesson off, one with work to do",
       lessons: [chemistry(said("Aufgaben")), english()],
       news: "none",
+    },
+    {
+      name: "every lesson off, one with a text the import dropped",
+      lessons: [chemistry(wroteMore), english()],
+      news: "none",
+    },
+    {
+      name: "the first off, a later one off with a text the import dropped",
+      lessons: [chemistry(), english({}), lesson(`${day} 11:40-13:10 de`, wroteMore)],
+      news: "Late ch",
     },
     {
       name: "every lesson off, and an exam without one before them",

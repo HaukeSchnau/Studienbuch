@@ -1107,8 +1107,11 @@ const encode = Effect.fnUntraced(function* (school: {
 
           let change: Change | undefined;
 
-          if (!plain && roll < cancelled) change = { status: "CANCELLED", text: "Entfall" };
-          else if (!plain && roll < cancelled + substituted) {
+          // One in ten carries words of the school's own, which the import may only mark.
+          if (!plain && roll < cancelled) {
+            const text = roll % 10 === 0 ? "Arbeitsblätter liegen im Raum" : "Entfall";
+            change = { status: "CANCELLED", text };
+          } else if (!plain && roll < cancelled + substituted) {
             const [substitute] = yield* Random.shuffle(
               school.teachers.filter((each) => !at(teacherAt, slot).has(each.id)),
             );

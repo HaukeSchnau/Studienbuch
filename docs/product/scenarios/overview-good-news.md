@@ -10,9 +10,17 @@ When every lesson of today is off, the Übersicht says "Alles fällt aus!" until
 ended, with the next school day's start under it. When the first lessons are off, it says "Ausschlafen!"
 and when the day starts, until the first lesson that takes place begins. Whoever believes it stays at
 home, so it says neither unless nothing can still need the student: the device holds the whole day, the
-Stand is fresh, no other lesson lies at that time, the school wrote no word of its own such as
-"Aufgaben" beside the lesson, and no exam is written then. Otherwise the day keeps its name or its usual
-greeting. An exam without a lesson counts as a lesson: the day has a place for it and lasts until it ends.
+Stand is fresh, no other lesson lies at that time, the school wrote nothing of its own beside the
+lesson, and no exam is written then. Otherwise the day keeps its name or its usual greeting. An exam without a lesson counts as a lesson: the day has a place for it and lasts until it ends.
+
+The school's own words are a stock phrase such as "Aufgaben", or any text the import may not store: it can
+name a student, so the lesson only carries a mark that there is one. The lesson's sheet then says "Deine
+Schule hat etwas dazugeschrieben. Du findest es in WebUntis." The wave says nothing about it. A text of
+only spaces, a dash or the lesson's own teacher and room doesn't count. Once the school removes its text,
+the next import takes the mark away, and an open device follows with its next pull.
+
+The rule ends at the lesson in WebUntis. What a school writes elsewhere, in its news, in a course's
+standing text or in IServ alone, the app can't know, and it celebrates.
 
 The lessons hop off the wave and the sun rises, or a cup lands, once per day and device. With reduced
 motion the picture just stands there.
@@ -32,6 +40,7 @@ And the names of Thursday's lessons stand struck through under the sun
 | A late start is named                  | "Ausschlafen!" shows with "Los geht’s um 9:50" and "Deutsch fällt aus"                      |
 | An old Stand says neither              | With the last read over an hour old, the day has its name and the Stand's line              |
 | "Aufgaben" says neither                | The lesson reads "Entfall" and "Aufgaben", and the usual greeting shows                     |
+| A text the import drops says neither   | The lesson's sheet has the sentence above under "Entfall", and the usual greeting shows     |
 | A new Stand takes it back              | Once a lesson takes place again, the usual greeting shows without a reload                  |
 | It moves once                          | After a reload on the same day the sun stands on the wave at once                           |
 | A Klausur in the afternoon has a place | "15:00" shows with "Klausur" on the wave, and the next day's flag waits until it has ended  |
@@ -45,5 +54,6 @@ Side effects: None
 ## Sources
 
 - `packages/core/src/timetable/Timetable.ts` (`goodNews`)
+- `apps/server/src/import/NaiveImport.ts` (`hasOtherText`)
 - `packages/domain-ui/src/timetable/DayLine.ts`
 - `packages/domain-ui/src/timetable/useCelebration.tsx`

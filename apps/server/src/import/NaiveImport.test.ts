@@ -340,6 +340,78 @@ describe("NaiveImport", () => {
     }),
   );
 
+  it.effect.each<{
+    readonly name: string;
+    readonly text?: string | null;
+    readonly note?: string | null;
+    readonly status?: string;
+    readonly marked?: true;
+  }>([
+    { name: "nothing" },
+    { name: "an empty text", text: "", note: "" },
+    { name: "spaces and a dash", text: " \u2013 ", note: "-" },
+    { name: "the teacher's short name", text: "lc" },
+    { name: "the teacher's short name and the room", text: "(LC, R103)" },
+    { name: "a stock phrase, which shows", text: " entfall " },
+    { name: "the same stock phrase twice", text: "Entfall", note: "Entfall" },
+    { name: "words of its own", text: "Arbeitsblätter liegen im Raum", marked: true },
+    { name: "a stock phrase with a name, which doesn't show", text: "Aufgaben LC", marked: true },
+    { name: "another teacher's short name", text: "LB", marked: true },
+    { name: "a note for everyone", text: "Entfall", note: "Aufgaben in IServ", marked: true },
+    { name: "a note beside a lesson as planned", note: "Aufgaben in IServ", status: "REGULAR" },
+  ])(
+    "marks a lesson beside which the school wrote more than shows, given $name",
+    ({ text = null, note = null, status = "CANCELLED", marked }) =>
+      Effect.gen(function* () {
+        const { result } = yield* ImportTesting.naive(
+          planted(TinySchool.corpus, entriesOf(112), (body) => {
+            const entry = object(list(dayOf(body, "2026-11-02").gridEntries)[0]);
+
+            entry.status = status;
+            entry.substitutionText = text;
+            entry.notesAll = note;
+          }),
+        );
+
+        assert.deepStrictEqual(
+          result.lessons.flatMap(({ courseId, date, start, hasOtherText }) =>
+            date === "2026-11-02" && start === maEStart ? [[courseId, hasOtherText]] : [],
+          ),
+          [[course("MA-E/12"), marked]],
+        );
+      }),
+  );
+
+  // Two teachers' rows of one lesson, of which the text of one can show.
+  it.effect.each([
+    { texts: ["", "Aufgaben"], shown: "Aufgaben", marked: undefined },
+    { texts: ["Entfall", "entfall "], shown: "Entfall", marked: undefined },
+    { texts: ["Entfall", "Aufgaben"], shown: "Entfall", marked: true },
+    { texts: ["Entfall", "Arbeitsblätter liegen im Raum"], shown: "Entfall", marked: true },
+  ])("shows $shown of a lesson's rows with $texts", ({ texts, shown, marked }) =>
+    Effect.gen(function* () {
+      const { result } = yield* ImportTesting.naive(
+        planted(withSecondMaE(undefined), entriesOf(112), (body) => {
+          const entries = list(dayOf(body, "2026-11-02").gridEntries).map(object);
+
+          for (const [index, entry] of [entries[0], entries.at(-1)].entries()) {
+            if (entry === undefined) continue;
+
+            entry.status = "CANCELLED";
+            entry.substitutionText = texts[index] ?? null;
+          }
+        }),
+      );
+
+      assert.deepStrictEqual(
+        result.lessons.flatMap(({ date, start, change, hasOtherText }) =>
+          date === "2026-11-02" && start === maEStart ? [[change?.text, hasOtherText]] : [],
+        ),
+        [[shown, marked]],
+      );
+    }),
+  );
+
   // A course its students choose is offered as a choice of its own, one their classes join as
   // required: IGS's events, entries without a subject under no teacher or several. An outing, under
   // one teacher, is a lesson of that teacher's course.

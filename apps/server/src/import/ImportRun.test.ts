@@ -201,6 +201,14 @@ const idsOf = (school: string, table: "Lesson" | "Closure" | "WeekLabel") =>
     `,
   ).pipe(Effect.map((rows) => new Set(rows.map(({ id }) => id))));
 
+const decodeMarked = Schema.decodeUnknownOption(
+  Schema.Struct({
+    date: Schema.String,
+    status: Schema.String,
+    hasOtherText: Schema.optional(Schema.Boolean),
+  }),
+);
+
 /** The dates of the school's lessons, by id. */
 const lessonsOf = (school: string) =>
   Effect.flatMap(
@@ -1597,6 +1605,72 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           { days, students: 8 },
         ]);
       }),
+    );
+
+    it.effect(
+      "a device learns that the school wrote beside a lesson, and that it took it back",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-other-text");
+          const words = "Arbeitsblätter liegen im Raum";
+
+          const cancelled = (text: string | null) =>
+            recorded(
+              planted(TinySchool.corpus, entriesOf(111), (body) => {
+                const entry = firstEntryOn(body, "2026-11-09");
+
+                entry.status = "CANCELLED";
+                entry.substitutionText = text;
+              }),
+            );
+
+          const first = yield* runAt(morning, options(school, { source: cancelled(words) }));
+          yield* SchoolTesting.account("lena-other-text");
+          const { notebook } = yield* Access.admit("lena-other-text", school, Option.none());
+          const offered = yield* Schools.offered(school, 11);
+          yield* Access.enroll(notebook, Option.getOrThrow(offered));
+
+          const before = yield* pullOnce("lena-other-text", []);
+          const cursors = before.patches.map(({ space, to }) => ({ space, version: to }));
+          const rows = yield* published(school);
+          const kept = (yield* checkpoint(school))?.previous ?? "";
+
+          const second = yield* runAt(
+            minutesAfter(10),
+            options(school, { source: cancelled(null) }),
+          );
+
+          const after = yield* pullOnce("lena-other-text", cursors);
+
+          const marks = (response: typeof before) =>
+            response.patches.flatMap(({ ops }) =>
+              ops.flatMap(({ tbl, row }) => {
+                const lesson =
+                  tbl === "Lesson" && row._tag === "Readable"
+                    ? decodeMarked(row.data)
+                    : Option.none();
+
+                return Option.isSome(lesson) && lesson.value.date === "2026-11-09"
+                  ? [[lesson.value.status, lesson.value.hasOtherText]]
+                  : [];
+              }),
+            );
+
+          expect({
+            counted: [first.report.otherTexts, second.report.otherTexts],
+            before: marks(before).filter(([status]) => status === "Cancelled"),
+            // The run writes that one lesson, and the phone's next pull brings it.
+            written: changed(second),
+            after: marks(after),
+            holdsWords: [...rows, kept].some((each) => each.includes("Arbeitsblätter")),
+          }).toEqual({
+            counted: [2, 1],
+            before: [["Cancelled", true]],
+            written: { Lesson: { written: 1, removed: 0 } },
+            after: [["Cancelled", undefined]],
+            holdsWords: false,
+          });
+        }),
     );
 
     it.effect("a device offline for six weeks loses the lessons more than 28 days past", () =>

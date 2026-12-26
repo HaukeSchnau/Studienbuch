@@ -86,6 +86,7 @@ export function LessonSheet({
       )}
       {lesson.note === undefined ? null : <ChangeNote text={lesson.note} style={styles.note} />}
       {lesson.phrase === undefined ? null : <Text variant="callout">{lesson.phrase}</Text>}
+      {lesson.elsewhere === undefined ? null : <Text variant="callout">{lesson.elsewhere}</Text>}
       {lesson.exam === undefined ? null : (
         <View style={[styles.exam, { backgroundColor: color.exam }]}>
           <Icon name="edit" color={color.onExam} size={18} />
