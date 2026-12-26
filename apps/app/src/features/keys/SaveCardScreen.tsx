@@ -245,6 +245,11 @@ function ShowCard({
     Option.contains(keyReasonOf(sent), "no-match") &&
     !Option.contains(NotebookKeys.unlocked(status), true);
 
+  // The account's renewed key reaches this device only once the student unlocks here.
+  const behind =
+    Option.contains(KeysState.useHeld(accountId), "keys-behind") &&
+    Option.contains(keyReasonOf(sent), "renewal-due");
+
   const leaveFor = (next: (() => void) | undefined) =>
     void leave(card).then((exit) => (Exit.isSuccess(exit) ? next?.() : undefined));
 
@@ -322,10 +327,12 @@ function ShowCard({
           <KeyProblemBox
             reason={Option.filter(
               keyReasonOf(sent),
-              (reason) => reason !== "not-fresh" && reason !== "no-match",
+              (reason) => !behind && reason !== "not-fresh" && reason !== "no-match",
             )}
           />
-          {locked ? <KeyStop accountId={accountId} reason={Option.some("locked")} /> : null}
+          {locked || behind ? (
+            <KeyStop accountId={accountId} reason={Option.some("locked")} />
+          ) : null}
           {/* A card-only account's stale sign-in signs in again with the card, which can fail too. */}
           <ProblemText reason={reasonOf(sent)} />
           {notFresh ? (

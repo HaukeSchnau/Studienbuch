@@ -116,21 +116,60 @@ it("a card the device can't open the key with isn't called a dead one", async ()
 // Another device made the notebook's first key while this one was offline. Its card opens nothing yet,
 // and counts once the notebook is open here, so the page neither ends it nor calls it worthless.
 it.each([
-  { stands: NotebookKeys.Status.Locked({ opens: Option.none() }), leads: 1 },
-  // The press found out, and asking again got no answer.
-  { stands: NotebookKeys.Status.Unanswered({ why: "busy" }), leads: 1 },
-  // The press from before the notebook opened says nothing any more.
-  { stands: NotebookKeys.Status.Unlocked(), leads: 0 },
-])("a card that opened nothing leads to unlocking: $stands._tag", async ({ stands, leads }) => {
+  {
+    on: "a locked device",
+    stands: NotebookKeys.Status.Locked({ opens: Option.none() }),
+    key: "current",
+    refused: "no-match",
+    leads: 1,
+    again: false,
+  },
+  {
+    on: "a locked device that gets no second answer",
+    stands: NotebookKeys.Status.Unanswered({ why: "busy" }),
+    key: "current",
+    refused: "no-match",
+    leads: 1,
+    again: false,
+  },
+  {
+    on: "one unlocked since",
+    stands: NotebookKeys.Status.Unlocked(),
+    key: "current",
+    refused: "no-match",
+    leads: 0,
+    again: false,
+  },
+  // The renewed key reaches it only once the student unlocks, and no other try helps.
+  {
+    on: "one with an older key",
+    stands: NotebookKeys.Status.Unlocked(),
+    key: "behind",
+    refused: "renewal-due",
+    leads: 1,
+    again: false,
+  },
+  // A renewal under way ends by itself, so there the next try does help.
+  {
+    on: "one whose key is being renewed",
+    stands: NotebookKeys.Status.Unlocked(),
+    key: "current",
+    refused: "renewal-due",
+    leads: 0,
+    again: true,
+  },
+] as const)("a press refused leads to unlocking where only that helps: on $on", async (row) => {
   const code = Redacted.make(new Uint8Array(16).fill(9));
   const text = RecoveryCode.text(code);
-  const noMatch = NotebookKeys.Problem.make({ reason: "no-match" });
+
+  const refused = NotebookKeys.Problem.make({ reason: row.refused });
 
   const registry = AtomRegistry.make({
     initialValues: [
       [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
-      [KeysState.runtime("lena").layer, Layer.effectDiscard(Effect.fail(noMatch))],
-      [KeysState.status("lena"), AsyncResult.success(stands), { skipInitialRun: true }],
+      [KeysState.stands, row.key],
+      [KeysState.runtime("lena").layer, Layer.effectDiscard(Effect.fail(refused))],
+      [KeysState.status("lena"), AsyncResult.success(row.stands), { skipInitialRun: true }],
       // The step after the press, which a refused press never reaches.
       [KeysState.cardSaved("lena"), AsyncResult.initial(false), { skipInitialRun: true }],
     ],
@@ -159,6 +198,7 @@ it.each([
     .toBeInTheDocument();
   await expect.element(view.getByRole("button", { name: /^Ich habe ihn/u })).toBeEnabled();
 
-  expect(view.getByText("Notizbuch entsperren").elements()).toHaveLength(leads);
+  expect(view.getByText("Notizbuch entsperren").elements()).toHaveLength(row.leads);
+  expect(view.getByText(/Versuch es gleich noch einmal/u).elements().length > 0).toBe(row.again);
   expect(view.getByText(/Wirf nur den Zettel|passt nicht zu deinem Konto/u).elements()).toEqual([]);
 });
