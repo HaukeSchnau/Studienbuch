@@ -320,6 +320,21 @@ export const takenIn = Effect.fn("CourseHistory.takenIn")(function* (
 });
 
 /**
+ * The choice by which a new entry of the term may name the course, with the Jahrgang the student had it
+ * in: the term's own ({@link takenIn}), else last Halbjahr's, as {@link notTaken} explains.
+ */
+export const admitting = Effect.fn("CourseHistory.admitting")(function* (
+  notebook: Notebook.Id,
+  termId: Term.Id,
+  courseId: Course.Id,
+) {
+  const holds = ({ courseIds }: Kept) => courseIds.includes(courseId);
+  const own = Option.filter(yield* takenIn(notebook, termId), holds);
+
+  return Option.isSome(own) ? own : Option.filter(yield* carriedInto(notebook, termId), holds);
+});
+
+/**
  * The first of `courseIds` that a new entry of the term can't name: one the student neither takes in
  * it, as `takes` from {@link takenIn} says, nor took last Halbjahr while it is still offered. An
  * entry made before the student answered replays on the answer once that arrives, and stays when it

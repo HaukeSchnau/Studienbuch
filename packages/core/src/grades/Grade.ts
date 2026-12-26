@@ -110,7 +110,7 @@ export type Refusal = typeof Refusal.Type;
 
 /**
  * The rules for the notebook's term: its school's settings and the grade level its course choice
- * pins, as `takes` from `CourseHistory.takenIn` has it. None without one, or at a school whose state
+ * pins, as `takes` from `CourseHistory.admitting` has it. None without one, or at a school whose state
  * core doesn't know.
  */
 const rulesFor = Effect.fn("Grade.rulesFor")(function* (
@@ -212,10 +212,9 @@ const insert = Effect.fn("Grade.insert")(function* ({
   // Only a Gesamtnote can be the Zeugnisnote.
   const row = fields.kind === "Overall" && endOfTerm === true ? { ...fields, endOfTerm } : fields;
   const tx = yield* Tx.Service;
-  const takes = yield* CourseHistory.takenIn(notebook, row.termId);
-  const notChosen = yield* CourseHistory.notTaken(notebook, row.termId, takes, [row.courseId]);
+  const takes = yield* CourseHistory.admitting(notebook, row.termId, row.courseId);
 
-  if (Option.isSome(notChosen)) {
+  if (Option.isNone(takes)) {
     return yield* CourseNotChosen.make({ courseId: row.courseId, termId: row.termId });
   }
 

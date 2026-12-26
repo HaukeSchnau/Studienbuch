@@ -177,6 +177,29 @@ describe("grade.record", () => {
       }),
   );
 
+  // The answer from another device put Lena in Jahrgang 10, where 2 points would read as the mark 2.
+  it.effect(
+    "keeps the scale of the Jahrgang the student had a course in that the answer drops",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = { ...recorded, termId: Fixture.nextTerm, date: date("2027-02-10") };
+
+        for (const value of [2, 12]) {
+          const answered = yield* school(11);
+          yield* Fixture.offerSummer(answered);
+          yield* Fixture.write(answered, Enrollment.Row, notebook, [
+            [
+              Fixture.nextTerm,
+              { termId: Fixture.nextTerm, gradeLevel: 10, courseIds: [Fixture.german] },
+            ],
+          ]);
+          yield* Fixture.run(answered, Grade.record, { ...inSummer, value });
+
+          expect(stored(answered)).toMatchObject({ value, scale: "Points" });
+        }
+      }),
+  );
+
   // D84: Klausuren take whole points, Mitarbeit and Zwischenstand halves; Sek I has whole marks.
   const scales: ReadonlyArray<{
     readonly rule: string;
