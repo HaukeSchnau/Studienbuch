@@ -155,6 +155,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   return (
     <TwoPages
       arrangement={arrangement}
+      sheet
       onTouch={(page) => show(page === "Second" ? AbsencesRoutes.termView : "offen")}
       first={
         <HeroScreen
@@ -234,7 +235,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         </HeroScreen>
       }
       second={
-        <SecondPage arrangement={arrangement}>
+        <SecondPage arrangement={arrangement} sheet>
           <View style={styles.content}>
             {termView}
             {closed}
