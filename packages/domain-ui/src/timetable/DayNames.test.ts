@@ -56,8 +56,12 @@ describe("DayNames.of", () => {
   it("writes them whole on a wide page while all of them stay large", () => {
     expect(names(day, 110, true)).toEqual(["Mathematik Englisch Frei Deutsch", 17]);
     expect(names([...day, "Politik-Wirtschaft"], 110, true)).toEqual([
-      "Mathe Englisch Frei Deutsch PoWi",
+      "Mathematik Englisch Frei Deutsch PoWi",
       17,
+    ]);
+    expect(names([...day, "Politik-Wirtschaft"], 60, true)).toEqual([
+      "Mathe Englisch Frei Deutsch PoWi",
+      14.9,
     ]);
   });
 });

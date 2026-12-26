@@ -13,12 +13,15 @@ const leastWhole = 14;
 
 type Named = Exclude<DayLine.Stop, { readonly kind: "free" }>;
 
+/** "Geschichte", but "WuN" for "Werte und Normen": several words would push the whole day into short names. */
+const whole = ({ subject, short }: Named) => (/[\s-]/u.test(subject) ? short : subject);
+
 /** The school's own short form, "MA", "EN", which has room under any sticker. */
 const letters = ({ short: name, mark }: Named) => (mark.letters === "" ? name : mark.letters);
 
 /**
- * The names of a day's `stops`: on a `wide` page whole, else short, and as soon as one doesn't fit into
- * `room`, all of them in the school's short form.
+ * The names of a day's `stops`: on a `wide` page whole where they are one word, else short, and as soon
+ * as one doesn't fit into `room`, all of them in the next shorter form, down to the school's own.
  */
 export const of = (
   stops: ReadonlyArray<DayLine.Stop>,
@@ -47,9 +50,9 @@ export const of = (
     return size === 0 ? undefined : names.map((text) => ({ text, size }));
   };
 
-  const whole = wide ? together(written((stop) => stop.subject)) : undefined;
+  const long = wide ? together(written(whole)) : undefined;
 
-  if (whole?.every((name) => name.size >= leastWhole * scale) === true) return whole;
+  if (long?.every((name) => name.size >= leastWhole * scale) === true) return long;
 
   return (
     together(written((stop) => stop.short)) ??
