@@ -29,6 +29,7 @@ const decodeArgs = Schema.decodeUnknownOption(
 );
 
 const verbs: ReadonlyMap<string, string> = new Map([
+  [Grade.enter.name, "Neue Note"],
   [Grade.add.name, "Neue Note"],
   [Grade.record.name, "Neue Note"],
   [Grade.update.name, "Geändert"],

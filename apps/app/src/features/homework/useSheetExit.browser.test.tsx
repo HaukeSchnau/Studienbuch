@@ -11,7 +11,7 @@ import { router, Stack } from "expo-router";
 import { Text } from "react-native";
 import { userEvent } from "vite-plus/test/browser";
 
-import { fakeTimers } from "../../infra/testing/fake-timers.ts";
+import { fakeTimers, press } from "../../infra/testing/fake-timers.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { type SheetExit, useSheetExit } from "./useSheetExit.ts";
 
@@ -122,9 +122,9 @@ it("goes back once when one finger pushes the sheet while another taps the box",
     { coords: at(130) },
   ]);
   // The other finger, which the browser's one mouse can't be.
-  page.box.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  press(page.box);
   await userEvent.pointer([{ keys: "[/MouseLeft]", coords: at(130) }]);
-  await expect.element(page.box).toBeChecked();
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
 
   page.later();
   expect(page.seen).toEqual({ asked: [true], backs: ["back"] });
@@ -133,10 +133,10 @@ it("goes back once when one finger pushes the sheet while another taps the box",
 it("stays when the box is opened again before the page closes", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await expect.element(page.box).toBeChecked();
-  await userEvent.click(page.box);
-  await expect.element(page.box).not.toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).not.toBeChecked();
 
   page.later();
   expect(page.seen).toEqual({ asked: [true, false], backs: [] });
@@ -145,9 +145,10 @@ it("stays when the box is opened again before the page closes", async () => {
 it("stays when another device opens the homework again meanwhile", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await userEvent.click(page.view.getByText("Auf einem anderen Gerät öffnen"));
-  await expect.element(page.box).not.toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
+  press(page.view.getByText("Auf einem anderen Gerät öffnen"));
+  await expect.element(page.box, { interval: 0 }).not.toBeChecked();
 
   page.later();
   expect(page.seen.backs).toEqual([]);
@@ -156,10 +157,10 @@ it("stays when another device opens the homework again meanwhile", async () => {
 it("doesn't go back when the student has already gone somewhere else", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await expect.element(page.box).toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
   router.push("/woche");
-  await expect.element(page.view.getByText("Meine Woche")).toBeVisible();
+  await expect.element(page.view.getByText("Meine Woche"), { interval: 0 }).toBeVisible();
 
   page.later();
   expect(page.seen.backs).toEqual([]);
@@ -168,8 +169,8 @@ it("doesn't go back when the student has already gone somewhere else", async () 
 it("beside the list, a sheet whose row was ticked makes room for the next one once", async () => {
   await using page = await openPage({ flies: "right" });
 
-  await userEvent.click(page.view.getByText("In der Liste abhaken"));
-  await expect.element(page.box).toBeChecked();
+  press(page.view.getByText("In der Liste abhaken"));
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
 
   page.later();
   await vi.waitFor(() => {
@@ -181,8 +182,8 @@ it("beside the list, a sheet whose row was ticked makes room for the next one on
 it("beside the list, the last open one stays once it is done", async () => {
   await using page = await openPage({ flies: undefined });
 
-  await userEvent.click(page.box);
-  await expect.element(page.box).toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
 
   page.later();
   expect(page.seen.backs).toEqual([]);

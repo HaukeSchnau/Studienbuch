@@ -1,9 +1,11 @@
+import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import {
   Text as NativeText,
   Platform,
   StyleSheet,
   type TextProps as NativeTextProps,
+  useWindowDimensions,
 } from "react-native";
 
 import { Syllables } from "./Syllables.ts";
@@ -38,6 +40,12 @@ export interface TextProps extends NativeTextProps {
 }
 
 /**
+ * From this text size on, "Do, 24. Dezember" may be wider than a phone's line, which would then break it
+ * at any letter. So words joined by a no-break space part again.
+ */
+const loosens = 1.5;
+
+/**
  * Text in Nunito at one of the type tokens. On iOS it follows Dynamic Type along the token's own text
  * style, as Android scales `sp` by itself. A long word breaks at a syllable, by the platform or by
  * useSyllables, but never an address, nor a code with `android_hyphenationFrequency="none"`.
@@ -47,9 +55,20 @@ export function Text({
   weight,
   style,
   android_hyphenationFrequency = "normal",
-  ...props
+  children,
+  ...others
 }: TextProps) {
   const { color } = Theme.useTheme();
+  const { fontScale } = useWindowDimensions();
+
+  const props = {
+    ...others,
+    children:
+      Predicate.isString(children) && fontScale >= loosens
+        ? children.replaceAll("\u00A0", " ")
+        : children,
+  };
+
   const syllables = useSyllables(props);
   const breaks = android_hyphenationFrequency !== "none";
   // Firefox hyphenates an address too, where the phones leave it alone. Soft hyphens still count.

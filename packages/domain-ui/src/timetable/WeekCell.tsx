@@ -5,6 +5,7 @@ import { SubjectBlob } from "@stu/ui/SubjectBlob";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
+import { type ComponentRef, type RefObject, useRef } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
@@ -28,6 +29,8 @@ export interface WeekCellProps {
   readonly height: number;
   readonly scale: number;
   readonly shade: WeekLayout.Shade | undefined;
+  /** Its sheet is open beside the week. */
+  readonly chosen: boolean;
   readonly onOpen: ((id: string) => void) | undefined;
 }
 
@@ -35,8 +38,19 @@ export interface WeekCellProps {
  * A lesson in a phone's week: its sticker, its name and its room, or what changed about it on a
  * yellow note. The teacher is in its label, on its sheet and in a grown weekday.
  */
-export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen }: WeekCellProps) {
+export function WeekCell({
+  cell,
+  day,
+  says,
+  width,
+  height,
+  scale,
+  shade,
+  chosen,
+  onOpen,
+}: WeekCellProps) {
   const { color } = Theme.useTheme();
+  const place = useRef<ComponentRef<typeof View>>(null);
   const { fill, opacity, ink, letters } = LessonColors.useColors()(cell, day.today);
   const off = cell.off !== undefined;
   const label = `${day.long}, ${Spoken.lesson(cell)}`;
@@ -50,7 +64,7 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
     shade?.toNow === true &&
     (words === undefined || shade.height <= words.top || shade.height >= words.bottom + edgeOfNow);
 
-  const looks = { cell, ink, letters };
+  const looks = { cell, ink, letters, place };
 
   const content = (
     <>
@@ -64,6 +78,7 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
           <View style={[styles.shade, { height: shade.height }, lined ? styles.now : null]} />
         )}
       </View>
+      {chosen ? <View style={[styles.fill, styles.chosen, { borderColor: color.ink }]} /> : null}
       {full !== undefined ? (
         <Everything {...looks} words={full} width={width} />
       ) : usual !== undefined ? (
@@ -87,7 +102,10 @@ export function WeekCell({ cell, day, says, width, height, scale, shade, onOpen 
     </View>
   ) : (
     <Press
+      ref={place}
       accessibilityLabel={label}
+      // Only there while a sheet can stand beside, so a phone's screen readers say nothing new.
+      aria-expanded={chosen ? true : undefined}
       accessibilityRole="button"
       gives="cell"
       onPress={() => onOpen(cell.id)}
@@ -103,6 +121,8 @@ interface Looks {
   readonly cell: WeekItem.Cell;
   readonly ink: string;
   readonly letters: string;
+  /** The cell. */
+  readonly place: RefObject<ComponentRef<typeof View> | null>;
 }
 
 /**
@@ -206,12 +226,12 @@ function Name({
 }
 
 /** The subject's sticker, or its letters where it has none. */
-function Art({ cell, letters, size }: Looks & { readonly size: number }) {
+function Art({ cell, letters, place, size }: Looks & { readonly size: number }) {
   const { color } = Theme.useTheme();
   const { id, mark, off } = cell;
 
   return (
-    <Perch id={id} quiet={LessonColors.quiet(cell)}>
+    <Perch id={id} quiet={LessonColors.quiet(cell)} around={place}>
       {mark.art === undefined ? (
         <SubjectBlob
           drawing={undefined}
@@ -300,6 +320,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.lesson,
     overflow: "hidden",
   },
+  chosen: { borderWidth: 3 },
   off: { borderWidth: CellWords.outline, borderStyle: "dashed" },
   // The lesson running now is darker up to now, with a white line at this minute, or as a whole.
   shade: {

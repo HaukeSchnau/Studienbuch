@@ -28,7 +28,7 @@ interface Listed extends Timetable.Timed {
   readonly id: string;
 }
 
-/** A lesson as `"2026-11-18 09:50-11:20 ma"`, Mathematik with BRA in A101 unless `more` says otherwise. */
+/** A lesson as `"2026-11-18 9:50-11:20 ma"`, Mathematik with BRA in A101 unless `more` says otherwise. */
 const lesson = (text: string, more: Partial<Timetable.Timed> = {}): Listed => {
   const [day = "", times = "", course = "ma"] = text.split(" ");
   const [start = "", end = ""] = times.split("-");
@@ -76,17 +76,17 @@ const describeShown = (shown: Timetable.Shown<Listed>) => {
 
 // The mocks' week, KW 47: Monday 16 to Friday 20 November 2026.
 const week: ReadonlyArray<Listed> = [
-  lesson("2026-11-16 08:00-09:30 ma"),
-  lesson("2026-11-16 09:50-11:20 de"),
-  lesson("2026-11-17 08:00-09:30 en"),
+  lesson("2026-11-16 8:00-9:30 ma"),
+  lesson("2026-11-16 9:50-11:20 de"),
+  lesson("2026-11-17 8:00-9:30 en"),
   lesson("2026-11-17 13:50-14:35 sf"),
-  lesson("2026-11-18 08:00-09:30 de"),
-  lesson("2026-11-18 09:50-11:20 ma"),
+  lesson("2026-11-18 8:00-9:30 de"),
+  lesson("2026-11-18 9:50-11:20 ma"),
   lesson("2026-11-18 11:40-13:10 bi"),
   lesson("2026-11-18 13:50-15:20 sp", cancelled),
-  lesson("2026-11-19 08:00-09:30 ku"),
+  lesson("2026-11-19 8:00-9:30 ku"),
   lesson("2026-11-19 11:40-13:10 ge"),
-  lesson("2026-11-20 08:00-09:30 ma"),
+  lesson("2026-11-20 8:00-9:30 ma"),
 ];
 
 const plan = (more: Partial<Timetable.Plan<Listed>> = {}): Timetable.Plan<Listed> => ({
@@ -97,7 +97,7 @@ const plan = (more: Partial<Timetable.Plan<Listed>> = {}): Timetable.Plan<Listed
 });
 
 describe("Timetable.phase", () => {
-  const math = lesson("2026-11-18 09:50-11:20 ma");
+  const math = lesson("2026-11-18 9:50-11:20 ma");
 
   it.each([
     { name: "before it starts", now: moment("2026-11-18", "09:49"), phase: "Later" },
@@ -110,7 +110,7 @@ describe("Timetable.phase", () => {
   });
 
   it("never runs a lesson that is off", () => {
-    const off = lesson("2026-11-18 09:50-11:20 ma", cancelled);
+    const off = lesson("2026-11-18 9:50-11:20 ma", cancelled);
 
     expect(
       [moment("2026-11-18", "10:30"), moment("2026-11-18", "11:30")].map((now) =>
@@ -120,7 +120,7 @@ describe("Timetable.phase", () => {
   });
 
   it("counts the minute begun as left", () => {
-    const math = lesson("2026-11-18 09:50-11:20 ma");
+    const math = lesson("2026-11-18 9:50-11:20 ma");
 
     expect([
       Timetable.minutesLeft(math, moment("2026-11-18", "10:30")),
@@ -207,7 +207,7 @@ describe("Timetable.change", () => {
   });
 });
 
-/** An exam as `"2026-11-18 09:50-11:20 ma"`, a Klausur unless `kind` says otherwise. */
+/** An exam as `"2026-11-18 9:50-11:20 ma"`, a Klausur unless `kind` says otherwise. */
 const written = (text: string, kind = "Klausur"): Timetable.Written => {
   const { courseId, date: day, start, end } = lesson(text);
 
@@ -216,8 +216,8 @@ const written = (text: string, kind = "Klausur"): Timetable.Written => {
 
 describe("Timetable.examOf", () => {
   const exams = [
-    written("2026-11-18 08:00-09:30 de"),
-    written("2026-11-18 09:50-11:20 ma", "Lernkontrolle"),
+    written("2026-11-18 8:00-9:30 de"),
+    written("2026-11-18 9:50-11:20 ma", "Lernkontrolle"),
   ];
 
   it.each([
@@ -226,8 +226,8 @@ describe("Timetable.examOf", () => {
       text: "2026-11-18 10:35-11:20 ma",
       kind: "Lernkontrolle",
     },
-    { name: "no exam of another course", text: "2026-11-18 08:00-09:30 en", kind: undefined },
-    { name: "no exam on another day", text: "2026-11-19 09:50-11:20 ma", kind: undefined },
+    { name: "no exam of another course", text: "2026-11-18 8:00-9:30 en", kind: undefined },
+    { name: "no exam on another day", text: "2026-11-19 9:50-11:20 ma", kind: undefined },
     { name: "no exam that ends as it starts", text: "2026-11-18 11:20-12:05 ma", kind: undefined },
   ])("gives a lesson $name", ({ text, kind }) => {
     expect(Option.getOrUndefined(Timetable.examOf(exams, lesson(text)))?.kind).toBe(kind);
@@ -239,21 +239,21 @@ describe("Timetable.takingPlace", () => {
 
   const plan: Timetable.Plan<Listed> = {
     lessons: [
-      lesson("2026-11-13 08:00-08:45 ma"),
-      lesson("2026-11-16 08:00-08:45 ma"),
-      lesson("2026-11-16 08:45-09:30 ma"),
-      lesson("2026-11-16 09:50-11:20 bi", cancelled),
-      lesson("2026-11-17 08:00-08:45 ge", {
+      lesson("2026-11-13 8:00-8:45 ma"),
+      lesson("2026-11-16 8:00-8:45 ma"),
+      lesson("2026-11-16 8:45-9:30 ma"),
+      lesson("2026-11-16 9:50-11:20 bi", cancelled),
+      lesson("2026-11-17 8:00-8:45 ge", {
         status: "Changed",
         change: { kind: "Released", ...off },
       }),
-      lesson("2026-11-17 09:50-11:20 de", {
+      lesson("2026-11-17 9:50-11:20 de", {
         status: "Changed",
         change: { kind: "Substitution", ...off },
       }),
-      lesson("2026-11-18 08:00-08:45 ku"),
-      lesson("2026-11-19 08:00-08:45 sp"),
-      lesson("2026-11-23 08:00-08:45 ma"),
+      lesson("2026-11-18 8:00-8:45 ku"),
+      lesson("2026-11-19 8:00-8:45 sp"),
+      lesson("2026-11-23 8:00-8:45 ma"),
     ],
     closures: [
       { name: "Studientag", dates: [{ start: date("2026-11-18"), end: date("2026-11-18") }] },
@@ -296,10 +296,10 @@ describe("Timetable.teachers", () => {
     };
 
     const teachers = Timetable.teachers([
-      lesson("2026-11-16 08:00-08:45 ma", standsIn),
-      lesson("2026-11-17 08:00-08:45 ma", standsIn),
-      lesson("2026-11-18 08:00-08:45 ma", { teacherIds: by("vos") }),
-      lesson("2026-11-16 09:50-10:35 de", { teacherIds: by("kle", "hof") }),
+      lesson("2026-11-16 8:00-8:45 ma", standsIn),
+      lesson("2026-11-17 8:00-8:45 ma", standsIn),
+      lesson("2026-11-18 8:00-8:45 ma", { teacherIds: by("vos") }),
+      lesson("2026-11-16 9:50-10:35 de", { teacherIds: by("kle", "hof") }),
       lesson("2026-11-16 11:40-12:25 sf", { teacherIds: [] }),
     ]);
 
@@ -321,33 +321,33 @@ describe("Timetable.blocks", () => {
       times(
         Timetable.blocks([
           lesson("2026-11-18 10:35-11:20 ma"),
-          lesson("2026-11-18 09:50-10:35 ma"),
-          lesson("2026-11-18 08:00-08:45 de"),
-          lesson("2026-11-18 08:55-09:40 de"),
+          lesson("2026-11-18 9:50-10:35 ma"),
+          lesson("2026-11-18 8:00-8:45 de"),
+          lesson("2026-11-18 8:55-9:40 de"),
           lesson("2026-11-18 11:40-12:25 bi"),
           lesson("2026-11-18 12:40-13:25 bi"),
         ]),
       ),
-    ).toEqual(["de 08:00-09:40", "ma 09:50-11:20", "bi 11:40-12:25", "bi 12:40-13:25"]);
+    ).toEqual(["de 8:00-9:40", "ma 9:50-11:20", "bi 11:40-12:25", "bi 12:40-13:25"]);
   });
 
   it("keeps a block split by a change as two lessons", () => {
     expect(
       times(
         Timetable.blocks([
-          lesson("2026-11-18 09:50-10:35 ma"),
+          lesson("2026-11-18 9:50-10:35 ma"),
           lesson("2026-11-18 10:35-11:20 ma", cancelled),
           lesson("2026-11-18 11:40-12:25 bi"),
           lesson("2026-11-18 12:25-13:10 bi", { roomIds: [Room.Id.make("nw3")] }),
         ]),
       ),
-    ).toEqual(["ma 09:50-10:35", "ma 10:35-11:20", "bi 11:40-12:25", "bi 12:25-13:10"]);
+    ).toEqual(["ma 9:50-10:35", "ma 10:35-11:20", "bi 11:40-12:25", "bi 12:25-13:10"]);
   });
 
   it("joins a double period an exam spans, and splits one it takes half of", () => {
     const exam = Timetable.examOf(
-      [written("2026-11-18 09:50-11:20 ma")],
-      lesson("2026-11-18 09:50-10:35 ma"),
+      [written("2026-11-18 9:50-11:20 ma")],
+      lesson("2026-11-18 9:50-10:35 ma"),
     );
 
     const half = Timetable.examOf(
@@ -358,25 +358,25 @@ describe("Timetable.blocks", () => {
     expect(
       times(
         Timetable.blocks([
-          lesson("2026-11-18 09:50-10:35 ma", { exam: Option.getOrUndefined(exam) }),
+          lesson("2026-11-18 9:50-10:35 ma", { exam: Option.getOrUndefined(exam) }),
           lesson("2026-11-18 10:35-11:20 ma", { exam: Option.getOrUndefined(exam) }),
-          lesson("2026-11-18 09:50-10:35 bi"),
+          lesson("2026-11-18 9:50-10:35 bi"),
           lesson("2026-11-18 10:35-11:20 bi", { exam: Option.getOrUndefined(half) }),
         ]),
       ),
-    ).toEqual(["bi 09:50-10:35", "ma 09:50-11:20", "bi 10:35-11:20"]);
+    ).toEqual(["bi 9:50-10:35", "ma 9:50-11:20", "bi 10:35-11:20"]);
   });
 
   it("joins no lessons of different courses or days", () => {
     expect(
       times(
         Timetable.blocks([
-          lesson("2026-11-18 09:50-10:35 ma"),
+          lesson("2026-11-18 9:50-10:35 ma"),
           lesson("2026-11-18 10:35-11:20 de"),
           lesson("2026-11-19 10:35-11:20 ma"),
         ]),
       ),
-    ).toEqual(["ma 09:50-10:35", "de 10:35-11:20", "ma 10:35-11:20"]);
+    ).toEqual(["ma 9:50-10:35", "de 10:35-11:20", "ma 10:35-11:20"]);
   });
 });
 
@@ -384,50 +384,43 @@ describe("Timetable.shown", () => {
   it.each([
     {
       name: "today while a lesson is ahead, with a free period at a start the week uses and none at lunch",
-      plan: plan({ lessons: week.filter(({ id }) => !id.includes("09:50-11:20 ma")) }),
+      plan: plan({ lessons: week.filter(({ id }) => !id.includes("9:50-11:20 ma")) }),
       now: moment("2026-11-18", "10:30"),
-      shown: "Day 2026-11-18: de 08:00-09:30, free 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
+      shown: "Day 2026-11-18: de 8:00-9:30, free 9:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
     },
     {
       name: "the next day in the evening, once the lesson after the last is cancelled",
       plan: plan(),
       now: moment("2026-11-18", "13:10"),
-      shown: "Day 2026-11-19: ku 08:00-09:30, free 09:50-11:20, ge 11:40-13:10",
+      shown: "Day 2026-11-19: ku 8:00-9:30, free 9:50-11:20, ge 11:40-13:10",
     },
     {
       name: "the day itself after midnight",
       plan: plan(),
       now: moment("2026-11-19", "00:30"),
-      shown: "Day 2026-11-19: ku 08:00-09:30, free 09:50-11:20, ge 11:40-13:10",
+      shown: "Day 2026-11-19: ku 8:00-9:30, free 9:50-11:20, ge 11:40-13:10",
     },
     {
       name: "a day whose lessons are all off until its first lesson starts",
       plan: plan({
-        lessons: [
-          lesson("2026-11-18 08:00-09:30 de", cancelled),
-          lesson("2026-11-19 08:00-09:30 ku"),
-        ],
+        lessons: [lesson("2026-11-18 8:00-9:30 de", cancelled), lesson("2026-11-19 8:00-9:30 ku")],
       }),
       now: moment("2026-11-18", "07:30"),
-      shown: "Day 2026-11-18: de 08:00-09:30",
+      shown: "Day 2026-11-18: de 8:00-9:30",
     },
     {
       name: "Monday after the last lesson on Friday",
       plan: plan({
-        lessons: [...week, lesson("2026-11-23 08:00-09:30 ma")],
+        lessons: [...week, lesson("2026-11-23 8:00-9:30 ma")],
         coveredUntil: date("2026-11-27"),
       }),
       now: moment("2026-11-20", "16:00"),
-      shown: "Day 2026-11-23: ma 08:00-09:30",
+      shown: "Day 2026-11-23: ma 8:00-9:30",
     },
     {
       name: "the first day after a closure",
       plan: plan({
-        lessons: [
-          ...week,
-          lesson("2026-11-23 08:00-09:30 ma"),
-          lesson("2026-11-24 08:00-09:30 de"),
-        ],
+        lessons: [...week, lesson("2026-11-23 8:00-9:30 ma"), lesson("2026-11-24 8:00-9:30 de")],
         closures: [
           {
             name: "Brückentag",
@@ -437,15 +430,12 @@ describe("Timetable.shown", () => {
         coveredUntil: date("2026-11-27"),
       }),
       now: moment("2026-11-20", "16:00"),
-      shown: "Day 2026-11-24: de 08:00-09:30",
+      shown: "Day 2026-11-24: de 8:00-9:30",
     },
     {
       name: "the closure, with the day school resumes and its first lesson that takes place",
       plan: plan({
-        lessons: [
-          lesson("2027-01-11 08:00-09:30 de", cancelled),
-          lesson("2027-01-11 09:50-11:20 ma"),
-        ],
+        lessons: [lesson("2027-01-11 8:00-9:30 de", cancelled), lesson("2027-01-11 9:50-11:20 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -460,7 +450,7 @@ describe("Timetable.shown", () => {
     {
       name: "holidays written in pieces as one, by the longest one's name: on a day of the first piece",
       plan: plan({
-        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-12 8:00-9:30 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -483,7 +473,7 @@ describe("Timetable.shown", () => {
     {
       name: "holidays written in pieces as one, by the longest one's name: on the day between them",
       plan: plan({
-        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-12 8:00-9:30 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -506,7 +496,7 @@ describe("Timetable.shown", () => {
     {
       name: "holidays written in pieces as one: on the weekend between them",
       plan: plan({
-        lessons: [lesson("2027-01-12 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-12 8:00-9:30 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -525,7 +515,7 @@ describe("Timetable.shown", () => {
     {
       name: "a Saturday's lesson between two closures",
       plan: plan({
-        lessons: [lesson("2027-01-09 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-09 8:00-9:30 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -539,12 +529,12 @@ describe("Timetable.shown", () => {
         coveredUntil: date("2027-01-15"),
       }),
       now: moment("2027-01-09", "07:30"),
-      shown: "Day 2027-01-09: ma 08:00-09:30",
+      shown: "Day 2027-01-09: ma 8:00-9:30",
     },
     {
       name: "the holidays' name, though the days inside them have their own and come first",
       plan: plan({
-        lessons: [lesson("2027-01-11 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-11 8:00-9:30 ma")],
         closures: [
           { name: "Heiligabend", dates: [{ start: date("2026-12-23"), end: date("2026-12-31") }] },
           {
@@ -564,7 +554,7 @@ describe("Timetable.shown", () => {
     {
       name: "the closure, and nothing of the day school resumes before it is published",
       plan: plan({
-        lessons: [lesson("2027-01-11 08:00-09:30 ma")],
+        lessons: [lesson("2027-01-11 8:00-9:30 ma")],
         closures: [
           {
             name: "Weihnachtsferien",
@@ -580,45 +570,45 @@ describe("Timetable.shown", () => {
       name: "a free period at a single period's start, though the week joins it into a double",
       plan: plan({
         lessons: [
-          lesson("2026-11-16 08:00-08:45 ma"),
-          lesson("2026-11-16 08:50-09:35 ma"),
-          lesson("2026-11-17 08:00-08:45 de"),
-          lesson("2026-11-17 09:40-10:25 en"),
+          lesson("2026-11-16 8:00-8:45 ma"),
+          lesson("2026-11-16 8:50-9:35 ma"),
+          lesson("2026-11-17 8:00-8:45 de"),
+          lesson("2026-11-17 9:40-10:25 en"),
         ],
       }),
       now: moment("2026-11-17", "07:30"),
-      shown: "Day 2026-11-17: de 08:00-08:45, free 08:50-09:35, en 09:40-10:25",
+      shown: "Day 2026-11-17: de 8:00-8:45, free 8:50-9:35, en 9:40-10:25",
     },
     {
       name: "free periods that end at the next start, so none overlaps another",
       plan: plan({
         lessons: [
-          lesson("2026-11-16 08:00-09:30 ma"),
-          lesson("2026-11-17 08:45-09:30 de"),
-          lesson("2026-11-18 07:15-08:00 en"),
-          lesson("2026-11-18 09:45-10:30 bi"),
+          lesson("2026-11-16 8:00-9:30 ma"),
+          lesson("2026-11-17 8:45-9:30 de"),
+          lesson("2026-11-18 7:15-8:00 en"),
+          lesson("2026-11-18 9:45-10:30 bi"),
         ],
       }),
       now: moment("2026-11-18", "07:00"),
-      shown: "Day 2026-11-18: en 07:15-08:00, free 08:00-08:45, free 08:45-09:30, bi 09:45-10:30",
+      shown: "Day 2026-11-18: en 7:15-8:00, free 8:00-8:45, free 8:45-9:30, bi 9:45-10:30",
     },
     {
       name: "no free period at a start only lessons after the last day published use",
       plan: plan({
         lessons: [
-          lesson("2026-11-18 08:00-09:30 de"),
+          lesson("2026-11-18 8:00-9:30 de"),
           lesson("2026-11-18 11:40-13:10 bi"),
-          lesson("2026-11-19 09:50-11:20 ma"),
+          lesson("2026-11-19 9:50-11:20 ma"),
         ],
         coveredUntil: date("2026-11-18"),
       }),
       now: moment("2026-11-18", "07:30"),
-      shown: "Day 2026-11-18: de 08:00-09:30, bi 11:40-13:10",
+      shown: "Day 2026-11-18: de 8:00-9:30, bi 11:40-13:10",
     },
     {
       name: "the closure, though the device still holds a lesson of it",
       plan: plan({
-        lessons: [lesson("2026-11-18 09:50-11:20 ma"), lesson("2026-11-19 08:00-09:30 ku")],
+        lessons: [lesson("2026-11-18 9:50-11:20 ma"), lesson("2026-11-19 8:00-9:30 ku")],
         closures: [
           { name: "Studientag", dates: [{ start: date("2026-11-18"), end: date("2026-11-18") }] },
         ],
@@ -628,13 +618,13 @@ describe("Timetable.shown", () => {
     },
     {
       name: "today after the last day published, though the device still holds a lesson of it",
-      plan: plan({ lessons: [...week, lesson("2026-11-23 08:00-09:30 ma")] }),
+      plan: plan({ lessons: [...week, lesson("2026-11-23 8:00-9:30 ma")] }),
       now: moment("2026-11-23", "07:00"),
       shown: "Unpublished 2026-11-23",
     },
     {
       name: "the first school day after the last one published",
-      plan: plan({ lessons: [...week, lesson("2026-11-23 08:00-09:30 ma")] }),
+      plan: plan({ lessons: [...week, lesson("2026-11-23 8:00-9:30 ma")] }),
       now: moment("2026-11-20", "16:00"),
       shown: "Unpublished 2026-11-23",
     },
@@ -657,9 +647,9 @@ describe("Timetable.shown", () => {
 
 describe("Timetable.nextLesson", () => {
   const friday = (more: Partial<Timetable.Timed> = {}) => [
-    ...week.filter(({ id }) => id !== "2026-11-20 08:00-09:30 ma"),
-    lesson("2026-11-20 08:00-09:30 ma", more),
-    lesson("2026-11-23 08:00-09:30 ma"),
+    ...week.filter(({ id }) => id !== "2026-11-20 8:00-9:30 ma"),
+    lesson("2026-11-20 8:00-9:30 ma", more),
+    lesson("2026-11-23 8:00-9:30 ma"),
   ];
 
   const nextWeek = { coveredUntil: date("2026-11-27") };
@@ -668,17 +658,17 @@ describe("Timetable.nextLesson", () => {
     {
       name: "the course's next lesson",
       plan: plan(),
-      next: "2026-11-20 08:00-09:30 ma",
+      next: "2026-11-20 8:00-9:30 ma",
     },
     {
       name: "one on a later day, not a lesson later the same day",
       plan: plan({ lessons: [...week, lesson("2026-11-18 13:50-14:35 ma")] }),
-      next: "2026-11-20 08:00-09:30 ma",
+      next: "2026-11-20 8:00-9:30 ma",
     },
     {
       name: "past a cancelled lesson",
       plan: plan({ lessons: friday(cancelled), ...nextWeek }),
-      next: "2026-11-23 08:00-09:30 ma",
+      next: "2026-11-23 8:00-9:30 ma",
     },
     {
       name: "past a released one",
@@ -689,7 +679,7 @@ describe("Timetable.nextLesson", () => {
         }),
         ...nextWeek,
       }),
-      next: "2026-11-23 08:00-09:30 ma",
+      next: "2026-11-23 8:00-9:30 ma",
     },
     {
       name: "past a closure",
@@ -703,7 +693,7 @@ describe("Timetable.nextLesson", () => {
         ],
         ...nextWeek,
       }),
-      next: "2026-11-23 08:00-09:30 ma",
+      next: "2026-11-23 8:00-9:30 ma",
     },
     {
       name: "none past the last day published",
@@ -715,7 +705,7 @@ describe("Timetable.nextLesson", () => {
       plan: plan(),
       after: "2026-11-16",
       today: "2026-11-20",
-      next: "2026-11-20 08:00-09:30 ma",
+      next: "2026-11-20 8:00-9:30 ma",
     },
   ])("finds $name", ({ plan: held, after = "2026-11-18", today = "2026-11-18", next }) => {
     expect(
@@ -727,7 +717,7 @@ describe("Timetable.nextLesson", () => {
   });
 });
 
-/** A week's columns as `"Mo: de 08:00-09:30 1/2, ma 08:45-09:30 2/2"`, `"Mi: Ferien until 2026-11-20"`. */
+/** A week's columns as `"Mo: de 8:00-9:30 1/2, ma 8:45-9:30 2/2"`, `"Mi: Ferien until 2026-11-20"`. */
 const describeWeek = (week: Timetable.Week<Listed>) => {
   const names = ["Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 
@@ -767,12 +757,12 @@ describe("Timetable.week", () => {
 
   it("draws Monday to Friday with the week's hours, labelled at each start", () => {
     expect(describeWeek(Timetable.week(plan(), monday, monday))).toEqual([
-      "Mo: ma 08:00-09:30, de 09:50-11:20",
-      "Di: en 08:00-09:30, sf 13:50-14:35",
-      "Mi: de 08:00-09:30, ma 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
-      "Do: ku 08:00-09:30, ge 11:40-13:10",
-      "Fr: ma 08:00-09:30",
-      "08:00-15:20 at 08:00 09:50 11:40 13:50",
+      "Mo: ma 8:00-9:30, de 9:50-11:20",
+      "Di: en 8:00-9:30, sf 13:50-14:35",
+      "Mi: de 8:00-9:30, ma 9:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
+      "Do: ku 8:00-9:30, ge 11:40-13:10",
+      "Fr: ma 8:00-9:30",
+      "8:00-15:20 at 8:00 9:50 11:40 13:50",
     ]);
   });
 
@@ -781,42 +771,42 @@ describe("Timetable.week", () => {
       name: "joins double periods and puts overlapping lessons side by side",
       plan: plan({
         lessons: [
-          lesson("2026-11-16 08:00-08:45 ma"),
-          lesson("2026-11-16 08:45-09:30 ma"),
-          lesson("2026-11-16 08:00-08:45 de"),
-          lesson("2026-11-16 08:45-09:30 bi"),
-          lesson("2026-11-16 09:50-11:20 en"),
-          lesson("2026-11-16 09:50-10:35 ge"),
+          lesson("2026-11-16 8:00-8:45 ma"),
+          lesson("2026-11-16 8:45-9:30 ma"),
+          lesson("2026-11-16 8:00-8:45 de"),
+          lesson("2026-11-16 8:45-9:30 bi"),
+          lesson("2026-11-16 9:50-11:20 en"),
+          lesson("2026-11-16 9:50-10:35 ge"),
           lesson("2026-11-16 10:35-11:20 ku"),
         ],
       }),
       week: [
-        "Mo: de 08:00-08:45 1/2, ma 08:00-09:30 2/2, bi 08:45-09:30 1/2, en 09:50-11:20 1/2, ge 09:50-10:35 2/2, ku 10:35-11:20 2/2",
+        "Mo: de 8:00-8:45 1/2, ma 8:00-9:30 2/2, bi 8:45-9:30 1/2, en 9:50-11:20 1/2, ge 9:50-10:35 2/2, ku 10:35-11:20 2/2",
         "Di: ",
         "Mi: ",
         "Do: ",
         "Fr: ",
-        "08:00-11:20 at 08:00 08:45 09:50 10:35",
+        "8:00-11:20 at 8:00 8:45 9:50 10:35",
       ],
     },
     {
       name: "adds Saturday only when a lesson takes place on it",
       plan: plan({
         lessons: [
-          lesson("2026-11-16 08:00-09:30 ma"),
-          lesson("2026-11-21 09:50-11:20 sp"),
-          lesson("2026-11-22 07:00-08:00 de"),
+          lesson("2026-11-16 8:00-9:30 ma"),
+          lesson("2026-11-21 9:50-11:20 sp"),
+          lesson("2026-11-22 7:00-8:00 de"),
         ],
         coveredUntil: date("2026-11-27"),
       }),
       week: [
-        "Mo: ma 08:00-09:30",
+        "Mo: ma 8:00-9:30",
         "Di: ",
         "Mi: ",
         "Do: ",
         "Fr: ",
-        "Sa: sp 09:50-11:20",
-        "08:00-11:20 at 08:00 09:50",
+        "Sa: sp 9:50-11:20",
+        "8:00-11:20 at 8:00 9:50",
       ],
     },
     {
@@ -830,24 +820,24 @@ describe("Timetable.week", () => {
         ],
       }),
       week: [
-        "Mo: ma 08:00-09:30, de 09:50-11:20",
-        "Di: en 08:00-09:30, sf 13:50-14:35",
+        "Mo: ma 8:00-9:30, de 9:50-11:20",
+        "Di: en 8:00-9:30, sf 13:50-14:35",
         "Mi: Weihnachtsferien until 2027-01-09",
         "Do: Weihnachtsferien until 2027-01-09",
         "Fr: Weihnachtsferien until 2027-01-09",
-        "08:00-14:35 at 08:00 09:50 13:50",
+        "8:00-14:35 at 8:00 9:50 13:50",
       ],
     },
     {
       name: "marks the days after the last one published, lessons or not",
       plan: plan({ coveredUntil: date("2026-11-18") }),
       week: [
-        "Mo: ma 08:00-09:30, de 09:50-11:20",
-        "Di: en 08:00-09:30, sf 13:50-14:35",
-        "Mi: de 08:00-09:30, ma 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
+        "Mo: ma 8:00-9:30, de 9:50-11:20",
+        "Di: en 8:00-9:30, sf 13:50-14:35",
+        "Mi: de 8:00-9:30, ma 9:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
         "Do: unpublished",
         "Fr: unpublished",
-        "08:00-15:20 at 08:00 09:50 11:40 13:50",
+        "8:00-15:20 at 8:00 9:50 11:40 13:50",
       ],
     },
     {
@@ -877,9 +867,9 @@ describe("Timetable.week", () => {
         "Mo: expired",
         "Di: Brückentag until 2026-11-17",
         "Mi: ",
-        "Do: ku 08:00-09:30, ge 11:40-13:10",
-        "Fr: ma 08:00-09:30",
-        "08:00-13:10 at 08:00 11:40",
+        "Do: ku 8:00-9:30, ge 11:40-13:10",
+        "Fr: ma 8:00-9:30",
+        "8:00-13:10 at 8:00 11:40",
       ],
     },
     {
@@ -887,12 +877,12 @@ describe("Timetable.week", () => {
       today: "2026-12-30",
       plan: plan(),
       week: [
-        "Mo: ma 08:00-09:30, de 09:50-11:20",
-        "Di: en 08:00-09:30, sf 13:50-14:35",
-        "Mi: de 08:00-09:30, ma 09:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
-        "Do: ku 08:00-09:30, ge 11:40-13:10",
-        "Fr: ma 08:00-09:30",
-        "08:00-15:20 at 08:00 09:50 11:40 13:50",
+        "Mo: ma 8:00-9:30, de 9:50-11:20",
+        "Di: en 8:00-9:30, sf 13:50-14:35",
+        "Mi: de 8:00-9:30, ma 9:50-11:20, bi 11:40-13:10, sp 13:50-15:20",
+        "Do: ku 8:00-9:30, ge 11:40-13:10",
+        "Fr: ma 8:00-9:30",
+        "8:00-15:20 at 8:00 9:50 11:40 13:50",
       ],
     },
     {
@@ -906,12 +896,12 @@ describe("Timetable.week", () => {
       today: "2026-12-30",
       plan: plan({ coveredUntil: date("2026-11-17") }),
       week: [
-        "Mo: ma 08:00-09:30, de 09:50-11:20",
-        "Di: en 08:00-09:30, sf 13:50-14:35",
+        "Mo: ma 8:00-9:30, de 9:50-11:20",
+        "Di: en 8:00-9:30, sf 13:50-14:35",
         "Mi: unpublished",
         "Do: unpublished",
         "Fr: unpublished",
-        "08:00-14:35 at 08:00 09:50 13:50",
+        "8:00-14:35 at 8:00 9:50 13:50",
       ],
     },
   ])("$name", ({ plan, week, today = "2026-11-16" }) => {
@@ -919,7 +909,7 @@ describe("Timetable.week", () => {
   });
 
   it("keeps the halves of double periods apart for the day list's free periods", () => {
-    const halves = [lesson("2026-11-16 08:00-08:45 ma"), lesson("2026-11-16 08:45-09:30 ma")];
+    const halves = [lesson("2026-11-16 8:00-8:45 ma"), lesson("2026-11-16 8:45-9:30 ma")];
 
     expect(Timetable.week(plan({ lessons: halves }), monday, monday).published).toEqual(halves);
   });
@@ -927,10 +917,10 @@ describe("Timetable.week", () => {
 
 describe("Timetable.hours", () => {
   it.each([
-    { name: "every week's lessons", more: {}, hours: "08:00-17:00" },
+    { name: "every week's lessons", more: {}, hours: "8:00-17:00" },
     {
       name: "none on a Sunday",
-      more: { lessons: [lesson("2026-11-22 07:00-08:00 de")] },
+      more: { lessons: [lesson("2026-11-22 7:00-8:00 de")] },
       hours: "none",
     },
     {
@@ -941,7 +931,7 @@ describe("Timetable.hours", () => {
           { name: "Studientag", dates: [{ start: date("2026-11-18"), end: date("2026-11-18") }] },
         ],
       },
-      hours: "08:00-14:35",
+      hours: "8:00-14:35",
     },
   ])("spans $name", ({ more, hours }) => {
     const later = lesson("2026-11-27 15:30-17:00 sp");
@@ -953,7 +943,7 @@ describe("Timetable.hours", () => {
     expect(
       Option.match(spanned, {
         onNone: () => "none",
-        onSome: ({ start, end }) => DateText.range(start, end).replace("–", "-"),
+        onSome: ({ start, end }) => `${DateText.time(start)}-${DateText.time(end)}`,
       }),
     ).toBe(hours);
   });
@@ -988,7 +978,7 @@ describe("Timetable.age", () => {
       name: "says when it read after an hour",
       read: berlin("2026-11-18", "09:29"),
       now: berlin("2026-11-18", "10:30"),
-      age: "2026-11-18 09:29",
+      age: "2026-11-18 9:29",
     },
     {
       name: "is quiet at night, when the import sleeps",

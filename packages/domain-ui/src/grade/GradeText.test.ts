@@ -23,6 +23,7 @@ describe("GradeText.axis", () => {
 
 describe("GradeText.sameDay", () => {
   const christmas = date("2026-12-25");
+  const year = { start: date("2026-08-01"), end: date("2027-07-31") };
   const long = "Referat über die Entwicklung der Bevölkerung in Niedersachsen";
   const plain = (value: number) => ({ value, note: undefined });
 
@@ -50,6 +51,15 @@ describe("GradeText.sameDay", () => {
     ["Marks", [{ value: 2, note: "Vokabeln" }], "steht schon die Note 2 (Vokabeln)."],
     ["Marks", [plain(2), plain(3)], "stehen schon die Noten 2 und 3."],
   ] as const)("on the scale %s, %j", (scale, grades, sentence) => {
-    expect(GradeText.sameDay(scale, christmas, christmas, grades)).toBe(`Am 25.12. ${sentence}`);
+    expect(GradeText.sameDay(scale, christmas, year, grades)).toBe(`Am 25.12. ${sentence}`);
   });
+});
+
+it.each([
+  ["Written", false, "Klausur"],
+  ["Oral", false, "Mündlich"],
+  ["Overall", true, "Zeugnis"],
+  ["Overall", false, "Zwischenstand"],
+] as const)("names %s, at the end of the term: %s, %s", (kind, endOfTerm, title) => {
+  expect(GradeText.title({ kind, endOfTerm })).toBe(title);
 });

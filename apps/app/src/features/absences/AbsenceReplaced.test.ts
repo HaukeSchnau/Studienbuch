@@ -54,7 +54,7 @@ const card = (part: ReadonlyArray<string>, lost: Absence.Row, held: AbsenceBook.
   );
 
 const parents = { ...row, parentSignature: here };
-const about = "Unterschrift der Eltern: Fehlzeit Mo, 7.12.";
+const about = "Unterschrift der Eltern: Fehlzeit Mo,\u00A07.12.";
 const take = "Diese Unterschrift nehmen";
 
 // A teacher signs under the parents' signature, so taking theirs back undoes what stands under it.
@@ -204,7 +204,7 @@ it.each([
       shown.signers,
       shown.signatures?.map(({ name }) => name),
     ]).toEqual([
-      `${verb}: Fehlzeit Mo, 7.12.`,
+      `${verb}: Fehlzeit Mo,\u00A07.12.`,
       takes,
       ["Krank"],
       "Unterschriften: Eltern",

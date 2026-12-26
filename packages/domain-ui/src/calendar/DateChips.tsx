@@ -111,7 +111,7 @@ function DateChip({
   readonly calendar: Calendar;
 }) {
   const day = picked && value !== null ? short(value) : undefined;
-  const shown = day === undefined ? names[kind] : kind === "Until" ? `bis ${day}` : day;
+  const shown = day === undefined ? names[kind] : kind === "Until" ? `bis\u00A0${day}` : day;
 
   return (
     <Press
@@ -133,7 +133,7 @@ function DateChip({
 }
 
 const short = (day: CivilTime.PlainDate) =>
-  `${DateText.shortWeekday(day)} ${DateText.dayMonth(day, day)}`;
+  `${DateText.shortWeekday(day)}\u00A0${DateText.dayMonth(day, day)}`;
 
 const styles = StyleSheet.create({
   part: { gap: Tokens.space.sm },

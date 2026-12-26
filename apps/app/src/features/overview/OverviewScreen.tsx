@@ -31,6 +31,8 @@ import {
 } from "./DayOverview.tsx";
 import { Profile } from "../profile/Profile.ts";
 import { TermChangeOverview } from "../term-change/TermChangeOverview.tsx";
+import { LessonBeside } from "../timetable/LessonBeside.tsx";
+import { useLessonBeside } from "../timetable/useLessonBeside.ts";
 import { OverviewState } from "./OverviewState.ts";
 
 /**
@@ -57,6 +59,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
   const refused = useAtomValue(OverviewState.refused(accountId));
+  const lessons = useLessonBeside();
 
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
@@ -83,7 +86,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         columns={wide}
         unseen={railed}
         sky={snows ? <DaySnow /> : undefined}
-        day={listed ? undefined : <DayOverview accountId={accountId} />}
+        day={listed ? undefined : <DayOverview accountId={accountId} lessons={lessons} />}
         status={<OfflineChip offline={offline} onWave={!listed} />}
         refresh={refresh}
         aside={
@@ -103,16 +106,17 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         }}
       >
         <Arrive delay={110} style={styles.band}>
-          {listed ? <DayListOverview accountId={accountId} /> : null}
+          {listed ? <DayListOverview accountId={accountId} lessons={lessons} /> : null}
           {Option.match(reading, {
             onNone: () => null,
             onSome: (reading) => <HomeworkRefusals accountId={accountId} reading={reading} />,
           })}
           <TermChangeOverview accountId={accountId} white={refused} />
-          <AbsenceOverview accountId={accountId} />
+          <AbsenceOverview accountId={accountId} column={wide} />
         </Arrive>
       </HeroScreen>
-      <HomeworkUndo accountId={accountId} />
+      <HomeworkUndo accountId={accountId} covered={lessons.covered} />
+      <LessonBeside accountId={accountId} pageUndoes {...lessons.beside} />
     </Banner>
   );
 }

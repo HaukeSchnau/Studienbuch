@@ -1,4 +1,5 @@
 import { Button } from "@stu/ui/Button";
+import { FocusedTitle } from "@stu/ui/FocusedTitle";
 import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Link, type LinkProps } from "@stu/ui/Link";
@@ -32,6 +33,8 @@ export interface LessonSheetProps {
   /** "Fehler melden", a mail to us about this lesson: an anchor's `href` on the web, else `onPress`. */
   readonly report: Pick<LinkProps, "href" | "onPress">;
   readonly onClose: () => void;
+  /** Its name takes the focus as it appears, beside a page that stays in use. */
+  readonly focuses?: boolean;
 }
 
 /**
@@ -49,18 +52,23 @@ export function LessonSheet({
   onAdd,
   report,
   onClose,
+  focuses = false,
 }: LessonSheetProps) {
   const { color } = Theme.useTheme();
   const large = useLargeText();
   const shown = useLingeringOrder(homework ?? [], (item) => item.id, HomeworkItem.linger);
 
+  const name = (
+    <Heading variant="dates" accessibilityRole="header">
+      {lesson.subject}
+    </Heading>
+  );
+
   return (
     <View style={styles.sheet}>
       <View style={large ? styles.under : styles.besideHead}>
         <View style={styles.name}>
-          <Heading variant="dates" accessibilityRole="header">
-            {lesson.subject}
-          </Heading>
+          {focuses ? <FocusedTitle>{name}</FocusedTitle> : name}
           <View style={styles.when}>
             {[lesson.day, lesson.hours].map((each) => (
               <Text key={each} variant="callout" weight="bold" style={{ color: color.inkSoft }}>

@@ -208,9 +208,11 @@ export const moreThan = (now: Unsent, shown: Unsent) =>
   isNew(now.replaced, shown.replaced) ||
   (now.count > 0 && (now.clientId !== shown.clientId || now.newest > shown.newest));
 
+const isStudents = (each: { readonly name: string }) => !Studienbuch.shownIn("automatic")(each);
+
 /**
  * `Unsent` now, read in one transaction, so a change that settles is in one of the tables. What the app
- * did by itself and the server refused is nothing the student could lose.
+ * did by itself, waiting or refused, is nothing the student could lose.
  */
 export const onlyHere = SyncQuery.read({
   tables: [],
@@ -222,8 +224,8 @@ export const onlyHere = SyncQuery.read({
       }),
       ([waiting, refusals, replaced]) =>
         unsentOf(
-          waiting,
-          refusals.filter((each) => !Studienbuch.shownIn("automatic")(each)),
+          { ...waiting, commands: waiting.commands.filter(isStudents) },
+          refusals.filter(isStudents),
           replaced,
         ),
     ),

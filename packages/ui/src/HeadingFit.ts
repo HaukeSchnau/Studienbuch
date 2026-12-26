@@ -42,18 +42,28 @@ const smallestOf = (size: number) => {
 /** A line breaks at a space and after a hyphen, as in "Politik-Wirtschaft". */
 const wordsOf = (text: string) => text.split(/[ \n]|(?<=-)/u);
 
+/** Words joined by a no-break space, as "25. Dezember", part where they `fit` no line together. */
+const parted = (text: string, fits: (word: string) => boolean) =>
+  text.replace(/[^ \n]+/gu, (word) => (fits(word) ? word : word.replaceAll("\u00A0", " ")));
+
 /**
  * Shrinks the heading as far as its longest word needs, but never close to body text, and a label only
  * a little. A word may bring soft hyphens where it reads best in two, as "Haus|aufgaben"; others break
  * at a syllable.
  */
 export const fit = (
-  written: string,
+  title: string,
   weight: TextWidth.Weight,
   { size, line, room, fontScale }: Frame,
 ): Fitted => {
-  const text = Syllables.whole(written);
   const wanted = size * fontScale;
+
+  const written = parted(
+    title,
+    (word) => TextWidth.width(Syllables.whole(word), weight) * wanted <= room,
+  );
+
+  const text = Syllables.whole(written);
   const smallest = smallestOf(size) * Math.min(fontScale, promised);
   const widest = Math.max(...wordsOf(text).map((word) => TextWidth.width(word, weight)));
   // Whole points, because Android rounds a font's size up to the next pixel.

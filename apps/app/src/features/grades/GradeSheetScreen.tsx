@@ -262,6 +262,7 @@ function Entry({
     scale,
     days,
     firstDay: Gradebook.firstDay(term, today),
+    end: term.lastSchoolDay,
   });
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
@@ -302,6 +303,7 @@ function Entry({
             courseId: course.id,
             termId: term.id,
             valid,
+            scale,
             replaces: replacing ? sameDay.value.map((each) => each.id) : [],
             touched,
           })
@@ -370,7 +372,7 @@ function Entry({
       <SameDayChoice
         scale={scale}
         date={values.date}
-        today={today}
+        year={term.year}
         grades={sameDay.value}
         replacing={replacing}
         onChange={(replace) => {

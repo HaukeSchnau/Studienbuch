@@ -5,6 +5,7 @@ import * as Redacted from "effect/Redacted";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -21,6 +22,17 @@ const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** One row as a pull leaves it: its space, table, id and data. */
 export type Pulled = readonly [space: string, table: string, id: string, data: object];
+
+const insert = Effect.fnUntraced(function* (rows: ReadonlyArray<Pulled>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  for (const [space, table, id, data] of rows) {
+    yield* sql`
+      insert into base_row (space, tbl, id, version, data)
+      values (${space}, ${table}, ${id}, 1, ${json(data)})
+    `;
+  }
+});
 
 /**
  * `accountId` signed in on a public computer, so its engine keeps its data in memory, offline, with
@@ -61,16 +73,33 @@ export const offline = Effect.fnUntraced(function* (
             ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
         `;
 
-        for (const [space, table, id, data] of [
-          ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
-          ...rows,
-        ] satisfies ReadonlyArray<Pulled>) {
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data)
-            values (${space}, ${table}, ${id}, 1, ${json(data)})
-          `;
-        }
+        yield* insert([["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }], ...rows]);
       }),
+    ),
+  );
+
+  /** A later pull brings `more`, which the screens then read. */
+  const pulls = (more: ReadonlyArray<Pulled>) =>
+    result(
+      runtime.atom(
+        Effect.andThen(
+          insert(more),
+          Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
+            reactivity.invalidate(more.map(([, table]) => table)),
+          ),
+        ),
+      ),
+    );
+
+  /** Every space has arrived whole, as after a first pull. Until then their rows are still arriving. */
+  const arrived = Effect.suspend(() =>
+    result(
+      runtime.atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) => sql`update sync_space set synced_at = 0, first_synced_at = 0`,
+        ),
+      ),
     ),
   );
 
@@ -119,6 +148,8 @@ export const offline = Effect.fnUntraced(function* (
   return {
     registry,
     result,
+    arrived,
+    pulls,
     waiting,
     waitingAfter,
     refused: Effect.suspend(() => refusedAfter(1)),

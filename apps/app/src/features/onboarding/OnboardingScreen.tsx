@@ -286,17 +286,25 @@ export function Choices(props: StepsProps) {
   const canChoose = Option.isSome(answers.term) && answers.levels.length > 0;
   const cover = useOpeningCover();
 
+  // Worked out each time, so neither a restart nor a draft can lead to a step with nothing on it.
+  const unasked =
+    props.flow.kind === "start" && canChoose
+      ? Option.flatMap(answers.term, (term) =>
+          Option.flatMap(answers.gradeLevel, (level) => Onboarding.unasked(term, level)),
+        )
+      : Option.none();
+
   // Without a grade level, as at a school year's first term, the course step has nothing to show.
   // A past term asks for its Jahrgang on the course step, and the next Halbjahr keeps this one's.
   const step =
     props.flow.kind === "past" || props.flow.kind === "ahead"
       ? "courses"
-      : canChoose && Option.isSome(answers.gradeLevel)
+      : canChoose && Option.isSome(answers.gradeLevel) && Option.isNone(unasked)
         ? (draft.step ?? (start === "courses" ? "courses" : "who"))
         : "who";
 
   return step === "who" || cover.opened ? (
-    <WhoStep {...props} canChoose={canChoose} cover={cover} />
+    <WhoStep {...props} canChoose={canChoose} unasked={unasked} cover={cover} />
   ) : (
     <CoursesStep {...props} />
   );
@@ -352,13 +360,21 @@ const answersOf = (snapshot: Onboarding.Snapshot, draft: OnboardingState.Draft) 
 function WhoStep(
   props: StepsProps & {
     readonly canChoose: boolean;
+    /** The courses of a school that leaves nothing to choose. This is the last step then. */
+    readonly unasked: ReturnType<typeof Onboarding.unasked>;
     readonly cover: ReturnType<typeof useOpeningCover>;
   },
 ) {
-  const { flow, accountId, snapshot, draft, canChoose, cover } = props;
+  const { flow, accountId, snapshot, draft, canChoose, unasked, cover } = props;
   const answers = answersOf(snapshot, draft);
   const save = useAtomSet(OnboardingState.draftOf(flow.kind)(accountId));
-  const finish = useFinish(props, Option.none());
+  const last = !canChoose || Option.isSome(unasked);
+
+  const finish = useFinish(
+    props,
+    Option.flatMap(unasked, ({ choice }) => choice),
+    Option.match(unasked, { onNone: () => [], onSome: ({ subjects }) => stickersOf(subjects) }),
+  );
 
   const ready =
     Option.isSome(answers.displayName) && (!canChoose || Option.isSome(answers.gradeLevel));
@@ -367,8 +383,9 @@ function WhoStep(
     <WhoQuestions
       {...props}
       answers={answers}
-      // As the cover opens, the answers are given.
-      save={(next) => (cover.opened ? undefined : save(next))}
+      // As the cover opens, the answers are given. Until "Weiter" the step stays, also where the draft
+      // names the next one and another Jahrgang has something to choose there.
+      save={(next) => (cover.opened ? undefined : save({ ...next, step: "who" }))}
     />
   );
 
@@ -381,19 +398,19 @@ function WhoStep(
       step="name"
       // The first start's notebook says it on its label.
       title={start && !answers.change ? undefined : whoHeading(flow, answers.change)}
-      problem={canChoose ? null : finish.problem}
+      problem={last ? finish.problem : null}
       action={
         <Button
           kind={start ? "filled" : "action"}
           large={start}
-          label={canChoose ? "Weiter" : "Fertig"}
+          label={last ? "Fertig" : "Weiter"}
           block
           disabled={!ready}
-          busy={canChoose ? cover.opened : finish.busy}
+          busy={last ? finish.busy : cover.opened}
           onPress={() => {
             Keyboard.dismiss();
 
-            if (!canChoose) {
+            if (last) {
               finish.press();
 
               return;
@@ -560,7 +577,7 @@ const coursesLead = (
     readonly classes: boolean;
     /** There is a subject to take or leave. */
     readonly offers: boolean;
-    /** The plan has subjects that nobody has to choose. */
+    /** The school has a timetable, with subjects in it that nobody has to choose. */
     readonly rest: boolean;
   },
 ) => {
@@ -720,7 +737,7 @@ function CoursesStep(props: StepsProps) {
         change: answers.change,
         classes: asksForClass,
         offers: Option.isSome(offered),
-        rest,
+        rest: rest && term.published,
       });
 
       return flow.kind === "past" ? (
@@ -980,7 +997,7 @@ function FinishFrame({
   );
 }
 
-/** The second step's course choice if it changed; the first step finishes without one. */
+/** The course choice if it changed. Without a term today there is none. */
 type Choice = Option.Option<Omit<typeof Enrollment.set.args.Type, "notebook">>;
 
 const finishOf = {
@@ -1030,7 +1047,7 @@ export function useFinish(
       Option.map(answers.displayName, (displayName) => {
         void press(displayName);
       }),
-    // Both steps show a refused choice, since the first one finishes alone when no term holds today.
+    // Both steps show a refused choice, since the first one can finish alone.
     problem: (
       <>
         {Option.match(snapshot.refused, {

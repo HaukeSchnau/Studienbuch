@@ -114,8 +114,6 @@ const minute = 60_000;
 
 const midnight = 24 * 60 * minute;
 
-export const clock = AgendaItem.clock;
-
 export const roomName = AgendaItem.roomName;
 
 /** A teacher or a room in a line of words, with the one it replaced struck before it. */
@@ -219,14 +217,14 @@ export const place = (stops: ReadonlyArray<Stop>, time: number) => {
 
 /** What a break says: until when, and what comes then. */
 const pause = (next: Lesson): Words => ({
-  kicker: `Pause bis ${clock(next.start)}`,
+  kicker: `Pause bis ${DateText.time(next.start)}`,
   title: "Durchatmen",
   line: [{ text: `Dann ${where(next)}` }],
 });
 
 /** A free period, or a lesson that doesn't take place, up to `end` or the `next` lesson. */
 const free = (title: string, end: number, next: Lesson | undefined): Words => ({
-  kicker: `Bis ${clock(next?.start ?? end)}`,
+  kicker: `Bis ${DateText.time(next?.start ?? end)}`,
   title,
   line: next === undefined ? [] : [{ text: `Dann ${where(next)}` }],
 });
@@ -259,7 +257,7 @@ const ahead = (
     ? []
     : [
         {
-          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${clock(first.start)} ${where(first)}`,
+          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(first.start)} ${where(first)}`,
         },
       ];
 };
@@ -283,7 +281,7 @@ const lessonWords = (
 
   return {
     kicker: [
-      `${lesson.phase === "past" ? "War um" : um} ${clock(lesson.start)}`,
+      `${lesson.phase === "past" ? "War um" : um} ${DateText.time(lesson.start)}`,
       ...(exam === undefined ? [] : [exam]),
     ].join(", "),
     title: lesson.subject,
@@ -360,7 +358,7 @@ const during = (
 };
 
 const morning = (first: Lesson): Words => ({
-  kicker: `Los geht’s um ${clock(first.start)}`,
+  kicker: `Los geht’s um ${DateText.time(first.start)}`,
   title: "Guten Morgen",
   line: [{ text: `Mit ${where(first)}` }],
 });
@@ -388,7 +386,7 @@ const outside = (
 
   return ends.length > 0
     ? {
-        kicker: `Geschafft um ${clock(Math.max(...ends))}`,
+        kicker: `Geschafft um ${DateText.time(Math.max(...ends))}`,
         title: weekend && !tomorrow ? "Wochenende!" : "Feierabend!",
         line,
       }
@@ -485,7 +483,7 @@ const freeDay = ({ name, resumes, first }: Closed, today: CivilTime.PlainDate): 
 
   const at = Option.match(first, {
     onNone: () => "",
-    onSome: (lesson) => ` um ${clock(lesson.start)}`,
+    onSome: (lesson) => ` um ${DateText.time(lesson.start)}`,
   });
 
   return bare(
@@ -585,7 +583,7 @@ const holidays = (
             ? []
             : [
                 {
-                  text: `Um ${clock(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
+                  text: `Um ${DateText.time(lesson.start)} ${lesson.subject}${lesson.room === "" ? "" : `, ${roomName(lesson.room)}`}`,
                 },
               ],
       };
