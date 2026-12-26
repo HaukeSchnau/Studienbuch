@@ -8,12 +8,15 @@ import * as Order from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import type * as SqlError from "effect/sql/SqlError";
 
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { TimetableState } from "./TimetableState.ts";
 
 // Browser tests only because the engine's imports need a browser: what they test isn't tied to one.
@@ -135,9 +138,9 @@ const january = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1),
-      ('c-ma', 'course', 'reader', 1), ('c-sp', 'course', 'reader', 1)
+    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
+      ('nb-lena', 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0),
+      ('c-ma', 'course', 'reader', 1, 0, 0), ('c-sp', 'course', 'reader', 1, 0, 0)
   `;
 
   yield* sql`
@@ -178,6 +181,7 @@ const around = (held: Option.Option<TimetableState.Reading>) => {
       ],
       Unpublished: ({ date: day }) => ["unpublished", CivilTime.format(day)],
       None: () => [],
+      Unsure: () => ["unsure"],
     });
 
   const { columns } = Timetable.week(plan, decodeDate("2027-02-01"), decodeDate("2027-01-30"));
@@ -362,5 +366,180 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
     expect(confirmed).toEqual([]);
     // Project days have no subject to name, and their lessons are missing all the same.
     expect(project).toEqual([["2027-02-01"]]);
+  }).pipe(Effect.scoped),
+);
+
+// The server gives a course's space an id of its own, and the course is only its key there.
+it.effect("is unsure of a Halbjahr until the lessons of every chosen course have arrived", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-unsure");
+
+    yield* onEngine(january);
+
+    const unsure = (
+      ...statements: ReadonlyArray<
+        (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>
+      >
+    ) =>
+      onEngine(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* Effect.forEach(statements, (each) => each(sql), { concurrency: 1 });
+          const { plan } = Option.getOrThrow(yield* TimetableState.query.run("2027-01-25"));
+
+          return plan.unsure === undefined
+            ? undefined
+            : [CivilTime.format(plan.unsure.start), CivilTime.format(plan.unsure.end)];
+        }),
+      );
+
+    const all = yield* unsure(
+      (sql) => sql`update sync_space set id = 'space-' || id where kind = 'course'`,
+      (sql) => sql`update base_row set space = 'space-' || space where space in ('c-ma', 'c-sp')`,
+    );
+
+    const cut = yield* unsure(
+      (sql) =>
+        sql`update sync_space set synced_at = null, first_synced_at = null where id = 'space-c-sp'`,
+    );
+
+    const whole = yield* unsure(
+      (sql) =>
+        sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = 'space-c-sp'`,
+    );
+
+    // The rows come again, as after a restore of the server, and the old ones stay so long.
+    const again = yield* unsure(
+      (sql) => sql`update sync_space set synced_at = null where id = 'space-c-sp'`,
+    );
+
+    // Chosen while the outbox waits: the lessons of Musik can't be here yet.
+    const chosen = yield* unsure(
+      (sql) => sql`
+        insert into pending_row (space, tbl, id, data) values
+          ('nb-lena', 'Enrollment', 'winter', '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-mu"]}')
+      `,
+    );
+
+    // The summer has no choice of its own and goes on with the winter's, Musik included.
+    const carried = yield* unsure(
+      (sql) => sql`
+        insert into base_row (space, tbl, id, version, data)
+        values ('demo', 'CourseOffering', 'c-mu@summer', 1, '{"courseId":"c-mu","termId":"summer","gradeLevels":[11],"classIds":[],"groupKey":"mu"}')
+      `,
+    );
+
+    // What the summer adds for everybody waits for an answer, which is no lesson on its way.
+    const added = yield* unsure(
+      (sql) => sql`delete from pending_row`,
+      (sql) => sql`
+        insert into base_row (space, tbl, id, version, data)
+        values ('demo', 'CourseOffering', 'c-pj@summer', 1, '{"courseId":"c-pj","termId":"summer","gradeLevels":[11],"classIds":[]}')
+      `,
+    );
+
+    const winter = ["2026-08-01", "2027-01-31"];
+    // The summer goes on with the winter's courses.
+    const year = ["2026-08-01", "2027-07-31"];
+
+    expect({ all, cut, whole, again, chosen, carried, added }).toEqual({
+      all: undefined,
+      cut: year,
+      whole: undefined,
+      again: undefined,
+      chosen: winter,
+      carried: year,
+      added: undefined,
+    });
+  }).pipe(Effect.scoped),
+);
+
+// A course's space can finish without a row that the timetable reads.
+it.effect("is sure as soon as the last space has arrived, without another change", () =>
+  Effect.gen(function* () {
+    const account = "timetable-spaces";
+
+    const { registry, arrived } = yield* AccountEngineTesting.offline(account, [
+      ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+      [
+        "demo",
+        "Term",
+        "winter",
+        { schoolYearId: "y", name: "Winter", dates: { start: "2026-08-01", end: "2027-01-31" } },
+      ],
+      [
+        "nb-lena",
+        "Enrollment",
+        "winter",
+        { termId: "winter", gradeLevel: 11, courseIds: ["c-ma"] },
+      ],
+    ]);
+
+    const runtime = Atom.runtime(AccountEngine.app(account));
+
+    const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient | Reactivity.Reactivity>) =>
+      AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+
+    yield* run(
+      Effect.flatMap(
+        SqlClient.SqlClient,
+        (sql) =>
+          sql`insert into sync_space (id, kind, role, version) values ('space-ma', 'course', 'reader', 1)`,
+      ),
+    );
+
+    const reading = TimetableState.reading({ accountId: account, from: "2027-01-25" });
+    registry.mount(reading);
+
+    const unsure = (wanted: boolean) =>
+      AtomRegistry.toStreamResult(registry, reading).pipe(
+        Stream.map((held) => Option.getOrThrow(held).plan.unsure !== undefined),
+        Stream.filter((now) => now === wanted),
+        Stream.runHead,
+      );
+
+    expect(yield* unsure(true)).toEqual(Option.some(true));
+    yield* arrived;
+    yield* run(Effect.flatMap(Reactivity.Reactivity, (each) => each.invalidate(["sync_space"])));
+    expect(yield* unsure(false)).toEqual(Option.some(false));
+  }).pipe(Effect.scoped),
+);
+
+it.effect("is unsure of every published day while it holds no lesson of the chosen courses", () =>
+  Effect.gen(function* () {
+    const onEngine = yield* device("timetable-no-lesson");
+
+    yield* onEngine(january);
+
+    const held = yield* onEngine(
+      SqlClient.SqlClient.pipe(
+        Effect.flatMap((sql) => sql`delete from base_row where tbl = 'Lesson'`),
+        Effect.andThen(TimetableState.query.run("2027-01-25")),
+      ),
+    );
+
+    // Beside a choice for the summer that waits, which alone would leave January sure.
+    const waiting = yield* onEngine(
+      SqlClient.SqlClient.pipe(
+        Effect.flatMap(
+          (sql) => sql`
+            insert into pending_row (space, tbl, id, data) values
+              ('nb-lena', 'Enrollment', 'summer', '{"termId":"summer","gradeLevel":11,"courseIds":["c-mu"]}')
+          `,
+        ),
+        Effect.andThen(TimetableState.query.run("2027-01-25")),
+      ),
+    );
+
+    const written = (reading: typeof held) => {
+      const { unsure } = Option.getOrThrow(reading).plan;
+
+      return unsure && [unsure.start, unsure.end].map(CivilTime.format);
+    };
+
+    expect([written(held), written(waiting)]).toEqual([
+      ["2027-01-25", "2027-02-26"],
+      ["2027-01-25", "2027-07-31"],
+    ]);
   }).pipe(Effect.scoped),
 );

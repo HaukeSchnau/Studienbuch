@@ -1,4 +1,4 @@
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Course, Lesson, Notebook, Subject, Teacher } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
@@ -6,12 +6,17 @@ import * as Arr from "effect/Array";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
+import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
 import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
@@ -30,7 +35,9 @@ import { Entries } from "./Entries.ts";
 
 export * as EntriesState from "./EntriesState.ts";
 
-const runtime = Atom.family((accountId: string) => Atom.runtime(AccountEngine.app(accountId)));
+const runtime = Atom.family((accountId: string) =>
+  Atom.runtime(KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
+);
 
 const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
@@ -137,14 +144,41 @@ export const source = Atom.family((accountId: string) =>
   ),
 );
 
+/** How many photos the last file lacks. `again`: another try may bring them (`PhotoFiles.Read`). */
+const Lacking = Schema.Struct({ missing: Schema.Int, again: Schema.Boolean });
+
+/**
+ * Kept with the account until a file is complete: the iPhone's Safari opens the PDF in the app's
+ * own tab, and coming back loads the app anew.
+ */
+export const lacking = Atom.family((accountId: string) =>
+  Kept.atom({
+    runtime: runtime(accountId),
+    key: "entries-lacking",
+    schema: Lacking,
+    empty: { missing: 0, again: false },
+  }),
+);
+
 /** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
 export const save = Atom.family((accountId: string) =>
-  Logging.runtime.fn((_: void, get) =>
+  runtime(accountId).fn((_: void, get) =>
     Effect.flatMap(
       get.result(source(accountId)),
       Option.match({
         onNone: () => Effect.void,
-        onSome: (held) => PdfFile.save(get, Entries.fileName(held.now), Entries.document(held)),
+        onSome: (held) =>
+          Effect.gen(function* () {
+            const refs = Entries.photosOf(held);
+            const photos = yield* PhotoFiles.read(refs);
+
+            const lacks = { missing: refs.length - photos.found.size, again: photos.again };
+
+            // Before the file, which may take the page away. A device that can't keep the note still
+            // gets the file.
+            yield* Effect.ignore(lacking(accountId).put(get.registry, lacks));
+            yield* PdfFile.save(get, Entries.fileName(held.now), Entries.document(held, photos));
+          }),
       }),
     ),
   ),
@@ -163,12 +197,15 @@ const Press = Data.taggedEnum<Press>();
 
 /** `Press` for what the device holds of `accountId`, whose reads and writer load while it shows. */
 export const usePress = (accountId: string): Press => {
-  const run = useAtomSet(save(accountId));
+  const [saving, run] = useAtom(save(accountId));
   const held = useAtomValue(source(accountId));
   const writer = useAtomValue(PdfFile.writer);
   const reload = useAtomRefresh(PdfFile.writer);
 
   if (AsyncResult.isFailure(writer)) return Press.Reload({ run: reload });
+
+  // With many photos the file takes a moment, and a second press would make it twice.
+  if (saving.waiting) return Press.Loading();
 
   return AsyncResult.isSuccess(writer) && AsyncResult.isSuccess(held) && Option.isSome(held.value)
     ? Press.Save({ run: () => run() })

@@ -253,6 +253,11 @@ export type Shown<A> = Data.TaggedEnum<{
   };
   /** No timetable: no lesson ahead and no Stand. */
   None: {};
+  /**
+   * Nothing can be said from today, `date`, on: a school day may miss its lessons before the one with the
+   * `next` lesson held here.
+   */
+  Unsure: { readonly date: CivilTime.PlainDate; readonly next: Option.Option<CivilTime.PlainDate> };
 }>;
 
 interface ShownDefinition extends Data.TaggedEnum.WithGenerics<1> {
@@ -272,7 +277,15 @@ export interface Plan<A extends Timed> {
    * Jahrgang. A gap there may be its lesson, so it is no free period, and no day is called free.
    */
   readonly lacking?: CivilTime.DateRange | undefined;
+  /**
+   * The days for which a lesson of the student's courses may still be on its way to this device, or for
+   * which it holds none of any course. What it holds is true, but not that nothing else takes place.
+   */
+  readonly unsure?: CivilTime.DateRange | undefined;
 }
+
+// From 18:00 on no lesson of the day is left. The lessons held here can't tell: a later one may be missing.
+const dayEnds = 18 * 3_600_000;
 
 // A closure can't last longer than this, so the search for a school day ends.
 const searchDays = 400;
@@ -369,6 +382,31 @@ const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
 const covered = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   plan.coveredUntil === undefined || CivilTime.order(date, plan.coveredUntil) <= 0;
 
+/** One range from the first of `ranges` to the last, as `Plan` names its days, or none without any. */
+export const span = (
+  ranges: ReadonlyArray<CivilTime.DateRange | undefined>,
+): CivilTime.DateRange | undefined =>
+  ranges.reduce(
+    (all, each) =>
+      all === undefined || each === undefined
+        ? (all ?? each)
+        : {
+            start: CivilTime.order(each.start, all.start) < 0 ? each.start : all.start,
+            end: CivilTime.order(each.end, all.end) > 0 ? each.end : all.end,
+          },
+    undefined,
+  );
+
+/** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
+export const mayMiss = (
+  { unsure }: Pick<Plan<Timed>, "unsure">,
+  from: CivilTime.PlainDate,
+  to: CivilTime.PlainDate,
+): boolean =>
+  unsure !== undefined &&
+  CivilTime.order(unsure.start, to) <= 0 &&
+  CivilTime.order(unsure.end, from) >= 0;
+
 /** A date whose lessons count: published and outside closures. */
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
   covered(plan, date) && Option.isNone(closureOn(plan, date));
@@ -459,10 +497,9 @@ const published = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate) 
 };
 
 /**
- * The day the Übersicht shows at `now`. Inside a closure, the closure. Else today while one of its
- * lessons that is not off hasn't ended, or before its first lesson even when all are off. Else the
- * next date outside closures with a lesson, up to `coveredUntil`, or the first school day after it.
- * A lesson the device still holds for a closure or after `coveredUntil` never shows.
+ * The day the Übersicht shows at `now`: its closure, else today while one of its lessons that takes place
+ * hasn't ended or before its first one, else the next date with a lesson up to `coveredUntil`, or the
+ * first school day after it. `Unsure` where a day before that may only miss its lessons (`Plan.unsure`).
  */
 export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Shown<A> => {
   const lessons = blocks(plan.lessons);
@@ -487,9 +524,10 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
     return Shown.Closed({
       ...closure.value,
       resumes,
-      first: covered(plan, resumes)
-        ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson))
-        : Option.none(),
+      first:
+        covered(plan, resumes) && !mayMiss(plan, resumes, resumes)
+          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson))
+          : Option.none(),
     });
   }
 
@@ -508,17 +546,32 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
     (lesson) => CivilTime.order(lesson.date, now.date) > 0 && counts(plan, lesson.date),
   );
 
-  if (Option.isSome(next)) return dayOf(next.value.date);
+  // Today is still ahead when none of its lessons was published.
+  const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
+
+  /** A school day before `date` holds no lesson here, and may still have one. */
+  const skips = (date: CivilTime.PlainDate) =>
+    Arr.unfold(now.time >= dayEnds ? CivilTime.addDays(now.date, 1) : ahead, (day) =>
+      CivilTime.order(day, date) < 0
+        ? Option.some([day, CivilTime.addDays(day, 1)])
+        : Option.none(),
+    ).some((day) => isSchoolDay(plan, day) && mayMiss(plan, day, day));
+
+  if (Option.isSome(next)) {
+    const { date } = next.value;
+
+    return skips(date) ? Shown.Unsure({ date: now.date, next: Option.some(date) }) : dayOf(date);
+  }
 
   if (plan.coveredUntil === undefined) return Shown.None();
 
   const afterCovered = CivilTime.addDays(plan.coveredUntil, 1);
-  // Today is still ahead when none of its lessons was published.
-  const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
 
-  return Shown.Unpublished({
-    date: schoolDayFrom(CivilTime.order(afterCovered, ahead) > 0 ? afterCovered : ahead),
-  });
+  const date = schoolDayFrom(CivilTime.order(afterCovered, ahead) > 0 ? afterCovered : ahead);
+
+  return skips(date)
+    ? Shown.Unsure({ date: now.date, next: Option.none() })
+    : Shown.Unpublished({ date });
 };
 
 /**
