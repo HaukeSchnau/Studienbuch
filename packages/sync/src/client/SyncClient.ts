@@ -293,9 +293,9 @@ export interface Interface {
   ) => Effect.Effect<void, SqlError.SqlError>;
   /**
    * Writes a value of `replaced` back into its entry, or the whole entry where it is gone, and drops
-   * it from `replaced`, in one transaction. `None` when it is gone or a newer one took its place,
-   * or when it is a whole entry that is back, which it would write over. When the write fails, it
-   * stays.
+   * it from `replaced`, in one transaction. A whole entry that is back only gets the files it lacks,
+   * and the value stays for as long as the entry holds other texts. `None` when it is gone, a newer
+   * one took its place or there is nothing to add. When the write fails, it stays.
    */
   readonly restore: (
     replaced: Replaced.Key,
@@ -1448,32 +1448,41 @@ export const make = Effect.fnUntraced(function* (
     again(
       keys.replaced,
       Effect.gen(function* () {
-        const isBack = (yield* Replaced.entry(replaced)) !== null;
+        const now = yield* Replaced.entry(replaced);
 
-        if (replaced.part.length === 0 && isBack) return Option.none();
+        const whole = Arr.findFirst(
+          yield* Replaced.list,
+          (each) => each.part.length === 0 && Replaced.sameRow(each, replaced),
+        );
+
+        const command = ({ space, table, id, part, row }: Replaced.Lost) => ({
+          name: Restore.nameOf(table),
+          version: 1,
+          args: { space, id, part, row },
+        });
+
+        // An entry that is back stays as it is and gets the files it lacks (`Restore`). Its version
+        // goes once the entry holds all of it: until then the student decides about the rest.
+        if (replaced.part.length === 0 && now !== null) {
+          return whole.pipe(
+            Option.filter(({ at, row }) => at === replaced.at && Attachments.lacks(now, row)),
+            Option.map(command),
+          );
+        }
+
         const taken = yield* Replaced.take(replaced);
 
         // A deleted entry comes back with its files, which only its own version holds.
-        const whole = isBack
-          ? Option.none()
-          : Arr.findFirst(
-              yield* Replaced.list,
-              (each) => each.part.length === 0 && Replaced.sameRow(each, replaced),
-            );
-
-        return Option.map(taken, ({ space, table, id, part, row }) => ({
-          name: Restore.nameOf(table),
-          version: 1,
-          args: {
-            space,
-            id,
-            part,
+        return Option.map(taken, (value) =>
+          command({
+            ...value,
             row: Option.match(whole, {
-              onNone: () => row,
-              onSome: (deleted) => Attachments.joined(row, deleted.row),
+              onSome: (deleted) =>
+                now === null ? Attachments.joined(value.row, deleted.row) : value.row,
+              onNone: () => value.row,
             }),
-          },
-        }));
+          }),
+        );
       }),
     );
 

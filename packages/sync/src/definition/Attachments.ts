@@ -79,7 +79,13 @@ export const without = (row: Readonly<Record<string, Schema.Json>>, hash: string
   return left.length === 0 ? rest : { ...rest, [field]: left };
 };
 
-/** `row` with the files `other` has beyond its own. */
+/** Whether `other` has files beyond those of `row`, which {@link joined} would add. */
+export const lacks = (
+  row: Readonly<Record<string, Schema.Json>>,
+  other: Readonly<Record<string, Schema.Json>>,
+) => joined(row, other) !== row;
+
+/** `row` with the files `other` has beyond its own. `row` itself if there are none. */
 export const joined = (
   row: Readonly<Record<string, Schema.Json>>,
   other: Readonly<Record<string, Schema.Json>>,

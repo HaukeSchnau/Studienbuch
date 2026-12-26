@@ -185,8 +185,8 @@ export const refuse = Effect.fnUntraced(function* (
 const isHash = Schema.is(Attachments.Ref.fields.blob);
 
 /**
- * The blobs the server's rows name that the device lacks, in the rows' order, each with the newest
- * version of a row that names it.
+ * The blobs the device lacks: those the server's rows name, in the rows' order, each with the newest
+ * version of a row that names it, then those only a replaced entry names (`Replaced`), at version 0.
  */
 export const wanted = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -197,6 +197,9 @@ export const wanted = Effect.gen(function* () {
     join sync_sealed_row as sealed on sealed.space = base_row.space and sealed.id = base_row.id
       and sealed.tbl = base_row.tbl,
       ${files(sql, "data")}
+    where not exists (select 1 from sync_blob where sync_blob.hash = ${named(sql)})
+    union all
+    select ${named(sql)}, 0 from sync_replaced as kept, ${files(sql, "data")}
     where not exists (select 1 from sync_blob where sync_blob.hash = ${named(sql)})
   `;
 

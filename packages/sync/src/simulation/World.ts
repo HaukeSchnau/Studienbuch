@@ -611,7 +611,8 @@ const makeDevice = Effect.fnUntraced(function* (
       now.connection === "online" && !now.pushing && !now.pulling && now.waiting === 0
         ? sql(BlobCache.wanted).pipe(
             Effect.orDie,
-            Effect.map((wanted) => wanted.size === 0),
+            // The server may have deleted what only a card names, so that keeps no phone busy.
+            Effect.map((wanted) => [...wanted.values()].every((version) => version === 0)),
           )
         : Effect.succeed(false),
     ),

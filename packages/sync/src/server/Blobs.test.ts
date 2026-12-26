@@ -231,8 +231,10 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
 
         // Knowing the hash grants Tom nothing, neither a download nor a row that would.
         expect(tagOf(yield* toms.write("t", [hash]))).toEqual(missing);
-        // Nobody downloads what no row names.
-        expect(yield* downloads(lena.account, hash)).toBe(false);
+        // Only the account that uploaded it downloads what no row names.
+        expect([yield* downloads(lena.account, hash), yield* downloads(tom.account, hash)]).toEqual(
+          [true, false],
+        );
 
         bucket.down = true;
         expect(tagOf(yield* phone.write("a", [hash]))).toEqual(["Retry"]);
@@ -269,25 +271,30 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         expect(yield* downloads(tom.account, hash)).toBe(true);
         expect(tagOf(yield* toms.write("t", [hash]))).toEqual(["Applied"]);
 
-        // Lena's row goes, and Tom's still names it.
+        // Lena's row goes, and Tom's still names it. Once that goes too, only she gets it, who
+        // uploaded it: her other phone may show it on a card.
         yield* phone.remove("a");
         expect((yield* rowsOf(hash)).map(({ since }) => since)).toEqual([null]);
+        expect(yield* downloads(tom.account, hash)).toBe(true);
+        yield* toms.remove("t");
         expect([yield* downloads(lena.account, hash), yield* downloads(tom.account, hash)]).toEqual(
-          [false, true],
+          [true, false],
         );
       }),
     );
 
     it.effect("an envelope without a list keeps the row's, one with a list replaces it", () =>
       Effect.gen(function* () {
-        const { lena } = yield* Fixture.school("list");
+        const { lena, tom } = yield* Fixture.school("list");
         const phone = yield* device(lena, "list-lena");
+        // A guest, who downloads what the list names and nothing else.
+        yield* (yield* Spaces.Service).addMember(lena.notebook, tom.account, "guest");
         const [first, second] = [yield* photo("one"), yield* photo("two")];
 
         for (const { hash, ct } of [first, second]) yield* uploadFor(lena, { hash, ct });
 
         const seen = Effect.all(
-          [downloads(lena.account, first.hash), downloads(lena.account, second.hash)],
+          [downloads(tom.account, first.hash), downloads(tom.account, second.hash)],
           { concurrency: 1 },
         );
 
@@ -350,11 +357,10 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         yield* phone.write("a", [hash]);
         yield* phone.write("a", [], day(removedOn));
 
-        expect(yield* downloads(lena.account, hash)).toBe(false);
         yield* Blobs.collect(day(31.9));
-        expect(yield* stored(hash)).toBe(true);
+        expect([yield* stored(hash), yield* downloads(lena.account, hash)]).toEqual([true, true]);
         yield* Blobs.collect(day(32));
-        expect(yield* stored(hash)).toBe(false);
+        expect([yield* stored(hash), yield* downloads(lena.account, hash)]).toEqual([false, false]);
         expect(yield* sql`select 1 from blob where hash = ${hash}`).toEqual([]);
 
         // A saved command that names it again needs a new upload, and then goes through.
@@ -611,6 +617,10 @@ describe.skipIf(Postgres18.socket === null)("Blobs on PostgreSQL 18", () => {
         expect([yield* rowsOf(here.hash), yield* rowsOf(there.hash)]).toEqual([
           [{ account: null, since: now }],
           [{ account: lena.account, since: null }],
+        ]);
+        expect([yield* stored(here.hash), yield* downloads(lena.account, here.hash)]).toEqual([
+          true,
+          false,
         ]);
 
         yield* Blobs.forget(lena.account);

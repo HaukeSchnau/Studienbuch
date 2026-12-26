@@ -301,6 +301,45 @@ describe("Photos", () => {
       }).pipe(Effect.scoped, Effect.provide(later)),
     );
 
+    // The phone deletes the note before it could load the photo, which no note names from then on.
+    it.effect.each([
+      { note: "still gone", back: false },
+      { note: "back without it", back: true },
+    ])(
+      "a photo this phone deleted unseen is on its card, and returns to a note $note",
+      ({ back }) =>
+        Effect.gen(function* () {
+          const { world, a, b, settles, on, settled, both, refused, file } = yield* phones;
+          const { sealed, ref } = yield* world.photograph("board");
+          const kept = Effect.orDie(a.sql(SyncClient.replaced.run()));
+
+          yield* a.faults.setOffline(true);
+          yield* on(a, (sync) => sync.mutate(Planner.remove, { notebook, id }));
+          yield* on(b, (sync) =>
+            sync.mutate(Planner.attach, { notebook, id, photo: ref }, { blobs: [sealed] }),
+          );
+          yield* settles(settled(b), ["one 1"]);
+          yield* a.faults.setOffline(false);
+          yield* settles(both, []);
+          yield* settles(file(a, ref), "Here");
+
+          if (back) {
+            yield* on(b, (sync) =>
+              sync.mutate(Planner.add, { notebook, id, course: "course-de", title: "one" }),
+            );
+            yield* settles(both, ["one 0", "one 0"]);
+          }
+
+          const [card] = yield* kept;
+          expect(card?.part).toEqual([]);
+
+          if (card === undefined) return;
+          yield* on(a, (sync) => sync.restore(card));
+          yield* settles(both, ["one 1", "one 1"]);
+          expect([yield* file(b, ref), yield* kept, yield* refused(a)]).toEqual(["Here", [], []]);
+        }).pipe(Effect.scoped, Effect.provide(later)),
+    );
+
     // A replaced text's card holds no photos, so only the deleted note's own card can bring them back.
     it.effect.each(["two", "three"])(
       "a text of a deleted note, replaced before by one phone and then %s, brings its photo back",
