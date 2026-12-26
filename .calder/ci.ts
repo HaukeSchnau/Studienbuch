@@ -503,6 +503,28 @@ const appFiles = Files.union(
 );
 
 /**
+ * Bundles the phones' JavaScript for both platforms, on pull requests that change what goes into it. Only
+ * a native bundle runs the worklets plugin and takes the `.native.tsx` files, so what breaks there passes
+ * every other check (26.12.: a spread in `useRise.ts`), and `ota-export` would first fail on main. Metro's
+ * error names the file. `ota-export` can't run here instead: it is keyed by the whole repository.
+ */
+const nativeBundles = Task.make("native-bundles", {
+  shell,
+  // Where hermesc runs.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  env: app.env,
+  inputs: appFiles,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "out=$(mktemp -d)",
+    `trap 'rm -rf "$out"' EXIT`,
+    `cd ${app.dir}`,
+    'node_modules/.bin/expo export --platform ios --platform android --output-dir "$out"',
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
+
+/**
  * The TestFlight and Play internal builds, once `ready` says beta runs this commit, so a tester's build
  * never meets an older server. Each is keyed by its platform's native fingerprint, `app.env`, its command
  * and the dev shell: a push that changes only JavaScript takes the last upload's result, and phones get
@@ -761,7 +783,13 @@ export default Environments.project({
       { stack: previewStack, artifacts, readiness },
       { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
     ),
-    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([
+      e2e,
+      importEvalSynthetic,
+      importEvalSyntheticGate,
+      nativeFingerprint,
+      nativeBundles,
+    ]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),
