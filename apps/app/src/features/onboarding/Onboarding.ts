@@ -436,6 +436,22 @@ export const unanswered = (
     return CivilTime.order(from, pulledOn) <= 0 ? change.row : yield* Option.none();
   });
 
+/**
+ * The Halbjahre without courses of their own that are read with those of `termId`
+ * (`Enrollment.carried`), so that a correction of `termId` would change them too.
+ */
+export const readWith = (
+  { enrollments, kept, terms, offerings }: SchoolRows,
+  termId: string,
+): ReadonlyArray<Enrollment.Row> => {
+  const taken = CourseHistory.taken(enrollments, kept);
+  const following = Enrollment.following(taken, terms);
+
+  return Enrollment.carried(taken, terms, offerings).filter((row) =>
+    following.some(({ term, last }) => term.id === row.termId && last.termId === termId),
+  );
+};
+
 /** The Halbjahre that ended without an answer (`Enrollment.carriedToEnd`) and have no entry yet. */
 export const ended = (
   held: Held,

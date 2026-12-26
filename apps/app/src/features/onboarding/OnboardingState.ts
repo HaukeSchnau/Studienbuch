@@ -1,9 +1,11 @@
 import {
+  Absence,
   Course,
   CourseHistory,
   CourseOffering,
   Enrollment,
   ExamSubjects,
+  Grade,
   Notebook,
   NotebookProfile,
   School,
@@ -58,6 +60,8 @@ const decode = {
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
   examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
+  grade: DeviceSchema.decodeView(Grade.Row),
+  absence: DeviceSchema.decodeView(Absence.Row),
   // As the outbox stores a command's arguments: the mutator's JSON codec.
   refused: Schema.decodeUnknownOption(Schema.toCodecJson(Enrollment.set.args)),
 };
@@ -325,6 +329,60 @@ export const steps = Atom.family(
 );
 
 /**
+ * Notes the courses of Halbjahre that nobody answered for in the notebook's history. One that fails
+ * stays as it is, and its tag goes to the log.
+ */
+export const note = Effect.fn("OnboardingState.note")(function* (
+  notebook: Notebook.Id,
+  rows: ReadonlyArray<Enrollment.Row>,
+) {
+  const sync = yield* SyncClient.Service;
+
+  yield* Effect.forEach(
+    rows,
+    (row) =>
+      sync
+        .mutate(CourseHistory.record, { notebook, ...row })
+        .pipe(
+          Effect.catch(({ _tag: reason }) =>
+            Effect.logWarning("The courses of an unanswered Halbjahr weren't noted", { reason }),
+          ),
+        ),
+    { concurrency: 1, discard: true },
+  );
+});
+
+/**
+ * Notes, before a correction of `termId`, the Halbjahre that are read with its courses and hold a grade
+ * or a Fehlzeit (`Onboarding.readWith`): those would leave the Schnitt with a course the student takes
+ * out. One that holds nothing may be from before they used the app, so Noten goes on asking for it.
+ */
+const noteFollowing = Effect.fn("OnboardingState.noteFollowing")(
+  function* (notebook: Notebook.Id, termId: string) {
+    const now = yield* read;
+
+    if (now._tag !== "Ready") return;
+
+    const following = Onboarding.readWith(now.school, termId);
+
+    if (following.length === 0) return;
+
+    const db = yield* DeviceDatabase.make;
+
+    const filed = [
+      ...(yield* Effect.flatMap(db.select().from(Device.Grade), decode.grade)),
+      ...(yield* Effect.flatMap(db.select().from(Device.Absence), decode.absence)),
+    ].filter(({ space }) => space === notebook);
+
+    yield* note(
+      notebook,
+      following.filter((row) => filed.some((each) => each.termId === row.termId)),
+    );
+  },
+  Effect.catchTags({ SchemaError: Effect.die }),
+);
+
+/**
  * Enters a past term's courses on this device (`courseHistory.record`), unless they didn't change,
  * then drops the draft. A refusal stays in the step, or has a card in Noten once the step has gone.
  */
@@ -338,6 +396,8 @@ export const record = Atom.family((accountId: string) =>
       const sync = yield* SyncClient.Service;
 
       if (Option.isSome(choice)) {
+        yield* noteFollowing(choice.value.notebook, choice.value.termId);
+
         yield* sync.mutateOrFile(CourseHistory.record, choice.value, {
           open,
           entry: choice.value.termId,
@@ -356,6 +416,7 @@ export const removePast = Atom.family((accountId: string) =>
       Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
 
+        yield* noteFollowing(args.notebook, args.termId);
         yield* sync.mutateOrFile(CourseHistory.remove, args, { open, entry: args.termId });
         registry.set(pastDraft(accountId), emptyDraft);
       }).pipe(AccountEngine.inEngineScope),

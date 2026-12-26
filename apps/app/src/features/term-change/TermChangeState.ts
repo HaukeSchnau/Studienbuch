@@ -1,4 +1,4 @@
-import { CivilTime, CourseHistory, Enrollment, Notebook } from "@stu/core";
+import { CivilTime, Enrollment, Notebook } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -111,23 +111,17 @@ export const write = Effect.fn("TermChangeState.write")(function* (
   if (Option.isSome(kurswahl)) {
     yield* sync
       .mutate(Enrollment.set, { notebook, ...kurswahl.value })
-      .pipe(Effect.catch((error) => unwritten(error._tag)));
+      .pipe(
+        Effect.catch(({ _tag: reason }) =>
+          Effect.logWarning("The courses of an unanswered Halbjahr weren't saved", { reason }),
+        ),
+      );
   }
 
   if (!unlocked) return;
 
-  yield* Effect.forEach(
-    ended,
-    (row) =>
-      sync
-        .mutate(CourseHistory.record, { notebook, ...row })
-        .pipe(Effect.catch((error) => unwritten(error._tag))),
-    { concurrency: 1, discard: true },
-  );
+  yield* OnboardingState.note(notebook, ended);
 });
-
-const unwritten = (reason: string) =>
-  Effect.logWarning("The courses of an unanswered Halbjahr weren't saved", { reason });
 
 /** Writes what the app owes ({@link write}) after each pull, while the account is signed in. */
 export const settle = Atom.family((accountId: string) =>

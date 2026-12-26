@@ -390,8 +390,117 @@ it.effect.each(closing)("%s is kept when its screen closes with the press", ([ch
 
     press(account, steps);
 
-    assert.deepStrictEqual(yield* steps.waiting, [change]);
+    assert.deepStrictEqual(yield* steps.waitingAfter(1), [change]);
   }).pipe(Effect.scoped),
+);
+
+/** The year is over and its Kurswahlen are deleted: the winter's copy is left, and a grade in the summer. */
+const yearOver: ReadonlyArray<AccountEngineTesting.Pulled> = [
+  ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+  [
+    "demo",
+    "ImportStatus",
+    "demo",
+    { observedAt: "2021-10-05T08:00:00.000Z", coveredUntil: "2021-10-20" },
+  ],
+  ...[
+    ["winter", "2020-08-01", "2021-01-31"],
+    ["summer", "2021-02-01", "2021-07-31"],
+  ].flatMap(([id = "", start, end]): ReadonlyArray<AccountEngineTesting.Pulled> => [
+    ["demo", "Term", id, { schoolYearId: "2020", name: id, dates: { start, end } }],
+    ...["ma", "ku"].map((course): AccountEngineTesting.Pulled => [
+      "demo",
+      "CourseOffering",
+      `${course}-${id}`,
+      { courseId: course, termId: id, gradeLevels: [9], classIds: [], groupKey: course },
+    ]),
+  ]),
+  [
+    "nb-lena",
+    "CourseHistory",
+    Sync.idIn(CourseHistory.Row, notebook),
+    { enrollments: [{ termId: "winter", gradeLevel: 9, courseIds: ["ku", "ma"] }] },
+  ],
+];
+
+const summerGrade: AccountEngineTesting.Pulled = [
+  "nb-lena",
+  "Grade",
+  "5f1c1c0e-6f0b-4c52-9a53-0f4f3f1f0a01",
+  { courseId: "ma", termId: "summer", kind: "Written", value: 2, date: "2021-03-10" },
+];
+
+const corrections: ReadonlyArray<
+  readonly [name: string, press: (accountId: string, engine: AccountEngineTesting.Offline) => void]
+> = [
+  [
+    "corrected",
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.record(id), {
+        choice: Option.some({
+          notebook,
+          termId: Term.Id.make("winter"),
+          gradeLevel: 9,
+          courseIds: [Course.Id.make("ku")],
+        }),
+        open: gone,
+      }),
+  ],
+  [
+    "removed",
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.removePast(id), {
+        notebook,
+        termId: Term.Id.make("winter"),
+        open: gone,
+      }),
+  ],
+];
+
+// The summer was read with the winter's courses, so changing those would take its grades out of the Schnitt.
+it.effect.each(corrections)(
+  "a Halbjahr nobody answered for keeps its courses when the one before is %s",
+  ([name, press]) =>
+    Effect.gen(function* () {
+      const summerAfter = Effect.fnUntraced(function* (
+        account: string,
+        rows: ReadonlyArray<AccountEngineTesting.Pulled>,
+        changes: number,
+      ) {
+        const steps = yield* AccountEngineTesting.offline(account, rows);
+        steps.registry.mount(OnboardingState.reading(account));
+        yield* AtomRegistry.getResult(steps.registry, OnboardingState.reading(account));
+
+        press(account, steps);
+        const waiting = yield* steps.waitingAfter(changes);
+
+        const held = yield* steps.result(
+          Atom.runtime(AccountEngine.app(account)).atom(OnboardingState.query.run()),
+        );
+
+        return [
+          waiting.length,
+          Onboarding.steps(held, "summer").pipe(
+            Option.flatMap(({ term }) => term),
+            Option.flatMap(({ enrollment }) => enrollment),
+            Option.map(({ courseIds }) => courseIds.join(" ")),
+            Option.getOrUndefined,
+          ),
+        ];
+      });
+
+      assert.deepStrictEqual(
+        [
+          yield* summerAfter(`past-${name}-filed`, [...yearOver, summerGrade], 2),
+          // Without an entry it may be from before the student used the app, and Noten goes on asking.
+          yield* summerAfter(`past-${name}-empty`, yearOver, 1),
+        ],
+        [
+          [2, "ku ma"],
+          [1, undefined],
+        ],
+      );
+    }).pipe(Effect.scoped),
 );
 
 const refusing: ReadonlyArray<
