@@ -160,15 +160,19 @@ export const status = Atom.family((accountId: string) =>
         ? yield* NotebookKeys.takeCard(card.value)
         : yield* NotebookKeys.settle;
 
-      // The account's secrets hold it now. Offered any longer, it would come back as unsaved after
-      // the student saved it.
-      if (Option.isSome(card)) get.set(Offered.card, Option.none());
-
       const silent = NotebookKeys.unansweredIn([
         NotebookKeys.unopened(AsyncResult.success(settled.status)),
         settled.card,
         settled.passkey,
       ]);
+
+      // Offered any longer, a card the account's secrets hold would come back as unsaved after the
+      // student saved it. One that another card kept out is only here until the server answered.
+      const taken =
+        Option.isSome(card) &&
+        (Option.isNone(silent) || (yield* NotebookKeys.holds(card.value.code)));
+
+      if (taken) get.set(Offered.card, Option.none());
 
       // While the server gives no answer, the passkey waits for the next try as the card does.
       if (Option.isSome(silent) && Option.isSome(passkey)) {
@@ -829,12 +833,8 @@ export const withCard = Atom.family((accountId: string) =>
           Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
         );
         const settled = yield* NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false });
-        const held = yield* NotebookKeys.pendingCard;
 
-        if (
-          Option.isSome(settled.card) &&
-          Option.exists(held, (each) => NotebookKeys.sameCard(each.code, code))
-        ) {
+        if (Option.isSome(settled.card) && (yield* NotebookKeys.holds(code))) {
           return yield* NotebookKeys.Problem.make({ reason: settled.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),
