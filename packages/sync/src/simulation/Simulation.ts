@@ -2646,6 +2646,8 @@ export const run = (workload: Workload) =>
 
     for (const [index, step] of workload.steps.entries()) {
       if (isPadding(step)) continue;
+      // A command is known by the time it was made, so no two steps share one (`emptyDeletes`).
+      yield* (yield* Calendar).skip(Duration.millis(1));
       const done = yield* apply(step);
       trace.push(`${index} ${yield* Effect.orDie(encodeStep(step))} ${done}`);
       yield* traceEvents;
