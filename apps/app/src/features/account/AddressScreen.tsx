@@ -1,4 +1,4 @@
-import { useAtom, useAtomRefresh, useAtomSet } from "@effect/atom-react";
+import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Accounts } from "@stu/api/Accounts";
 import { Keys } from "@stu/api/Keys";
 import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
@@ -163,7 +163,7 @@ const why = {
 
 function Step({ title, children }: { readonly title: string; readonly children?: ReactNode }) {
   return (
-    <HeroScreen title={title} back="/profil">
+    <HeroScreen title={title} back="/profil" field>
       {children}
     </HeroScreen>
   );
@@ -628,6 +628,13 @@ function Confirmed({
   const whileShown = useWhileShown();
   const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
 
+  // The removal needs the notebook's new key first. Where only the passkey brings it, a password
+  // would confirm nothing and the page would ask again. The notice above the tabs says why.
+  const byPasskey = Option.exists(
+    useAtomValue(WaysInState.unconfirmed(accountId)),
+    (waits) => waits.byPasskey,
+  );
+
   const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
 
   /** "Kurz bestätigen" where `exit` asks for it, and then on, or why it stops here. */
@@ -764,7 +771,7 @@ function Confirmed({
       {Option.isSome(after) ? (
         <ConfirmSignIn
           accountId={accountId}
-          purpose="address"
+          purpose={byPasskey ? "renews" : "address"}
           why={why.remove}
           onConfirmed={whileShown(() => {
             setAfter(Option.none());

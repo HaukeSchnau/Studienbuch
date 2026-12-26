@@ -17,7 +17,6 @@ import { AccountAddress } from "../auth/AccountAddress.ts";
 import { CardLogins } from "../auth/CardLogins.ts";
 import { Lockouts } from "../auth/Lockouts.ts";
 import { DemoAccounts } from "../demo/DemoAccounts.ts";
-import { KeyStore } from "../keys/KeyStore.ts";
 import type { AccountLookup } from "./AccountLookup.ts";
 import { InactiveAccounts } from "./InactiveAccounts.ts";
 import { WaysIn } from "./WaysIn.ts";
@@ -154,8 +153,6 @@ export interface Report {
   readonly ways: Api.List;
   /** What each session's user agent says it runs on, by session id. */
   readonly agents: ReadonlyMap<string, string | null>;
-  /** Whether the renewal due drops the passkey links of sessions that ended. */
-  readonly dropsEndedLinks: boolean;
 }
 
 /** Reads the account's report, each part from the module that owns it. */
@@ -174,7 +171,6 @@ export const of = Effect.fn("AccountReport.of")(function* (account: AccountLooku
     schools: yield* schoolsOf(account.id),
     ways: yield* WaysIn.list(account.id, Option.none()),
     agents: new Map(agents.map(({ id, userAgent }) => [id, userAgent])),
-    dropsEndedLinks: yield* KeyStore.dropsEndedLinks(account.id),
   } satisfies Report;
 });
 
@@ -221,7 +217,7 @@ export const lines = (report: Report): ReadonlyArray<string> => {
   const { keys } = ways;
   const sessionOf = new Map(ways.added.map(({ wrapperId, session }) => [wrapperId, session]));
   const live = new Set(ways.devices.map(({ id }) => id));
-  const listed = keys.wrappers.map(({ statement }) => statement);
+  const listed = keys.opening.map(({ statement }) => statement);
   const ofKind = (kind: number) => listed.filter((statement) => statement.kind === kind);
   const generation = keys.records.at(-1)?.generation;
 
@@ -242,7 +238,9 @@ export const lines = (report: Report): ReadonlyArray<string> => {
         return live.has(session) ? `linked by ${session}` : `linked by ${session} (ended)`;
       });
 
-    return links.length === 0 ? "not linked" : links.join(", ");
+    if (links.length === 0) return "not linked";
+
+    return `${links.join(", ")}${keys.renewal ? ", until the renewal" : ""}`;
   };
 
   return [
@@ -315,11 +313,7 @@ export const lines = (report: Report): ReadonlyArray<string> => {
       ? "keys      none"
       : [
           `keys      generation ${generation}`,
-          keys.renewal
-            ? report.dropsEndedLinks
-              ? "renewal due (drops ended links)"
-              : "renewal due"
-            : "no renewal due",
+          keys.renewal ? "renewal due (drops passkey links)" : "no renewal due",
           `listed: device ${ofKind(Wrapper.kindByte.device).length}, passkey links ${ofKind(Wrapper.kindByte.prf).length}, card ${ofKind(Wrapper.kindByte.code).length}`,
         ].join("  "),
   ];

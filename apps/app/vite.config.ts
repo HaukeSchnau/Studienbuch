@@ -160,6 +160,7 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["src/**/*.browser.test.{ts,tsx}"],
+          setupFiles: ["./src/infra/testing/leaves-no-account.ts"],
           browser: {
             enabled: true,
             headless: true,

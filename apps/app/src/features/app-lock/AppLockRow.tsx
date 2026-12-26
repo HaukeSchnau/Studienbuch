@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { DeviceOwner } from "../../infra/device-owner/DeviceOwner.ts";
 import { SettingsSwitch } from "../../ui/SettingsRow.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
 import { AppLockState } from "./AppLockState.ts";
 
 const asks: Record<Exclude<DeviceOwner.Method, "none" | "unsupported">, string> = {
@@ -50,9 +51,7 @@ export function AppLockRow({ accountId }: { readonly accountId: string }) {
 
   return (
     <SettingsSwitch
-      icon="lock"
-      tint="teal"
-      seed={4}
+      art={WayArt.lock}
       title="App-Sperre"
       detail={Option.getOrUndefined(detail)}
       value={Option.getOrElse(on, () => false)}

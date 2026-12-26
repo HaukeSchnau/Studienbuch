@@ -37,8 +37,6 @@ export function TickBox({
   fills = false,
   kept,
 }: TickBoxProps) {
-  // A box that scrolls into view ticked was not ticked just now.
-  const drawn = useChanged(checked);
   const past = -(Tokens.layout.minTarget - size) / 2;
 
   return (
@@ -55,17 +53,33 @@ export function TickBox({
         fills ? styles.fills : { height: Tokens.layout.minTarget, marginVertical: past },
       ]}
     >
-      <View style={{ width: size, height: size }}>
-        <Vector width={size} height={size} viewBox="0 0 32 32" paths={[box(color)]} />
-        {checked ? (
-          <View style={StyleSheet.absoluteFill}>
-            <Wipe width={size} height={size} delay={0} duration={drawn ? 350 : 0}>
-              <Vector width={size} height={size} viewBox="0 0 32 32" paths={[tick(color)]} />
-            </Wipe>
-          </View>
-        ) : null}
-      </View>
+      <BoxDrawing checked={checked} color={color} size={size} />
     </Checkable>
+  );
+}
+
+export interface BoxDrawingProps extends Pick<TickBoxProps, "checked" | "color"> {
+  readonly size: number;
+  /** The tick's own colour, where it differs from the box's. */
+  readonly tickColor?: string;
+}
+
+/** The box, whose tick draws itself when it is checked. For a control of its own, such as a large one. */
+export function BoxDrawing({ checked, color, size, tickColor = color }: BoxDrawingProps) {
+  // A box that scrolls into view ticked was not ticked just now.
+  const drawn = useChanged(checked);
+
+  return (
+    <View style={{ width: size, height: size }}>
+      <Vector width={size} height={size} viewBox="0 0 32 32" paths={[box(color)]} />
+      {checked ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Wipe width={size} height={size} delay={0} duration={drawn ? 350 : 0}>
+            <Vector width={size} height={size} viewBox="0 0 32 32" paths={[tick(tickColor)]} />
+          </Wipe>
+        </View>
+      ) : null}
+    </View>
   );
 }
 

@@ -614,6 +614,30 @@ const holdsKey = Effect.fnUntraced(function* (email: string) {
   return account;
 });
 
+/** The SHA-256 of each of the account's session tokens, as a renewal keeps those that ended. */
+const sessionHashes = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly hash: string }>`
+    select encode(sha256(convert_to(token, 'UTF8')), 'hex') as hash from auth_session
+    where "userId" = ${account} order by hash
+  `;
+
+  return rows.map(({ hash }) => hash);
+});
+
+/** The ended sessions the account's renewal due ends again after a restore of the server. */
+const endedByRenewal = Effect.fnUntraced(function* (account: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly hash: string }>`
+    select unnest(ended_sessions) as hash from key_renewal where account_id = ${account}
+    order by hash
+  `;
+
+  return rows.map(({ hash }) => hash);
+});
+
 /** Signs up without an address with the card `fill` makes, as a device without passkeys does. */
 const cardSignUp = Effect.fnUntraced(function* (fill: number) {
   const code = yield* freshCode;
@@ -1547,6 +1571,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
       it.effect("ends every other device's session when the password changes", () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
           const resolver = yield* Ports.SessionResolver;
           const first = yield* signUp("lena.password@example.org");
 
@@ -1556,6 +1581,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
           const other = yield* resolver.resolve(bearer(second.token ?? ""));
           const account = yield* holdsKey("lena.password@example.org");
+          const before = yield* sessionHashes(account);
+          const newEmail = "lena.password.new@example.org";
+          assert.strictEqual((yield* requestAddress(first, newEmail)).status, 200);
           const revoked = yield* revocations(2);
 
           const changed = yield* call("POST", "/change-password", {
@@ -1566,6 +1594,20 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           assert.strictEqual(changed.status, 200);
           // Whoever held the old password may hold the notebook's key on a device it ended.
           assert.isTrue(yield* KeyStore.renewalDue(account));
+          assert.deepStrictEqual(yield* endedByRenewal(account), before);
+
+          // The session the change began may add its device, though it is older than the renewal due.
+          const [due] = yield* sql<{ readonly by: string | null }>`
+            select due_by as by from key_renewal where account_id = ${account}
+          `;
+
+          const now = yield* resolver.resolve(bearer(changed.token ?? ""));
+          assert.deepStrictEqual(
+            Option.fromNullishOr(due?.by),
+            Option.map(now, (found) => found.sessionId),
+          );
+          // A change of address asked for before it ended with it.
+          assert.strictEqual((yield* confirmAddress(changed.token ?? "", newEmail)).status, 400);
           assert.includeMembers(
             [...(yield* Fiber.join(revoked))],
             Option.toArray(Option.map(other, (found) => found.sessionId)),
@@ -1591,6 +1633,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             ];
 
             const account = yield* holdsKey(email);
+            const before = yield* sessionHashes(account);
+            const newEmail = "lena.forgot.new@example.org";
+            assert.strictEqual((yield* requestAddress(first, newEmail)).status, 200);
             const revoked = yield* revocations(2);
 
             const requested = yield* call("POST", "/email-otp/request-password-reset", {
@@ -1622,6 +1667,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             ];
 
             assert.deepStrictEqual([old.status, renewed.status], [401, 200]);
+            assert.deepStrictEqual(yield* endedByRenewal(account), before);
+            // A change of address asked for before the reset ended with it.
+            assert.strictEqual((yield* confirmAddress(renewed.token ?? "", newEmail)).status, 400);
           }),
       );
 
@@ -1637,6 +1685,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const token = yield* signUp(email);
             const own = yield* addPasskey(token);
             const account = yield* holdsKey(email);
+
+            const addressSince = sql`select "updatedAt" from auth_user where id = ${account}`;
+            const before = yield* addressSince;
             yield* call("POST", "/email-otp/request-password-reset", { body: { email } });
 
             const reset = yield* call("POST", "/email-otp/reset-password", {
@@ -1701,6 +1752,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             assert.deepStrictEqual(
               {
                 reset: reset.status,
+                addressSince: yield* addressSince,
                 atOnce,
                 until: Option.isSome(until),
                 passkey,
@@ -1711,6 +1763,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
               },
               {
                 reset: 200,
+                // Or a deletion repeated later would take the address for one added since.
+                addressSince: before,
                 atOnce: refused,
                 until: true,
                 passkey: allowed,
@@ -2051,13 +2105,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             // The sweep's deletion holds the account's lock, and checks once the code was used.
             const deletion = yield* Effect.forkChild(
-              Deletion.run(
-                account,
-                Deferred.succeed(locked, undefined).pipe(
+              Deletion.run(account, {
+                listed: false,
+                guard: Deferred.succeed(locked, undefined).pipe(
                   Effect.andThen(Deferred.await(go)),
                   Effect.andThen(Expiry.unfinished(account, now)),
                 ),
-              ),
+              }),
               { startImmediately: true },
             );
 
@@ -3899,15 +3953,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             const before = yield* standing(account);
             yield* requestAddress(token, email);
 
-            const kept = Effect.map(
-              sql`select 1 from auth_verification where strpos(identifier, ${email}) > 0`,
-              (rows) => rows.length,
-            );
+            const codes = sql<{ readonly expiresAt: Date }>`
+              select "expiresAt" from auth_verification where strpos(identifier, ${email}) > 0
+            `;
 
-            const now = yield* databaseNow;
-            yield* Expiry.sweep(DateTime.add(now, { minutes: 14 }));
+            const kept = Effect.map(codes, (rows) => rows.length);
+            const [code] = yield* codes;
+            assert.isDefined(code);
+            const expiry = DateTime.fromDateUnsafe(code.expiresAt);
+            yield* Expiry.sweep(DateTime.subtract(expiry, { minutes: 1 }));
             const waiting = yield* kept;
-            yield* Expiry.sweep(DateTime.add(now, { minutes: 16 }));
+            yield* Expiry.sweep(DateTime.add(expiry, { minutes: 1 }));
 
             assert.deepStrictEqual(
               [waiting, yield* kept, yield* standing(account)],
@@ -4181,6 +4237,8 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
         "keeps an address whose notice can't go out, and takes one off that takes no mail",
         () =>
           Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+
             const answers = yield* Effect.forEach(
               ["spaeter@relay-aus.example", "tot@keine-post.example"],
               (email, index) =>
@@ -4202,6 +4260,11 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                     refusal(retried),
                     refusal(removal),
                     (yield* standing(account)).logins,
+                    // What a restore repeats: each address that left, and none that stayed.
+                    (yield* sql`
+                      select 1 from listed_deletion
+                      where entry = jsonb_build_object('_tag', 'Address', 'account', ${account}::text)
+                    `).length,
                   ];
                 }),
               { concurrency: 1 },
@@ -4214,8 +4277,9 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
                 "503 NOTICE_NOT_SENT",
                 "503 NOTICE_NOT_SENT",
                 ["credential", "recovery-code"],
+                0,
               ],
-              ["200", "neu.1@example.org", "200", "200", ["recovery-code"]],
+              ["200", "neu.1@example.org", "200", "200", ["recovery-code"], 2],
             ]);
           }),
       );

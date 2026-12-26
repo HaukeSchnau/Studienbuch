@@ -1,24 +1,27 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Atom from "effect/reactivity/Atom";
+import * as Redacted from "effect/Redacted";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { AccountState } from "./AccountState.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 
 /** The button as a screen shows it, for the account `engine` holds. */
-const shown = (registry: AtomRegistry.AtomRegistry, offerRefusals: boolean) =>
+const shown = (registry: AtomRegistry.AtomRegistry, offerRefusals: boolean, offerCard = false) =>
   Effect.acquireDisposable(
     Effect.promise(() =>
       render(
         <RegistryContext.Provider value={registry}>
-          <SignOutButton offerCard={false} offerRefusals={offerRefusals} />
+          <SignOutButton offerCard={offerCard} offerRefusals={offerRefusals} />
         </RegistryContext.Provider>,
       ),
     ),
@@ -68,4 +71,39 @@ it.effect("offers no way to refused changes a locked notebook doesn't show", () 
 
     expect(screen.getByText("Ansehen").query()).toBeNull();
   }).pipe(Effect.scoped),
+);
+
+// A device whose notebook is locked still shows a new card's code, which after a sign-up with it is the
+// account's login. Signing out forgot it without a word.
+it.effect.each([
+  { where: "on a page", offerCard: true, button: 1, unlock: 0 },
+  { where: "behind the app lock", offerCard: false, button: 0, unlock: 1 },
+])(
+  "asks before it forgets a code nobody confirmed, $where",
+  ({ where, offerCard, button, unlock }) =>
+    Effect.gen(function* () {
+      const accountId = `sign-out-code-${where.replaceAll(" ", "-")}`;
+      const { registry, result } = yield* AccountEngineTesting.offline(accountId, []);
+      const code = Redacted.make(new Uint8Array(16).fill(7));
+      const app = Atom.runtime(AccountEngine.app(accountId));
+      yield* result(app.atom(NotebookKeys.holdCard({ code, endsAtSaved: false, unsaved: true })));
+      yield* AtomRegistry.getResult(registry, AccountState.current);
+      const screen = yield* shown(registry, false, offerCard);
+      yield* Effect.promise(() => screen.getByText("Abmelden").click());
+      yield* Effect.promise(() =>
+        expect
+          .element(screen.getByText(/^Der Code deiner Notfallkarte steht noch auf diesem Gerät\./u))
+          .toBeVisible(),
+      );
+
+      expect([
+        screen.getByText("Code ansehen").elements().length,
+        screen.getByText(/Entsperre die App, wenn du den Code noch ansehen willst\.$/u).elements()
+          .length,
+      ]).toEqual([button, unlock]);
+
+      yield* Effect.promise(() => screen.getByText("Abbrechen").click());
+      const held = yield* result(app.atom(NotebookKeys.pendingCard));
+      expect(Option.exists(held, (card) => card.unsaved)).toBe(true);
+    }).pipe(Effect.scoped),
 );

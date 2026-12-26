@@ -35,7 +35,6 @@ import * as Struct from "effect/Struct";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
-import { DraftBase } from "../../ui/DraftBase.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import type { Gradebook } from "./Gradebook.ts";
 import { GradeInput } from "./GradeInput.ts";
@@ -54,7 +53,7 @@ const runtime = Atom.family((accountId: string) =>
 /** What the device holds of the notebook's grades. */
 export interface Reading extends Gradebook.Source {
   readonly notebook: Notebook.Id;
-  /** The grade changes the server refused, oldest first. */
+  /** The refused grade changes, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
 }
 
@@ -271,24 +270,6 @@ export const screen = Atom.family((accountId: string) =>
   }).pipe(Atom.withEquality(Equal.equals)),
 );
 
-/** "Nochmal versuchen": runs a refused change again from its stored arguments. */
-export const redo = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.redo(rejected)).pipe(
-      AccountEngine.inEngineScope,
-    ),
-  ),
-);
-
-/** "Verwerfen": lets a refused change go. */
-export const dismiss = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Outbox.Rejected>()((rejected) =>
-    Effect.flatMap(SyncClient.Service, (sync) => sync.dismiss(rejected)).pipe(
-      AccountEngine.inEngineScope,
-    ),
-  ),
-);
-
 const draftKey = (key: string) => `grade-touched-${key}`;
 
 /** What the student touched in the sheet under its `GradeInput.draftKey`, kept across a restart. */
@@ -301,6 +282,11 @@ export const draft = Atom.family(
       empty: {},
     }),
 );
+
+/** Whether the form of a press is still open (`useIsOpen`), so it shows a refusal itself. */
+interface FromForm {
+  readonly open: () => boolean;
+}
 
 /** A save from the sheet: a new grade, or the fields an edit changed. */
 export type Save = Data.TaggedEnum<{
@@ -338,73 +324,80 @@ export class Unsaved extends Schema.TaggedError<Unsaved, { readonly brand: uniqu
 
 const unsaved = (refused: { readonly _tag: string }) => Unsaved.make({ reason: refused._tag });
 
+const isGone = Schema.is(Grade.NotFound);
+
 /**
  * What the sheet does after a save: close (`Done`), or stay open with what the student picked
  * after the press (`Kept`). A new grade's sheet closes either way, since saving it again would add
- * the grade twice; its draft then goes only if nothing changed since the press.
+ * the grade twice. The draft keeps only what was picked since (`GradeInput.typedSince`). A sheet
+ * still open whose save was refused and has a card (`Filed`) closes, onto the page that shows it.
  */
-export type Saved = Data.TaggedEnum<{ Done: {}; Kept: {} }>;
+export type Saved = Data.TaggedEnum<{ Done: {}; Kept: {}; Filed: {} }>;
 
 export const Saved = Data.taggedEnum<Saved>();
 
 /**
  * Saves the sheet on this device at once; the engine sends it later. It runs in the engine's scope
  * like every write here, so a sheet that closes right after the press neither loses the grade nor
- * leaves its draft behind.
+ * leaves its draft behind. Refused once the sheet has gone, the change has a card, so its draft goes
+ * as if it were saved.
  */
 export const save = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{ readonly save: Save; readonly draft: string }>()(
-    ({ save, draft: key }, { registry }) =>
+  runtime(accountId).fn<{ readonly save: Save; readonly draft: string } & FromForm>()(
+    ({ save, draft: key, open }, { registry }) =>
       Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
 
-        yield* save._tag === "Create"
+        const saved = yield* save._tag === "Create"
           ? sync
-              .mutate(Grade.add, {
-                notebook: save.notebook,
-                id: Grade.Id.make(save.id),
-                courseId: Course.Id.make(save.courseId),
-                termId: Term.Id.make(save.termId),
-                ...save.valid,
-                enteredAt: yield* DateTime.now,
-                replaces: save.replaces.map((id) => Grade.Id.make(id)),
-              })
+              .mutateOrFile(
+                Grade.add,
+                {
+                  notebook: save.notebook,
+                  id: Grade.Id.make(save.id),
+                  courseId: Course.Id.make(save.courseId),
+                  termId: Term.Id.make(save.termId),
+                  ...save.valid,
+                  enteredAt: yield* DateTime.now,
+                  replaces: save.replaces.map((id) => Grade.Id.make(id)),
+                },
+                { open, entry: save.id },
+              )
               .pipe(Effect.mapError(unsaved))
           : sync
-              .mutate(Grade.update, {
-                notebook: save.notebook,
-                id: Grade.Id.make(save.id),
-                ...GradeInput.changes(save.valid, save.current, save.touched),
-              })
+              .mutateOrFile(
+                Grade.update,
+                {
+                  notebook: save.notebook,
+                  id: Grade.Id.make(save.id),
+                  ...GradeInput.changes(save.valid, save.current, save.touched),
+                },
+                // Its sheet turns into a notice and drops the draft, so only a card can keep it.
+                { open: (refused) => !isGone(refused) && open() },
+              )
               .pipe(Effect.mapError(unsaved));
 
-        const now = AsyncResult.value(registry.get(draft({ accountId, key })));
+        const typed = Option.match(AsyncResult.value(registry.get(draft({ accountId, key }))), {
+          onNone: (): GradeInput.Draft => ({}),
+          onSome: (now) => GradeInput.typedSince(save.touched, now, Option.isSome(saved)),
+        });
 
-        const changed = Option.exists(
-          now,
-          (each) => !GradeInput.unchangedSince(save.touched, each),
-        );
+        const picked = Object.keys(typed).length > 0;
 
-        if (changed && save._tag === "Update") {
-          // The saved note is the student's own now, not another device's.
-          Option.map(now, (each) =>
-            registry.set(draft({ accountId, key }), {
-              ...each,
-              ...DraftBase.since(save.touched, each, each),
-            }),
-          );
+        if (picked) registry.set(draft({ accountId, key }), typed);
+        else yield* draft({ accountId, key }).drop(registry);
 
-          return Saved.Kept();
-        }
+        if (Option.isNone(saved)) return Saved.Filed();
 
-        if (!changed) yield* draft({ accountId, key }).drop(registry);
-
-        return Saved.Done();
+        return picked && save._tag === "Update" ? Saved.Kept() : Saved.Done();
       }).pipe(AccountEngine.inEngineScope),
   ),
 );
 
-/** Makes the course's subject one of P1 to P5, or none with `null`, on this device at once. */
+/**
+ * Makes the course's subject one of P1 to P5, or none with `null`, on this device at once. The
+ * course's page has no form to show a refusal in, so one is filed for its card.
+ */
 export const markExamSubject = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
     readonly notebook: Notebook.Id;
@@ -412,28 +405,30 @@ export const markExamSubject = Atom.family((accountId: string) =>
     readonly examSubject: GradeRules.ExamSubject | null;
   }>()(({ notebook, subjectId, examSubject }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.mutate(ExamSubjects.choose, {
-        notebook,
-        subjectId: Subject.Id.make(subjectId),
-        examSubject,
-      }),
-    ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+      sync.mutateOrFile(
+        ExamSubjects.choose,
+        { notebook, subjectId: Subject.Id.make(subjectId), examSubject },
+        { open: () => false, entry: subjectId },
+      ),
+    ).pipe(AccountEngine.inEngineScope),
   ),
 );
 
 /** Enters the Abitur exam result of a Prüfungsfach, or removes it with `null`, on this device at once. */
 export const enterExamResult = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{
-    readonly notebook: Notebook.Id;
-    readonly subjectId: string;
-    readonly points: number | null;
-  }>()(({ notebook, subjectId, points }) =>
+  runtime(accountId).fn<
+    {
+      readonly notebook: Notebook.Id;
+      readonly subjectId: string;
+      readonly points: number | null;
+    } & FromForm
+  >()(({ notebook, subjectId, points, open }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
-      sync.mutate(ExamSubjects.enterResult, {
-        notebook,
-        subjectId: Subject.Id.make(subjectId),
-        points,
-      }),
+      sync.mutateOrFile(
+        ExamSubjects.enterResult,
+        { notebook, subjectId: Subject.Id.make(subjectId), points },
+        { open, entry: subjectId },
+      ),
     ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
   ),
 );
@@ -445,15 +440,20 @@ export const discard = Atom.family((accountId: string) =>
   ),
 );
 
-/** Deletes a grade on this device at once, and its edit's draft; the engine sends it later. */
+/**
+ * Deletes a grade on this device at once, and its edit's draft; the engine sends it later. A grade
+ * that stays, as its delete was refused, keeps the draft.
+ */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string }>()(
-    ({ notebook, id }, { registry }) =>
+  runtime(accountId).fn<{ readonly notebook: Notebook.Id; readonly id: string } & FromForm>()(
+    ({ notebook, id, open }, { registry }) =>
       Effect.flatMap(SyncClient.Service, (sync) =>
-        sync.mutate(Grade.delete, { notebook, id: Grade.Id.make(id) }),
+        sync.mutateOrFile(Grade.delete, { notebook, id: Grade.Id.make(id) }, { open, entry: id }),
       ).pipe(
         Effect.mapError(unsaved),
-        Effect.andThen(draft({ accountId, key: id }).drop(registry)),
+        Effect.flatMap((deleted) =>
+          Option.isSome(deleted) ? draft({ accountId, key: id }).drop(registry) : Effect.void,
+        ),
         AccountEngine.inEngineScope,
       ),
   ),

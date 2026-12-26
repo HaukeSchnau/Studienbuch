@@ -22,7 +22,7 @@ And About, Feedback, and profile-and-course editing are available
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | `PROFILE_IDENTITY_VISIBLE` — the correct student is identified       | `profile-screen` shows the seeded initials and first-name profile heading |
 | `SCHOOL_YEAR_VISIBLE` — school context is identified                 | The seeded year name and calculated class level are visible               |
-| `PROFILE_SETTINGS_VISIBLE` — accepted settings actions are available | Profil lists `Über die App`, `Feedback`, and `Profil & Kurse bearbeiten`  |
+| `PROFILE_SETTINGS_VISIBLE` — accepted settings actions are available | Profil lists `Über die App`, `Feedback`, and `Profil und Kurse`           |
 
 ## State
 

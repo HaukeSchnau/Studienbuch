@@ -1,53 +1,60 @@
-import { Press } from "@stu/ui/Press";
-import { Card } from "@stu/ui/Card";
 import { Checkable } from "@stu/ui/Checkable";
-import { Icon, type IconName } from "@stu/ui/Icon";
-import { MarkerBlob } from "@stu/ui/MarkerBlob";
+import { Drawing } from "@stu/ui/Drawing";
+import { notePaper } from "@stu/ui/Note";
+import { Press } from "@stu/ui/Press";
 import { StackingRow } from "@stu/ui/StackingRow";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import type { ReactNode } from "react";
-import { ActivityIndicator, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Switch, useWindowDimensions, View } from "react-native";
 
 import { ForShow } from "./ForShow.tsx";
 import type { Links } from "./Links.ts";
 
+declare module "react-native" {
+  interface SwitchProps {
+    /** react-native-web's colour for the thumb of a switch that is on. Native ignores it. */
+    readonly activeThumbColor?: string;
+  }
+}
+
 export interface SettingsGroupProps {
-  /** The small heading on top, such as "Notizbuch". */
-  readonly title: string;
+  /** The heading on top, for a list long enough to need parts, such as the licences. */
+  readonly title?: string;
   readonly children: ReactNode;
 }
 
-/** A card of settings rows under a small heading, as on Profil (D83). */
+/** Rows that stand on the canvas as one plain list, as on Profil. */
 export function SettingsGroup({ title, children }: SettingsGroupProps) {
-  const { color } = Theme.useTheme();
-
   return (
-    <Card style={styles.group}>
-      <Text
-        variant="footnote"
-        accessibilityRole="header"
-        aria-level={2}
-        style={[styles.heading, { color: color.inkSoft }]}
-      >
-        {title}
-      </Text>
+    <View>
+      {title === undefined ? null : (
+        <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+          {title}
+        </Heading>
+      )}
       {children}
-    </Card>
+    </View>
   );
 }
 
-interface RowProps {
-  readonly icon: IconName;
-  /** The subject colour of the glyph's blob. */
-  readonly tint: Tokens.SubjectSlot;
-  /** Picks the blob's outline, so each row keeps its own. */
-  readonly seed: number;
+interface LineProps {
+  /** The sticker at the start, as SVG markup. A list without any starts with its text. */
+  readonly art?: string;
   readonly title: string;
   readonly detail?: string | undefined;
-  /** Something works now and is at risk, such as a notebook only this device opens. */
-  readonly attention?: boolean;
+  /** The first row of a list has no line above it. */
+  readonly first?: boolean;
+}
+
+interface RowProps extends LineProps {
+  /**
+   * Something is at risk or missing, such as a notebook only this device opens: a yellow "note". A
+   * page has one at most, so what matters less beside it takes the "dot" before its detail.
+   */
+  readonly mark?: "note" | "dot" | undefined;
   /** The detail is still being read, as "Wird geprüft …". */
   readonly pending?: boolean;
 }
@@ -59,19 +66,19 @@ interface RowProps {
 export type SettingsRowProps = RowProps &
   ({ readonly onPress: () => void } | Links.Press | { readonly disabled: true });
 
-/** One row that opens a page: a glyph on its blob, the title with a line below, a chevron. */
+/** One row that opens a page: a sticker, and the title with a line below. */
 export function SettingsRow({
-  icon,
-  tint,
-  seed,
+  art,
   title,
   detail,
-  attention = false,
+  first = false,
+  mark,
   pending = false,
   ...target
 }: SettingsRowProps) {
   const { color } = Theme.useTheme();
-  const ink = attention ? color.warning : color.ink;
+  const note = mark === "note";
+  const dot = mark === "dot";
 
   return (
     <Press
@@ -79,33 +86,35 @@ export function SettingsRow({
       accessibilityRole={"href" in target ? "link" : "button"}
       style={({ pressed }) => [
         styles.row,
-        attention ? { backgroundColor: color.warningTint } : null,
-        pressed ? { backgroundColor: attention ? color.warningTint : color.accentTint } : null,
+        note
+          ? [notePaper, styles.note, { backgroundColor: color.note }]
+          : { borderTopWidth: first ? 0 : 1, borderColor: color.rule },
+        "disabled" in target ? null : styles.pressable,
         pressed ? styles.pressed : null,
       ]}
     >
       <StackingRow
-        lead={<Glyph icon={icon} tint={tint} seed={seed} attention={attention} />}
+        fitsNarrow
+        lead={<Art xml={art} />}
         trail={
           pending ? (
             <ActivityIndicator accessibilityLabel="Lädt" color={color.inkSoft} />
-          ) : "disabled" in target ? null : (
-            <Icon name="chevron" color={attention ? ink : color.inkSoft} size={22} />
-          )
+          ) : undefined
         }
       >
-        <Lines title={title} detail={detail} attention={attention} />
+        <Lines
+          title={title}
+          detail={detail}
+          ink={note ? color.noteInk : color.ink}
+          soft={note ? color.noteInk : dot ? color.ink : color.inkSoft}
+          dot={dot}
+        />
       </StackingRow>
     </Press>
   );
 }
 
-export interface SettingsSwitchProps {
-  readonly icon: IconName;
-  readonly tint: Tokens.SubjectSlot;
-  readonly seed: number;
-  readonly title: string;
-  readonly detail?: string | undefined;
+export interface SettingsSwitchProps extends LineProps {
   readonly value: boolean;
   /** Called with the value the student asks for; the switch moves once `value` follows. */
   readonly onChange: (value: boolean) => void;
@@ -114,15 +123,14 @@ export interface SettingsSwitchProps {
 }
 
 /**
- * One row with a switch: a glyph on its blob, the title with a line below, the switch. The whole
- * row toggles it and reads to a screen reader as one switch, its title and line included.
+ * One row with a switch: a sticker, the title with a line below, the switch. The whole row toggles it
+ * and reads to a screen reader as one switch, its title and line included.
  */
 export function SettingsSwitch({
-  icon,
-  tint,
-  seed,
+  art,
   title,
   detail,
+  first = false,
   value,
   onChange,
   disabled = false,
@@ -137,104 +145,93 @@ export function SettingsSwitch({
       disabled={disabled}
       style={({ pressed }) => [
         styles.row,
-        pressed ? { backgroundColor: color.accentTint } : null,
+        { borderTopWidth: first ? 0 : 1, borderColor: color.rule },
         pressed ? styles.pressed : null,
       ]}
     >
       <StackingRow
-        lead={<Glyph icon={icon} tint={tint} seed={seed} attention={false} />}
+        fitsNarrow
+        lead={<Art xml={art} />}
         trail={
           <ForShow>
             <Switch
               value={value}
               disabled={disabled}
-              trackColor={{ true: color.accent }}
+              trackColor={{ true: color.accent, false: color.inkSoft }}
+              thumbColor="#FFFFFF"
+              activeThumbColor="#FFFFFF"
               focusable={false}
             />
           </ForShow>
         }
       >
-        <Lines title={title} detail={detail} attention={false} />
+        <Lines title={title} detail={detail} ink={color.ink} soft={color.inkSoft} />
       </StackingRow>
     </Checkable>
   );
 }
 
-/** The row's glyph on its blob, or the warning mark when the row needs attention. */
-function Glyph({
-  icon,
-  tint,
-  seed,
-  attention,
-}: Pick<SettingsRowProps, "icon" | "tint" | "seed"> & { readonly attention: boolean }) {
-  const { color, subject } = Theme.useTheme();
-
-  return attention ? (
-    <View style={[styles.bang, { backgroundColor: color.warning }]}>
-      <Icon name="alert" color={color.warningTint} size={24} />
-    </View>
-  ) : (
-    <MarkerBlob tint={subject[tint].tint} seed={seed} size={glyph}>
-      <Icon name={icon} color={subject[tint].text} size={22} />
-    </MarkerBlob>
-  );
+function Art({ xml }: { readonly xml: string | undefined }) {
+  return xml === undefined ? null : <Drawing xml={xml} size={42} />;
 }
 
 /** The row's title with its line below. */
 function Lines({
   title,
   detail,
-  attention,
-}: Pick<SettingsRowProps, "title" | "detail"> & { readonly attention: boolean }) {
-  const { color } = Theme.useTheme();
-  const ink = attention ? color.warning : color.ink;
-
+  ink,
+  soft,
+  dot = false,
+}: Pick<LineProps, "title" | "detail"> & {
+  readonly ink: string;
+  readonly soft: string;
+  readonly dot?: boolean;
+}) {
   return (
-    <View style={styles.text}>
-      <Text variant="headline" weight="bold" style={{ color: ink }}>
+    <View>
+      <Text variant="headline" weight="heavy" style={{ color: ink }}>
         {title}
       </Text>
       {detail === undefined ? null : (
-        <Text variant="subhead" style={{ color: attention ? ink : color.inkSoft }}>
-          {detail}
-        </Text>
+        <View style={styles.line}>
+          {dot ? <Dot /> : null}
+          <Text
+            variant="subhead"
+            weight={dot ? "heavy" : "bold"}
+            style={[styles.detail, { color: soft }]}
+          >
+            {detail}
+          </Text>
+        </View>
       )}
     </View>
   );
 }
 
-const glyph = 38;
+/** Stands in the middle of its line, whose height the phones scale with the text. */
+function Dot() {
+  const { color } = Theme.useTheme();
+  const { fontScale } = useWindowDimensions();
+  const size = 12 * fontScale;
 
-// The pressed row's tint stays this far inside the card's edge.
-const inset = Tokens.space.xs;
-
-// The heading, glyphs and text start where a padded card's content does, so the cards on Profil
-// share one left edge.
-const indent = Tokens.layout.cardPadding - inset;
+  return (
+    <View
+      style={[
+        styles.dot,
+        { width: size, height: size, marginTop: Tokens.space.xs * fontScale },
+        { backgroundColor: color.dayOpen, borderColor: color.warning },
+      ]}
+    />
+  );
+}
 
 const styles = StyleSheet.create({
-  group: { paddingHorizontal: inset, paddingVertical: Tokens.space.sm },
-  heading: {
-    marginHorizontal: indent,
-    marginTop: Tokens.space.xs,
-    marginBottom: Tokens.space.xxs,
-  },
-  row: {
-    justifyContent: "center",
-    minHeight: 56,
-    paddingVertical: Tokens.space.sm,
-    paddingHorizontal: indent,
-    // Nested shapes subtract the padding (Tokens.radius).
-    borderRadius: Tokens.radius.card - inset,
-    cursor: "pointer",
-  },
-  pressed: { opacity: 0.85 },
-  bang: {
-    width: glyph,
-    height: glyph,
-    borderRadius: Tokens.radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  text: { gap: Tokens.space.xxs },
+  row: { justifyContent: "center", minHeight: 68, paddingVertical: Tokens.space.sm },
+  note: { marginVertical: Tokens.space.xs },
+  pressable: { cursor: "pointer" },
+  pressed: { opacity: 0.7 },
+  line: { flexDirection: "row", gap: Tokens.space.sm },
+  // The rim holds 3:1 against the canvas, which no yellow does.
+  dot: { borderRadius: Tokens.radius.pill, borderWidth: 2 },
+  detail: { flexShrink: 1, fontSize: 14, lineHeight: 19 },
 });

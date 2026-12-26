@@ -1,11 +1,13 @@
 import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
 import { Studienbuch } from "@stu/core";
 import { Button } from "@stu/ui/Button";
+import { Link } from "@stu/ui/Link";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
 import { use } from "react";
+import { StyleSheet, View } from "react-native";
 
 import type { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { type Answer, useConfirm } from "../../ui/useConfirm.tsx";
@@ -15,7 +17,7 @@ import { HomeworkRoutes } from "../homework/HomeworkRoutes.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Account } from "./Account.ts";
-import { ProblemText, reasonOf } from "./AccountForm.tsx";
+import { ProblemText, reasonOf, SkyLink } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /** The pages that show their area's refused changes at the top. */
@@ -29,17 +31,30 @@ const pages = [
 const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
   pages.find(([area]) => refusals.some(Studienbuch.shownIn(area)))?.[1];
 
+/** What the question offers in place of signing out (`Account.SignOutWarning`). */
+const instead = {
+  card: "Notfallkarte erstellen",
+  code: "Code ansehen",
+  nothing: undefined,
+} as const;
+
 /**
  * "Abmelden": asks first unless nothing would be lost (`Account.signOutWarning`), then forgets this
- * device's account. `offerCard` is false where the card's screen can't open, as behind the app lock.
+ * device's account. `offerCard` is false where no page for a card can open, as behind the app lock.
  * `offerRefusals` is for inside the tabs, and wins: Android's alert has room for one way out.
  */
 export function SignOutButton({
   offerCard = true,
   offerRefusals = false,
+  plain = false,
+  link = false,
 }: {
   readonly offerCard?: boolean;
   readonly offerRefusals?: boolean;
+  /** Words without a pill, for a row of them on the canvas, where a problem takes a line of its own. */
+  readonly plain?: boolean;
+  /** For the green, such as a scene's corner. A failure shows below it, so the link stays put. */
+  readonly link?: boolean;
 }) {
   const access = AccountState.useAccess();
   const account = KeysState.useAccountId();
@@ -49,7 +64,13 @@ export function SignOutButton({
   return Option.match(account, {
     onNone: () => null,
     onSome: (accountId) => (
-      <SignOut accountId={accountId} offerCard={offerCard} offerRefusals={offerRefusals} />
+      <SignOut
+        accountId={accountId}
+        offerCard={offerCard}
+        offerRefusals={offerRefusals}
+        plain={plain}
+        link={link}
+      />
     ),
   });
 }
@@ -58,10 +79,14 @@ function SignOut({
   accountId,
   offerCard,
   offerRefusals,
+  plain,
+  link,
 }: {
   readonly accountId: string;
   readonly offerCard: boolean;
   readonly offerRefusals: boolean;
+  readonly plain: boolean;
+  readonly link: boolean;
 }) {
   const router = useRouter();
   const registry = use(RegistryContext);
@@ -77,7 +102,7 @@ function SignOut({
     // After the check, which can take seconds: a change saved meanwhile counts too.
     const unsent = registry.get(AccountState.unsent(accountId));
 
-    const warning = Account.signOutWarning(unsent, notebook);
+    const warning = Account.signOutWarning(unsent, notebook, !offerCard);
 
     // A locked notebook's pages show no refused changes. Read only at a press inside the tabs, as
     // reading the status starts work on the key, which waits behind the app lock.
@@ -93,21 +118,19 @@ function SignOut({
 
     const answer = await Option.match(warning, {
       onNone: () => Promise.resolve<Answer>("proceed"),
-      onSome: ({ paragraphs, offerCard: cardHelps }) =>
+      onSome: ({ paragraphs, offer }) =>
         confirm.ask({
           title: "Abmelden?",
           paragraphs,
           proceed: "Trotzdem abmelden",
-          instead: Option.isSome(page)
-            ? "Ansehen"
-            : offerCard && cardHelps
-              ? "Notfallkarte erstellen"
-              : undefined,
+          instead: Option.isSome(page) ? "Ansehen" : offerCard ? instead[offer] : undefined,
         }),
     });
 
     if (answer === "instead") {
-      router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
+      // The card step stands in place of the tabs and shows the code.
+      if (Option.exists(warning, ({ offer }) => offer === "code")) router.dismissTo("/");
+      else router.push(Option.getOrElse(page, () => "/notizbuch-schluessel" as const));
     }
 
     if (answer !== "proceed") return;
@@ -127,18 +150,29 @@ function SignOut({
     }
   };
 
+  const problem = <ProblemText reason={reasonOf(result)} />;
+
+  // Not `busy`: that disables the button, which then loses the focus the dialog returns.
+  const start = () => {
+    if (!checked.waiting) void press();
+  };
+
   return (
     <>
-      <ProblemText reason={reasonOf(result)} />
-      {/* Not `busy`: that disables the button, which then loses the focus the dialog returns. */}
-      <Button
-        kind="quiet"
-        label="Abmelden"
-        onPress={() => {
-          if (!checked.waiting) void press();
-        }}
-      />
+      {link ? null : plain ? <View style={styles.line}>{problem}</View> : problem}
+      {link ? (
+        <>
+          <SkyLink label="Abmelden" onPress={start} />
+          {problem}
+        </>
+      ) : plain ? (
+        <Link tone="accent" label="Abmelden" onPress={start} />
+      ) : (
+        <Button kind="quiet" label="Abmelden" onPress={start} />
+      )}
       {confirm.dialog}
     </>
   );
 }
+
+const styles = StyleSheet.create({ line: { width: "100%" } });

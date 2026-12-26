@@ -51,6 +51,7 @@ export function ReadBackCard({
         title="Einmal abtippen"
         subtitle="Tipp den Code von deiner neuen Karte ab."
         back="/profil"
+        field
       >
         <Card padded>
           <Text variant="subhead" style={{ color: color.inkSoft }}>
@@ -71,7 +72,7 @@ export function ReadBackCard({
   }
 
   return (
-    <HeroScreen title="Deine Notfallkarte" subtitle={signInCardLead} back="/profil">
+    <HeroScreen title="Deine Notfallkarte" subtitle={signInCardLead} back="/profil" field>
       <Card padded>
         <CardCode text={text} />
       </Card>

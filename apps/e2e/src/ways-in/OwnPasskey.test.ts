@@ -27,7 +27,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
         { account: "cem", remove: "card", by: "password" },
         { account: "dea", remove: "card", by: "passkey" },
       ] as const)(
-        "the student's own passkey still opens the notebook on a new device: $remove removed, confirmed by $by",
+        "the student's own passkey opens the notebook on a new device, at once or after one use here: $remove removed, confirmed by $by",
         ({ account, remove, by }) =>
           Effect.gen(function* () {
             const notebook = yield* AppServerTesting.student(account);
@@ -88,7 +88,10 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
 
             const before = yield* elsewhere(2);
 
-            // Later that week: the sign-in is too old, so the student confirms.
+            // Later that week: no passkey is at hand, and the sign-in is too old, so the student confirms.
+            yield* laptop.run(
+              Effect.flatMap(NotebookKeys.PasskeyAtHand, (passkey) => passkey.forget),
+            );
             yield* laptop.confirm(yield* KeyStoreTesting.signedIn(account, 0));
 
             if (by === "passkey")
@@ -131,16 +134,50 @@ describe.skipIf((Postgres18.socket ?? null) === null)(
                 );
               }),
             );
-            yield* laptop.run(NotebookKeys.settle);
-            yield* laptop.settled;
 
+            /** What each key round counts, which the line above the tabs goes by. */
+            const counts = Effect.gen(function* () {
+              const all: Array<{ readonly opens: boolean; readonly waits: boolean }> = [];
+
+              const round = NotebookKeys.upkeep(
+                () => Effect.void,
+                (state) =>
+                  NotebookKeys.opensOnNewDevice(state).pipe(
+                    Effect.map((opens) => {
+                      all.push({ opens, waits: state.droppedLink });
+                    }),
+                    Effect.orDie,
+                  ),
+              );
+
+              yield* round;
+              yield* round;
+
+              return all;
+            }).pipe(laptop.run);
+
+            const atOnce = by === "passkey";
+            // From the first round after the renewal on, and nothing between that isn't true.
+            const renewed = yield* counts;
             const { rows } = yield* laptop.run(shown);
             const after = yield* elsewhere(3);
+            yield* laptop.run(NotebookKeys.usePasskey(own, Option.some(prf(7))));
+            const opened = { problem: "opened", homework: ["Seite 42"] };
+            const opens = { opens: true, waits: false };
+            const waits = { opens: false, waits: true };
 
-            expect({ before, says: rows.passkeys.map((row) => row.detail), after }).toEqual({
-              before: { problem: "opened", homework: ["Seite 42"] },
-              says: [expect.stringContaining("öffnet dein Notizbuch")],
-              after: { problem: "opened", homework: ["Seite 42"] },
+            expect({
+              before,
+              opens: rows.passkeys.map((row) => row.wrappers.length > 0),
+              after,
+              used: yield* elsewhere(4),
+              counts: [renewed, yield* counts],
+            }).toEqual({
+              before: opened,
+              opens: [atOnce],
+              after: atOnce ? opened : { problem: "passkey-no-match", homework: [] },
+              used: opened,
+              counts: [atOnce ? [opens, opens] : [waits, waits], [opens, opens]],
             });
           }),
       );

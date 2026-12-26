@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 export * as FreshSignIn from "./FreshSignIn.ts";
 
 /** How long a password from "Passwort vergessen?" makes no fresh sign-in. */
-const newPasswordHours = 24;
+export const newPasswordHours = 24;
 
 /**
  * Whether the account's session is a fresh sign-in, and not one by a password that a reset set
@@ -26,15 +26,28 @@ export const isFresh = Effect.fn("FreshSignIn.isFresh")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [signedIn] = yield* sql<{ readonly byKey: boolean }>`
-    select coalesce(way in ('passkey', 'card'), false) as "byKey" from auth_session
+  const [recent] = yield* sql`
+    select 1 from auth_session
     where id = ${session} and "userId" = ${account}
       and "createdAt" > now() - make_interval(mins => ${Keys.freshSignInMinutes})
   `;
 
-  if (signedIn === undefined) return false;
+  return recent !== undefined && Option.isNone(yield* unprovenUntil(account, session));
+});
 
-  return signedIn.byKey || Option.isNone(yield* newPasswordUntil(account));
+/** Until when `session` may be anybody's who read the reset's mail: never one by passkey or card. */
+export const unprovenUntil = Effect.fn("FreshSignIn.unprovenUntil")(function* (
+  account: string,
+  session: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [byKey] = yield* sql`
+    select 1 from auth_session
+    where id = ${session} and "userId" = ${account} and way in ('passkey', 'card')
+  `;
+
+  return byKey === undefined ? yield* newPasswordUntil(account) : Option.none<DateTime.Utc>();
 });
 
 /** Until when the account's password makes no fresh sign-in, after a reset. */

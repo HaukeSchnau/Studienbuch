@@ -40,7 +40,7 @@ export const processors = [
   {
     name: "Scaleway SAS",
     address: "8 rue de la Ville-l'Évêque, 75008 Paris, Frankreich",
-    purpose: "Versand von Bestätigungs- und Wiederherstellungs-E-Mails",
+    purpose: "Versand der E-Mails zu Ihrem Konto, etwa mit Codes und Hinweisen",
     location: "Frankreich (Europäische Union)",
   },
 ] as const;

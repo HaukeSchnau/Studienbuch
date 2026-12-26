@@ -1,8 +1,5 @@
-import { Springs } from "@stu/ui/Springs";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { useArrived } from "@stu/ui/useArrived";
-import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import type { SheetProps } from "./Sheet.tsx";
@@ -26,9 +23,8 @@ export function FittedSheet({
   const { color, elevation } = Theme.useTheme();
   const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
   const keyboard = useKeyboardHeight();
-  const still = useReducedMotion();
-  const up = useArrived(true);
-  const { sheet, dim, follow, grab, leave } = useSheetMotion({ closing, dialog: wide, onClose });
+  const motion = useSheetMotion({ closing, dialog: wide, onClose });
+  const { sheet, dim, looks, follow, grab, leave, leaveBeside } = motion;
 
   useFocusKeptInside(sheet);
 
@@ -47,13 +43,8 @@ export function FittedSheet({
           ref={dim}
           aria-hidden
           onStartShouldSetResponder={() => true}
-          onResponderRelease={leave}
-          style={[
-            StyleSheet.absoluteFill,
-            styles.dim,
-            still ? null : styles.fades,
-            up ? null : styles.faded,
-          ]}
+          onResponderRelease={leaveBeside}
+          style={[StyleSheet.absoluteFill, styles.dim, looks.dim]}
         />
         <View
           ref={sheet}
@@ -61,8 +52,7 @@ export function FittedSheet({
           style={[
             wide ? styles.dialog : styles.sheet,
             { backgroundColor: color.sheet, boxShadow: elevation.float },
-            still ? null : wide ? styles.fades : styles.rises,
-            up ? null : wide ? styles.faded : styles.sunk,
+            looks.sheet,
           ]}
         >
           {wide ? null : (
@@ -115,8 +105,4 @@ const styles = StyleSheet.create({
     userSelect: "none",
     cursor: "pointer",
   },
-  rises: { transitionProperty: "transform", ...Springs.css("sheetOpen") },
-  sunk: { transform: [{ translateY: "110%" }] },
-  fades: { transitionProperty: "opacity", transitionDuration: "200ms" },
-  faded: { opacity: 0 },
 });

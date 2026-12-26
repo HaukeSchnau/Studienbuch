@@ -1,6 +1,8 @@
 /** Fach: Mathematik, Deutsch. Courses name the subject they teach. */
 import { Ids, Sync } from "@stu/sync";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
 export * as Subject from "./Subject.ts";
@@ -73,3 +75,46 @@ export const kinds = (
       Option.toArray(Option.map(kindOf(row), (kind) => [id, kind] as const)),
     ),
   );
+
+/** Also without what stands before the number, as in "MA-1". */
+const withoutNumber = (name: string) => name.trim().replace(/[\s\d_-]+$/u, "");
+
+/**
+ * What the subjects of one Fach share at a school that numbers them by course, as WebUntis does:
+ * `MA1`, `MA23` and `ma2` are all "ma". Two courses are of the same subject when these agree. The
+ * long names don't tell, since IGS Lilienthal gives Sport and Sporttheorie the same one, and a
+ * {@link Kind} is only known where the profile names it.
+ */
+export const letters = (row: Pick<Row, "name" | "shortName">): string =>
+  (withoutNumber(row.shortName) || withoutNumber(row.name) || row.name).toLowerCase();
+
+const shortestFirst = Order.combine(
+  Order.mapInput(Order.Number, (name: string) => name.length),
+  Order.String,
+);
+
+/** The words all names begin with, such as "Seminarfach" of "Seminarfach Klima" and "Seminarfach Film". */
+const sharedWords = (names: ReadonlyArray<string>) => {
+  const [first = [], ...others] = names.map((name) => name.split(" "));
+  const differs = first.findIndex((word, at) => others.some((other) => other[at] !== word));
+
+  return first.slice(0, differs < 0 ? first.length : differs).join(" ");
+};
+
+/**
+ * The one name for subjects that share their {@link letters}, without its number: the shortest that
+ * begins them all, else the words they share, else the letters. A name only one of them has would hide
+ * the others from their students.
+ */
+export const sharedName = (rows: ReadonlyArray<Pick<Row, "name" | "shortName">>): string => {
+  const names = Arr.sort(
+    rows.map(({ name }) => withoutNumber(name) || name),
+    shortestFirst,
+  );
+
+  const [shortest = ""] = names;
+
+  if (names.every((name) => name.startsWith(shortest))) return shortest;
+
+  return sharedWords(names) || (rows[0] === undefined ? "" : letters(rows[0]).toUpperCase());
+};

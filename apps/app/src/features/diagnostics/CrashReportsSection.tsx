@@ -1,6 +1,5 @@
 import { useAtom } from "@effect/atom-react";
 import type { Crash } from "@stu/api/Crash";
-import { Card } from "@stu/ui/Card";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -20,22 +19,19 @@ const kinds: Record<Crash.Kind, string> = {
  * Diagnose's switch for the crash reports, and the reports that wait on this device with
  * everything they hold, so anyone can check what would leave it.
  */
-export function CrashReportsCard() {
+export function CrashReportsSection() {
   const [{ on, waiting }, turn] = useAtom(CrashReportsState.state);
   const { color } = Theme.useTheme();
 
   return (
-    <Card style={styles.card}>
+    <View>
       <SettingsSwitch
-        icon="pulse"
-        tint="red"
-        seed={7}
         title="Absturzberichte senden"
         detail="Ohne Fehlertexte, ohne deine Einträge und ohne Kennung deines Kontos oder Geräts"
         value={on}
         onChange={turn}
       />
-      <View style={[styles.reports, { borderTopColor: color.hairline }]}>
+      <View style={styles.reports}>
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           {on
             ? waiting.length === 0
@@ -47,7 +43,7 @@ export function CrashReportsCard() {
           <Report key={JSON.stringify(report)} report={report} />
         ))}
       </View>
-    </Card>
+    </View>
   );
 }
 
@@ -63,14 +59,7 @@ function Report({ report }: { readonly report: Crash.Report }) {
 }
 
 const styles = StyleSheet.create({
-  card: { paddingHorizontal: Tokens.space.xs, paddingVertical: Tokens.space.sm },
-  reports: {
-    marginHorizontal: Tokens.layout.cardPadding - Tokens.space.xs,
-    marginTop: Tokens.space.xs,
-    paddingVertical: Tokens.space.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: Tokens.space.md,
-  },
+  reports: { paddingVertical: Tokens.space.sm, gap: Tokens.space.md },
   report: { gap: Tokens.space.xxs },
   code: { fontFamily: Theme.codeFontFamily },
 });

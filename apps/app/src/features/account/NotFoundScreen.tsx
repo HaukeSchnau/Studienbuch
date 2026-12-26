@@ -1,10 +1,10 @@
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
+import { Text } from "@stu/ui/Text";
 import { useRouter } from "expo-router";
 
-import { AuthShell } from "../../ui/AuthShell.tsx";
+import { Scene, SceneBody } from "../../ui/Scene.tsx";
 import { AccountState } from "./AccountState.ts";
-import { Form, Lead } from "./AccountForm.tsx";
+import { Sheet } from "./AccountForm.tsx";
 
 /**
  * An address the app doesn't know, from a typo, an old link or a wrong deep link. The way back
@@ -18,20 +18,27 @@ export function NotFoundScreen() {
   if (access === "loading") return null;
 
   return (
-    <AuthShell>
-      <AuthHeading>Seite nicht gefunden</AuthHeading>
-      <Lead>
-        Diese Adresse gibt es in Studienbuch nicht. Vielleicht hat sich ein Tippfehler
-        eingeschlichen, oder der Link ist veraltet.
-      </Lead>
-      <Form>
+    <Scene
+      named
+      step="signIn"
+      title="Seite nicht gefunden"
+      action={
         <Button
-          kind="action"
-          label={access === "signed-out" ? "Zur Startseite" : "Zur Übersicht"}
+          large
           block
+          label={access === "signed-out" ? "Zur Startseite" : "Zur Übersicht"}
           onPress={() => router.dismissTo("/")}
         />
-      </Form>
-    </AuthShell>
+      }
+    >
+      <SceneBody>
+        <Sheet>
+          <Text>
+            Diese Adresse gibt es in Studienbuch nicht. Vielleicht hat sich ein Tippfehler
+            eingeschlichen, oder der Link ist veraltet.
+          </Text>
+        </Sheet>
+      </SceneBody>
+    </Scene>
   );
 }

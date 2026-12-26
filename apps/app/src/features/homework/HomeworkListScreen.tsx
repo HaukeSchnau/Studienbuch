@@ -12,10 +12,9 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
 import { FlatList, StyleSheet, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { heroTop } from "../../ui/HeroScreen.tsx";
+import { useHeroTop } from "../../ui/HeroScreen.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
@@ -61,7 +60,7 @@ function Page({
 }) {
   const { today, locked, readable, offline, reading } = screen;
   const router = useRouter();
-  const insets = useSafeAreaInsets();
+  const top = useHeroTop(Tokens.space.lg);
   const { width } = useWindowDimensions();
   const onFeel = useHaptics();
   const seen = useSeen();
@@ -89,10 +88,7 @@ function Page({
         style={styles.screen}
         // On iOS the content then ends above the tab bar, and starts below the status bar.
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: heroTop(insets.top, Tokens.space.lg) },
-        ]}
+        contentContainerStyle={[styles.content, { paddingTop: top }]}
         ListHeaderComponent={
           <View style={styles.column}>
             <View style={styles.bar}>
@@ -121,14 +117,7 @@ function Page({
               <OfflineChip offline={offline} />
               {Option.match(reading, {
                 onNone: () => null,
-                onSome: (value) => (
-                  <HomeworkRefusals
-                    accountId={accountId}
-                    reading={value}
-                    readable={readable}
-                    today={today}
-                  />
-                ),
+                onSome: (value) => <HomeworkRefusals accountId={accountId} reading={value} />,
               })}
             </View>
             {/* A locked device may hold no reading yet, as before the notebook row arrived. */}

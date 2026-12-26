@@ -15,8 +15,6 @@ export interface StatusRowProps {
   readonly title: string;
   readonly detail?: string | undefined;
   readonly status: Status;
-  /** The bar on the left, a subject colour as on a lesson row. */
-  readonly accent: string;
   /** Rows with more to show open it. */
   readonly onPress?: (() => void) | undefined;
   /** The mark at the end of a row whose press does something else than open a screen. */
@@ -25,22 +23,21 @@ export interface StatusRowProps {
   readonly hint?: string | undefined;
   /**
    * The detail answers a press, such as "Kopiert", so a screen reader reads it out when it shows.
-   * An empty detail keeps its line, so the card doesn't jump while the next answer comes.
+   * An empty detail keeps its line, so the list doesn't jump while the next answer comes.
    */
   readonly live?: boolean;
   /** The title is a code someone may type off the screen, so it takes the monospaced face. */
   readonly code?: boolean;
-  /** The first row of a card has no line above it. */
+  /** The first row of a list has no line above it. */
   readonly first?: boolean;
 }
 
-/** One line of the diagnostics card, shaped like a lesson in the Übersicht. */
+/** One line of Diagnose, standing on the canvas as the rows of Profil do. */
 export function StatusRow({
   label,
   title,
   detail,
   status,
-  accent,
   onPress,
   icon,
   hint,
@@ -53,7 +50,7 @@ export function StatusRow({
   useAnnounceStatus(live && detail !== "" ? detail : undefined);
 
   const titleColor = {
-    ok: color.accent,
+    ok: color.ink,
     pending: color.inkSoft,
     failed: color.danger,
     missing: color.inkSoft,
@@ -68,18 +65,18 @@ export function StatusRow({
       accessibilityLiveRegion={live ? "polite" : "none"}
       style={({ pressed }) => [
         styles.row,
-        { borderTopColor: color.hairline, borderTopWidth: first ? 0 : StyleSheet.hairlineWidth },
-        pressed ? { backgroundColor: color.accentTint } : null,
+        { borderTopColor: color.rule, borderTopWidth: first ? 0 : 1 },
         onPress === undefined ? null : styles.pressable,
+        pressed ? styles.pressed : null,
       ]}
     >
-      <View style={[styles.bar, { backgroundColor: accent }]} />
       <View style={styles.text}>
         <Text variant="footnote" style={{ color: color.inkSoft }}>
           {label}
         </Text>
         <Text
-          variant={code ? "headline" : "title3"}
+          variant="headline"
+          weight="heavy"
           style={[{ color: titleColor }, code ? styles.code : null]}
         >
           {title}
@@ -87,7 +84,12 @@ export function StatusRow({
         {detail === undefined ? null : (
           // On Android a selectable Text is its own focusable node, which TalkBack leaves out of
           // the row's text, so a live detail must not be selectable or its change is never read.
-          <Text variant="subhead" selectable={!live}>
+          <Text
+            variant="subhead"
+            weight="bold"
+            selectable={!live}
+            style={[styles.detail, { color: color.inkSoft }]}
+          >
             {detail === "" ? "\u00a0" : detail}
           </Text>
         )}
@@ -128,21 +130,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Tokens.space.md,
-    minHeight: 62,
-    paddingVertical: Tokens.space.md,
-    paddingLeft: Tokens.space.xl,
-    paddingRight: Tokens.space.lg,
+    minHeight: 68,
+    paddingVertical: Tokens.space.sm,
   },
   pressable: { cursor: "pointer" },
-  bar: {
-    position: "absolute",
-    left: 10,
-    top: Tokens.space.lg,
-    bottom: Tokens.space.lg,
-    width: 4,
-    borderRadius: 2,
-  },
-  text: { flex: 1, gap: Tokens.space.xxs },
+  pressed: { opacity: 0.7 },
+  text: { flex: 1 },
+  detail: { fontSize: 14, lineHeight: 19 },
   code: { fontFamily: Theme.codeFontFamily },
   badge: {
     width: 30,

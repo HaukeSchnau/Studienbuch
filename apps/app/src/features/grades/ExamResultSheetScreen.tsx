@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -20,6 +20,7 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useClearRefusal } from "../../ui/useClearRefusal.ts";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
@@ -128,7 +129,7 @@ function Result({
   readonly exam: Abitur.Exam;
   readonly onClosed: () => void;
 }) {
-  const navigation = useNavigation();
+  const isOpen = useIsOpen();
   const haptic = useHaptics();
   const action = GradesState.enterExamResult(accountId);
   const saved = useAtomValue(action);
@@ -159,7 +160,7 @@ function Result({
 
     hold();
 
-    const exit = await enter({ notebook, subjectId: exam.subject, points: to });
+    const exit = await enter({ notebook, subjectId: exam.subject, points: to, open: isOpen });
 
     if (!Exit.isSuccess(exit)) {
       release();
@@ -168,7 +169,7 @@ function Result({
     }
 
     // A press that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!navigation.isFocused()) return;
+    if (!isOpen()) return;
 
     haptic("success");
     close();

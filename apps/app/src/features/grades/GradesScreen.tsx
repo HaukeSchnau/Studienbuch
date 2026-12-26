@@ -11,6 +11,7 @@ import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -179,9 +180,9 @@ function MissingTerm({
 
   return (
     <View style={styles.missing}>
-      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+      <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
         Noch keine Kurse in diesem Halbjahr
-      </Text>
+      </Heading>
       <Text variant="callout" style={{ color: color.inkSoft }}>
         {forAbitur
           ? "Trag ein, welche Kurse du hattest. Dann kannst du ihre Noten eintragen, und sie zählen fürs Abitur."

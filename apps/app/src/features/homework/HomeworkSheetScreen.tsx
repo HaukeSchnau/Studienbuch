@@ -15,7 +15,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
@@ -23,6 +23,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useRoomToPin } from "../../ui/useRoomToPin.ts";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -187,7 +188,7 @@ function Entry({
   readonly onClosed: () => void;
 }) {
   const router = useRouter();
-  const navigation = useNavigation();
+  const isOpen = useIsOpen();
   const haptic = useHaptics();
   const [saved, reset] = useAtom(HomeworkState.save(accountId));
   const running = useRunning(HomeworkState.save(accountId));
@@ -227,6 +228,7 @@ function Entry({
     send(touched);
 
     const exit = await save({
+      open: isOpen,
       draft: draftKey,
       save:
         current === undefined || id === undefined
@@ -241,12 +243,13 @@ function Entry({
     }
 
     // A save that ends after the sheet was swiped or clicked away mustn't navigate a second time.
-    if (!navigation.isFocused()) return;
+    if (!isOpen()) return;
 
-    haptic("success");
+    if (exit.value._tag !== "Filed") haptic("success");
 
     HomeworkState.Saved.$match(exit.value, {
       Done: close,
+      Filed: close,
       // What was typed after the press stays here, over the saved homework.
       Kept: () => send(undefined),
       Moved: ({ id: created }) => router.replace(HomeworkRoutes.edit(created)),

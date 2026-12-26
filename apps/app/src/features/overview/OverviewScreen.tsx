@@ -20,7 +20,6 @@ import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
 import { HomeworkUndo } from "../homework/HomeworkUndo.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
-import type { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import {
   DayListOverview,
@@ -62,11 +61,15 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, today, readable, offline, reading, ending } = overview.value;
+  const { name, offline, reading, ending } = overview.value;
 
   const notice = Option.map(ending, (end) => ({
     text: endingText(end),
-    action: <Link label="Einträge sichern" onPress={() => router.navigate("/profil")} />,
+    // Nothing to save here: the text sends the student to a device that can.
+    action:
+      end.passed && !end.canSave ? undefined : (
+        <Link label="Einträge sichern" onPress={() => router.navigate("/profil")} />
+      ),
   }));
 
   return (
@@ -101,14 +104,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
           {listed ? <DayListOverview accountId={accountId} /> : null}
           {Option.match(reading, {
             onNone: () => null,
-            onSome: (reading) => (
-              <HomeworkRefusals
-                accountId={accountId}
-                reading={reading}
-                readable={readable}
-                today={today}
-              />
-            ),
+            onSome: (reading) => <HomeworkRefusals accountId={accountId} reading={reading} />,
           })}
           <AbsenceOverview accountId={accountId} />
         </Arrive>
@@ -119,12 +115,14 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
 }
 
 /**
- * The banner's words. Past the day the device keeps the entries until it next reaches the server,
- * which then deletes them here.
+ * The banner's words. Past the day the device keeps the entries until it next reaches the server.
+ * Then it shows its last step (`SchoolEndedScreen`), or deletes them at once if it can't save them.
  */
-const endingText = ({ endsOn, passed }: NotebookSchool.Ending) =>
+const endingText = ({ endsOn, passed, canSave }: OverviewState.Ending) =>
   passed
-    ? "Studienbuch ist an deiner Schule beendet. Sichere deine Einträge jetzt: Beim nächsten Abgleich werden sie von diesem Gerät gelöscht."
+    ? canSave
+      ? "Studienbuch ist an deiner Schule beendet. Sichere deine Einträge jetzt. Beim nächsten Abgleich fragt die App noch einmal; erst mit „Weiter“ werden sie von diesem Gerät gelöscht."
+      : "Studienbuch ist an deiner Schule beendet. Beim nächsten Abgleich werden deine Einträge von diesem Gerät gelöscht. Sichere sie vorher auf einem Gerät, auf dem dein Notizbuch geöffnet ist."
     : `Studienbuch endet an deiner Schule am ${DateText.formal(endsOn)}. Sichere vorher deine Einträge.`;
 
 const styles = StyleSheet.create({

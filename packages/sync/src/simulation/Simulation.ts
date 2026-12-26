@@ -26,6 +26,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Outbox } from "../client/Outbox.ts";
 import { SyncClient } from "../client/SyncClient.ts";
 import { Attachments } from "../definition/Attachments.ts";
+import type { Sync as Definition } from "../definition/Sync.ts";
 import { Faults } from "../lab/Faults.ts";
 import { Blobs } from "../server/Blobs.ts";
 import { Compaction } from "../server/Compaction.ts";
@@ -709,6 +710,10 @@ export const run = (workload: Workload) =>
     /** Copies of the command log entries `Forget` deleted, which the server applied or refused. */
     const forgotten: Array<Invariants.Forgotten> = [];
 
+    /** The refusals each device filed itself and its user hasn't dismissed, by client id. */
+    const filed = new Map<World.DeviceId, ReadonlySet<string>>();
+    /** What each device had filed at each of its backups. */
+    const filedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
     /** What each device's user had dismissed when its last backup was made. */
     const dismissedAtBackup = new Map<World.DeviceId, Array<ReadonlySet<string>>>();
 
@@ -1092,6 +1097,37 @@ export const run = (workload: Workload) =>
       return describe(exit, queued);
     });
 
+    /**
+     * Runs a change on `on` whose form has gone, and follows it. Unless a crash cut the call short,
+     * a refusal stands filed at `entry` afterwards, and nothing does after a change that worked.
+     */
+    const change = Effect.fnUntraced(function* <
+      Args,
+      E extends { readonly _tag: string },
+      Writes extends ReadonlyArray<Definition.Any>,
+    >(
+      on: World.Device,
+      mutator: Definition.Mutator<string, Args, E, Writes>,
+      args: Args,
+      entry: string,
+    ) {
+      const exit = yield* on.engine(
+        Effect.flatMap(SyncClient.Service, (sync) =>
+          sync.mutateOrFile(mutator, args, { open: () => false, entry }),
+        ),
+      );
+
+      if (Exit.isFailure(exit)) return describe(exit, () => "");
+      const { clientId } = SyncClient.filed(mutator, entry);
+      const others = [...(filed.get(on.id) ?? [])].filter((each) => each !== clientId);
+      filed.set(on.id, new Set(Option.isNone(exit.value) ? [...others, clientId] : others));
+
+      if (Option.isNone(exit.value)) return `filed ${clientId}`;
+      yield* follow(on, exit.value.value);
+
+      return queued(exit.value.value);
+    });
+
     const lastMutationId = (on: World.Device) =>
       on.sql(Effect.map(Outbox.meta, (meta) => meta.lastMutationId)).pipe(Effect.orDie);
 
@@ -1287,8 +1323,11 @@ export const run = (workload: Workload) =>
           if (step._tag === "Add") {
             const id = yield* noteId;
 
-            return yield* mutate(on, (sync) =>
-              sync.mutate(Planner.add, { notebook, id, course: step.course, title: marker() }),
+            return yield* change(
+              on,
+              Planner.add,
+              { notebook, id, course: step.course, title: marker() },
+              id,
             );
           }
 
@@ -1296,13 +1335,11 @@ export const run = (workload: Workload) =>
 
           if (id === undefined) return "no note";
 
-          return yield* mutate(on, (sync) =>
-            step._tag === "Rename"
-              ? sync.mutate(Planner.rename, { notebook, id, title: marker() })
-              : step._tag === "Toggle"
-                ? sync.mutate(Planner.toggle, { notebook, id, done: step.done ? marker() : null })
-                : sync.mutate(Planner.remove, { notebook, id }),
-          );
+          return yield* step._tag === "Rename"
+            ? change(on, Planner.rename, { notebook, id, title: marker() }, id)
+            : step._tag === "Toggle"
+              ? change(on, Planner.toggle, { notebook, id, done: step.done ? marker() : null }, id)
+              : change(on, Planner.remove, { notebook, id }, id);
         }
 
         case "Attach":
@@ -1331,8 +1368,11 @@ export const run = (workload: Workload) =>
         case "Name": {
           const on = yield* device(step.device);
 
-          return yield* mutate(on, (sync) =>
-            sync.mutate(Planner.name, { notebook: on.notebook, name: marker() }),
+          return yield* change(
+            on,
+            Planner.name,
+            { notebook: on.notebook, name: marker() },
+            on.notebook,
           );
         }
 
@@ -1341,19 +1381,25 @@ export const run = (workload: Workload) =>
           const on = yield* device(step.device);
           const notebook = on.notebook;
 
-          return yield* mutate(on, (sync) =>
-            step._tag === "Pin"
-              ? sync.mutate(Planner.pin, { notebook, course: step.course, label: marker() })
-              : sync.mutate(Planner.unpin, { notebook, course: step.course }),
-          );
+          return yield* step._tag === "Pin"
+            ? change(
+                on,
+                Planner.pin,
+                { notebook, course: step.course, label: marker() },
+                step.course,
+              )
+            : change(on, Planner.unpin, { notebook, course: step.course }, step.course);
         }
 
         case "Misplace": {
           const on = yield* device(step.device);
           const course = World.offered[0];
 
-          return yield* mutate(on, (sync) =>
-            sync.mutate(Planner.misplace, { notebook: on.notebook, course, label: marker() }),
+          return yield* change(
+            on,
+            Planner.misplace,
+            { notebook: on.notebook, course, label: marker() },
+            course,
           );
         }
 
@@ -1731,6 +1777,8 @@ export const run = (workload: Workload) =>
                 on.id,
                 new Set([...earlier, `${oldest.clientId} ${oldest.mutationId}`]),
               );
+              const kept = [...(filed.get(on.id) ?? [])].filter((id) => id !== oldest.clientId);
+              filed.set(on.id, new Set(kept));
 
               return `dismissed #${oldest.mutationId}`;
             }),
@@ -1747,6 +1795,10 @@ export const run = (workload: Workload) =>
             ...(dismissedAtBackup.get(on.id) ?? []),
             dismissed.get(on.id) ?? new Set(),
           ]);
+          filedAtBackup.set(on.id, [
+            ...(filedAtBackup.get(on.id) ?? []),
+            filed.get(on.id) ?? new Set(),
+          ]);
 
           return "backed up";
         }
@@ -1758,6 +1810,7 @@ export const run = (workload: Workload) =>
 
           if (!(yield* on.restore(earlier))) return "no backup";
           dismissed.set(on.id, dismissedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
+          filed.set(on.id, filedAtBackup.get(on.id)?.at(-1 - earlier) ?? new Set());
           yield* world.quiet;
           const restored = yield* clientOf(on);
           const held = yield* world.server(Invariants.lastMutationId(restored.id));
@@ -2196,6 +2249,23 @@ export const run = (workload: Workload) =>
         const place = `device ${each.id}`;
         const state = yield* each.sql(Invariants.settledState);
         const log = yield* world.server(Invariants.serverLog(state.meta.clientId, forgotten));
+
+        // Neither a pull, a new client id nor a restore of the server touches what a device filed.
+        const stands = (yield* refusedBy(each))
+          .map(({ clientId }) => clientId)
+          .filter((clientId) => clientId.startsWith("local:"))
+          .sort()
+          .join(", ");
+
+        const expected = [...(filed.get(each.id) ?? [])].sort().join(", ");
+
+        if (stands !== expected) {
+          found.push({
+            invariant: "filed",
+            place,
+            detail: `shows [${stands}], filed [${expected}]`,
+          });
+        }
 
         const own = `${state.meta.clientId} `;
 

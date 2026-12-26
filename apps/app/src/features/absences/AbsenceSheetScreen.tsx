@@ -11,7 +11,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
@@ -19,6 +19,7 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { Sheet } from "../../ui/Sheet.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
@@ -143,7 +144,7 @@ function TermForm({
   /** The sheet with nothing to enter, until the draft is read. */
   readonly wayOut: (content: ReactNode) => ReactNode;
 }) {
-  const navigation = useNavigation();
+  const isOpen = useIsOpen();
   const haptic = useHaptics();
   const [draft, setDraft] = useAtom(AbsencesState.draft({ accountId, termId: term.id }));
   const saved = useAtomValue(AbsencesState.save(accountId));
@@ -189,6 +190,7 @@ function TermForm({
       id: crypto.randomUUID(),
       valid: ready,
       touched,
+      open: isOpen,
     });
 
     if (!Exit.isSuccess(exit)) {
@@ -198,7 +200,7 @@ function TermForm({
     }
 
     // A save that ends after the sheet was swiped or clicked away mustn't close another screen.
-    if (!navigation.isFocused()) return;
+    if (!isOpen()) return;
 
     haptic("success");
     close();

@@ -1,6 +1,5 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { System } from "@stu/api/System";
-import { Tokens } from "@stu/ui/Tokens";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
@@ -10,13 +9,13 @@ import { VirtualDevice } from "../../infra/device/VirtualDevice.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { BuildInfo } from "../../infra/updates/BuildInfo.ts";
-import { Card } from "@stu/ui/Card";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Offline } from "../device-status/Offline.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
+import { SettingsGroup } from "../../ui/SettingsRow.tsx";
 import { AccountIdRow } from "./AccountIdRow.tsx";
-import { CrashReportsCard } from "./CrashReportsCard.tsx";
+import { CrashReportsSection } from "./CrashReportsSection.tsx";
 import { CryptoSelfTest } from "./CryptoSelfTest.ts";
 import { DeviceStorage } from "./DeviceStorage.ts";
 import { ServerInfo } from "./ServerInfo.ts";
@@ -51,9 +50,10 @@ export function DiagnosticsScreen() {
       title="Diagnose"
       subtitle="Das läuft hier:"
       back="/profil"
+      bar={{}}
       refresh={{ refreshing: server.waiting || selfTest.waiting, onRefresh: refresh }}
     >
-      <Card>
+      <SettingsGroup>
         {/* First, so it shows without scrolling under the banner of a locked account. */}
         {Option.match(account, {
           onNone: () => null,
@@ -70,8 +70,8 @@ export function DiagnosticsScreen() {
         <StatusRow
           {...storageRow(storage, persistence, () => router.push("/notizbuch-schluessel"))}
         />
-      </Card>
-      <CrashReportsCard />
+        <CrashReportsSection />
+      </SettingsGroup>
     </HeroScreen>
   );
 }
@@ -97,8 +97,6 @@ function appRow(
   serverRevision: Option.Option<string>,
   updateRequired: Option.Option<{ readonly waiting: number }>,
 ): Row {
-  const accent = Tokens.subject.blue.fill;
-
   // The update banner says what to do. This row says it of the app that runs.
   const outdated = Option.map(updateRequired, ({ waiting }) =>
     joined(
@@ -118,7 +116,6 @@ function appRow(
         Option.getOrElse(outdated, () => "vom Server ausgeliefert"),
       ),
       status,
-      accent,
     };
   }
 
@@ -144,7 +141,6 @@ function appRow(
         ),
     }),
     status,
-    accent,
   };
 }
 
@@ -152,8 +148,6 @@ function serverRow(
   server: AsyncResult.AsyncResult<System.Info, { readonly _tag: string }>,
   online: Option.Option<boolean>,
 ): Row {
-  const accent = Tokens.subject.violet.fill;
-
   const host = joined(
     Option.getOrUndefined(ServerOrigin.host),
     Option.contains(online, false) ? "kein Netz" : undefined,
@@ -165,7 +159,6 @@ function serverRow(
       title: "Wird gefragt …",
       detail: host,
       status: "pending",
-      accent,
     }),
     onError: (error) => ({
       label: "Server",
@@ -173,14 +166,12 @@ function serverRow(
       detail:
         error._tag === "ServerOrigin.NoServer" ? "Diesem Build fehlt die Server-Adresse" : host,
       status: "failed",
-      accent,
     }),
     onDefect: () => ({
       label: "Server",
       title: "Antwort unlesbar",
       detail: host,
       status: "failed",
-      accent,
     }),
     onSuccess: ({ value }) => ({
       label: "Server",
@@ -191,17 +182,15 @@ function serverRow(
         host,
       ),
       status: server.waiting ? "pending" : "ok",
-      accent,
     }),
   });
 }
 
 function cryptoRow(selfTest: AsyncResult.AsyncResult<ReadonlyArray<CryptoSelfTest.Outcome>>): Row {
   const label = "Verschlüsselung";
-  const accent = Tokens.subject.teal.fill;
 
   return Option.match(AsyncResult.value(selfTest), {
-    onNone: () => ({ label, title: "Wird geprüft …", status: "pending", accent }),
+    onNone: () => ({ label, title: "Wird geprüft …", status: "pending" }),
     onSome: (outcomes) => {
       const passed = outcomes.filter((outcome) => outcome.status === "passed");
       const failed = outcomes.find((outcome) => outcome.status === "failed");
@@ -217,7 +206,6 @@ function cryptoRow(selfTest: AsyncResult.AsyncResult<ReadonlyArray<CryptoSelfTes
               : `${missing.map((outcome) => outcome.name).join(", ")} fehlt hier`
             : `${failed.name}: ${failed.detail}`,
         status: selfTest.waiting ? "pending" : failed === undefined ? "ok" : "failed",
-        accent,
       };
     },
   });
@@ -232,10 +220,9 @@ function storageRow(
   openKeys: () => void,
 ): Row {
   const label = "Speicher";
-  const accent = Tokens.subject.amber.fill;
 
   return AsyncResult.matchWithError(storage, {
-    onInitial: () => ({ label, title: "Wird geöffnet …", status: "pending", accent }),
+    onInitial: () => ({ label, title: "Wird geöffnet …", status: "pending" }),
     onError: (error) => ({
       label,
       title: "Nicht verfügbar",
@@ -244,9 +231,8 @@ function storageRow(
           ? "Der Schlüssel im Schlüsselbund ist nicht lesbar"
           : "Die Datenbank lässt sich nicht öffnen",
       status: "failed",
-      accent,
     }),
-    onDefect: () => ({ label, title: "Nicht verfügbar", status: "failed", accent }),
+    onDefect: () => ({ label, title: "Nicht verfügbar", status: "failed" }),
     onSuccess: ({ value }) =>
       Option.match(value.cipher, {
         onNone: () => browserStorage(value, persistence, openKeys),
@@ -268,7 +254,6 @@ function storageRow(
             opened(value.starts),
           ),
           status: Option.getOrElse(value.excludedFromBackup, () => true) ? "ok" : "missing",
-          accent,
         }),
       }),
   });
@@ -284,15 +269,14 @@ function browserStorage(
   openKeys: () => void,
 ): Row {
   const label = "Speicher";
-  const accent = Tokens.subject.amber.fill;
   const onDisk = joined(`SQLite ${value.sqlite} im Browser`, opened(value.starts));
 
   return Option.match(persistence, {
-    onNone: () => ({ label, title: "Wird geprüft …", status: "pending", accent }),
+    onNone: () => ({ label, title: "Wird geprüft …", status: "pending" }),
     onSome: (state): Row => {
       switch (state) {
         case "kept":
-          return { label, title: "Bleibt gespeichert", detail: onDisk, status: "ok", accent };
+          return { label, title: "Bleibt gespeichert", detail: onDisk, status: "ok" };
         case "may be deleted":
           return {
             label,
@@ -300,7 +284,6 @@ function browserStorage(
             detail: joined("Was übertragen ist, holst du mit einer Notfallkarte zurück", onDisk),
             status: "missing",
             onPress: openKeys,
-            accent,
           };
         case "memory only":
           return {
@@ -308,7 +291,6 @@ function browserStorage(
             title: "Nur bis zum Schließen",
             detail: `SQLite ${value.sqlite} im Speicher des Tabs`,
             status: "ok",
-            accent,
           };
       }
     },

@@ -29,7 +29,7 @@ And after a Notfallkarte, "Abmelden" signs out without asking
 | ------------------------------- | --------------------------------------------------------------------------------------------------- |
 | The only key asks first         | After "Später", "Abmelden" shows the question with "Notfallkarte erstellen" and no sign-out yet     |
 | The safer way leads to the card | "Notfallkarte erstellen" opens Geräte und Schlüssel, still signed in                                |
-| The student decides             | "Trotzdem abmelden" signs out and the device shows "Willkommen!"                                    |
+| The student decides             | "Trotzdem abmelden" signs out and the device shows "Moin!"                                          |
 | One question for both losses    | Offline with unsent changes, the question names the notebook check and the changes, once            |
 | A refused change counts         | With a "Nicht übernommen" card and nothing waiting, the question says the change is only here       |
 | A refused change can be read    | "Ansehen" in that question leaves signing out and opens the screen with the card                    |

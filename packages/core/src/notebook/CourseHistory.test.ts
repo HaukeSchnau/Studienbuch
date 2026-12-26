@@ -126,7 +126,7 @@ describe("courseHistory.keep", () => {
         courseIds: [Fixture.mathG, Fixture.mathG],
       });
 
-      // The student changed the winter's courses mid-term (Profil & Kurse bearbeiten).
+      // The student changed the winter's courses mid-term (Profil und Kurse).
       const lastChoice = { termId: term, gradeLevel: 11, courseIds: [Fixture.mathE] };
 
       yield* enrolled(db, lastChoice);

@@ -88,6 +88,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
       title="Konto löschen"
       subtitle="Das lässt sich nicht rückgängig machen."
       back="/profil"
+      field
     >
       <Card padded>
         <Text>
@@ -98,7 +99,9 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Auf diesem Gerät ist danach alles weg. Geräte, die bei der Löschung noch angemeldet sind,
           löschen ihre Kopie, wenn sie sich innerhalb von 13 Monaten wieder verbinden. Auf anderen
-          Geräten bleiben deine Einträge, bis du dort die App oder die Websitedaten löschst.
+          Geräten können deine Einträge bleiben, bis du dort die App oder die Websitedaten löschst.
+          In unseren Datensicherungen bleiben deine Daten noch bis zu 35 Tage, deine Einträge nur
+          verschlüsselt.
         </Text>
       </Card>
       {waiting ? (

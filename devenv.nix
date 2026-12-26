@@ -23,8 +23,10 @@ let
   state = config.env.DEVENV_STATE;
   port = name: toString config.processes.${name}.ports.http.value;
   origin = name: "http://127.0.0.1:${port name}";
-  # Garage listens on 127.0.0.1 only, so a fixed key for this bucket is fine.
+  # Garage listens on 127.0.0.1 only, so fixed keys for these buckets are fine.
   bucket = "studienbuch";
+  # The list of deletions, apart from the photos as on beta (ADR 0059).
+  deletionsBucket = "studienbuch-deletions";
   # devenv's Garage module binds RPC to every interface, with its default secret. This copy of its
   # config binds it to 127.0.0.1 like the S3 and admin APIs. Delete it once the module does that.
   garageConfig = pkgs.runCommand "garage.toml" { } ''
@@ -35,6 +37,17 @@ let
     id = "GK57d1e2b00c40000000000001";
     secret = "57d1e2b00c400000000000000000000000000000000000000000000000000001";
   };
+  deletionsKey = {
+    id = "GK57d1e2b00c40000000000002";
+    secret = "57d1e2b00c400000000000000000000000000000000000000000000000000002";
+    # 32 bytes in base64.
+    encryption = "ZGV2IGluc3RhbmNlLCBkZWxldGlvbiBsaXN0IGtleSE=";
+  };
+  grant = bucket: key: ''
+    $GARAGE key info ${key.id} >/dev/null 2>&1 \
+      || $GARAGE key import --yes -n ${bucket}-dev ${key.id} ${key.secret}
+    $GARAGE bucket allow --read --write --owner ${bucket} --key ${key.id}
+  '';
 in
 {
   packages = builtins.attrValues toolchain;
@@ -55,12 +68,11 @@ in
     package = toolchain.garage;
     s3Address = "127.0.0.1:${toString (block + 3)}";
     adminAddress = "127.0.0.1:${toString (block + 4)}";
-    buckets = [ bucket ];
-    afterStart = ''
-      $GARAGE key info ${key.id} >/dev/null 2>&1 \
-        || $GARAGE key import --yes -n studienbuch-dev ${key.id} ${key.secret}
-      $GARAGE bucket allow --read --write --owner ${bucket} --key ${key.id}
-    '';
+    buckets = [
+      bucket
+      deletionsBucket
+    ];
+    afterStart = grant bucket key + grant deletionsBucket deletionsKey;
   };
   processes.garage.ports.rpc.allocate = lib.mkForce (block + 5);
   processes.garage.exec = lib.mkForce ''
@@ -81,6 +93,13 @@ in
     S3_PREFIX = "";
     S3_ACCESS_KEY_ID = key.id;
     S3_SECRET_ACCESS_KEY = key.secret;
+    DELETIONS_S3_ENDPOINT = config.env.GARAGE_S3_ENDPOINT;
+    DELETIONS_S3_REGION = config.services.garage.region;
+    DELETIONS_S3_BUCKET = deletionsBucket;
+    DELETIONS_S3_ACCESS_KEY_ID = deletionsKey.id;
+    DELETIONS_S3_SECRET_ACCESS_KEY = deletionsKey.secret;
+    DELETIONS_ENCRYPTION_KEY = deletionsKey.encryption;
+    PHOTO_ACCOUNTS = "*";
     MAIL_URL = "capture:";
     MAIL_FROM = "Studienbuch <studienbuch@localhost>";
     STUDIENBUCH_DEMO_SCHOOL = "seed";
@@ -133,7 +152,11 @@ in
 
   tasks."studienbuch:prepare" = {
     exec = "bun ${root}/apps/server/src/main.ts prepare";
-    after = [ "devenv:processes:postgres" ];
+    # Garage, because after a restore `prepare` reads the list of deletions.
+    after = [
+      "devenv:processes:postgres"
+      "devenv:processes:garage"
+    ];
     before = [ "devenv:processes:server" ];
   };
 

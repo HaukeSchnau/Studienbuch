@@ -219,16 +219,10 @@ The operator can't repair such a notebook: no console command makes or replaces 
 removing the lost device doesn't bring its key back. What is left is a new account, with the entries
 typed in from the PDF.
 
-**Deletions after a restore** (until the server repeats them itself): a restore also takes back what was
-deleted after the backup. Before reopening ([restore.md](restore.md), step 9), in this order:
-
-1. Delete the schools again that ended since the backup, with their original days ([A restore within 35
-   days](school-exit.md)). It comes first, because step 2 dates an account's photos to today.
-2. If the database from before the restore still exists, list the accounts whose `auth_user.id` is
-   still missing there, and delete each again: `accounts delete` for every school `accounts show` names,
-   with the incident's id as `--instruction`, which it records.
-3. Tell the legal thread which days are lost, when the backup is more than 7 days old or step 2 wasn't
-   possible.
+**Deletions after a restore:** `prepare` repeats every deleted account, email address and ended school by
+itself before the server opens ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). When it can't be sure of them all, the
+server stays closed, and [restore.md](restore.md#when-deletions-werent-repeated) says what to do. An address stays when nothing else signs in, or when the Notfallkarte signs in nowhere, and the log counts it as `addressesKept`. Tell the legal thread which days
+are lost when the backup is more than 7 days old, or when deletions couldn't be repeated.
 
 Devices send what they changed in the last 7 days again, removals with their original date. An older
 one, or one from a phone that never comes back, is lost: the entry or photo is back until the student
@@ -236,8 +230,8 @@ removes it again.
 
 **Photos** need no step of their own ([ADR 0058](../adr/0058-photos-sync-as-encrypted-blobs.md)). The
 bucket isn't restored, the server keeps a removed photo's file for 32 days, longer than any backup lives,
-and the daily cleanup collects files the restored database doesn't know. A school deleted again with its
-original day keeps its photos' time. An account deleted again starts its photos' 32 days over.
+and the daily cleanup collects files the restored database doesn't know. A repeated deletion keeps its
+photos' time. An account deleted again by hand starts its photos' 32 days over.
 
 Studienbuch's logs carry ids, tags and counts, never content (AGENTS.md, "Leaking plaintext").
 A log line with a name, an address or a row's content in it is itself a breach: record it.
@@ -268,9 +262,9 @@ Each lever writes to production and needs the Geschäftsführer's go.
   change.
 - **Before `accounts remove`, `accounts lock` and `sessions end --account`, count the students without
   a Notfallkarte.** Each of the three can leave such a student with one device as the only way into
-  their notebook: the key renewal that follows cuts off every passkey that an ended session linked to
-  it, the student's own included (ADR 0047). A passkey the student signs in with afterwards links
-  itself again.
+  their notebook: the key renewal that follows leaves out every passkey (ADR 0043). The one the
+  student signs in with on the renewing device gets a new link with the renewal, and each other one
+  opens the notebook again once it is used on a device that opens it.
   - **Count first.** Run `accounts show --account <id>` for each account you mean to contain, count
     those whose "card" line says "none" or "doesn't open the notebook", and give the Geschäftsführer
     that number with the request for their go. Count an account too when "unconfirmed" on that line
@@ -314,8 +308,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
   "iPhone" or "Google Pixel 8"; match those by the time alone.
   - Each named device signs out within seconds, wipes its entries and unsent changes when it
     connects again within 13 months, and says it was removed from the account, as after a removal under "Geräte und
-    Schlüssel". The key renewal becomes due and drops the passkey links of sessions that ended
-    (ADR 0047); the first of the student's other devices with the key renews it.
+    Schlüssel". The key renewal becomes due, and the first of the student's other devices with the
+    key renews it. No passkey opens the new key until it is used again there (ADR 0043).
   - It removes sessions only. Passkeys and the Notfallkarte stay, and the student removes them in
     the app (ADR 0043).
   - A lock or `sessions end --account` ends every session, and an ended device can't be removed
@@ -330,12 +324,11 @@ Each lever writes to production and needs the Geschäftsführer's go.
     down.
   - `--account` also makes the account's key renewal due, since an ended device may hold the key
     (ADR 0047). The first of its devices that signs in again and holds the key renews it. That
-    renewal leaves out the ended devices and every passkey link made by a session that has ended,
-    the student's own included: a passkey that signed in on the renewing device links itself again
-    right after, each other one at its next use on a device with the key. Until the renewal the
-    account's encrypted changes wait. Afterwards each other device unlocks once with the
-    Notfallkarte, or with a passkey once it linked again. `accounts show` prints "renewal due (drops
-    ended links)" until it ran.
+    renewal leaves out the ended devices and every passkey. One that signed in on the renewing device
+    gets a new link with the renewal, each other one at its next use on a device with the key. Until
+    the renewal the account's encrypted changes wait. Afterwards each other device unlocks once with
+    the Notfallkarte, or with a passkey once it linked again. `accounts show` prints "renewal due
+    (drops passkey links)" until it ran.
   - An account without a Notfallkarte then has only the renewing device as its way back, unless the
     student signed in there with their passkey. The warning above says how to count these accounts
     first, and what saves the notebook.
@@ -376,8 +369,7 @@ Each lever writes to production and needs the Geschäftsführer's go.
 
     The command refuses a way the account can't sign in with. The student's device signs in that
     way, sends its key again and renews it, leaving out the removed and ended devices and every
-    passkey link, since the lock ended every session; each of the student's passkeys links itself
-    again at its next use. A new password set from that session keeps it signed in. `accounts
+    passkey link; each of the student's passkeys links itself again at its next use. A new password set from that session keeps it signed in. `accounts
     show` and `accounts locked` print "only <way>" on the lock. Once the student has checked
     "Geräte und Schlüssel" and `accounts show` prints a higher generation and no renewal due,
     `accounts unlock --account <id> --confirm` lets every way back. `accounts lock` again refuses
@@ -417,8 +409,8 @@ Each lever writes to production and needs the Geschäftsführer's go.
     which the school's instruction names. The record outlives the school's exit, and the
     Löschbestätigung names it. The hourly `retention` job deletes it on 1 January of the seventh
     year after the deletion, by Germany's calendar.
-  - A restore to a backup from before the deletion brings the account back. After a restore, run
-    the deletions again from the instructions filed within the backups' 35 days.
+  - After a restore to a backup from before the deletion, `prepare` repeats it. The record of the
+    instruction is gone then, and the filed instruction is the proof.
 - **Rotate `AUTH_SECRET`** only when the secret itself may have leaked. It ends every session,
   because every bearer token carries its signature: each device signs in again, and codes already
   mailed stop working. The old secret keeps two jobs for 90 days: it still tells a device whose

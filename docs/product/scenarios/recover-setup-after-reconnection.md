@@ -13,7 +13,7 @@ course answers need no network: the device keeps them and sends them when it can
 
 ## Example
 
-Given "Willkommen!" offline, where a whole code was refused for want of a connection
+Given "Moin!" offline, where a whole code was refused for want of a connection
 When the network returns and the student presses "Weiter"
 Then "Konto anlegen" opens with the code's school named
 And the student never typed the code a second time
@@ -28,7 +28,7 @@ And the student never typed the code a second time
 
 ## State
 
-Initial state: Signed out on "Willkommen!" with the demo school's code typed, the device offline
+Initial state: Signed out on "Moin!" with the demo school's code typed, the device offline
 Final state: Online on "Konto anlegen", with a reservation for the code that expires unless a sign-up uses it
 Side effects: None on the code's uses: redeeming the code consumes none
 

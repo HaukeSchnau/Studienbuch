@@ -32,15 +32,17 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
-const sameDraft = Schema.toEquivalence(Draft);
-
 /**
- * Whether the draft `now` still holds just what a save submitted. Only then may the save drop it:
- * a value picked after the press would otherwise go without being saved. Its base isn't the
- * student's input.
+ * What the student picked after a save's press (`DraftBase.typedSince`). A value keeps the scale it was
+ * picked on.
  */
-export const unchangedSince = (submitted: Draft, now: Draft): boolean =>
-  sameDraft(Struct.omit(submitted, ["base"]), Struct.omit(now, ["base"]));
+export const typedSince = (submitted: Draft, now: Draft, saved: boolean): Draft => {
+  const typed = DraftBase.typedSince(submitted, now, saved);
+
+  return typed.value === undefined || now.scale === undefined
+    ? Struct.omit(typed, ["scale"])
+    : { ...typed, scale: now.scale };
+};
 
 /** The draft of a grade's edit, or of a new grade of the course in the term. */
 export const draftKey = (id: string | undefined, courseId: string, termId: string) =>

@@ -693,7 +693,7 @@ const cases = {
       Simulation.Misplace.make({ device: "b" }),
       Simulation.Sync.make({ device: "b" }),
     ],
-    reaches: ['3 {"_tag":"Misplace","device":"b"} failed SyncClient.IdTaken'],
+    reaches: ['3 {"_tag":"Misplace","device":"b"} filed local:pin.misplace:course-ma'],
   },
   // The server applied the note, but its answer was lost, and a stayed away while the log forgot
   // it. Sent again, it shows no refusal, and the server doesn't run it twice.

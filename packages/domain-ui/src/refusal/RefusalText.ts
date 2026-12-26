@@ -14,6 +14,12 @@ export const fallback = "Der Server hat die Änderung abgelehnt.";
 /** Under the sentence once "Nochmal versuchen" was refused again. */
 export const retryFailed = "Auch der neue Versuch wurde nicht übernommen.";
 
+/** Over the changes that could only fail with the card's own, such as a signature on its absence. */
+export const hanging = "Damit wurde auch nicht übernommen:";
+
+/** For a change whose entry was missing when it ran and is on the device now. */
+export const entryIsBack = "Der Eintrag dazu fehlte noch. Jetzt ist er da, versuch es noch einmal.";
+
 // Every refusal a command can end with, so a new or renamed tag doesn't compile until it has its
 // sentence.
 const sentences = {
@@ -39,7 +45,7 @@ const sentences = {
   "Enrollment.InvalidId":
     "Diese Kurswahl nennt etwas, das es an deiner Schule nicht gibt. Aktualisiere die App.",
   "CourseHistory.TermOpen":
-    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil & Kurse bearbeiten“.",
+    "Dieses Halbjahr läuft noch. Seine Kurse änderst du im Profil unter „Profil und Kurse“.",
   "CourseHistory.KurswahlHeld":
     "Für dieses Halbjahr gilt deine Kurswahl. Vielleicht hast du sie auf einem anderen Gerät getroffen.",
   "CourseHistory.NoCourses": "Wähl mindestens einen Kurs.",

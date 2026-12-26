@@ -3,6 +3,7 @@ import { StatusSticker } from "@stu/domain-ui/status/StatusSticker";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
 import { Link } from "@stu/ui/Link";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -37,7 +38,6 @@ import { ReadBackCard } from "./ReadBackCard.tsx";
 import { SaveCardScreen } from "./SaveCardScreen.tsx";
 import { ConfirmWaysIn } from "../ways-in/ConfirmWaysIn.tsx";
 import { LinkPasskey, useUsedHere } from "../ways-in/LinkPasskey.tsx";
-import { useOpenedBefore } from "../ways-in/ReconnectPasskeys.tsx";
 import { WaysInSections } from "../ways-in/WaysInSections.tsx";
 import { WaysIn } from "../ways-in/WaysIn.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
@@ -112,6 +112,7 @@ function Keys({ accountId }: { readonly accountId: string }) {
       <SaveCardScreen
         accountId={accountId}
         card={replaced.value}
+        passed={false}
         onLeft={() => screen.setCard(Option.none())}
       />
     );
@@ -154,8 +155,6 @@ function Overview({
   const risk = KeysState.useRisk();
   const takesNew = useAtomValue(WaysInState.takesNew(accountId));
   const whyNotNew = useAtomValue(WaysInState.whyNotNew(accountId));
-  const opened = useOpenedBefore();
-
   const used = useUsedHere();
 
   // From the list this page shows, which is newer than the last key check behind the notice.
@@ -206,11 +205,15 @@ function Overview({
   };
 
   // The list needs the server, so this says what only the device knows.
-  const unheard = useAtomValue(KeysState.pendingCard(accountId)).pipe(
+  const pending = useAtomValue(KeysState.pendingCard(accountId)).pipe(
     AsyncResult.value,
     Option.flatten,
-    Option.exists(NotebookKeys.isUnheard),
+    Option.filter(NotebookKeys.isUnheard),
   );
+
+  // Entries that wait for "Kurz bestätigen" ask for it first.
+  const others = WaysInState.confirmsFirst.has(useAtomValue(KeysState.stands));
+  const unheard = others ? Option.none() : pending;
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =
@@ -243,11 +246,23 @@ function Overview({
       title="Geräte und Schlüssel"
       subtitle="Womit du in dein Notizbuch kommst"
       back="/profil"
+      field
     >
-      {unheard ? <UnheardCard accountId={accountId} replaces={screen.replaces} /> : null}
+      {Option.match(unheard, {
+        onNone: () => null,
+        onSome: ({ late }) =>
+          late ? (
+            <LateCard
+              accountId={accountId}
+              onShown={(card) => whileShown(() => screen.setCard(Option.some(card)))()}
+            />
+          ) : (
+            <UnheardCard accountId={accountId} replaces={screen.replaces} />
+          ),
+      })}
       {/* A review comes before "Abgesichert", which would say that all is well, and before a new way
           in, which the server takes only after it. */}
-      <ConfirmWaysIn accountId={accountId} opened={opened}>
+      <ConfirmWaysIn accountId={accountId}>
         {Option.isSome(whyNotNew) &&
         AsyncResult.isSuccess(summary) &&
         summary.value.securedBy !== "card-or-passkey" ? (
@@ -294,14 +309,14 @@ function Overview({
                   size={32}
                 />
                 <View style={styles.grow}>
-                  <Text
+                  <Heading
                     variant="title2"
                     style={{
                       color: securedBy === "card-or-passkey" ? color.accent : color.warning,
                     }}
                   >
                     {securedBy === "card-or-passkey" ? "Abgesichert" : "Nicht abgesichert"}
-                  </Text>
+                  </Heading>
                   <Text variant="subhead" style={{ color: color.inkSoft }}>
                     {securedText(risk)[securedBy]}
                   </Text>
@@ -319,7 +334,6 @@ function Overview({
         {/* Also where the notebook is locked here, which removes devices only. */}
         <WaysInSections
           accountId={accountId}
-          opened={opened}
           asksAbove={step !== "nothing" && takesNew}
           onCard={takesNew ? () => void newCard() : undefined}
         />
@@ -379,6 +393,34 @@ function Overview({
   );
 }
 
+/** A card whose word came too late: "Kurz bestätigen" shows its code again (`LateCard.again`). */
+function LateCard({
+  accountId,
+  onShown,
+}: {
+  readonly accountId: string;
+  readonly onShown: (card: NotebookKeys.NewCard) => void;
+}) {
+  const [shown, show] = useAtom(WaysInState.lateCard(accountId), { mode: "promiseExit" });
+
+  return (
+    <>
+      <Card padded>
+        <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
+        <KeyProblem reason={keyReasonOf(shown)} />
+      </Card>
+      <ConfirmSignIn
+        accountId={accountId}
+        purpose="adds"
+        why={whyAdds}
+        onConfirmed={() =>
+          void show().then((exit) => (Exit.isSuccess(exit) ? onShown(exit.value) : undefined))
+        }
+      />
+    </>
+  );
+}
+
 /**
  * The student has the new card, and the server hasn't heard so. It hears once it answers, unless the
  * sign-in got too old for that meanwhile. `replaces` says that an older card still counts.
@@ -392,20 +434,25 @@ export function UnheardCard({
 }) {
   const reason = useAtomValue(KeysState.cardProblem);
   const again = useAtomRefresh(KeysState.status(accountId));
-  const waits = "Deine neue Notfallkarte ist noch nicht bestätigt.";
 
   if (Option.contains(reason, "not-fresh")) {
     return (
       <>
         <Card padded>
-          <Text variant="subhead">{waits}</Text>
+          <Text variant="subhead">{NotebookKeys.unconfirmedCard}</Text>
         </Card>
         <ConfirmSignIn accountId={accountId} purpose="adds" why={whyAdds} onConfirmed={again} />
       </>
     );
   }
 
-  const until = Option.filter(reason, (each) => each === "busy" || each === "server-error").pipe(
+  // On a locked device the card opens nothing yet, and goes out once the notebook is open.
+  const why = Option.map(reason, (each) => (each === "no-match" ? "locked" : each));
+
+  const until = Option.filter(
+    why,
+    (each) => each === "busy" || each === "server-error" || each === "locked",
+  ).pipe(
     Option.match({
       onNone: () => "Das passiert von selbst, sobald dieses Gerät den Server erreicht.",
       onSome: (each) => NotebookKeys.sentence[each],
@@ -415,7 +462,11 @@ export function UnheardCard({
   return (
     <Card padded>
       <Text variant="subhead">
-        {[waits, until, ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : [])].join(" ")}
+        {[
+          NotebookKeys.unconfirmedCard,
+          until,
+          ...(replaces ? ["Bis dahin gilt auch deine alte noch."] : []),
+        ].join(" ")}
       </Text>
     </Card>
   );

@@ -12,6 +12,7 @@
 import type { E2ee, SpaceKey } from "@stu/e2ee";
 import { AccountKey, CryptoSuite, SealedBlob, SealedRow } from "@stu/e2ee";
 import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
@@ -141,6 +142,25 @@ export const call = <
   ),
 });
 
+/** What `mutateOrFile` asks about a change the student made. */
+export interface Filing {
+  /**
+   * Whether the form the change came from is still open and can show `refused` itself. Asked once
+   * the device refused the change, which may be after the form has gone.
+   */
+  readonly open: (refused: { readonly _tag: string }) => boolean;
+  /**
+   * What the change is about, if its command says all of it, such as the homework a tick is for: a
+   * newer try about the same entry takes the place of the one filed before. Leave it out for a
+   * change of some fields, whose filed command may hold text nothing else holds.
+   */
+  readonly entry?: string | undefined;
+}
+
+/** The refusal `mutateOrFile` filed for `mutator` about `entry`, to dismiss. */
+export const filed = (mutator: Sync.AnyMutator, entry: string) =>
+  Outbox.filedAt(mutator.name, entry);
+
 export interface Status {
   /** Whether the engine has a connection to the server. */
   readonly connection: "offline" | "connecting" | "online";
@@ -194,6 +214,21 @@ export interface Interface {
    * isn't here yet is fetched next.
    */
   readonly file: (ref: Attachments.Ref) => Effect.Effect<File, SqlError.SqlError>;
+  /**
+   * `mutate` for a change the student made. Once the form it came from has gone, a refusal is filed
+   * in `refusals` beside the server's, and the call succeeds with `None`. While the form is open,
+   * the call fails as `mutate` does and files nothing. A failing database and arguments the codec
+   * refuses, which leave nothing to file, fail it either way.
+   */
+  readonly mutateOrFile: <
+    Args,
+    E extends { readonly _tag: string },
+    Writes extends ReadonlyArray<Sync.Any>,
+  >(
+    mutator: Sync.Mutator<string, Args, E, Writes>,
+    args: Args,
+    filing: Filing,
+  ) => Effect.Effect<Option.Option<Mutation>, MutateError<E>>;
   /**
    * Queues several commands in one local transaction, in order: all of them, or none when one fails
    * or the app stops first. The screens read again once. From then on each command settles or is
@@ -1103,6 +1138,52 @@ export const make = Effect.fnUntraced(function* (
     return Arr.headNonEmpty(mutations);
   });
 
+  const mutateOrFile = Effect.fn("SyncClient.mutateOrFile")(function* <
+    Args,
+    E extends { readonly _tag: string },
+    Writes extends ReadonlyArray<Sync.Any>,
+  >(mutator: Sync.Mutator<string, Args, E, Writes>, args: Args, { open, entry }: Filing) {
+    const command = yield* bound(call(mutator, args));
+
+    const run = Effect.gen(function* () {
+      const { mutations, tables } = yield* queue([command]);
+      const mutation = Option.some(Arr.headNonEmpty(mutations));
+
+      if (entry === undefined) return { mutation, tables };
+      const { clientId, mutationId } = Outbox.filedAt(mutator.name, entry);
+      const earlier = yield* Outbox.take(clientId, mutationId);
+
+      return { mutation, tables: Option.isSome(earlier) ? [...tables, keys.refusals] : tables };
+    });
+
+    const fileRefused = Effect.fnUntraced(function* (refused: MutateError<E>) {
+      if (open(refused)) return yield* Effect.fail(refused);
+      const { version } = command;
+      const reason = yield* Sync.verdict(mutator, version, Cause.fail(refused));
+
+      if (Option.isNone(reason)) return yield* Effect.fail(refused);
+
+      yield* commit(
+        Outbox.file({
+          ...Outbox.filedAt(mutator.name, entry ?? (yield* withSuite(Ids.random))),
+          name: mutator.name,
+          version,
+          args: command.args,
+          at: yield* Clock.currentTimeMillis,
+          reason: reason.value,
+        }).pipe(Effect.as({ tables: [keys.refusals] })),
+      );
+
+      return Option.none<Mutation>();
+    });
+
+    return yield* commit(run).pipe(
+      Effect.map(({ mutation }) => mutation),
+      Effect.tap(() => PubSub.publish(writes, undefined)),
+      Effect.catch(fileRefused),
+    );
+  });
+
   const mutateAll = Effect.fn("SyncClient.mutateAll")(function* <
     C extends Call<{ readonly _tag: string }>,
   >(calls: ReadonlyArray<C>) {
@@ -1203,6 +1284,7 @@ export const make = Effect.fnUntraced(function* (
 
   return Service.of({
     mutate,
+    mutateOrFile,
     mutateAll,
     file,
     redo,

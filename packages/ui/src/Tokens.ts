@@ -33,6 +33,8 @@ const light = {
   onAction: "#FFFFFF",
   // Legacy accentDesaturated: pale blue panels behind ink.
   actionTint: "#EBF1F9",
+  // What unfolds from a sticker on a card, joined to it: white cards stand on it.
+  unfolded: "#E0EBFB",
   danger: "#A42B33",
   dangerTint: "#F6E1E3",
   warning: "#8D5703",
@@ -51,6 +53,9 @@ const light = {
   paperInk: "#203755",
   paperSoft: "#56667C",
   paperAccent: "#097D00",
+  // What unfolds from a sticker on the sheet, as `unfolded` does on a card.
+  paperFold: "#E0EBFB",
+  paperWarning: "#8D5703",
   // The Halbjahr's squares: a school day, one missed and excused, and one someone still has to sign.
   // A missed exam has the mark, with white on it.
   examMark: "#C4303A",
@@ -126,6 +131,7 @@ const dark = {
   action: "#77ADF5",
   onAction: "#0B1B33",
   actionTint: "#132238",
+  unfolded: "#22324A",
   danger: "#F2979B",
   dangerTint: "#3D1D20",
   warning: "#E2A94F",
@@ -140,6 +146,8 @@ const dark = {
   paperInk: "#203755",
   paperSoft: "#4F5E73",
   paperAccent: "#076B00",
+  paperFold: "#C9D9EF",
+  paperWarning: "#7D4C02",
   examMark: "#C4303A",
   schoolDay: "#26392E",
   dayMissed: "#5B9AED",
@@ -315,6 +323,10 @@ export const type = {
   dates: { size: 24, line: 28, weight: "900", ios: "title2" },
   // "Moin, Lena!" over the day.
   greeting: { size: 26, line: 32, weight: "800", ios: "title1" },
+  // On the green of the way in: a step's title, and the smallest text that stands there, which white
+  // reaches only 3.2:1 on.
+  step: { size: 33, line: 40, weight: "900", ios: "largeTitle", maxScale: 1.4 },
+  sky: { size: 19, line: 25, weight: "800", ios: "title3", maxScale: 2 },
   display: { size: 34, line: 41, weight: "700", ios: "largeTitle" },
   title1: { size: 28, line: 34, weight: "700", ios: "title1" },
   title2: { size: 22, line: 28, weight: "700", ios: "title2" },
@@ -349,6 +361,8 @@ export const layout = {
   wideMargin: space.xxl + space.xs,
   // From a card's edge to its content, as legacy's cards.
   cardPadding: space.lg,
+  // What stands over a sheet's upper edge: how large it is, how far in and how far over the edge.
+  sheetHead: { size: 100, left: space.lg + space.xxs, over: space.xl + space.md },
   // The larger of Apple's 44 pt and Android's 48 dp, on every platform.
   minTarget: 48,
   wideBreakpoint: 768,

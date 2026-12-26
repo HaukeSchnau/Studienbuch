@@ -1,5 +1,3 @@
-import { Tokens } from "@stu/ui/Tokens";
-
 import { useCopy } from "../../infra/device/copy.ts";
 import { StatusRow } from "./StatusRow.tsx";
 
@@ -22,7 +20,6 @@ export function AccountIdRow({ id }: { readonly id: string }) {
       detail={outcome === undefined ? undefined : outcomeText[outcome]}
       live
       status="ok"
-      accent={Tokens.subject.slate.fill}
       icon="copy"
       hint="Kopiert die Konto-ID"
       onPress={() => copy(id)}

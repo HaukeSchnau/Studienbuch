@@ -69,19 +69,17 @@ export const createSchool = Effect.gen(function* () {
   });
 });
 
-/** Admits the account with the courses the school offers today to the grade level. */
-export const admit = Effect.fn("Shortcuts.admit")(function* (
+/** Admits the account with the course choice `choose` makes at the school, if any. */
+export const admit = Effect.fn("Shortcuts.admit")(function* <R>(
   account: string,
   school: string,
-  grade: School.GradeLevel,
+  choose: (school: School.Id) => Effect.Effect<Option.Option<Schools.Choice>, never, R>,
 ) {
   const id = School.Id.makeOption(school);
 
   if (Option.isNone(id)) return yield* Dev.UnknownSchool.make({ school });
 
-  const admitted = yield* Effect.result(
-    Access.admit(account, id.value, yield* Schools.offered(id.value, grade)),
-  );
+  const admitted = yield* Effect.result(Access.admit(account, id.value, yield* choose(id.value)));
 
   if (Result.isSuccess(admitted))
     return Dev.Admission.make({ notebook: admitted.success.notebook });
@@ -94,7 +92,7 @@ export const admit = Effect.fn("Shortcuts.admit")(function* (
 
   if (refusal._tag === "Access.OtherSchool") return yield* Dev.OtherSchool.make({ school });
 
-  // The choice is what the school offers, which `enrollment.set` accepts.
+  // The choice is of what the school offers, which `enrollment.set` accepts.
   return yield* Effect.die(refusal);
 });
 
@@ -225,10 +223,18 @@ export const handlers = Dev.Rpcs.toLayer(
     return Dev.Rpcs.of({
       "Dev.createSchool": (_, { headers }) => Effect.andThen(caller(headers), createSchool),
       "Dev.admit": ({ school }, { headers }) =>
-        Effect.flatMap(caller(headers), (account) => admit(account, school, gradeLevel)),
+        Effect.flatMap(caller(headers), (account) =>
+          admit(account, school, (id) => Schools.offered(id, gradeLevel)),
+        ),
       "Dev.admitToDemoSchool": (_, { headers }) =>
         Effect.flatMap(caller(headers), (account) =>
-          admit(account, DemoSchool.id, DemoSchool.gradeLevel),
+          // Every course on offer would be three of Mathematik at once.
+          admit(account, DemoSchool.id, (id) =>
+            Effect.map(
+              Schools.currentTerm(id),
+              Option.map((term) => DemoSchool.choice(DemoSchool.personas.lena, term)),
+            ),
+          ),
         ),
       "Dev.lock": (_, { headers }) => Effect.flatMap(caller(headers), lock),
       "Dev.unlock": ({ account, only }, { headers }) =>

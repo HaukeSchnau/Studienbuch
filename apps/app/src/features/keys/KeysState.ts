@@ -82,12 +82,22 @@ export const useAccountId = (): Option.Option<string> =>
 /**
  * How the last `reconciled` found the device's key (`NotebookKeys.Reconciled`). What a `mismatch`
  * seals would be refused, and only support can sort that out. While `unreviewed`, the device's
- * encrypted changes wait for the student's review ("Kurz bestätigen").
+ * encrypted changes wait for the student's review, and while `unconfirmed` for a sign-in (both
+ * "Kurz bestätigen").
  */
 export const stands = AccountState.memory<NotebookKeys.Reconciled>("current");
 
 /** No passkey and no card opens the notebook, as `reconciled` last found it. */
 export const onlyDevices = AccountState.memory(false);
+
+/**
+ * `Keys.State.renewalWaitsUntil` as the last round that left the device `unconfirmed` read it. A
+ * reset or another try sets it again.
+ */
+export const renewalWaitsUntil = AccountState.memory(Option.none<DateTime.Utc>());
+
+/** Whether a passkey waits for its use since a renewal, by the same count (`Keys.State.droppedLink`). */
+export const droppedLink = AccountState.memory(false);
 
 /**
  * Why the passkey or the card of the last sign-in couldn't open the notebook, for "Notizbuch
@@ -132,6 +142,23 @@ const cardOffers = offers(Offered.card);
 const passkeyOffers = offers(Offered.prf);
 
 /**
+ * Waits for the session of the sign-in that handed the card over, which is stored right after
+ * (`Account.keep`): a key call before that goes out with the one that ended. Answers false when it
+ * doesn't come, as a sign-in that couldn't keep its session takes the card back.
+ */
+const sessionStored = ({ token }: Account.OfferedCard) =>
+  Ports.Session.pipe(
+    Effect.flatMap((session) =>
+      session.changes.pipe(
+        Stream.filter((now) => SessionStore.sameToken(now, Option.some(token))),
+        Stream.runHead,
+      ),
+    ),
+    Effect.timeoutOption("5 seconds"),
+    Effect.map((found) => Option.isSome(Option.flatten(found))),
+  );
+
+/**
  * Where this device stands with the notebook's key, through `NotebookKeys.settle`: reading it starts
  * a new account's key and puts a pending Notfallkarte to work. A card or a PRF output a sign-in or
  * sign-up left (`Offered`) joins first. A step the network stopped runs again once the account's
@@ -144,21 +171,27 @@ export const status = Atom.family((accountId: string) =>
       get(passkeyOffers);
       get(cardOffers);
       const passkey = mine(get.once(Offered.prf));
-      const card = mine(get.once(Offered.card));
+      const offered = mine(get.once(Offered.card));
+      const stored = Option.isSome(offered) && (yield* sessionStored(offered.value));
+      const card = stored ? offered : Option.none();
 
       const settled = Option.isSome(card)
         ? yield* NotebookKeys.takeCard(card.value)
         : yield* NotebookKeys.settle;
-
-      // The account's secrets hold it now. Offered any longer, it would come back as unsaved after
-      // the student saved it.
-      if (Option.isSome(card)) get.set(Offered.card, Option.none());
 
       const silent = NotebookKeys.unansweredIn([
         NotebookKeys.unopened(AsyncResult.success(settled.status)),
         settled.card,
         settled.passkey,
       ]);
+
+      // Offered any longer, a card the account's secrets hold would come back as unsaved after the
+      // student saved it. One that another card kept out is only here until the server answered.
+      const taken =
+        Option.isSome(card) &&
+        (Option.isNone(silent) || (yield* NotebookKeys.holds(card.value.code)));
+
+      if (taken) get.set(Offered.card, Option.none());
 
       // While the server gives no answer, the passkey waits for the next try as the card does.
       if (Option.isSome(silent) && Option.isSome(passkey)) {
@@ -272,17 +305,21 @@ export const reconciled = Atom.family((accountId: string) =>
         });
 
       const count = (state: Keys.State) =>
-        NotebookKeys.opensOnNewDevice(state).pipe(
+        Effect.sync(() => get.set(droppedLink, state.droppedLink)).pipe(
+          Effect.andThen(NotebookKeys.opensOnNewDevice(state)),
           // A keychain that doesn't answer leaves what was known.
           Effect.flatMap((opens) => Effect.sync(() => get.set(onlyDevices, !opens))),
           Effect.ignore,
         );
 
+      const waits = (until: Option.Option<DateTime.Utc>) =>
+        Effect.sync(() => get.set(renewalWaitsUntil, until));
+
       // Each try runs in the engine's scope, so a refresh of this atom never cuts a renewal off
       // between the server's commit and the device keeping the new key. A try the server didn't
       // answer goes again, since an engine that stays online runs this atom for nothing else.
       const once = NotebookKeys.untilAnswered(
-        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count)),
+        AccountEngine.inEngineScope(NotebookKeys.upkeep(flag, count, waits)),
       ).pipe(Effect.option);
 
       const holds = get(retrying(accountId));
@@ -319,14 +356,15 @@ const awake = Atom.map(AppLifecycle.state, (state) =>
 
 /**
  * Runs `reconciled` again if another device left it work (`NotebookKeys.unsettled`), and wherever
- * only devices opened the notebook: another one may have linked a passkey or made a card since.
+ * only devices opened the notebook or a passkey waited for its use: another device may have linked
+ * it or made a card since.
  */
 const recheck = (accountId: string, get: Atom.AtomContext) =>
   Effect.sync(() => get.registry.refresh(reconciled(accountId))).pipe(
     Effect.when(
       // Asked at each repeat of `watched`.
       Effect.suspend(() =>
-        get.once(onlyDevices)
+        get.once(onlyDevices) || get.once(droppedLink)
           ? Effect.succeed(true)
           : Effect.orElseSucceed(NotebookKeys.unsettled, () => false),
       ),
@@ -462,7 +500,7 @@ const refresh = (accountId: string, get: Atom.FnContext) =>
 /**
  * A step that may renew the key first. The notice above the tabs hears at once how the device stands:
  * the page below says by the same sign what the student does first (`KeyStop`). Not once another
- * account or none holds the device.
+ * account or none holds the device, and not of a wait, whose end only the next round reads.
  */
 export const mayRenew =
   (accountId: string, get: Atom.FnContext) =>
@@ -478,7 +516,10 @@ export const mayRenew =
               AsyncResult.value(get.registry.get(AccountState.current)),
             );
 
-            if (Option.exists(signed, (now) => now.accountId === accountId)) {
+            if (
+              found !== "unconfirmed" &&
+              Option.exists(signed, (now) => now.accountId === accountId)
+            ) {
               get.registry.set(stands, found);
             }
           }),
@@ -800,18 +841,19 @@ export const cardSaved = Atom.family((accountId: string) =>
 
 /**
  * A new sign-in with the typed card: "Kurz bestätigen" by Notfallkarte. The card joins the key
- * state, which finds the server holds it.
+ * state, which finds the server holds it. Another card that stays there says itself what it waits for.
  */
 export const withCard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()(
     (typed, get) =>
       Effect.gen(function* () {
+        const code = yield* NotebookKeys.typedCard(typed);
         yield* Account.attemptHere(
           Account.signInWithCard(typed, yield* Device.PublicComputer, kept),
         );
-        const settled = yield* NotebookKeys.settle;
+        const settled = yield* NotebookKeys.takeCard({ code, endsAtSaved: false, unsaved: false });
 
-        if (Option.isSome(settled.card)) {
+        if (Option.isSome(settled.card) && (yield* NotebookKeys.holds(code))) {
           return yield* NotebookKeys.Problem.make({ reason: settled.card.value });
         }
       }).pipe(Effect.ensuring(refresh(accountId, get))),

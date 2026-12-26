@@ -46,7 +46,8 @@ export type Name =
   | "opened"
   | "padding"
   | "photos"
-  | "refusal";
+  | "refusal"
+  | "filed";
 
 export interface Violation {
   readonly invariant: Name;

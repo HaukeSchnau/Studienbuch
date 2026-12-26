@@ -28,6 +28,8 @@ const signsInOnly = {
         title: "Passkey",
         facts: "",
         detail: "",
+        name: Option.none(),
+        droppedAt: Option.none(),
         wrappers: [],
       },
     ],
@@ -37,6 +39,7 @@ const signsInOnly = {
   devicesOnly: false,
   takesNew: true,
   at: DateTime.makeUnsafe("2026-12-25T08:00:00Z"),
+  atHand: Option.none(),
 };
 
 // A new account answers the first start, the Notfallkarte included, before anything asks it to
@@ -51,7 +54,7 @@ it("the notice about a passkey that only signs in waits for the end of the first
       ],
     });
 
-    const found = registry.get(WaysInState.unlinkedPasskey(accountId));
+    const found = registry.get(WaysInState.passkeyNotice(accountId));
     registry.dispose();
 
     return Option.isSome(found);
@@ -108,6 +111,7 @@ it("a new card or passkey is offered only while the server takes one", () => {
       keysMissing: offered("keys-missing", Option.some(false)),
       review: offered("unreviewed", Option.none()),
       reviewOnPublicComputer: offered("unreviewed", Option.some(false), true),
+      waitsForSignIn: offered("unconfirmed", Option.some(false)),
       noAnswer: offered("current", Option.none()),
     },
     {
@@ -117,6 +121,7 @@ it("a new card or passkey is offered only while the server takes one", () => {
       keysMissing: "elsewhere",
       review: "review",
       reviewOnPublicComputer: "review",
+      waitsForSignIn: "review",
       noAnswer: "offered",
     },
   );

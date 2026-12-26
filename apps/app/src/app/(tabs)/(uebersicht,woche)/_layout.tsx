@@ -13,8 +13,9 @@ export const unstable_settings = { uebersicht: { anchor: "index" }, woche: { anc
  * current tab's copy. `segment` names the tab, as `(uebersicht)`.
  */
 export default function PlannerLayout({ segment }: { readonly segment: string }) {
-  // The lesson sheet and the add and edit sheet.
+  // The add and edit sheet, and the lesson's.
   const sheet = StackOptions.useSheet();
+  const headed = StackOptions.useHeadedSheet();
 
   return (
     <AppStack
@@ -40,14 +41,15 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
       />
       <Stack.Screen
         name="hausaufgaben/[id]/index"
-        options={{ title: "Hausaufgabe", headerShown: false }}
+        // The sheet is pushed to the right too.
+        options={{ title: "Hausaufgabe", headerShown: false, fullScreenGestureEnabled: false }}
       />
       <Stack.Screen name="fehlzeiten/index" options={{ title: "Fehlzeiten", headerShown: false }} />
       <Stack.Screen
         name="fehlzeiten/[id]/unterschriften"
         options={{ title: "Unterschriften", headerShown: false }}
       />
-      <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
+      <Stack.Screen name="stunden/[id]" options={headed("Stunde")} />
       <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen", true)} />
       <Stack.Screen
         name="hausaufgaben/[id]/bearbeiten"

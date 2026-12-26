@@ -274,6 +274,7 @@ it.effect(
           courseIds: Enrollment.courses(summer.offerings, chooser, chosen),
         }),
         refused: Option.none(),
+        open: () => true,
       });
 
       yield* AtomRegistry.getResult(registry, OnboardingState.finish(accountId), {
@@ -326,6 +327,9 @@ const courses = {
   courseIds: [Course.Id.make("ma")],
 } as const;
 
+/** What `useIsOpen` answers once the sheet has gone. */
+const gone = () => false;
+
 const closing: ReadonlyArray<
   readonly [
     change: string,
@@ -336,6 +340,7 @@ const closing: ReadonlyArray<
     Enrollment.set.name,
     (id, { pressAndClose }) =>
       pressAndClose(OnboardingState.edit(id), {
+        open: gone,
         notebook,
         profile: Option.none(),
         choice: Option.some({ notebook, termId: Term.Id.make("open"), ...courses }),
@@ -345,15 +350,19 @@ const closing: ReadonlyArray<
   [
     CourseHistory.record.name,
     (id, { pressAndClose }) =>
-      pressAndClose(
-        OnboardingState.record(id),
-        Option.some({ notebook, termId: Term.Id.make("ended"), ...courses }),
-      ),
+      pressAndClose(OnboardingState.record(id), {
+        choice: Option.some({ notebook, termId: Term.Id.make("ended"), ...courses }),
+        open: gone,
+      }),
   ],
   [
     CourseHistory.remove.name,
     (id, { pressAndClose }) =>
-      pressAndClose(OnboardingState.removePast(id), { notebook, termId: Term.Id.make("ended") }),
+      pressAndClose(OnboardingState.removePast(id), {
+        notebook,
+        termId: Term.Id.make("ended"),
+        open: gone,
+      }),
   ],
 ];
 
@@ -372,4 +381,58 @@ it.effect.each(closing)("%s is kept when its screen closes with the press", ([ch
 
     assert.deepStrictEqual(yield* steps.waiting, [change]);
   }).pipe(Effect.scoped),
+);
+
+const refusing: ReadonlyArray<
+  readonly [
+    change: string,
+    reason: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Enrollment.set.name,
+    "Enrollment.CourseNotOffered",
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.edit(id), {
+        open: gone,
+        notebook,
+        profile: Option.none(),
+        choice: Option.some({
+          notebook,
+          termId: Term.Id.make("open"),
+          ...courses,
+          courseIds: [Course.Id.make("kunst")],
+        }),
+        refused: Option.none(),
+      }),
+  ],
+  [
+    CourseHistory.record.name,
+    "CourseHistory.TermOpen",
+    (id, { pressAndClose }) =>
+      pressAndClose(OnboardingState.record(id), {
+        choice: Option.some({ notebook, termId: Term.Id.make("open"), ...courses }),
+        open: gone,
+      }),
+  ],
+];
+
+// Another device changed what the form was about, and its screen closed with the press: only the
+// refused change's card can still tell the student.
+it.effect.each(refusing)(
+  "%s refused after its screen closed keeps its reason",
+  ([change, reason, press]) =>
+    Effect.gen(function* () {
+      const account = `steps-refused-${change}`;
+      const steps = yield* AccountEngineTesting.offline(account, pulled);
+
+      steps.registry.mount(OnboardingState.reading(account));
+      yield* AtomRegistry.getResult(steps.registry, OnboardingState.reading(account));
+
+      press(account, steps);
+
+      assert.deepStrictEqual(yield* steps.refused, [[change, reason]]);
+      assert.deepStrictEqual(yield* steps.waiting, []);
+    }).pipe(Effect.scoped),
 );

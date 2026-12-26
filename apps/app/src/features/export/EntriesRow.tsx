@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 
 import { download } from "../../infra/device/download.ts";
 import { SettingsRow } from "../../ui/SettingsRow.tsx";
+import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { EntriesState } from "./EntriesState.ts";
@@ -12,7 +13,7 @@ import { EntriesState } from "./EntriesState.ts";
 const title = "Einträge sichern";
 
 /**
- * "Einträge sichern" in Profil's Notizbuch group: grades, homework and absences as a PDF made on
+ * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
  * the device. It reads them, and loads the writer, while it shows, so a press hands the file over
  * at once. A locked notebook opens first, and a public computer gets no file.
  */
@@ -22,7 +23,7 @@ export function EntriesRow({ accountId }: { readonly accountId: string }) {
   const status = useAtomValue(DeviceStatus.status(accountId));
   const keepsNothing = useAtomValue(AccountState.keepsNothing);
 
-  const row = { icon: "document", tint: "rust", seed: 5, title } as const;
+  const row = { art: WayArt.sheet, title };
 
   if (Option.isNone(download)) return null;
 

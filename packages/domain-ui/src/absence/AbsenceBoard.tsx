@@ -2,6 +2,7 @@ import type { Absence, CivilTime } from "@stu/core";
 import { Link } from "@stu/ui/Link";
 import { Press } from "@stu/ui/Press";
 import { StackingRow } from "@stu/ui/StackingRow";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -91,9 +92,9 @@ export function DoneList({
 
   return (
     <View style={styles.done}>
-      <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+      <Heading variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
         Erledigt
-      </Text>
+      </Heading>
       <View>
         {done.map((each, index) =>
           each.kind === "absence" ? (

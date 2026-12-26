@@ -19,10 +19,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { isIPad } from "./is-ipad.ts";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
+import { useClearTop } from "./useClearTop.ts";
 
 export interface HeroScreenProps {
   readonly title: string;
@@ -82,6 +84,11 @@ export interface HeroScreenProps {
    * to do at its right. Its route hides iOS's header.
    */
   readonly bar?: Pick<PageBarProps, "action">;
+  /**
+   * The page, or another step in the same place, has a text field of its own, not one in a sheet over
+   * it. Without this, an iPad's keyboard may cover that field.
+   */
+  readonly field?: boolean;
   readonly children?: ReactNode;
 }
 
@@ -107,6 +114,7 @@ export function HeroScreen({
   footer,
   back,
   bar,
+  field = false,
   children,
 }: HeroScreenProps) {
   const { color } = Theme.useTheme();
@@ -121,7 +129,7 @@ export function HeroScreen({
   const frame = useLayout();
   // On a phone the dates stand close under the status bar, so the week gets the room.
   const wide = window.width >= Tokens.layout.wideBreakpoint;
-  const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
+  const top = useHeroTop(dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
@@ -145,8 +153,10 @@ export function HeroScreen({
           { backgroundColor: color.canvas },
         ]}
         contentInsetAdjustmentBehavior="automatic"
-        // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it.
-        automaticallyAdjustKeyboardInsets
+        // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
+        // keyboard of a sheet would move the page behind it too, and React Native then leaves that
+        // page's title under the dots of an iPad's window.
+        automaticallyAdjustKeyboardInsets={field || !isIPad}
         keyboardShouldPersistTaps="handled"
         onScroll={wave ? cover.onScroll : undefined}
         scrollEventThrottle={16}
@@ -242,9 +252,16 @@ export function useHeroCover(statusBar: number) {
   };
 }
 
-/** The space above a screen's title. iOS insets the scroll view below the status bar itself. */
-export const heroTop = (statusBar: number, space: number) =>
-  Platform.select({ android: statusBar + space, default: space });
+/**
+ * The space above a screen's title. iOS insets the scroll view below the status bar itself, but not
+ * below the dots of an iPad's window (`useClearTop`).
+ */
+export function useHeroTop(space: number) {
+  const { top } = useSafeAreaInsets();
+  const clear = useClearTop();
+
+  return Platform.select({ android: clear + space, default: clear - top + space });
+}
 
 /**
  * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its

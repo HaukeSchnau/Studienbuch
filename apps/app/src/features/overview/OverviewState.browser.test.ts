@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { CivilTime, DateText, Homework, Notebook, NotebookProfile } from "@stu/core";
-import { SyncClient, SyncQuery } from "@stu/sync/client";
+import { Ports, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -15,6 +15,7 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { KeysState } from "../keys/KeysState.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -78,16 +79,33 @@ const counted = <A, E>(query: SyncQuery.SyncQuery<void, A, E>) => {
   return { runs, query: each };
 };
 
-/** A device signed in as `account`, on a public computer, so its engine keeps the data in memory. */
-const device = Effect.fnUntraced(function* (account: string) {
+/**
+ * A device signed in as `account`, on a public computer unless told otherwise, so its engine keeps
+ * the data in memory.
+ */
+const device = Effect.fnUntraced(function* (account: string, publicComputer = true) {
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+
+  // Every test file here shares the browser's storage, so the account goes with the test, pass or fail.
+  yield* Effect.addFinalizer(() =>
+    Effect.orDie(
+      AtomRegistry.getResult(
+        registry,
+        Atom.runtime(AccountEngine.device).atom(AccountEngine.forgetIfHeld(account, Effect.void)),
+        { suspendOnWaiting: true },
+      ),
+    ),
+  );
 
   yield* AtomRegistry.getResult(
     registry,
     Atom.runtime(AccountEngine.device).atom(
       Effect.flatMap(SessionStore.Service, (store) =>
-        store.signedIn({ accountId: account, token: Redacted.make("token"), demo: false }, true),
+        store.signedIn(
+          { accountId: account, token: Redacted.make("token"), demo: false },
+          publicComputer,
+        ),
       ),
     ),
   );
@@ -95,7 +113,7 @@ const device = Effect.fnUntraced(function* (account: string) {
   const runtime = Atom.runtime(AccountEngine.app(account));
   registry.mount(runtime);
 
-  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
+  const onEngine = <A, E>(effect: Effect.Effect<A, E, AccountEngine.Running>) =>
     AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
 
   yield* onEngine(seed);
@@ -222,4 +240,63 @@ it.effect(
         })),
       );
     }).pipe(Effect.scoped),
+);
+
+// Past the day, the banner promises one more question only where the app will ask it.
+it.effect.each([
+  { name: "opened", canSave: true },
+  { name: "never-opened", opened: false, canSave: false },
+  { name: "public", publicComputer: true, canSave: false },
+])("past the school's last day the home knows whether the entries can be saved: $name", (row) =>
+  Effect.gen(function* () {
+    const account = `ended-${row.name}`;
+    const { registry, onEngine } = yield* device(account, row.publicComputer ?? false);
+
+    yield* onEngine(
+      Effect.gen(function* () {
+        if (row.opened ?? true) {
+          const secrets = yield* Ports.DeviceSecrets;
+          yield* secrets.set("root-key", new Uint8Array(32).fill(7));
+        }
+
+        const sql = yield* SqlClient.SqlClient;
+
+        yield* sql`
+          insert into base_row (space, tbl, id, version, data)
+          values ('demo', 'SchoolEnd', 'demo', 1, '{"endsOn":"1969-07-31"}')
+        `;
+      }),
+    );
+
+    // Kept on screen, or the second look below would read everything afresh.
+    registry.mount(OverviewState.overview(account));
+
+    const ending = yield* AtomRegistry.toStream(registry, OverviewState.overview(account)).pipe(
+      Stream.map(Option.flatMap((overview) => overview.ending)),
+      Stream.filter(Option.isSome),
+      Stream.runHead,
+    );
+
+    expect(
+      Option.map(Option.flatten(ending), ({ passed, canSave }) => ({ passed, canSave })),
+    ).toEqual(Option.some({ passed: true, canSave: row.canSave }));
+
+    if (row.opened ?? true) return;
+
+    // The student opens the notebook while the banner shows.
+    yield* onEngine(
+      Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+        secrets.set("root-key", new Uint8Array(32).fill(7)),
+      ),
+    );
+
+    registry.refresh(KeysState.status(account));
+
+    yield* AtomRegistry.toStream(registry, OverviewState.overview(account)).pipe(
+      Stream.filter(
+        Option.exists(({ ending: now }) => Option.exists(now, ({ canSave }) => canSave)),
+      ),
+      Stream.runHead,
+    );
+  }).pipe(Effect.scoped),
 );

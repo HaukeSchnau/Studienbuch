@@ -16,16 +16,16 @@ changed about it, teacher and room, the course's open homework and the done home
 Given the current week has a Mathematik lesson
 When the student presses it in Meine Woche
 Then the lesson sheet shows Mathematik with its day and time, teacher and room
-And "Hausaufgaben in Mathematik" lists the course's open homework, with "Hausaufgabe eintragen" below
+And "Hausaufgaben" lists the course's open homework, with "Hausaufgabe eintragen" below
 
 ## Evidence contract
 
-| Outcome                          | Executable evidence                                                        |
-| -------------------------------- | -------------------------------------------------------------------------- |
-| The lesson can be opened         | The Mathematik cell is a button                                            |
-| The right lesson opens           | The sheet's heading reads "Mathematik", with "Lehrkraft" and "Raum"        |
-| The course's homework is at hand | "Hausaufgaben in Mathematik" shows, and "Hausaufgabe eintragen" is enabled |
-| Closing returns to the week      | "Schließen" leads back to Meine Woche on the same week                     |
+| Outcome                          | Executable evidence                                                 |
+| -------------------------------- | ------------------------------------------------------------------- |
+| The lesson can be opened         | The Mathematik cell is a button                                     |
+| The right lesson opens           | The sheet's heading reads "Mathematik", with "Lehrkraft" and "Raum" |
+| The course's homework is at hand | "Hausaufgaben" shows, and "Hausaufgabe eintragen" is enabled        |
+| Closing returns to the week      | "Schließen" leads back to Meine Woche on the same week              |
 
 ## State
 

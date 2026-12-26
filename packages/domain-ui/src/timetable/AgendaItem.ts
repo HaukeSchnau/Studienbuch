@@ -190,25 +190,26 @@ export interface Detail {
   readonly id: string;
   readonly subject: string;
   readonly mark: SubjectMark.Mark;
-  /** "Mittwoch, 18. November · 09:50–11:20" */
-  readonly when: string;
+  /** "Mittwoch, 18. November" */
+  readonly day: string;
+  /** "9:50 bis 11:20" */
+  readonly hours: string;
   readonly teacher?: Named | undefined;
   readonly room?: Named | undefined;
-  /** The yellow note with what it changed: "Vertretung: Voss statt Brandt". */
+  /** The yellow note with what it changed: "Vertretung". What it replaced stands struck beside the new. */
   readonly note?: string | undefined;
   /** The name is struck through, with this beside it: "Entfall", "Freisetzung". */
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
-  /** The exam written in it, with its own time: "Klausur Sek2 · 09:50–11:20". */
+  /** The exam written in it, with its time where that isn't the lesson's: "Klausur Sek2, 9:50 bis 10:35". */
   readonly exam?: string | undefined;
-  /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 08:00". */
+  /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 8:00". */
   readonly due: string;
 }
 
-/** ": Voss statt Brandt", for a note whose change replaced a teacher or a room. */
-const instead = (swapped: Named | undefined) =>
-  swapped?.was === undefined || swapped.now === "" ? "" : `: ${swapped.now} statt ${swapped.was}`;
+/** "9:50 bis 11:20" */
+const hours = (start: number, end: number) => `${clock(start)} bis ${clock(end)}`;
 
 /** One lesson's sheet, with the course's `next` lesson (`Timetable.nextLesson`), today being `today`. */
 export const detail = (
@@ -218,37 +219,28 @@ export const detail = (
   today: CivilTime.PlainDate,
 ): Detail => {
   const shared = facts(source, names);
-  const { teacher, room, off } = shared;
+  const { off } = shared;
   const phrase = source.change?.text;
 
-  const note = Option.map(
-    shared.note,
-    (change) =>
-      changeText(change) +
-      (change.kind === "RoomChange"
-        ? instead(room)
-        : change.kind === "Substitution" || change.kind === "Supervised"
-          ? instead(teacher)
-          : ""),
-  );
+  const note = Option.getOrUndefined(Option.map(shared.note, changeText));
 
   return {
     ...shared,
-    when: `${DateText.full(source.date, today)} · ${DateText.range(source.start, source.end)}`,
-    note: Option.getOrUndefined(note),
+    day: DateText.full(source.date, today),
+    hours: hours(source.start, source.end),
+    note,
     exam:
       source.exam === undefined
         ? undefined
-        : `${ExamLine.name(source.exam)} · ${DateText.range(source.exam.start, source.exam.end)}`,
+        : source.exam.start === source.start && source.exam.end === source.end
+          ? ExamLine.name(source.exam)
+          : `${ExamLine.name(source.exam)}, ${hours(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
-    phrase:
-      phrase === (off ?? Option.getOrUndefined(Option.map(shared.note, changeText)))
-        ? undefined
-        : phrase,
+    phrase: phrase === (off ?? note) ? undefined : phrase,
     due: Option.match(next, {
       onNone: () => "Die nächste Stunde steht noch nicht im Plan.",
       onSome: (lesson) =>
-        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${DateText.time(lesson.start)}`,
+        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${clock(lesson.start)}`,
     }),
   };
 };

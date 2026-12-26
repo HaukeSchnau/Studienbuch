@@ -7,6 +7,7 @@ import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { Button } from "@stu/ui/Button";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -21,6 +22,7 @@ import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
 import { Gradebook } from "./Gradebook.ts";
+import { GradeRefused } from "./GradeRefused.ts";
 import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
@@ -91,6 +93,22 @@ function AccountCourse({
     () => Option.isSome(scale) && Option.exists(course, ({ chosen }) => chosen),
   );
 
+  // The note on a refused grade already says why the course isn't here.
+  const said = Option.exists(reading, ({ refusals }) =>
+    refusals.some((each) => GradeRefused.isOfCourse(each, courseId)),
+  );
+
+  const allGrades = (
+    <View style={styles.action}>
+      <Button
+        small
+        kind="action"
+        label="Alle Noten"
+        onPress={() => router.replace(GradesRoutes.tab)}
+      />
+    </View>
+  );
+
   return (
     <HeroScreen
       title={Option.match(course, { onNone: () => "Noten", onSome: (each) => each.subject })}
@@ -122,20 +140,15 @@ function AccountCourse({
       {status.value.locked ? (
         <Notice {...locked("Deine Noten")} />
       ) : !status.value.readable ? null : Option.isNone(term) || Option.isNone(course) ? (
-        <Notice
-          title="Diesen Kurs gibt es hier nicht"
-          text="Er ist nicht in deiner Kurswahl für dieses Halbjahr."
-          action={
-            <View style={styles.action}>
-              <Button
-                small
-                kind="action"
-                label="Alle Noten"
-                onPress={() => router.replace(GradesRoutes.tab)}
-              />
-            </View>
-          }
-        />
+        said ? (
+          allGrades
+        ) : (
+          <Notice
+            title="Diesen Kurs gibt es hier nicht"
+            text="Er ist nicht in deiner Kurswahl für dieses Halbjahr."
+            action={allGrades}
+          />
+        )
       ) : (
         <View style={styles.content}>
           {Option.match(scale, {
@@ -176,9 +189,14 @@ function AccountCourse({
             onSome: ({ notebook, subjectId, current }) => (
               <View style={styles.examSubject}>
                 {ExamSubjectChoice === PillChoice ? null : (
-                  <Text variant="title3" weight="black" accessibilityRole="header" aria-level={2}>
+                  <Heading
+                    variant="title3"
+                    weight="black"
+                    accessibilityRole="header"
+                    aria-level={2}
+                  >
                     Prüfungsfach
-                  </Text>
+                  </Heading>
                 )}
                 <ExamSubjectChoice
                   label="Prüfungsfach"

@@ -194,7 +194,10 @@ const mentions = (needles: ReadonlyArray<string>) =>
     return counts.filter(([, count]) => count > 0).map(([name, count]) => `${name} ${count}`);
   });
 
-/** Lena's id, address and notebook, which no row may name after her deletion. */
+/** All that names a deleted account: its entry, until the job copies it out within a minute (`DeletionList`). */
+const onTheList = ["listed_deletion 1"];
+
+/** Lena's id, address and notebook, which nothing else may name after her deletion. */
 const lena = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
@@ -436,7 +439,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             nobody: "AccountDeletion.SignedOut",
             before: true,
             logged: true,
-            after: [],
+            after: onTheList,
             toms,
             revoked: Option.some(Arr.getSomes(sessions).toSorted()),
             resolved: [Option.none(), Option.none()],
@@ -871,7 +874,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             deletion: { deleted: true, sessions: 0 },
             deleted: { phone: "accountDeleted", laptop: "accountDeleted", deleted: true },
             stranger: yield* stranger(12, "never-signed-up", "a-token-no-session-had"),
-            after: [],
+            after: onTheList,
           });
         }),
     );
@@ -887,9 +890,9 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
         const leaver = yield* cardAccount(21);
         const deleter = yield* cardAccount(22);
         const earlier = yield* cardAccount(23);
-        yield* Deletion.run(leaver.id, Effect.void, true);
-        yield* Deletion.run(deleter.id);
-        yield* Deletion.run(earlier.id);
+        yield* Deletion.run(leaver.id, { listed: true, schoolEnded: true });
+        yield* Deletion.run(deleter.id, { listed: true });
+        yield* Deletion.run(earlier.id, { listed: true });
 
         // As the release before writes it.
         yield* sql`
@@ -976,7 +979,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           );
 
           yield* Deferred.await(held);
-          const deleting = yield* Effect.forkChild(Deletion.run("carded"));
+          const deleting = yield* Effect.forkChild(Deletion.run("carded", { listed: true }));
 
           // The deletion runs to its end, or waits for the login the sign-in holds.
           yield* Effect.raceFirst(
@@ -1001,7 +1004,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           expect({
             finished,
             left: yield* mentions(["carded", "carded@konto.placeholder.invalid", "token-carded"]),
-          }).toEqual({ finished: { signIn: true, deletion: true }, left: [] });
+          }).toEqual({ finished: { signIn: true, deletion: true }, left: onTheList });
         }),
     );
 
@@ -1028,7 +1031,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           { startImmediately: true },
         );
 
-        yield* Deletion.run("inactive");
+        yield* Deletion.run("inactive", { listed: true });
 
         expect(
           Option.map(yield* Effect.timeoutOption(Fiber.join(revoked), "10 seconds"), (ids) =>
@@ -1081,7 +1084,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             sql`select 1 from space where id = 'held-school' for no key update`,
           );
 
-          const deleting = yield* Effect.forkChild(Deletion.run("held-ida"));
+          const deleting = yield* Effect.forkChild(Deletion.run("held-ida", { listed: true }));
           yield* DatabaseTesting.someoneWaits;
           // Ole asks for a reset meanwhile, which waits for the reservation the deletion holds.
           const forgetting = yield* Effect.forkChild(AccessCodes.forgetSignUpPasswords("held-ole"));
@@ -1125,7 +1128,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
             ('code-a-x-b-change', 'change-email-otp-axb@example.org-neu@example.org', 'hash:0', now() + interval '1 hour')
         `;
 
-          yield* Deletion.run("a-under-b");
+          yield* Deletion.run("a-under-b", { listed: true });
 
           const codes = yield* sql<{ readonly id: string }>`
           select id from auth_verification where id like 'code-a-%' order by id
@@ -1162,7 +1165,7 @@ describe.skipIf(Postgres18.socket === null)("Account deletion on PostgreSQL 18",
           }).toEqual({
             placeholder: true,
             before: ["auth_account 1", "auth_passkey 1", "auth_user 1"],
-            after: [],
+            after: onTheList,
             mailed: 0,
           });
         }),
@@ -1377,7 +1380,7 @@ describe.skipIf(Postgres18.socket === null)("Session hashes on PostgreSQL 18", (
           yield* Containment.endSessions("hash-moved");
           yield* sql`update ended_session set ended_at = ended_at - interval '80 days'`;
           const ended = yield* stamped("ended_session", phone);
-          yield* Deletion.run("hash-moved", Effect.void, true);
+          yield* Deletion.run("hash-moved", { listed: true, schoolEnded: true });
           const until = DateTime.add(yield* stamped("deleted_session", phone), { months: 13 });
 
           // 13 months from the session's end would be over 10 days before this.

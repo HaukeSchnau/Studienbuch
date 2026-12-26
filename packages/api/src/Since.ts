@@ -175,6 +175,10 @@ export const errors = {
   "Crash.report": {
     "Crash.RateLimited": { pr: 475, oldClients: "Never sent: they don't call `Crash.report`." },
   },
+  "Photos.mine": {
+    "Photos.SignedOut": { pr: 507, oldClients: "Never sent: they don't call `Photos.mine`." },
+    "Busy.TryAgain": { pr: 507, oldClients: "Never sent: they don't call `Photos.mine`." },
+  },
   "AccountDeletion.delete": {
     "AccountDeletion.SignedOut": "audited",
     "AccountDeletion.NotFresh": "audited",

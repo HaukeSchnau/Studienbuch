@@ -7,8 +7,10 @@ Confidence: established
 ## Rule
 
 When a Jahrgang has only one class, setup selects it automatically and shows no "Klasse" choice, in
-the first start and in "Profil & Kurse bearbeiten". The step is then headed "Kurse", as at a
-Jahrgang without classes. Its required courses come with it.
+the first start and in "Profil und Kurse". The step then asks for the courses
+alone, as at a Jahrgang without classes: "Deine Fächer" says "Der Rest steht schon im Plan.", after
+"Tipp an, was du hast." where there is something to choose, and the edit is headed "Kurse". Its
+required courses come with it.
 
 ## Example
 

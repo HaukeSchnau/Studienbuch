@@ -11,6 +11,7 @@ import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { useSignatureDrawing } from "@stu/domain-ui/signature/useSignatureDrawing";
 import { Button } from "@stu/ui/Button";
 import { Card } from "@stu/ui/Card";
+import { Heading } from "@stu/ui/Heading";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import * as Arr from "effect/Array";
@@ -18,7 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from "expo-router";
+import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +30,8 @@ import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
+import { useClearTop } from "../../ui/useClearTop.ts";
+import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
@@ -61,6 +64,7 @@ function AccountSign({
   const router = useRouter();
   const { color } = Theme.useTheme();
   const insets = useSafeAreaInsets();
+  const top = useClearTop();
   const status = useAtomValue(AbsencesState.screen(accountId));
   const own = useOwnSave();
 
@@ -90,7 +94,7 @@ function AccountSign({
     <View
       style={[
         styles.page,
-        { paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: color.canvas },
+        { paddingTop: top, paddingBottom: insets.bottom, backgroundColor: color.canvas },
       ]}
     >
       <TopStatusBar style="auto" />
@@ -161,7 +165,7 @@ function Signing({
   readonly onSaving: (saves: boolean) => void;
 }) {
   const router = useRouter();
-  const navigation = useNavigation();
+  const isOpen = useIsOpen();
   const { color } = Theme.useTheme();
   const [saved, sign] = useAtom(AbsencesState.sign(accountId), { mode: "promiseExit" });
   const running = useRunning(AbsencesState.sign(accountId));
@@ -193,6 +197,7 @@ function Signing({
     const exit = await sign({
       notebook,
       id: absence.id,
+      open: isOpen,
       signer,
       // A teacher signs under the parent's signature.
       signature:
@@ -200,16 +205,23 @@ function Signing({
     });
 
     if (Exit.isFailure(exit)) onSaving(false);
-    // After the last one, the stamp on the list has it.
-    else if (
-      line.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1
-    )
-      haptic("success");
 
-    if (Exit.isFailure(exit) || !navigation.isFocused()) return;
+    if (Exit.isFailure(exit) || !isOpen()) return;
 
     drawing.clear();
     letGo();
+
+    // Refused, as its absence is gone: the list has the note that keeps the drawing.
+    if (Option.isNone(exit.value)) {
+      router.dismissTo(AbsencesRoutes.list);
+
+      return;
+    }
+
+    // After the last one, the stamp on the list has it.
+    if (line.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1)
+      haptic("success");
+
     back();
   };
 
@@ -231,9 +243,9 @@ function Signing({
         }
       >
         <View>
-          <Text variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
+          <Heading variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
             {SignatureText.of(whose)}
-          </Text>
+          </Heading>
           <Text variant="callout" style={{ color: color.inkSoft }}>
             {SignatureText.handOver(whose)}
           </Text>

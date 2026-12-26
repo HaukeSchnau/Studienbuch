@@ -198,8 +198,9 @@ export const sync_earlier_command = sqliteTable(
 );
 
 /**
- * Commands the server refused, with its reason as JSON, until the user dismisses or redoes them.
- * Keyed by the client id they were sent under, because a new client id numbers again from 1.
+ * Commands the server or the device refused, with the reason as JSON, until the user dismisses or
+ * redoes them. Keyed by the client id they were sent under, because a new client id numbers again
+ * from 1. One the device refused before it was queued stands at `Outbox.filedAt`.
  */
 export const sync_rejected_command = sqliteTable(
   "sync_rejected_command",

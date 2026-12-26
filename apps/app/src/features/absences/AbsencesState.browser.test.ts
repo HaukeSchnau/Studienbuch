@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { Absence, CivilTime, Course, Notebook, Signature, Term } from "@stu/core";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
@@ -15,6 +15,8 @@ import * as Stream from "effect/Stream";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { RefusalsState } from "../refusals/RefusalsState.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { AbsencesState } from "./AbsencesState.ts";
 
 const accountId = "absences-confirmed-lena";
@@ -156,6 +158,9 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
 const teacher = Absence.Teacher.make({ courseId: Course.Id.make("ma") });
 const reason = Schema.decodeSync(Absence.Reason)("Arzttermin");
 
+/** What `useIsOpen` answers once the sheet has gone. */
+const gone = () => false;
+
 const closing: ReadonlyArray<
   readonly [
     change: string,
@@ -166,6 +171,7 @@ const closing: ReadonlyArray<
     Absence.enter.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.save(accountId), {
+        open: gone,
         notebook,
         id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
         valid: {
@@ -183,6 +189,7 @@ const closing: ReadonlyArray<
     Absence.sign.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
         notebook,
         id: stored,
         signer: teacher,
@@ -203,6 +210,7 @@ const closing: ReadonlyArray<
     Absence.classTeacherSign.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
         notebook,
         id: stored,
         signer: Absence.ClassTeacher.make({}),
@@ -281,5 +289,130 @@ it.effect("a second delete doesn't stop the first", () =>
     yield* engine.result(remove);
 
     expect(yield* engine.waiting).toEqual([Absence.delete.name, Absence.delete.name]);
+  }).pipe(Effect.scoped),
+);
+
+const refusing: ReadonlyArray<
+  readonly [
+    change: string,
+    reason: string,
+    press: (accountId: string, engine: AccountEngineTesting.Offline) => void,
+  ]
+> = [
+  [
+    Absence.enter.name,
+    "Absence.CourseNotChosen",
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.save(accountId), {
+        open: gone,
+        notebook,
+        id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        valid: {
+          termId: Term.Id.make("2026-1"),
+          days: { start: day, end: day },
+          reason,
+          courses: [{ courseId: Course.Id.make("kunst"), lessons: [day] }],
+          exams: [],
+          partDays: [],
+        },
+        touched: { reason: "Arzttermin" },
+      }),
+  ],
+  [
+    Absence.sign.name,
+    "Absence.NotFound",
+    (accountId, { pressAndClose }) =>
+      pressAndClose(AbsencesState.sign(accountId), {
+        open: gone,
+        notebook,
+        id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+        signer: Absence.Parent.make({}),
+        signature,
+      }),
+  ],
+];
+
+// Another device changed what the form was about, and its screen closed with the press: only the
+// refused change's card can still tell the student.
+it.effect.each(refusing)(
+  "%s refused after its screen closed keeps its reason",
+  ([change, reason, press]) =>
+    Effect.gen(function* () {
+      const accountId = `absences-refused-${change}`;
+      const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+
+      engine.registry.mount(AbsencesState.reading(accountId));
+      yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+      press(accountId, engine);
+
+      expect(yield* engine.refused).toEqual([[change, reason]]);
+      expect(yield* engine.waiting).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+// The absence was refused, so its signature was too. Tried alone, the signature fails again.
+it.effect("a retry of a refused absence brings its signature back with it", () =>
+  Effect.gen(function* () {
+    const accountId = "absences-retry-together";
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+    const runtime = Atom.runtime(AccountEngine.app(accountId));
+
+    engine.registry.mount(AbsencesState.reading(accountId));
+    yield* AtomRegistry.getResult(engine.registry, AbsencesState.reading(accountId));
+
+    for (const [, , press] of refusing) press(accountId, engine);
+
+    expect(yield* engine.refusedAfter(2)).toHaveLength(2);
+
+    // The student takes the course in again.
+    yield* engine.result(
+      runtime.atom(
+        Effect.flatMap(SqlClient.SqlClient, (sql) => {
+          const chosen = {
+            termId: "2026-1",
+            gradeLevel: 9,
+            classId: null,
+            courseIds: ["kunst", "ma"],
+          };
+
+          return sql`update base_row set data = ${JSON.stringify(chosen)} where tbl = 'Enrollment'`;
+        }),
+      ),
+    );
+
+    const [group] = RefusedEntries.groups(
+      yield* engine.result(runtime.atom(SyncClient.refusals.run())),
+    );
+
+    assert.isDefined(group);
+    const retry = RefusalsState.retry({ accountId, card: "card" });
+
+    engine.registry.set(retry, { refused: group.rejected, hanging: group.hanging });
+    yield* engine.result(retry);
+
+    expect(yield* engine.waiting).toEqual([Absence.enter.name, Absence.sign.name]);
+    expect(yield* engine.result(runtime.atom(SyncClient.refusals.run()))).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
+// The signing page turns blank once its absence is gone, so it could never show the refusal, and the
+// drawing went with it.
+it.effect("a signature on an absence deleted meanwhile is kept, also while its page is open", () =>
+  Effect.gen(function* () {
+    const engine = yield* AccountEngineTesting.offline("absences-sign-gone-open", pulled);
+    const sign = AbsencesState.sign("absences-sign-gone-open");
+
+    engine.registry.mount(sign);
+    engine.registry.set(sign, {
+      open: () => true,
+      notebook,
+      id: "6f9619ff-8b86-4011-b42d-00c04fc964ff",
+      signer: Absence.Parent.make({}),
+      signature,
+    });
+    yield* Effect.exit(engine.result(sign));
+
+    expect(yield* engine.refused).toEqual([[Absence.sign.name, "Absence.NotFound"]]);
   }).pipe(Effect.scoped),
 );

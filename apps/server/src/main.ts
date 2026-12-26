@@ -22,7 +22,7 @@ import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as NodeURL from "node:url";
 import { Connection, Textless } from "@stu/sync";
-import { SyncEpoch, SyncServer, Tables as SyncTables } from "@stu/sync/server";
+import { SyncServer, Tables as SyncTables } from "@stu/sync/server";
 import packageJson from "../package.json" with { type: "json" };
 import { Deletion } from "./account/Deletion.ts";
 import { AccountsCommand } from "./account/AccountsCommand.ts";
@@ -48,6 +48,9 @@ import { KeysCommand } from "./keys/KeysCommand.ts";
 import { Health } from "./routes/Health.ts";
 import { DevServers } from "./routes/DevServers.ts";
 import { Rpc } from "./routes/Rpc.ts";
+import { DeletionListJob } from "./restore/DeletionListJob.ts";
+import { DeletionRepeat } from "./restore/DeletionRepeat.ts";
+import { DeletionStore } from "./restore/DeletionStore.ts";
 import { RestoreCommand } from "./restore/RestoreCommand.ts";
 import { AccessCodes } from "./school/AccessCodes.ts";
 import { AccessCommand } from "./school/AccessCommand.ts";
@@ -164,6 +167,7 @@ const serve = Effect.fn("Server.serve")(
           ),
           admissions: AccessCodes.layer,
           blobs: BlobJob.layer,
+          deletions: DeletionListJob.layer,
         }),
       ),
     );
@@ -173,10 +177,10 @@ const serve = Effect.fn("Server.serve")(
 
 const prepare = Effect.gen(function* () {
   const applied = yield* Migrations.prepare(yield* Migrations.Release);
-  yield* SyncEpoch.start(Option.fromNullishOr((yield* Jobs.lastRuns).get("heartbeat")));
   yield* Effect.logInfo(applied.length === 0 ? "The schema is at head" : "Applied migrations").pipe(
     Effect.annotateLogs({ applied }),
   );
+  yield* DeletionRepeat.start.pipe(Effect.provide(DeletionStore.layer));
   yield* RestoreCommand.requireOpen;
   yield* Seed.whenEnabled.pipe(Effect.provide(DemoAccounts.seeding));
 }).pipe(Effect.provide(runtime));

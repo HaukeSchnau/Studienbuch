@@ -7,6 +7,7 @@ import { StorageFailedScreen } from "../features/account/StorageFailedScreen.tsx
 import { AppLockGate } from "../features/app-lock/AppLockGate.tsx";
 import { HeldCrashReports } from "../features/diagnostics/HeldCrashReports.tsx";
 import { KeyUpkeep } from "../features/keys/KeyUpkeep.tsx";
+import { LessonFlightLayer } from "../features/timetable/LessonFlightLayer.tsx";
 import { CrashRoute } from "../infra/crashes/CrashRoute.tsx";
 import { DeviceGate } from "../infra/device/DeviceGate.tsx";
 import { CheckForUpdates } from "../infra/updates/ApplyUpdates.tsx";
@@ -33,7 +34,10 @@ export default function RootLayout() {
                 <AppStack screenOptions={{ headerShown: false }}>
                   {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
                   <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+                  {/* The way in goes on in the tabs' gates, so nothing slides between the two. */}
+                  <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
                 </AppStack>
+                <LessonFlightLayer />
               </SchoolEndedGate>
             </AppLockGate>
           </DeviceGate>

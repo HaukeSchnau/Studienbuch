@@ -12,11 +12,13 @@ import { CrashReports } from "../crashes/CrashReports.ts";
 import { PersonaSignIn } from "../demo/PersonaSignIn.ts";
 import { Shortcuts } from "../dev/Shortcuts.ts";
 import { Worktree } from "../dev/Worktree.ts";
+import { S3Bucket } from "../infra/blobs/S3Bucket.ts";
 import { Deployment } from "../infra/config/Deployment.ts";
 import { Mail } from "../infra/mail/Mail.ts";
 import { KeyCalls } from "../keys/KeyCalls.ts";
 import { Redemption } from "../school/Redemption.ts";
 import { Busy } from "./Busy.ts";
+import { PhotoAccounts } from "../sync/PhotoAccounts.ts";
 
 const handlers = System.Rpcs.merge(ApiMail.Rpcs).toLayer(
   Effect.gen(function* () {
@@ -50,6 +52,7 @@ export const layer = RpcServer.layerHttp({
     Redemption.handlers,
     CrashReports.handlers,
     Busy.layer,
+    PhotoAccounts.handlers.pipe(Layer.provide([S3Bucket.layer, PhotoAccounts.layer])),
     Api.serialization,
   ]),
 );

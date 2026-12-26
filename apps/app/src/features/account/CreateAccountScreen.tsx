@@ -1,25 +1,27 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import type { Access } from "@stu/api/Access";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Text } from "@stu/ui/Text";
-import { Theme } from "@stu/ui/Theme";
-import { Tokens } from "@stu/ui/Tokens";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Redirect } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { publicComputer } from "../../infra/device/public-computer.ts";
+import { KeyRing } from "../../ui/KeyRing.tsx";
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
+import { Scene, SceneBody, SceneWait, SkyText } from "../../ui/Scene.tsx";
+import { Walk } from "../../ui/Walk.ts";
+import { WayArt } from "../../ui/WayArt.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { AccessCode } from "./AccessCode.ts";
-import { Form, Lead, OtherWay, PasskeyLead, ProblemText, reasonOf } from "./AccountForm.tsx";
+import { ProblemText, reasonOf, Sheet, SkyWay } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 import { Steps } from "./Steps.ts";
 
 /**
- * "Konto anlegen": an account without an email address (D97). It starts with a passkey, one prompt,
+ * "Dein Schlüssel", or "Konto anlegen" where the card comes first: an account without an email address (D97). It starts with a passkey, one prompt,
  * where the device can keep one; on a public computer or a device without passkeys it starts with
  * the Notfallkarte. Either way the card follows as the account's way back. The email sign-up
  * stays one link below.
@@ -33,10 +35,14 @@ export function CreateAccountScreen() {
 }
 
 function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
-  const { color } = Theme.useTheme();
   const offDevice = useAtomValue(publicComputer);
   const here = useAtomValue(AccountState.passkeysHere);
-  const [passkey, signUpWithPasskey] = useAtom(AccountState.signUpWithPasskey);
+
+  const [passkey, signUpWithPasskey] = useAtom(AccountState.signUpWithPasskey, {
+    mode: "promiseExit",
+  });
+
+  const { gets, getsNothing } = Walk.useGetting();
   const [card, signUpWithCard] = useAtom(AccountState.signUpWithCard);
 
   // A passkey sign-up whose answer never came may have made the account and spent the code's use,
@@ -64,76 +70,106 @@ function Choose({ reservation }: { readonly reservation: Access.Reservation }) {
   const busy = AccountState.useAttempting();
 
   // The step shows once the device answered, all at once, so nothing on it moves when it does.
-  if (asking) return null;
+  if (asking) return <SceneWait />;
+
+  const withCard = (
+    <Button
+      kind="secondary"
+      label={card.waiting ? "Konto wird angelegt …" : "Notfallkarte erstellen"}
+      block
+      busy={card.waiting}
+      disabled={busy}
+      onPress={() => signUpWithCard(reservation)}
+    />
+  );
 
   return (
-    <>
-      <AuthHeading>Konto anlegen</AuthHeading>
-      <Lead>{AccessCode.describe(school)}</Lead>
-      <Form>
-        {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
-        {unanswered ? null : <PublicComputerChoice />}
-        {withPasskey ? (
-          <PasskeyLead>
-            Für Studienbuch brauchst du keine E-Mail-Adresse. Du meldest dich mit Face ID, deinem
-            Fingerabdruck oder der Geräte-PIN an, und deine Notfallkarte bringt dich zurück, wenn
-            der Passkey einmal fehlt.
-          </PasskeyLead>
-        ) : (
-          <Text style={[styles.center, { color: color.inkSoft }]}>
-            Für Studienbuch brauchst du keine E-Mail-Adresse. Dein Konto hängt an deiner
-            Notfallkarte und, wenn du magst, an einem Passkey.
-          </Text>
-        )}
-        <ProblemText reason={reason} />
-        {Option.contains(reason, "reservation-refused") ? (
-          <View style={styles.center}>
-            <RouteLink
-              label="Zugangscode eingeben"
-              variant="subhead"
-              href="/aktivieren"
-              dismissTo
-            />
-          </View>
-        ) : null}
-        {withPasskey ? (
+    <Scene
+      step="account"
+      title={withPasskey ? "Dein Schlüssel" : "Konto anlegen"}
+      lead={withPasskey ? "Du brauchst keine E-Mail-Adresse und kein Passwort." : undefined}
+      problem={
+        <>
+          <ProblemText reason={reason} />
+          {Option.contains(reason, "reservation-refused") ? (
+            <View style={styles.way}>
+              <RouteLink
+                label="Zugangscode eingeben"
+                variant="subhead"
+                href="/aktivieren"
+                dismissTo
+              />
+            </View>
+          ) : null}
+          {withPasskey && passkeyFailed ? withCard : null}
+        </>
+      }
+      action={
+        withPasskey ? (
           <Button
-            kind="action"
+            large
+            block
             label={
               passkey.waiting
                 ? "Konto wird angelegt …"
                 : unanswered
                   ? "Mit neuem Passkey weiter"
-                  : "Konto mit Passkey anlegen"
+                  : "Passkey anlegen"
             }
-            block
             busy={passkey.waiting}
             disabled={busy}
-            onPress={() => signUpWithPasskey(reservation)}
+            onPress={() => {
+              gets(WayArt.key, "card");
+              void signUpWithPasskey(reservation).then((exit) =>
+                Exit.isFailure(exit) ? getsNothing() : undefined,
+              );
+            }}
           />
-        ) : null}
-        {!withPasskey || passkeyFailed ? (
+        ) : (
           <Button
-            kind={withPasskey ? "secondary" : "action"}
-            label={card.waiting ? "Konto wird angelegt …" : "Notfallkarte erstellen"}
+            large
             block
+            label={card.waiting ? "Konto wird angelegt …" : "Notfallkarte erstellen"}
             busy={card.waiting}
             disabled={busy}
             onPress={() => signUpWithCard(reservation)}
           />
-        ) : null}
-      </Form>
-      {unanswered ? null : (
-        <View style={styles.email}>
-          <RouteLink label="Lieber mit E-Mail-Adresse" variant="subhead" href="/konto-erstellen" />
-        </View>
-      )}
-      <OtherWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
-    </>
+        )
+      }
+    >
+      <SceneBody>
+        <SkyText>{AccessCode.describe(school)}</SkyText>
+        {withPasskey ? (
+          <>
+            <KeyRing />
+            {/* Legal's words (25.12.2026). */}
+            <SkyText style={styles.center}>
+              Du öffnest ihn mit Face ID, Fingerabdruck oder Geräte-PIN. Verrate deine PIN deshalb
+              niemandem.
+            </SkyText>
+          </>
+        ) : (
+          <Sheet>
+            <Text>
+              Für Studienbuch brauchst du keine E-Mail-Adresse. Dein Konto hängt an deiner
+              Notfallkarte und, wenn du magst, an einem Passkey.
+            </Text>
+          </Sheet>
+        )}
+        {/* The passkey is on this device already, and its account goes where a passkey's goes. */}
+        {unanswered ? null : (
+          <>
+            <PublicComputerChoice />
+            <SkyWay label="Lieber mit E-Mail-Adresse" href="/konto-erstellen" />
+          </>
+        )}
+        <SkyWay question="Schon ein Konto?" label="Anmelden" href="/anmelden" />
+      </SceneBody>
+    </Scene>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: "center", textAlign: "center" },
-  email: { alignItems: "center", marginTop: Tokens.space.lg },
+  center: { textAlign: "center" },
+  way: { alignItems: "center" },
 });

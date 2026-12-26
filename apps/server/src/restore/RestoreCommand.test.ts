@@ -63,6 +63,8 @@ describe.skipIf(Postgres18.socket === null)("RestoreCommand on PostgreSQL 18", (
             [
               `Backup made: ${DateTime.formatIso(made)}`,
               `Changes lost for good: ${lost}`,
+              // Noticed without `DeletionRepeat`, as by the release before the list.
+              "Deletions repeated: no",
               "Accounts at igs: 2",
               "Accounts at leer: 0",
             ].join("\n"),
