@@ -263,7 +263,7 @@ describe("AgendaItem", () => {
       "Das steht morgen an:",
       "Das steht am Montag an:",
       "Das steht am Mi,\u00A025.11. an:",
-      "Das steht am Mo,\u00A04.1.2027 an:",
+      "Das steht am Mo,\u00A04.1. an:",
     ]);
 
     const rows = AgendaItem.agenda(

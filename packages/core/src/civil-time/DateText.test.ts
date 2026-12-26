@@ -43,6 +43,29 @@ describe("DateText", () => {
     expect(DateText.time(millis)).toBe(time);
   });
 
+  it.each([
+    { today: "2027-01-08", day: "2026-12-16", short: "Mi, 16.12.", full: "Mittwoch, 16. Dezember" },
+    { today: "2026-12-16", day: "2027-07-30", short: "Fr, 30.7.", full: "Freitag, 30. Juli" },
+    // The next school year, in this calendar year and after it.
+    { today: "2027-07-30", day: "2027-08-02", short: "Mo, 2.8.", full: "Montag, 2. August" },
+    {
+      today: "2026-12-16",
+      day: "2027-08-02",
+      short: "Mo, 2.8.2027",
+      full: "Montag, 2. August 2027",
+    },
+    {
+      today: "2027-01-08",
+      day: "2026-07-31",
+      short: "Fr, 31.7.2026",
+      full: "Freitag, 31. Juli 2026",
+    },
+  ])("on $today writes $day as $short", ({ today, day, short, full }) => {
+    const written = [DateText.short(date(day), date(today)), DateText.full(date(day), date(today))];
+
+    expect(written.map((text) => text.replaceAll("\u00A0", " "))).toEqual([short, full]);
+  });
+
   it("keeps a short weekday, its day and its month on one line", () => {
     const day = date("2027-01-09");
 
