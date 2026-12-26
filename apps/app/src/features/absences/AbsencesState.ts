@@ -295,6 +295,12 @@ export const teachers = Atom.family((accountId: string) =>
 /** How many stamps landed since the app started, on any screen (`useStamped`). */
 export const landed = Atom.make(0).pipe(Atom.keepAlive);
 
+/**
+ * Where in the window the line was whose pencil was tapped on the large slip, so the field on the page
+ * above grows from it. That page takes it as it opens.
+ */
+export const tappedLine = Atom.make<number | undefined>(undefined).pipe(Atom.keepAlive);
+
 /** What the student touched in a term's sheet, kept across a restart. */
 export const draft = Atom.family(
   ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>

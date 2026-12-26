@@ -90,6 +90,7 @@ const entrances = {
     "45%": { transform: [{ translateY: -18 }, { rotate: "-10deg" }, { scale: 1.15 }] },
     to: { transform: [{ translateY: 0 }, { rotate: "0deg" }, { scale: 1 }] },
   },
+  written: { from: { width: "0%" }, to: { width: "100%" } },
   opened: {
     from: { opacity: 1, transform: [{ perspective: 900 }, { rotateY: "0deg" }] },
     "80%": { opacity: 1 },
@@ -120,7 +121,8 @@ export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error over its button, "line" for words in another's
    * place, "small" for joy, "side" for a step of the way in, "packed" into the backpack and "pack" out
-   * of it, "leap" for the backpack from a scene's drawing onto the wave, "hop" if just chosen.
+   * of it, "leap" for the backpack from a scene's drawing onto the wave, "hop" if just chosen, "written"
+   * for a line that is uncovered from the left, in a parent as wide as it will be.
    */
   readonly from?:
     | "below"
@@ -138,6 +140,7 @@ export interface ArriveProps {
     | "opened"
     | "popped"
     | "hop"
+    | "written"
     | "leap";
   /** Milliseconds before it starts: 0 for the logo, 110 for the card, 220 for what follows. */
   readonly delay?: number;

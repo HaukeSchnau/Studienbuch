@@ -1,0 +1,368 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { describe, expect, it } from "@effect/vitest";
+import { Absence, CivilTime, Course, Signature } from "@stu/core";
+import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import { LargeSlip, SlipLines } from "@stu/domain-ui/absence/LargeSlip";
+import { SignatureField } from "@stu/domain-ui/signature/SignatureField";
+import {
+  type SignatureDrawing,
+  useSignatureDrawing,
+} from "@stu/domain-ui/signature/useSignatureDrawing";
+import { Frame } from "@stu/ui/Frame";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Schema from "effect/Schema";
+import { View } from "react-native";
+
+import { page as frame } from "vite-plus/test/browser";
+
+import { render, type Screen } from "../../infra/testing/render.tsx";
+
+const pad = (screen: Screen) => screen.getByRole("img", { name: /^Feld zum Unterschreiben/ });
+
+type Spot = readonly [x: number, y: number];
+
+/** The mouse at a spot of the field, given as shares of its width and height. */
+const mouse = (screen: Screen, kind: "mousedown" | "mousemove" | "mouseup", [x, y]: Spot) => {
+  const field = pad(screen).element();
+  const box = field.getBoundingClientRect();
+
+  field.dispatchEvent(
+    new MouseEvent(kind, {
+      bubbles: true,
+      cancelable: true,
+      buttons: kind === "mouseup" ? 0 : 1,
+      clientX: box.left + x * box.width,
+      clientY: box.top + y * box.height,
+    }),
+  );
+};
+
+const stroke = (screen: Screen, first: Spot, ...rest: ReadonlyArray<Spot>) => {
+  mouse(screen, "mousedown", first);
+
+  for (const spot of rest) mouse(screen, "mousemove", spot);
+
+  mouse(screen, "mouseup", rest.at(-1) ?? first);
+};
+
+describe("a drawing", () => {
+  const folded = { width: 358, height: 446 };
+  const unfolded = { width: 640, height: 540 };
+  const small = { width: 288, height: 180 };
+
+  const drawn = async () => {
+    // The page scrolls nowhere, which would end a stroke.
+    await frame.viewport(900, 900);
+    const registry = AtomRegistry.make();
+    const page = Atom.make(folded).pipe(Atom.keepAlive);
+    const drawings: Array<SignatureDrawing> = [];
+    const pages: Array<Frame.Frame> = [];
+
+    function Field() {
+      const drawing = useSignatureDrawing(Signature.maxLength);
+
+      drawings.push(drawing);
+      pages.push(Frame.useFrame());
+
+      return (
+        <View style={useAtomValue(page)}>
+          <SignatureField drawing={drawing} name="Eltern" least={110} />
+        </View>
+      );
+    }
+
+    const screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <Field />
+      </RegistryContext.Provider>,
+    );
+
+    const field = () => pad(screen).element().getBoundingClientRect();
+
+    /** The drawing has a field of `width` once it shows as much as that field holds. */
+    const laid = (width: number) =>
+      expect
+        .poll(() => {
+          const { viewBox = "" } = drawings.at(-1) ?? {};
+          const [, , wide = 0, high = 1] = viewBox.split(" ").map(Number);
+
+          return (
+            field().width === width - 32 &&
+            Math.abs(wide / high - field().width / field().height) < 0.01
+          );
+        })
+        .toBe(true);
+
+    await laid(folded.width);
+
+    return {
+      screen,
+      stored: () =>
+        Option.getOrUndefined(Option.flatMap(Arr.last(drawings), (last) => last.signature())),
+      /** The window's, as the last render had it. */
+      pageWidth: () => pages.at(-1)?.width,
+      ink: () => screen.container.querySelector("path[stroke-width]")?.getBoundingClientRect(),
+      field,
+      fold: async (to: typeof folded) => {
+        registry.set(page, to);
+        await laid(to.width);
+      },
+    };
+  };
+
+  it("is saved as it was drawn, however often the phone folds meanwhile", async () => {
+    const { screen, stored, ink, field, fold } = await drawn();
+    await using _ = screen;
+
+    stroke(screen, [0.2, 0.8], [0.3, 0.1], [0.5, 0.75], [0.7, 0.3]);
+    await expect.poll(stored).toBeDefined();
+    const before = stored();
+
+    for (const size of [unfolded, small, folded]) {
+      await fold(size);
+      expect(stored()).toBe(before);
+
+      // All of it still lies on the field, also on a lower one.
+      await expect
+        .poll(() => {
+          const [is, on] = [ink(), field()];
+
+          return is !== undefined && is.top >= on.top && is.bottom <= on.bottom;
+        })
+        .toBe(true);
+    }
+  });
+
+  it("takes a stroke on all of the field, also where the line and the name stand", async () => {
+    const { screen, field } = await drawn();
+    await using _ = screen;
+    const { left, top, width, height } = field();
+
+    // On the phones a touch is measured from the view it hits, so nothing on the pad may take one.
+    for (const [x, y] of [
+      [0.1, 0.05],
+      [0.05, 0.84],
+      [0.5, 0.5],
+      [0.5, 0.92],
+      [0.95, 0.99],
+    ] satisfies ReadonlyArray<Spot>) {
+      expect(document.elementFromPoint(left + x * width, top + y * height)).toBe(
+        pad(screen).element(),
+      );
+    }
+  });
+
+  it.each([
+    { what: "folds", window: 900 },
+    { what: "only moves the field, as a wider window does", window: 1100 },
+  ])("ends a stroke when the phone $what under the finger", async ({ window: wide }) => {
+    const { screen, stored, pageWidth, fold } = await drawn();
+    await using _ = screen;
+
+    // Both strokes near the line, so the second one doesn't move the first in the stored box.
+    mouse(screen, "mousedown", [0.1, 0.8]);
+    mouse(screen, "mousemove", [0.2, 0.8]);
+    await expect.poll(stored).toBeDefined();
+    const before = stored();
+
+    await (wide === 900 ? fold(unfolded) : frame.viewport(wide, 900));
+    await expect.poll(pageWidth).toBe(wide);
+    mouse(screen, "mousemove", [0.8, 0.8]);
+    mouse(screen, "mouseup", [0.8, 0.8]);
+    stroke(screen, [0.3, 0.75], [0.6, 0.75]);
+
+    await expect.poll(() => stored()?.split("M").length).toBe(3);
+    expect(stored()?.startsWith(before ?? "")).toBe(true);
+  });
+});
+
+describe("the large slip", () => {
+  const day = Schema.decodeSync(CivilTime.PlainDate);
+  const today = day("2026-12-08");
+
+  const signature = (number: number): Signature.Drawn => ({
+    id: Signature.Id.make(`00000000-0000-4000-8000-${String(number).padStart(12, "0")}`),
+    strokes: Signature.Strokes.make("M120 210l300 -90 200 60"),
+    signedOn: today,
+  });
+
+  const signer = (
+    who: "parent" | "Deutsch" | "Mathematik",
+    status: NamedSigner["status"],
+    more: Partial<NamedSigner> = {},
+  ): NamedSigner => ({
+    signer:
+      who === "parent"
+        ? Absence.Parent.make({})
+        : Absence.Teacher.make({ courseId: Course.Id.make(who) }),
+    whose: who === "parent" ? "parent" : { course: who },
+    name: who === "parent" ? "Eltern" : who,
+    status,
+    drawn: status === "Missing" ? undefined : signature(who === "parent" ? 1 : who.length),
+    due: false,
+    ...more,
+  });
+
+  const slip = (signers: ReadonlyArray<NamedSigner>): Slip => ({
+    id: "a",
+    days: { start: day("2026-12-07"), end: day("2026-12-07") },
+    reason: "krank",
+    lessons: 2,
+    courses: ["Deutsch", "Mathematik"],
+    brief: ["Deutsch", "Mathe"],
+    waiting: false,
+    signers,
+    excused: signers.every(({ status }) => status === "Signed"),
+  });
+
+  const open = slip([
+    signer("parent", "Signed"),
+    signer("Deutsch", "Missing", { due: true }),
+    signer("Mathematik", "Missing", { due: true }),
+  ]);
+
+  const one = slip([
+    signer("parent", "Signed"),
+    signer("Deutsch", "Signed"),
+    signer("Mathematik", "Missing", { due: true }),
+  ]);
+
+  const all = slip([
+    signer("parent", "Signed"),
+    signer("Deutsch", "Signed"),
+    signer("Mathematik", "Signed"),
+  ]);
+
+  const shown = async (first: Slip) => {
+    const registry = AtomRegistry.make();
+    const state = Atom.make({ slip: first, visible: true }).pipe(Atom.keepAlive);
+    const heard: Array<string> = [];
+
+    function Page() {
+      const { slip: now, visible } = useAtomValue(state);
+
+      return (
+        <LargeSlip slip={now}>
+          <SlipLines
+            slip={now}
+            today={today}
+            visible={visible}
+            onSign={(who) => heard.push(`signs ${who._tag}`)}
+            onRemove={({ name }) => heard.push(`removes ${name}`)}
+            onStamp={() => heard.push("stamp")}
+            onReveal={(place) => heard.push(`reveals ${place.textContent}`)}
+          />
+        </LargeSlip>
+      );
+    }
+
+    return {
+      heard,
+      set: (next: { readonly slip: Slip; readonly visible: boolean }) => registry.set(state, next),
+      screen: await render(
+        <RegistryContext.Provider value={registry}>
+          <Page />
+        </RegistryContext.Provider>,
+      ),
+    };
+  };
+
+  it("shows what was signed on the page above once it is back, brings the next line and stamps once", async () => {
+    const { screen, heard, set } = await shown(open);
+    await using _ = screen;
+
+    const german = screen.getByRole("button", {
+      name: "Unterschrift der Lehrkraft für Deutsch, Di, 8.12.",
+    });
+
+    const pencil = screen.getByRole("button", {
+      name: "Unterschreiben lassen: Lehrkraft für Deutsch",
+    });
+
+    await expect.element(pencil).toBeVisible();
+    set({ slip: one, visible: false });
+    await expect.element(pencil).toBeVisible();
+    expect(german.query()).toBeNull();
+
+    set({ slip: one, visible: true });
+    await expect.element(german).toBeVisible();
+    expect(heard).toEqual(["reveals Mathematik"]);
+
+    set({ slip: one, visible: false });
+    set({ slip: all, visible: true });
+    await expect.element(screen.getByText("entschuldigt")).toBeVisible();
+    // Where the stamp falls comes into view first.
+    await expect
+      .poll(() => heard, { timeout: 5000 })
+      .toEqual(["reveals Mathematik", "reveals ", "stamp"]);
+  });
+
+  it("has its stamp without a landing when it was excused before", async () => {
+    const { screen, heard, set } = await shown(all);
+    await using _ = screen;
+    await expect.element(screen.getByText("entschuldigt")).toBeVisible();
+
+    // Removed and given again, the stamp falls.
+    set({ slip: one, visible: true });
+    await expect.element(screen.getByText("entschuldigt")).not.toBeInTheDocument();
+    expect(heard).toEqual([]);
+    set({ slip: all, visible: true });
+    await expect.poll(() => heard, { timeout: 5000 }).toEqual(["reveals ", "stamp"]);
+  });
+
+  it("offers nothing on a signature given again after the last one was removed", async () => {
+    const { screen, set } = await shown(one);
+    await using _ = screen;
+    const remove = screen.getByRole("button", { name: "Unterschrift der Eltern entfernen" });
+    const parents = screen.getByRole("button", { name: "Unterschrift der Eltern, Di, 8.12." });
+
+    await parents.click();
+    await expect.element(remove).toBeVisible();
+
+    const signers = [signer("Deutsch", "Signed"), signer("Mathematik", "Missing")];
+
+    set({ slip: slip([signer("parent", "Missing", { due: true }), ...signers]), visible: true });
+    await expect.element(parents).not.toBeInTheDocument();
+
+    set({
+      slip: slip([signer("parent", "Signed", { drawn: signature(2) }), ...signers]),
+      visible: true,
+    });
+    await expect.element(parents).toBeVisible();
+    expect(remove.query()).toBeNull();
+  });
+
+  it("offers „Entfernen“ on every signature it holds, and both ways on one that has to be given again", async () => {
+    const { screen, heard } = await shown(
+      slip([
+        signer("Mathematik", "Void"),
+        signer("parent", "Signed"),
+        signer("Deutsch", "Again", { due: true }),
+      ]),
+    );
+
+    await using _ = screen;
+
+    for (const name of ["Eltern", "Lehrkraft für Deutsch", "Lehrkraft für Mathematik"]) {
+      await screen.getByRole("button", { name: `Unterschrift der ${name}, Di, 8.12.` }).click();
+      await screen.getByRole("button", { name: `Unterschrift der ${name} entfernen` }).click();
+    }
+
+    await screen
+      .getByRole("button", { name: "Unterschreiben lassen: Lehrkraft für Deutsch" })
+      .click();
+
+    expect(heard).toEqual([
+      "removes Eltern",
+      "removes Deutsch",
+      "removes Mathematik",
+      "signs Teacher",
+    ]);
+    await expect.element(screen.getByText(/noch einmal, nach den Eltern\.$/)).toBeVisible();
+    // Nobody needs it any more, so it stands last.
+    await expect.element(screen.getByText("Diese Unterschrift zählt nicht mehr.")).toBeVisible();
+  });
+});

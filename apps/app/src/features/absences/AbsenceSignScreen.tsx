@@ -1,36 +1,32 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Absence, type CivilTime, Signature } from "@stu/core";
-import {
-  AbsenceFacts,
-  type AbsenceLine,
-  type SignerLine,
-} from "@stu/domain-ui/absence/AbsenceFacts";
+import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import { LargeSlip, signingScale, slipWidth, useSlipLines } from "@stu/domain-ui/absence/LargeSlip";
+import { FormProblem } from "@stu/domain-ui/refusal/FormProblem";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
-import { SignatureForm } from "@stu/domain-ui/signature/SignatureForm";
+import { SignatureField } from "@stu/domain-ui/signature/SignatureField";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { useSignatureDrawing } from "@stu/domain-ui/signature/useSignatureDrawing";
 import { Button } from "@stu/ui/Button";
-import { Card } from "@stu/ui/Card";
+import { Frame } from "@stu/ui/Frame";
 import { Heading } from "@stu/ui/Heading";
-import { Text } from "@stu/ui/Text";
+import { MostScale, Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
+import { Tokens } from "@stu/ui/Tokens";
 import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams, usePreventRemove, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { FieldPage } from "../../ui/FieldPage.tsx";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
-import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
+import { FieldPage, scrollsWhole } from "../../ui/PaperPage.tsx";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
-import { useClearTop } from "../../ui/useClearTop.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -62,10 +58,8 @@ function AccountSign({
   readonly asked: string | undefined;
 }) {
   const router = useRouter();
-  const { color } = Theme.useTheme();
-  const insets = useSafeAreaInsets();
-  const top = useClearTop();
   const status = useAtomValue(AbsencesState.screen(accountId));
+  const teachers = useAtomValue(AbsencesState.teachers(accountId));
   const own = useOwnSave();
 
   const page = Option.flatMap(status, ({ today, readable, reading }) =>
@@ -74,66 +68,51 @@ function AccountSign({
         today,
         notebook: held.notebook,
         absence,
-        line: AbsenceBook.line(absence, held),
+        slip: AbsenceBook.largeSlip(absence, { ...held, teachers }),
       })),
     ),
   );
 
   // Nobody signs here once another device has their signature, or removed the parent's before a
   // teacher's. After a save on this page, the field stays until the page has closed.
-  const signer = Option.flatMap(page, ({ line }) =>
+  const signer = Option.flatMap(page, ({ slip }) =>
     Arr.findFirst(
-      line.signers,
+      slip.signers,
       (each) =>
         (each.due || (each.status === "Signed" && own.saves)) &&
         AbsencesRoutes.asked(each.signer) === asked,
     ),
   );
 
-  return (
-    <View
-      style={[
-        styles.page,
-        { paddingTop: top, paddingBottom: insets.bottom, backgroundColor: color.canvas },
-      ]}
-    >
-      <TopStatusBar style="auto" />
-      {Option.match(Option.all({ page, signer }), {
-        onNone: () => (
-          <FieldPage>
-            {Option.exists(status, (current) => current.locked) ? (
-              <Notice {...locked("Deine Fehlzeiten")} />
-            ) : null}
-            {Option.match(page, {
-              onNone: () => null,
-              onSome: ({ line, today }) => (
-                <Card padded>
-                  <AbsenceFacts absence={line} today={today} />
-                </Card>
-              ),
-            })}
-            <Button
-              small
-              kind="secondary"
-              label="Schließen"
-              onPress={() => Navigate.back(router, AbsencesRoutes.signatures(id))}
-            />
-          </FieldPage>
-        ),
-        // Another device can replace the parent's signature while a teacher draws. The key then
-        // empties the field, so nobody's drawing counts under a signature it wasn't given for.
-        onSome: ({ page: shown, signer: signs }) => (
-          <Signing
-            key={signs.whose === "parent" ? "parent" : shown.absence.parentSignature?.id}
-            accountId={accountId}
-            {...shown}
-            signer={signs}
-            onSaving={own.setSaves}
-          />
-        ),
-      })}
-    </View>
-  );
+  const back = () => Navigate.back(router, AbsencesRoutes.signatures(id));
+
+  // Another device can replace the parent's signature while a teacher draws. The key then empties the
+  // field, so nobody's drawing counts under a signature it wasn't given for.
+  return Option.match(Option.all({ page, signer }), {
+    onNone: () => (
+      <FieldPage width={slipWidth} onBack={back}>
+        <View style={styles.closed}>
+          {Option.exists(status, (current) => current.locked) ? (
+            <Notice {...locked("Deine Fehlzeiten")} />
+          ) : null}
+          {Option.match(page, {
+            onNone: () => null,
+            onSome: ({ slip }) => <LargeSlip slip={slip} least={closedSlip} />,
+          })}
+          <Button small kind="secondary" label="Schließen" onPress={back} />
+        </View>
+      </FieldPage>
+    ),
+    onSome: ({ page: shown, signer: signs }) => (
+      <Signing
+        key={signs.whose === "parent" ? "parent" : shown.absence.parentSignature?.id}
+        accountId={accountId}
+        {...shown}
+        signer={signs}
+        onSaving={own.setSaves}
+      />
+    ),
+  });
 }
 
 /**
@@ -151,16 +130,16 @@ function Signing({
   today,
   notebook,
   absence,
-  line,
-  signer: { signer, whose },
+  slip,
+  signer,
   onSaving,
 }: {
   readonly accountId: string;
   readonly today: CivilTime.PlainDate;
   readonly notebook: AbsencesState.Reading["notebook"];
   readonly absence: AbsenceBook.Stored;
-  readonly line: AbsenceLine;
-  readonly signer: SignerLine;
+  readonly slip: Slip;
+  readonly signer: NamedSigner;
   /** Told when a save starts, and when it was refused. */
   readonly onSaving: (saves: boolean) => void;
 }) {
@@ -172,6 +151,10 @@ function Signing({
   const drawing = useSignatureDrawing(Absence.strokesRoom(absence));
   const confirm = useConfirm();
   const haptic = useHaptics();
+  const { height } = Frame.useFrame();
+  const { low, large } = useSlipLines();
+  const small = low || large;
+  const from = useTappedLine();
 
   const back = () => Navigate.back(router, AbsencesRoutes.signatures(absence.id));
 
@@ -198,10 +181,12 @@ function Signing({
       notebook,
       id: absence.id,
       open: isOpen,
-      signer,
+      signer: signer.signer,
       // A teacher signs under the parent's signature.
       signature:
-        signer._tag !== "Parent" && parent !== undefined ? { ...drawn, follows: parent.id } : drawn,
+        signer.signer._tag !== "Parent" && parent !== undefined
+          ? { ...drawn, follows: parent.id }
+          : drawn,
     });
 
     if (Exit.isFailure(exit)) onSaving(false);
@@ -219,45 +204,85 @@ function Signing({
     }
 
     // After the last one, the stamp on the list has it.
-    if (line.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1)
+    if (slip.signers.filter(({ status }) => status !== "Signed" && status !== "Void").length > 1)
       haptic("success");
 
     back();
   };
 
   return (
-    <>
-      <FieldPage
-        ratio={Signature.box.width / Signature.box.height}
-        field={
-          <SignatureForm
-            drawing={drawing}
-            problem={Option.getOrUndefined(problem)}
-            onSave={(strokes) => {
+    <FieldPage width={slipWidth} onBack={back}>
+      <LargeSlip
+        slip={slip}
+        fills
+        still={!scrollsWhole}
+        words={
+          <>
+            <Heading
+              variant={small ? "title3" : "title2"}
+              weight="black"
+              accessibilityRole="header"
+              aria-level={2}
+              style={[small ? styles.close : styles.who, { color: color.paperAccent }]}
+            >
+              {SignatureText.of(signer.whose)}
+            </Heading>
+            <Text
+              variant={small ? "subhead" : "headline"}
+              weight="bold"
+              style={[small ? null : styles.hand, { color: color.paperInk }]}
+            >
+              {SignatureText.handOver(signer.whose)}
+            </Text>
+          </>
+        }
+      >
+        <SignatureField
+          drawing={drawing}
+          name={signer.name}
+          least={Math.max(leastField, Math.min(mostField, height / (large ? 4 : 3)))}
+          from={from}
+        />
+      </LargeSlip>
+      <View style={[styles.below, small ? styles.closeBelow : null]}>
+        {Option.match(problem, {
+          onNone: () => null,
+          onSome: (sentence) => <FormProblem problem={sentence} />,
+        })}
+        <Button
+          large
+          block
+          label="Speichern"
+          disabled={drawing.empty}
+          onPress={() =>
+            Option.map(drawing.signature(), (strokes) => {
               if (running()) return;
 
               onSaving(true);
               void save(strokes);
-            }}
-            onBack={back}
-          />
-        }
-      >
-        <View>
-          <Heading variant="title2" accessibilityRole="header" style={{ color: color.accent }}>
-            {SignatureText.of(whose)}
-          </Heading>
-          <Text variant="callout" style={{ color: color.inkSoft }}>
-            {SignatureText.handOver(whose)}
+            })
+          }
+        />
+        {/* Beside the field at every size, as legal asks, so it never scrolls away with the words. */}
+        <MostScale value={signingScale}>
+          <Text variant="footnote" style={[styles.privacy, { color: color.inkSoft }]}>
+            {SignatureText.privacy}
           </Text>
-        </View>
-        <Card padded>
-          <AbsenceFacts absence={line} today={today} />
-        </Card>
-      </FieldPage>
+        </MostScale>
+      </View>
       {confirm.dialog}
-    </>
+    </FieldPage>
   );
+}
+
+/** Where the line stood whose pencil was tapped, as this page opened. The next one starts without. */
+export function useTappedLine() {
+  const [tapped, setTapped] = useAtom(AbsencesState.tappedLine);
+  const [from] = useState(tapped);
+
+  useEffect(() => setTapped(undefined), [setTapped]);
+
+  return from;
 }
 
 const discardQuestion: Question = {
@@ -266,6 +291,19 @@ const discardQuestion: Question = {
   proceed: "Verwerfen",
 };
 
+/** Points the field is high at least on a small window, and from where on it gives way to the words. */
+const leastField = 110;
+const mostField = 240;
+
+/** Points the slip is high while nobody can sign on it. */
+const closedSlip = 180;
+
 const styles = StyleSheet.create({
-  page: { flex: 1, alignItems: "center" },
+  closed: { gap: Tokens.space.lg, alignItems: "flex-start" },
+  who: { marginTop: Tokens.space.sm, fontSize: 24, lineHeight: 30 },
+  hand: { lineHeight: 26 },
+  below: { paddingTop: Tokens.space.lg, gap: Tokens.space.md },
+  close: { marginTop: Tokens.space.xs },
+  closeBelow: { paddingTop: Tokens.space.md, gap: Tokens.space.sm },
+  privacy: { textAlign: "center" },
 });

@@ -79,6 +79,13 @@ export const reason = "Grund";
 /** Below a list that calls absences "entschuldigt". The legal thread's wording (D139). */
 export const schoolDecides = "Ob das als Entschuldigung genügt, entscheidet deine Schule.";
 
+/** Under a teacher's signature that no longer counts, because the parents' was replaced or removed. */
+export const signsAgain =
+  "Diese Unterschrift zählt nicht mehr. Die Lehrkraft unterschreibt noch einmal, nach den Eltern.";
+
+/** Under a signature that no longer counts and that nobody needs any more. */
+export const countsNoMore = "Diese Unterschrift zählt nicht mehr.";
+
 /** Whose signature an absence still lacks. */
 export const missing = (signers: ReadonlyArray<{ readonly whose: SignatureText.Whose }>) => {
   const [only, ...more] = signers;
@@ -95,11 +102,3 @@ export const lessons = (count: number) => `${String(count)} ${count === 1 ? "Stu
 
 /** "an 1 Tag", "an 3 Tagen". */
 export const onDays = (count: number) => `an ${String(count)} ${count === 1 ? "Tag" : "Tagen"}`;
-
-/** "Lehrkraft" of one course, "Lehrkräfte", or "2 von 4 Lehrkräften" once some have signed. */
-export const teachers = (signed: number, all: number) =>
-  all === 1
-    ? "Lehrkraft"
-    : signed === 0 || signed === all
-      ? "Lehrkräfte"
-      : `${String(signed)} von ${String(all)} Lehrkräften`;
