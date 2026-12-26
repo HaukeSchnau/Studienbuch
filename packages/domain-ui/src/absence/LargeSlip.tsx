@@ -258,7 +258,7 @@ export interface SlipLinesProps {
   readonly onRemove: (signer: NamedSigner) => void;
   /** The stamp lands: its haptic. */
   readonly onStamp: () => void;
-  /** The next line with a pencil, where the stamp falls now, or "Entfernen". It may lie out of view. */
+  /** The next line with a pencil, where the stamp falls now, or a line that offers "Entfernen". It may lie out of view. */
   readonly onReveal: (place: ComponentRef<typeof View>) => void;
 }
 
@@ -388,7 +388,7 @@ function SlipLine({
   const { color } = Theme.useTheme();
   const { line, under, scale, large, room } = useSlipLines();
   const rule = useRef<ComponentRef<typeof View>>(null);
-  const remove = useRevealed(open, onReveal);
+  const signed = useRevealed(open, onReveal);
   const counts = status === "Signed";
   const field = { height: 2 * line - under };
 
@@ -443,7 +443,8 @@ function SlipLine({
   return (
     <View ref={ref}>
       {drawn !== undefined ? (
-        <>
+        // With its signature in view, nobody takes "Entfernen" for the next line's.
+        <View ref={signed}>
           <Press
             accessibilityRole="button"
             accessibilityLabel={`${SignatureText.of(whose)}, ${DateText.short(drawn.signedOn, today)}`}
@@ -472,7 +473,7 @@ function SlipLine({
             </SlipText>
           )}
           {open ? (
-            <View ref={remove} style={large || due ? styles.removeBelow : [styles.remove, field]}>
+            <View style={large || due ? styles.removeBelow : [styles.remove, field]}>
               <Link
                 label="Entfernen"
                 tone="danger"
@@ -482,7 +483,7 @@ function SlipLine({
               />
             </View>
           ) : null}
-        </>
+        </View>
       ) : due ? (
         <>
           <Press {...sign} style={styles.pressable}>

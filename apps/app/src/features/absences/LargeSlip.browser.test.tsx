@@ -355,13 +355,13 @@ describe("the large slip", () => {
       .getByRole("button", { name: "Unterschreiben lassen: Lehrkraft für Deutsch" })
       .click();
 
-    // Each way to remove one comes into view, as it can open below the screen's edge.
+    // Each line comes into view as a whole, as its way to remove the signature can open below the edge.
     expect(heard).toEqual([
-      "reveals Entfernen",
+      expect.stringMatching(/^reveals Eltern.*Entfernen$/),
       "removes Eltern",
-      "reveals Entfernen",
+      expect.stringMatching(/^reveals Deutsch.*Entfernen$/),
       "removes Deutsch",
-      "reveals Entfernen",
+      expect.stringMatching(/^reveals Mathematik.*Entfernen$/),
       "removes Mathematik",
       "signs Teacher",
     ]);
