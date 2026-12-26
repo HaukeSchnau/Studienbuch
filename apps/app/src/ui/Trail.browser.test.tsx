@@ -1,4 +1,4 @@
-import { expect, it } from "@effect/vitest";
+import { expect, it, onTestFinished } from "@effect/vitest";
 import { Press } from "@stu/ui/Press";
 import { Rider, Trail } from "@stu/ui/Trail";
 import { crowd, phone } from "@stu/ui/wave";
@@ -168,6 +168,7 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
   // Firefox now and then says that a mouse at rest left the page (a `pointerout` to no element), and
   // the marker then rightly goes back. Here the mouse never leaves the page, so nobody hears that.
   const stays = new AbortController();
+  onTestFinished(() => stays.abort());
 
   window.addEventListener(
     "pointerout",
@@ -203,5 +204,4 @@ it("follows the mouse on a wide page while it moves, and goes back as it leaves"
   await userEvent.hover(last);
   await userEvent.hover(view.getByRole("button", { name: "Darunter" }));
   await expect.poll(() => seen).toEqual(["part 4", "back"]);
-  stays.abort();
 });
