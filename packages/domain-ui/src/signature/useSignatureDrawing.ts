@@ -75,7 +75,7 @@ export function useSignatureDrawing(room: number) {
 
     const at = touchPoint(touch, holds.corner);
     const inside = at.x >= 0 && at.y >= 0 && at.x <= now.width && at.y <= now.height;
-    const down = inside && (holds.down || strokes.length < Signature.maxStrokes);
+    const down = inside && (holds.down || strokes.length < Signature.strokesIn(room));
 
     pen.current = { ...holds, down };
 

@@ -54,16 +54,32 @@ describe("Signature.fromPoints", () => {
     expect(stored([[]])).toBeUndefined();
   });
 
-  it("fits as many scribbles as the pad takes into the room, simplifying more the less there is", () => {
-    const most = Array.from({ length: Signature.maxStrokes }, (_, seed) => scribble(seed));
+  it.each([
+    { room: Signature.maxLength, strokes: 36 },
+    { room: 720, strokes: 36 },
+    { room: 598, strokes: 29 },
+  ])("fits as many scribbles as the pad takes into $room characters", ({ room, strokes }) => {
+    expect(Signature.strokesIn(room)).toBe(strokes);
 
-    const [large, small] = [Signature.maxLength, 720].map((room) =>
-      Option.getOrThrow(Signature.fromPoints(most, room)),
+    // The longest ends there are, from corner to corner, and a scribble between them.
+    const most = Array.from({ length: strokes }, (_, seed) => [
+      { x: 1000, y: 350 },
+      ...scribble(seed),
+      { x: 0, y: 0 },
+    ]);
+
+    const fitting = Option.getOrThrow(Signature.fromPoints(most, room));
+
+    expect(fitting.length).toBeLessThanOrEqual(room);
+    expect(fitting.split("M")).toHaveLength(strokes + 1);
+  });
+
+  it("simplifies more the less room there is", () => {
+    const [large, small] = [Signature.maxLength, 720].map(
+      (room) => Option.getOrThrow(Signature.fromPoints([scribble(1), scribble(2)], room)).length,
     );
 
-    expect(large?.length).toBeGreaterThan(small?.length ?? 0);
-    expect(small?.length).toBeLessThanOrEqual(720);
-    expect(small?.split("M")).toHaveLength(Signature.maxStrokes + 1);
+    expect(large).toBeGreaterThan(small ?? 0);
   });
 });
 
