@@ -210,9 +210,11 @@ back. But the server refuses the sign-in as for a wrong password or an unknown p
 refuses a new sign-up because it still holds the old account, and **signing out deletes the only copy.**
 So the school has to hear it before the server opens, with the notice of the restore:
 
-1. **Who is affected.** If the database from before the restore still exists, count the ids in its
-   `auth_user` that the restored one lacks, by school. Otherwise it's every student who signed up after
-   the time of the backup.
+1. **Who is affected.** If the database from before the restore still exists, run
+   `select school_id, account_id from school_access` in it and in the restored one. Each row that only the
+   old one has is an affected student. The ids in `auth_user` don't show them all: somebody who signed up
+   before the backup and confirmed the address after it is in both. Without the old database it's every
+   student who finished signing up after the time of the backup.
 2. **What the students do, in this order.** Don't sign out and don't delete the app. Save the entries
    first: Profil, "Einträge sichern", which works without a connection. Then sign out, sign up again
    with the school's access code, and type the entries in from the PDF. The old Notfallkarte and

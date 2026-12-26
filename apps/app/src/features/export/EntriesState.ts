@@ -240,5 +240,15 @@ export const isReady = (registry: AtomRegistry.AtomRegistry, accountId: string) 
     registry.get(PdfFile.writer),
   ) === "Save";
 
+/**
+ * Whether the file is being made, which nothing may delete the entries under. `save` also waits while
+ * the account's engine starts, when nobody has asked for a file, so its `waiting` alone doesn't say.
+ */
+export const making = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) => AsyncResult.isSuccess(get(runtime(accountId))) && get(save(accountId)).waiting,
+  ),
+);
+
 /** Under "Einträge sichern" while a press only loads the writer again (`Press`). */
 export const reloads = "Lädt erst mit Verbindung. Tippe, um es nochmal zu versuchen";
