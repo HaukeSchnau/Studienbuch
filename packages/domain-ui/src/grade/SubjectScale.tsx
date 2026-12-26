@@ -1,5 +1,7 @@
 import { Standing } from "@stu/core";
 import { Glide } from "@stu/ui/Glide";
+import { Press } from "@stu/ui/Press";
+import { Swell } from "@stu/ui/Swell";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { useLayout } from "@stu/ui/useLayout";
@@ -23,6 +25,10 @@ export interface SubjectScaleProps {
    * its height, so only the stickers move when the Halbjahr changes.
    */
   readonly terms: ReadonlyArray<ReadonlyArray<CourseLine>>;
+  /** The course that stands beside the list, whose sticker is larger. */
+  readonly chosen?: string | undefined;
+  /** A press on a course's sticker. The rows do the same for the keyboard and screen readers. */
+  readonly onPress?: ((courseId: string) => void) | undefined;
 }
 
 interface Placed {
@@ -77,6 +83,8 @@ function Line({
   courses,
   average,
   terms,
+  chosen,
+  onPress,
   width,
 }: SubjectScaleProps & { readonly width: number }) {
   const { color } = Theme.useTheme();
@@ -131,7 +139,20 @@ function Line({
           y={-(levels[index] ?? 0) * (size - 1)}
           style={styles.sticker}
         >
-          <Subject mark={course.mark} size={size} />
+          <Swell size={course.id === chosen ? larger : 1}>
+            {onPress === undefined ? (
+              <Subject mark={course.mark} size={size} />
+            ) : (
+              <Press
+                focusable={false}
+                tabIndex={-1}
+                onPress={() => onPress(course.id)}
+                style={styles.pressable}
+              >
+                <Subject mark={course.mark} size={size} />
+              </Press>
+            )}
+          </Swell>
         </Glide>
       ))}
     </View>
@@ -161,6 +182,9 @@ const air = 10;
 
 const tickWidth = 30;
 
+/** The chosen course's sticker, by this much. */
+const larger = 1.25;
+
 const styles = StyleSheet.create({
   scale: { minHeight: 60 },
   axis: { position: "absolute", left: 0, right: 0, bottom: 24, height: 3, borderRadius: 2 },
@@ -180,4 +204,5 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   sticker: { position: "absolute", left: 0, bottom: below },
+  pressable: { cursor: "pointer" },
 });

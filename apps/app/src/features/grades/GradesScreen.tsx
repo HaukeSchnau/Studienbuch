@@ -7,13 +7,14 @@ import {
 } from "@stu/domain-ui/grade/AbiturSection";
 import { Figures } from "@stu/domain-ui/grade/Figures";
 import { GradeArt } from "@stu/domain-ui/grade/GradeArt";
-import { CourseRows } from "@stu/domain-ui/grade/GradeOverview";
+import { CourseRows, inOrder } from "@stu/domain-ui/grade/GradeOverview";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
-import { SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
+import { Subject, SubjectScale } from "@stu/domain-ui/grade/SubjectScale";
 import { Frame } from "@stu/ui/Frame";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import { Heading } from "@stu/ui/Heading";
+import { Pages } from "@stu/ui/Pages";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -21,12 +22,15 @@ import { useLargeFont } from "@stu/ui/useLargeText";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { locked, Notice } from "../../ui/Notice.tsx";
+import { SecondHead, type SecondHeadProps } from "../../ui/SecondHead.tsx";
 import { StickerLine } from "../../ui/StickerLine.tsx";
+import { SecondPage, TwoPages, usePages } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -36,12 +40,14 @@ import { GradeRefusals } from "./GradeRefusals.tsx";
 import { GradesRoutes } from "./GradesRoutes.ts";
 import { GradesState } from "./GradesState.ts";
 import { TermSwitch } from "./TermSwitch.tsx";
+import { useChosenCourse } from "./useChosenCourse.ts";
+import { type CoursePageInput, useCoursePage } from "./useCoursePage.tsx";
 
 /**
  * Noten, D83's tab: one term's Semesterschnitt and its courses with their Stand; a course opens one
  * level down. The Halbjahr switch shows the terms with courses, and as outlines the ended ones
  * without, whose courses the student enters ("Kurse eintragen"). In the Qualifikationsphase, the
- * Abitur the grades lead to follows the Schnitt.
+ * Abitur the grades lead to follows the Schnitt. Where two pages fit, the chosen course stands beside.
  */
 export function GradesScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -55,18 +61,30 @@ export function GradesScreen() {
 }
 
 function AccountGrades({ accountId }: { readonly accountId: string }) {
-  const router = useRouter();
   const { color } = Theme.useTheme();
-  const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const status = useAtomValue(GradesState.screen(accountId));
+
+  return Option.match(status, {
+    onNone: () => <View style={[styles.blank, { backgroundColor: color.canvas }]} />,
+    onSome: (screen) => <Grades accountId={accountId} screen={screen} />,
+  });
+}
+
+/** The Halbjahr, and where two pages fit one of its courses with it. */
+function Grades({
+  accountId,
+  screen,
+}: {
+  readonly accountId: string;
+  readonly screen: GradesState.Screen;
+}) {
+  const router = useRouter();
+  const { halbjahr } = useLocalSearchParams<{ halbjahr?: string }>();
   const startPast = useAtomSet(OnboardingState.pastDraft(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
-
-  if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
-  }
-
-  const { today, offline, reading } = status.value;
+  const frame = Frame.useFrame();
+  const pages = usePages();
+  const { today, offline, reading } = screen;
 
   const books = Option.match(reading, {
     onNone: () => [],
@@ -118,9 +136,50 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
 
   const shown = picked.pipe(Option.orElse(() => term));
 
-  return (
+  // What says why there is no course takes the whole page.
+  const courses =
+    !screen.readable || Option.isSome(picked)
+      ? []
+      : Option.match(term, {
+          onNone: () => [],
+          onSome: (each) => inOrder(Gradebook.scale(each), each.courses),
+        });
+
+  const termId = Option.getOrUndefined(term)?.id;
+  const { chosen, focuses, choose, touch } = useChosenCourse(courses, books, termId);
+  const arrangement = chosen === undefined ? "One" : pages;
+  const both = arrangement !== "One";
+  const low = arrangement === "Below";
+
+  // Above the course it has more room than a phone, once its page is wider than one.
+  const above =
+    arrangement === "Beside" &&
+    Pages.split(frame, arrangement).second.width >= Tokens.layout.dialogWidth;
+
+  const scale = Option.match(term, {
+    onNone: () => null,
+    onSome: (each) => (
+      <TermScale term={each} books={books} chosen={both ? chosen : undefined} onPress={choose} />
+    ),
+  });
+
+  const termSwitch =
+    choices.length > 1 ? (
+      <TermSwitch
+        choices={choices}
+        terms={Option.match(reading, { onNone: () => [], onSome: (held) => held.terms })}
+        shown={Option.getOrUndefined(shown)?.id}
+        onChange={(id) => router.setParams({ halbjahr: id })}
+      />
+    ) : null;
+
+  // On a page of half a window's height the switch shares the title's line.
+  const beside = low && choices.length <= inLine;
+
+  const first = (
     <HeroScreen
       title="Noten"
+      aside={beside ? <View style={styles.switch}>{termSwitch}</View> : undefined}
       // The switch names the Halbjahr where there is more than one.
       subtitle={choices.length > 1 ? undefined : Option.getOrUndefined(shown)?.name}
       status={<OfflineChip offline={offline} />}
@@ -130,9 +189,9 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
         onNone: () => null,
         onSome: (value) => <GradeRefusals accountId={accountId} reading={value} />,
       })}
-      {status.value.locked ? (
+      {screen.locked ? (
         <Notice {...locked("Deine Noten")} />
-      ) : !status.value.readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
+      ) : !screen.readable || Option.isNone(reading) ? null : Option.isNone(term) ? (
         <StickerLine
           drawing={GradeArt.drawings.Overall}
           text="Deine Kurse wählst du, sobald sie hier stehen."
@@ -140,22 +199,20 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
         />
       ) : (
         <View style={styles.content}>
-          {choices.length > 1 ? (
-            <TermSwitch
-              choices={choices}
-              terms={Option.match(reading, { onNone: () => [], onSome: (held) => held.terms })}
-              shown={Option.getOrUndefined(shown)?.id}
-              onChange={(id) => router.setParams({ halbjahr: id })}
-            />
-          ) : null}
+          {beside ? null : termSwitch}
           {Option.match(picked, {
             onNone: () => (
               <TermGrades
                 term={term.value}
-                books={books}
+                scale={above ? null : scale}
+                low={low}
+                chosen={both ? chosen : undefined}
                 abitur={abitur}
                 today={today}
-                onOpen={(courseId) => router.push(GradesRoutes.course(courseId, term.value.id))}
+                onOpen={(courseId) => {
+                  if (both) choose(courseId);
+                  else router.push(GradesRoutes.course(courseId, term.value.id));
+                }}
                 onChange={() => enter(term.value.id, term.value.gradeLevel)}
               />
             ),
@@ -171,6 +228,56 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
       )}
     </HeroScreen>
   );
+
+  return (
+    <TwoPages
+      arrangement={arrangement}
+      onTouch={touch}
+      first={first}
+      second={
+        chosen === undefined ? null : (
+          <SecondPage arrangement={arrangement}>
+            <View style={styles.second}>
+              {above ? scale : null}
+              <CourseBeside
+                key={chosen}
+                accountId={accountId}
+                courseId={chosen}
+                termId={termId}
+                screen={screen}
+                focuses={focuses}
+              />
+            </View>
+          </SecondPage>
+        )
+      }
+    />
+  );
+}
+
+/** The chosen course on the second page. */
+function CourseBeside({ focuses, ...input }: CoursePageInput & Pick<SecondHeadProps, "focuses">) {
+  const { course, term, content, action } = useCoursePage(input);
+
+  return Option.match(course, {
+    onNone: () => null,
+    onSome: ({ subject, mark }) => (
+      <View style={styles.course}>
+        <SecondHead
+          leading={
+            <View aria-hidden>
+              <Subject mark={mark} size={64} />
+            </View>
+          }
+          title={subject}
+          subtitle={Option.getOrUndefined(term)?.name}
+          action={action}
+          focuses={focuses}
+        />
+        {content}
+      </View>
+    ),
+  });
 }
 
 /** Legacy's empty Halbjahr, for one that ended: its courses go in before its grades. */
@@ -203,17 +310,59 @@ function MissingTerm({
   );
 }
 
-function TermGrades({
+/** Every course on its scale, nothing where the Halbjahr has no scale or no grade yet. */
+function TermScale({
   term,
   books,
+  chosen,
+  onPress,
+}: {
+  readonly term: Gradebook.TermBook;
+  /** Every Halbjahr with courses, for the scale's range. */
+  readonly books: ReadonlyArray<Gradebook.TermBook>;
+  /** The course beside the list, whose stickers can then be pressed. */
+  readonly chosen: string | undefined;
+  readonly onPress: (courseId: string) => void;
+}) {
+  const large = useLargeFont();
+
+  // At large text the stickers would shrink beside their words. The rows say it all.
+  if (large || Option.isNone(term.average)) return null;
+
+  return Option.match(Gradebook.scale(term), {
+    onNone: () => null,
+    onSome: (scale) => (
+      <SubjectScale
+        scale={scale}
+        average={term.average}
+        courses={term.courses.filter((course) => course.chosen)}
+        terms={books
+          .filter((book) => Option.contains(Gradebook.scale(book), scale))
+          .map((book) => book.courses.filter((course) => course.chosen))}
+        chosen={chosen}
+        onPress={chosen === undefined ? undefined : onPress}
+      />
+    ),
+  });
+}
+
+function TermGrades({
+  term,
+  scale: drawn,
+  low,
+  chosen,
   abitur,
   today,
   onOpen,
   onChange,
 }: {
   readonly term: Gradebook.TermBook;
-  /** Every Halbjahr with courses, for the scale's range. */
-  readonly books: ReadonlyArray<Gradebook.TermBook>;
+  /** `TermScale`, unless it stands above the course. */
+  readonly scale: ReactNode;
+  /** The page is as low as half a window, so the numbers stand beside the scale. */
+  readonly low: boolean;
+  /** The course beside the list. */
+  readonly chosen: string | undefined;
   readonly abitur: Option.Option<AbiturSectionProps>;
   readonly today: CivilTime.PlainDate;
   readonly onOpen: (courseId: string) => void;
@@ -221,8 +370,9 @@ function TermGrades({
   readonly onChange: () => void;
 }) {
   const { color } = Theme.useTheme();
-  const wide = Frame.useFrame().width >= Tokens.layout.widePage;
-  const large = useLargeFont();
+  // On a page of its own that is wide and low, as on a phone held sideways in the browser.
+  const { width } = Frame.useFrame();
+  const wide = chosen === undefined && width >= Tokens.layout.widePage;
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
   const projected = Option.filter(abitur, () => term.examSubjects);
@@ -234,6 +384,28 @@ function TermGrades({
     onNone: () => null,
     onSome: (each) => <AbiturSection key="abitur" {...each} />,
   });
+
+  const figures = (
+    <Figures
+      figures={[
+        {
+          label: Option.exists(term.average, ({ estimated: guessed }) => guessed)
+            ? "Schnitt, geschätzt"
+            : "Schnitt",
+          value: Option.map(term.average, (average) => ({
+            text: GradeText.decimal(average.value),
+            approx: average.estimated,
+          })),
+          detail: Option.match(term.average, {
+            onNone: () => "Noch keine Noten",
+            onSome: GradeText.counted,
+          }),
+          tone: "accent",
+        },
+        ...Option.toArray(Option.flatMap(projected, ({ projection }) => abiturFigure(projection))),
+      ]}
+    />
+  );
 
   const courses = (
     <View key="courses" style={styles.courses}>
@@ -254,6 +426,7 @@ function TermGrades({
         today={today}
         year={term.year}
         onOpen={onOpen}
+        chosen={chosen}
       />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>
@@ -273,47 +446,26 @@ function TermGrades({
     <>
       {Option.match(scale, {
         onNone: () => <Unscaled term={term} />,
-        onSome: (each) => (
-          <>
-            <Figures
-              figures={[
-                {
-                  label: Option.exists(term.average, ({ estimated: guessed }) => guessed)
-                    ? "Schnitt, geschätzt"
-                    : "Schnitt",
-                  value: Option.map(term.average, (average) => ({
-                    text: GradeText.decimal(average.value),
-                    approx: average.estimated,
-                  })),
-                  detail: Option.match(term.average, {
-                    onNone: () => "Noch keine Noten",
-                    onSome: GradeText.counted,
-                  }),
-                  tone: "accent",
-                },
-                ...Option.toArray(
-                  Option.flatMap(projected, ({ projection }) => abiturFigure(projection)),
-                ),
-              ]}
-            />
-            {/* At large text the stickers would shrink beside their words. The rows say it all. */}
-            {large || Option.isNone(term.average) ? null : (
-              <SubjectScale
-                scale={each}
-                average={term.average}
-                courses={term.courses.filter((course) => course.chosen)}
-                terms={books
-                  .filter((book) => Option.contains(Gradebook.scale(book), each))
-                  .map((book) => book.courses.filter((course) => course.chosen))}
-              />
-            )}
-          </>
-        ),
+        onSome: () =>
+          low ? (
+            <View style={styles.beside}>
+              <View style={styles.figures}>{figures}</View>
+              <View style={styles.scale}>{drawn}</View>
+            </View>
+          ) : (
+            <>
+              {figures}
+              {drawn}
+            </>
+          ),
       })}
       {wide ? [section, courses] : [courses, section]}
     </>
   );
 }
+
+/** So many Halbjahre leave room for "12.1" beside the title. */
+const inLine = 4;
 
 /** A term without a scale to enter grades on: a Lernentwicklungsbericht, or rules core lacks. */
 function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
@@ -332,6 +484,18 @@ function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
 const styles = StyleSheet.create({
   blank: { flex: 1 },
   content: { gap: Tokens.space.xl },
+  // A phone's column, in the middle of a page that is wider.
+  second: {
+    width: "100%",
+    maxWidth: Tokens.layout.contentMaxWidth,
+    alignSelf: "center",
+    gap: Tokens.space.lg,
+  },
+  course: { gap: Tokens.space.lg },
+  switch: { width: 260 },
+  beside: { flexDirection: "row", alignItems: "flex-end", gap: Tokens.space.xl },
+  figures: { maxWidth: "45%" },
+  scale: { flex: 1 },
   courses: { gap: Tokens.space.sm },
   section: {
     flexDirection: "row",

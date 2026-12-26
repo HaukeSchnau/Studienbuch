@@ -42,13 +42,21 @@ export interface CourseRowsProps {
   /** The school year the page names, whose dates go without it. */
   readonly year: CivilTime.DateRange;
   readonly onOpen: (courseId: string) => void;
+  /** The course that stands beside the list. `undefined` where there is none. */
+  readonly chosen?: string | undefined;
 }
 
+/** The courses as the list has them, the best Stand first. */
+export const inOrder = <A extends CourseLine>(
+  scale: Option.Option<Graded>,
+  courses: ReadonlyArray<A>,
+): ReadonlyArray<A> => Arr.sort(courses, Ranking.bestFirst(scale));
+
 /** The term's courses as plain rows on the canvas, the best Stand first, each with its Stand. */
-export function CourseRows({ scale, courses, today, year, onOpen }: CourseRowsProps) {
+export function CourseRows({ scale, courses, today, year, onOpen, chosen }: CourseRowsProps) {
   return (
     <View>
-      {Arr.sort(courses, Ranking.bestFirst(scale)).map((course, index) => (
+      {inOrder(scale, courses).map((course, index) => (
         <CourseRow
           key={course.id}
           course={course}
@@ -56,6 +64,7 @@ export function CourseRows({ scale, courses, today, year, onOpen }: CourseRowsPr
           year={year}
           divided={index > 0}
           onOpen={onOpen}
+          chosen={chosen === undefined ? undefined : course.id === chosen}
         />
       ))}
     </View>
@@ -68,12 +77,14 @@ function CourseRow({
   year,
   divided,
   onOpen,
+  chosen,
 }: {
   readonly course: CourseLine;
   readonly today: CivilTime.PlainDate;
   readonly year: CivilTime.DateRange;
   readonly divided: boolean;
   readonly onOpen: (courseId: string) => void;
+  readonly chosen: boolean | undefined;
 }) {
   const { color } = Theme.useTheme();
   const stand = GradeText.stand(course.standing);
@@ -102,6 +113,9 @@ function CourseRow({
     <Press
       accessibilityRole="button"
       accessibilityLabel={label}
+      // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+      aria-pressed={chosen}
+      accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
       onPress={() => onOpen(course.id)}
       style={({ pressed }) => [
         styles.row,
@@ -109,6 +123,9 @@ function CourseRow({
         pressed ? styles.pressed : null,
       ]}
     >
+      {chosen === true ? (
+        <View style={[styles.chosen, { backgroundColor: color.railPill }]} />
+      ) : null}
       <StackingRow
         fitsNarrow
         lead={<Subject mark={course.mark} size={40} />}
@@ -157,6 +174,15 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   pressed: { opacity: 0.7 },
+  // Over the lines above and below it, and past the content's margin.
+  chosen: {
+    position: "absolute",
+    top: -1,
+    bottom: -1,
+    left: -Tokens.space.md,
+    right: -Tokens.space.md,
+    borderRadius: Tokens.radius.lesson,
+  },
   detail: { fontSize: 14, lineHeight: 19 },
   stand: { flexDirection: "row", alignItems: "baseline", gap: Tokens.space.xxs },
   number: { fontVariant: ["tabular-nums"] },
