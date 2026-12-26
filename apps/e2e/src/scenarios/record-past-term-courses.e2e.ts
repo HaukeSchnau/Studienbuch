@@ -75,7 +75,6 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await page.getByRole("slider", { name: "Note" }).press("2");
   await page.getByRole("button", { name: "Eintragen", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeVisible();
-  await page.getByRole("button", { name: "Zurück" }).click();
 
   await page.getByRole("button", { name: "Kurse ändern" }).click();
   await enterCourses(page, "Musik");
@@ -98,7 +97,6 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByText("Diese Note gibt es nicht mehr")).toBeHidden();
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeHidden();
-  await page.getByRole("button", { name: "Zurück" }).click();
 
   await expect(page.getByText(missingText)).toBeVisible();
   await expect(page.getByRole("button", { name: "Kurse eintragen" })).toBeVisible();
