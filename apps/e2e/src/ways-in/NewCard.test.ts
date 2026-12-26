@@ -4,6 +4,7 @@ import { NotebookKeysTesting } from "@stu/app/src/features/keys/NotebookKeysTest
 import { WaysInServer } from "@stu/app/src/features/ways-in/WaysInServer.ts";
 import { Keychain } from "@stu/app/src/infra/keychain/Keychain.ts";
 import { CardLogins } from "@stu/server/src/auth/CardLogins.ts";
+import { WithoutAddress } from "@stu/server/src/auth/WithoutAddress.ts";
 import { KeyStore } from "@stu/server/src/keys/KeyStore.ts";
 import { KeyStoreTesting } from "@stu/server/src/keys/KeyStoreTesting.ts";
 import { RecoveryCode, Wrapper } from "@stu/e2ee";
@@ -434,6 +435,61 @@ describe.skipIf((Postgres18.socket ?? null) === null)("A new Notfallkarte", () =
           late: true,
           newer: "done",
           slip: "done",
+        });
+      }),
+    );
+
+    // Without an address every card signs in, so the server only stages a second one. A press took over
+    // the sign-in with it, though such a card counts only once it is typed back (ADR 0035).
+    it.effect("a locked device kept takes over the sign-in only once it is typed back", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* AppServerTesting.student("xandra");
+        yield* sql`update auth_user set email = ${WithoutAddress.placeholder()} where id = 'xandra'`;
+        const phone = yield* onAndOff("xandra", 1);
+        yield* phone.offline(true);
+        const code = (yield* RecoveryCode.generate).bytes;
+        const slip = { text: RecoveryCode.text(code) };
+        yield* phone.run(NotebookKeys.takeCard({ code, endsAtSaved: true, unsaved: true }));
+        yield* phone.run(NotebookKeysTesting.cardSaved);
+        const tablet = yield* signedIn("xandra", 0);
+        yield* tablet.run(NotebookKeys.settle);
+        yield* tablet.settled;
+        const own = yield* tablet.run(NotebookKeys.replaceCard);
+        yield* tablet.run(NotebookKeysTesting.cardSaved);
+        yield* phone.offline(false);
+        yield* phone.run(NotebookKeys.unlockWithCode(Redacted.value(own.text)));
+        yield* phone.run(NotebookKeys.settle);
+
+        const stands = Effect.gen(function* () {
+          const login = yield* phone.run(NotebookKeys.cardLogin(code));
+
+          return {
+            late: Option.exists(yield* phone.run(NotebookKeys.pendingCard), (card) => card.late),
+            signsIn: Option.isSome(yield* CardLogins.owner(Redacted.value(login))),
+          };
+        });
+
+        const unlocked = yield* stands;
+        yield* phone.run(NotebookKeysTesting.cardSaved);
+        const pressed = yield* stands;
+        const newer = (yield* opensElsewhere("xandra", 3, own)).said;
+        yield* phone.run(NotebookKeys.confirmCard(Redacted.value(slip.text)));
+
+        expect({
+          unlocked,
+          pressed,
+          newer,
+          typed: yield* stands,
+          slip: (yield* opensElsewhere("xandra", 4, slip)).said,
+          after: (yield* opensElsewhere("xandra", 2, own)).said,
+        }).toEqual({
+          unlocked: { late: true, signsIn: false },
+          pressed: { late: true, signsIn: false },
+          newer: "done",
+          typed: { late: false, signsIn: true },
+          slip: "done",
+          after: "no-match",
         });
       }),
     );

@@ -215,16 +215,18 @@ function Overview({
   const entriesWait = Option.isSome(useAtomValue(WaysInState.unconfirmed(accountId)));
   const unheard = entriesWait ? Option.none() : pending;
 
-  /** The code once more, for the word that came too late (`NotebookKeys.PendingCard`). */
-  const showAgain = (text: Redacted.Redacted) =>
-    screen.setCard(
-      Option.some({
-        text,
-        readBack: false,
-        replaces: AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value),
-        again: false,
-      }),
-    );
+  const ways = useAtomValue(KeysState.waysIn(accountId));
+
+  /**
+   * The code once more, for the word that came too late (`NotebookKeys.PendingCard`). Where another
+   * card signs in, this one takes over only once the student typed it back.
+   */
+  const showAgain = (text: Redacted.Redacted) => {
+    const replaces = AsyncResult.isSuccess(summary) && NotebookKeys.holdsCard(summary.value);
+    const readBack = replaces && Option.exists(AsyncResult.value(ways), (each) => each.card);
+
+    screen.setCard(Option.some({ text, readBack, replaces, again: false }));
+  };
 
   // Where the student has to act, "Notfallkarte erstellen" stands with the reason at the top.
   const cardAbove =

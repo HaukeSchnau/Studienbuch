@@ -1884,7 +1884,8 @@ export const confirmCard = (typed: string) =>
         yield* confirm.pipe(
           Effect.catchTags({
             "Keys.Invalid": (refused) =>
-              refused.reason === "unstaged" && Option.exists(held, (each) => each.replacing)
+              refused.reason === "unstaged" &&
+              Option.exists(held, (each) => each.replacing || each.late)
                 ? stagedAgain
                 : Effect.fail(refused),
           }),
@@ -1956,6 +1957,19 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
     return "waits" as const;
   }
 
+  // The student said that they have it when the server couldn't hear them, and another card counts by
+  // now. That one may be the newer slip, so this one only waits beside it, or staged where it would
+  // take over the sign-in: only the read-back does that (`confirmCard`).
+  const another = state.wrappers.some(
+    (each) => each.confirmed && each.statement.kind === Wrapper.kindByte.code,
+  );
+
+  if (another && (held === "none" || held === "staged")) {
+    if (held === "none") yield* sendNewCard(code, keys);
+
+    return "waits" as const;
+  }
+
   const login = yield* cardLogin(code);
 
   if (held !== "none") {
@@ -1976,16 +1990,6 @@ const sendCard = Effect.fn("NotebookKeys.sendCard")(function* (
     );
 
     return "counts" as const;
-  }
-
-  // The student said that they have it when the server couldn't hear them, and another card counts by
-  // now. That one may be the newer slip, so this one only waits beside it.
-  if (
-    state.wrappers.some((each) => each.confirmed && each.statement.kind === Wrapper.kindByte.code)
-  ) {
-    yield* sendNewCard(code, keys);
-
-    return "waits" as const;
   }
 
   const id = yield* cardId(code, keys.accountId);
