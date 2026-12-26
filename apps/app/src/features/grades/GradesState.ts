@@ -303,6 +303,13 @@ interface FromForm {
   readonly open: () => boolean;
 }
 
+/** A grade as the sheet had it when the student decided to delete or replace it. */
+type SeenGrade = Pick<Gradebook.Stored, "id" | "note">;
+
+/** For `SyncClient.CallOptions`: a note that came in since goes on a card. */
+const seenOf = (grades: ReadonlyArray<SeenGrade>): SyncClient.Seen =>
+  Object.fromEntries(grades.map(({ id, note }) => [id, { note: note ?? null }]));
+
 /** A save from the sheet: a new grade, or the fields an edit changed. */
 export type Save = Data.TaggedEnum<{
   Create: {
@@ -314,8 +321,8 @@ export type Save = Data.TaggedEnum<{
     readonly valid: GradeInput.Valid;
     /** The scale the sheet showed. */
     readonly scale: GradeRules.Graded;
-    /** The grades of the same day and kind that the student chose to replace. */
-    readonly replaces: ReadonlyArray<string>;
+    /** The grades of the same day and kind that the student chose to replace, as the sheet showed them. */
+    readonly replaces: ReadonlyArray<SeenGrade>;
     /** The draft as it was at the press. */
     readonly touched: GradeInput.Draft;
   };
@@ -377,9 +384,9 @@ export const save = Atom.family((accountId: string) =>
                   ...save.valid,
                   scale: save.scale,
                   enteredAt: yield* DateTime.now,
-                  replaces: save.replaces.map((id) => Grade.Id.make(id)),
+                  replaces: save.replaces.map(({ id }) => Grade.Id.make(id)),
                 },
-                { open, entry: save.id },
+                { open, entry: save.id, seen: seenOf(save.replaces) },
               )
               .pipe(Effect.mapError(unsaved))
           : sync
@@ -467,20 +474,19 @@ export const remove = Atom.family((accountId: string) =>
   runtime(accountId).fn<
     {
       readonly notebook: Notebook.Id;
-      /** The grade as the sheet had it when the student was asked. */
-      readonly seen: Pick<Gradebook.Stored, "id" | "note">;
+      readonly seen: SeenGrade;
     } & FromForm
-  >()(({ notebook, seen: { id, note }, open }, { registry }) =>
+  >()(({ notebook, seen, open }, { registry }) =>
     Effect.flatMap(SyncClient.Service, (sync) =>
       sync.mutateOrFile(
         Grade.delete,
-        { notebook, id: Grade.Id.make(id) },
-        { open, entry: id, seen: { note: note ?? null } },
+        { notebook, id: Grade.Id.make(seen.id) },
+        { open, entry: seen.id, seen: seenOf([seen]) },
       ),
     ).pipe(
       Effect.mapError(unsaved),
       Effect.flatMap((deleted) =>
-        Option.isSome(deleted) ? draft({ accountId, key: id }).drop(registry) : Effect.void,
+        Option.isSome(deleted) ? draft({ accountId, key: seen.id }).drop(registry) : Effect.void,
       ),
       AccountEngine.inEngineScope,
     ),

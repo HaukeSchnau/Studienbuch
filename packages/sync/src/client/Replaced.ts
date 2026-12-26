@@ -100,12 +100,12 @@ const untouched: Pick<Saw, "seen" | "mine"> = { seen: {}, mine: {} };
 
 /**
  * What the student saw and left in the rows a command's first run wrote, for its later runs. They
- * saw each row as the run found it, or `shown`, where a screen asked them about the one row first.
+ * saw each row as the run found it, or as `shown` has it by id, where a screen asked about it first.
  */
 export const saw = Effect.fnUntraced(function* (
   definition: Sync.Definition,
   ran: ReadonlyArray<SqliteTx.Written>,
-  shown?: Restore.Stored,
+  shown: Readonly<Record<string, Restore.Stored>> = {},
 ) {
   const found: Array<Saw> = [];
 
@@ -113,7 +113,7 @@ export const saw = Effect.fnUntraced(function* (
     const table = keeping(definition, name);
 
     if (table === undefined) continue;
-    const seen = values(table, shown ?? (yield* parse(before)));
+    const seen = values(table, shown[id] ?? (yield* parse(before)));
     const mine = values(table, yield* parse(after));
     found.push({ space, table: name, id, seen, mine });
   }

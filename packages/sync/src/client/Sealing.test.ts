@@ -3200,7 +3200,10 @@ describe("a value a rerun takes away unseen", () => {
         yield* pulls(2, [yield* rowOp("n1", yield* sealedNote("n1", theirs), 2)], 1);
 
         const args = { notebook: "nb-lena", id: Notes.NoteId.make("n1") };
-        yield* sync.mutateOrFile(Notes.remove, args, { open: () => true, seen });
+        yield* sync.mutateOrFile(Notes.remove, args, {
+          open: () => true,
+          seen: seen === undefined ? undefined : { [args.id]: seen },
+        });
 
         const server = Scripted.scripted({
           push: [Scripted.applyAll],

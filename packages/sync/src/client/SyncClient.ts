@@ -105,8 +105,11 @@ interface Bound<out E> {
   readonly spaces: ReadonlyArray<string>;
   readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
   readonly blobs: ReadonlyArray<SealedBlob.Sealed>;
-  readonly seen: Restore.Stored | undefined;
+  readonly seen: Seen | undefined;
 }
+
+/** What the student saw of entries, by id, each as its row stores it: what its table keeps, and its files. */
+export type Seen = Readonly<Record<string, Restore.Stored>>;
 
 export interface CallOptions {
   /**
@@ -116,11 +119,11 @@ export interface CallOptions {
    */
   readonly blobs?: ReadonlyArray<SealedBlob.Sealed>;
   /**
-   * What the student saw of the entry when they were asked whether to delete it, as the row stores
-   * it: what its table keeps, and its files. What came in before their answer goes on a card, like
-   * what a replay takes away. Left out, the entry counts as seen the way the command finds it.
+   * The entries as they were on screen when the student was asked whether to delete or replace them.
+   * What came in before their answer goes on a card, like what a replay takes away. An entry left out
+   * counts as seen the way the command finds it.
    */
-  readonly seen?: Restore.Stored | undefined;
+  readonly seen?: Seen | undefined;
 }
 
 /** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
@@ -167,7 +170,7 @@ export interface Filing extends Pick<CallOptions, "seen"> {
   readonly entry?: string | undefined;
 }
 
-/** A row as `table` stores it, for `CallOptions.seen`. */
+/** A row as `table` stores it, for {@link Seen}. */
 export const stored = <T extends Sync.Any>(table: T, row: Sync.Row<T>) =>
   Schema.encodeEffect(table.codec)(row).pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Restore.Stored)),

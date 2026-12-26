@@ -304,7 +304,7 @@ function Entry({
             termId: term.id,
             valid,
             scale,
-            replaces: replacing ? sameDay.value.map((each) => each.id) : [],
+            replaces: replacing ? sameDay.value : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),

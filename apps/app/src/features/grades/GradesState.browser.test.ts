@@ -366,7 +366,7 @@ it.effect.each([
           termId: Term.Id.make("2026-1"),
           valid: Option.getOrThrow(GradeInput.decode(values, "Points", { range })),
           scale: "Points",
-          replaces: replace ? sameDay.map((grade) => grade.id) : [],
+          replaces: replace ? sameDay : [],
           touched,
         }),
       });
@@ -394,6 +394,71 @@ it.effect.each([
 
     expect(entered).toEqual(held);
     expect(both.every((grade) => grade.enteredAt !== undefined)).toBe(true);
+  }).pipe(Effect.scoped),
+);
+
+// Another device's note arrived between the press and the save.
+it.effect("a replaced grade with a note the sheet didn't show stays for a card", () =>
+  Effect.gen(function* () {
+    const accountId = "grades-replaced-unseen";
+    const known = "3c4e28ba-2fa1-41d2-883f-0016d3cca427";
+    const entered = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+
+    const oral = (id: string, note: string): AccountEngineTesting.Pulled => [
+      notebook,
+      "Grade",
+      id,
+      {
+        courseId: "ma",
+        termId: "2026-1",
+        kind: "Oral",
+        value: 7,
+        date: "2026-11-05",
+        scale: "Points",
+        note,
+      },
+    ];
+
+    const engine = yield* AccountEngineTesting.offline(accountId, [
+      ...pulled.filter(([, , id]) => id !== stored),
+      oral(stored, "Vom iPad"),
+      oral(known, "Referat Oktober"),
+    ]);
+
+    const save = GradesState.save(accountId);
+
+    engine.registry.mount(save);
+    engine.registry.set(save, {
+      open: () => true,
+      draft: "new-2026-1-ma",
+      save: GradesState.Save.Create({
+        notebook,
+        id: entered,
+        courseId: Course.Id.make("ma"),
+        termId: Term.Id.make("2026-1"),
+        valid: { ...valid, kind: "Oral", note: Grade.Note.make("Referat November") },
+        scale: "Points",
+        replaces: [
+          { id: stored, note: undefined },
+          { id: known, note: "Referat Oktober" },
+        ],
+        touched: {},
+      }),
+    });
+    yield* engine.result(save);
+
+    const [command] = yield* engine.result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(SyncClient.pending.run()),
+    );
+
+    expect(command?.lost?.map(({ id, part, row }) => [id, part, row["note"]])).toEqual([
+      [stored, [], "Vom iPad"],
+    ]);
+    // What was seen of the old ones is no part of the new one.
+    expect(command?.saw?.find(({ id }) => id === entered)).toMatchObject({
+      seen: {},
+      mine: { note: "Referat November" },
+    });
   }).pipe(Effect.scoped),
 );
 

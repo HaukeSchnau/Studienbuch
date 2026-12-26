@@ -690,9 +690,11 @@ export const remove = Atom.family((accountId: string) =>
           open: noForm,
           entry: id,
           seen: {
-            title: seen.title,
-            description: seen.description ?? null,
-            attachments: seen.photos,
+            [id]: {
+              title: seen.title,
+              description: seen.description ?? null,
+              attachments: seen.photos,
+            },
           },
         },
       );
