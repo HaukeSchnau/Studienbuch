@@ -8,10 +8,12 @@ import { revealed } from "./revealing.ts";
  * useRevealFocused.ts on the web. The browser shows a field that takes the focus by itself, but not what
  * follows it, nor a field whose scroll view shrinks afterwards.
  */
-export function useRevealFocused(steady: boolean) {
+export function useRevealFocused(steady: boolean, follows: boolean) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const content = useRef<ComponentRef<typeof View>>(null);
-  const whole = useRef(0);
+  const heading = useRef(0);
+  // The content's height without its heading.
+  const rest = useRef(0);
 
   const show = (grew: boolean) => {
     const all: unknown = content.current;
@@ -47,12 +49,16 @@ export function useRevealFocused(steady: boolean) {
       ref: scroll,
       onLayout: () => show(false),
       onContentSizeChange: (_width: number, height: number) => {
-        const grew = whole.current > 0 && height > whole.current;
+        const without = height - (follows ? heading.current : 0);
+        const grew = rest.current > 0 && without > rest.current;
 
-        whole.current = height;
+        rest.current = without;
         show(grew);
       },
     },
     content: { ref: content, onFocus: () => show(false) },
+    onHeading: (height: number) => {
+      heading.current = height;
+    },
   };
 }
