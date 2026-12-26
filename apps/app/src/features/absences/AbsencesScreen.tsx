@@ -57,13 +57,14 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   );
 
   const lessons = AbsencesState.useLessons(accountId, books);
-  const pages = usePages();
+  // The first page keeps its half while the second is empty, so its title never moves.
+  const arrangement = usePages();
   const scroller = useRef<Scroller>(null);
   const inTerm = ansicht === AbsencesRoutes.termView;
 
   // "Offen" alone adds to the term that holds today. Beside the calendar, the term it shows.
   const term = Option.flatMap(status, ({ today }) =>
-    Term.shown(books, today, inTerm || pages !== "One" ? halbjahr : undefined),
+    Term.shown(books, today, inTerm || arrangement !== "One" ? halbjahr : undefined),
   );
 
   // What both pages show, once there is something to show.
@@ -78,19 +79,24 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
     plan: Option.flatMap(lessons, ({ plan }) => plan),
   });
 
-  const arrangement = Option.isSome(content) ? pages : "One";
   const both = arrangement !== "One";
   const view = inTerm ? AbsencesRoutes.termView : "offen";
 
   usePlaces(scroller, { view: both ? "offen" : view, arrangement });
 
-  // On the page it will have with content, so the title stays where it is.
   if (Option.isNone(status)) {
     return (
       <TwoPages
-        arrangement={pages}
+        arrangement={arrangement}
         onTouch={() => {}}
-        first={<HeroScreen title="Fehlzeiten" back="/" bar={{ titled: pages === "Below" }} />}
+        first={
+          <HeroScreen
+            title="Fehlzeiten"
+            refresh={refresh}
+            back="/"
+            bar={{ titled: arrangement === "Below" }}
+          />
+        }
         second={null}
       />
     );

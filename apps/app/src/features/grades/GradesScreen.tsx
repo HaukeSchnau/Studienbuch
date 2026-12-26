@@ -61,7 +61,7 @@ function AccountGrades({ accountId }: { readonly accountId: string }) {
   const startPast = useAtomSet(OnboardingState.pastDraft(accountId));
   const refresh = DeviceStatus.useRefresh(accountId);
 
-  if (Option.isNone(status)) return <HeroScreen title="Noten" />;
+  if (Option.isNone(status)) return <HeroScreen title="Noten" refresh={refresh} />;
 
   const { today, offline, reading } = status.value;
 

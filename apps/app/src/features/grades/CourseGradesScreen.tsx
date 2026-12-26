@@ -62,7 +62,9 @@ function AccountCourse({
   const ExamSubjectChoice = useLargeText() ? PillChoice : Segments;
 
   // Its name stands in the notebook.
-  if (Option.isNone(status)) return <HeroScreen title="" back={GradesRoutes.tab} bar={{}} />;
+  if (Option.isNone(status)) {
+    return <HeroScreen title="" back={GradesRoutes.tab} bar={{}} refresh={refresh} />;
+  }
 
   const { today, offline, reading } = status.value;
 

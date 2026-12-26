@@ -50,6 +50,28 @@ it.effect("a tab reloaded twice in a moment owns its device again", () =>
   }),
 );
 
+// On a page that is busy for longer than it waits, the wait ends before the browser's grant arrives.
+it.effect("a page whose wait ended too early still owns a free device", () =>
+  Effect.gen(function* () {
+    const request = navigator.locks.request.bind(navigator.locks);
+
+    const claimed = yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        navigator.locks.request = () => {
+          navigator.locks.request = request;
+
+          // oxlint-disable-next-line schnau/no-throwing-errors -- it plays the wait's own end
+          return Promise.reject(new DOMException("signal is aborted", "AbortError"));
+        };
+      }),
+      () => Effect.promise(() => TabOwner.claim("busy")),
+      () => Effect.sync(() => void (navigator.locks.request = request)),
+    );
+
+    assert.strictEqual(claimed, "owner");
+  }),
+);
+
 it.effect("a second tab learns that another one keeps the device", () =>
   Effect.gen(function* () {
     yield* heldBefore("elsewhere");

@@ -68,15 +68,12 @@ function Homework({
   const { color } = Theme.useTheme();
   const homework = HomeworkState.known(screen);
   const chosen = useChosen(homework, screen.today);
-  const pages = usePages();
-  // Two pages also while the homework is read, so the title stays where it is.
-  const reading = Option.isNone(screen.reading) && !screen.locked;
-  const arrangement = reading || homework !== undefined ? pages : "One";
-  const both = arrangement !== "One" && (reading || chosen.chosen !== undefined);
+  // The list keeps its half while no sheet lies beside it, so its title never moves.
+  const arrangement = usePages();
 
   return (
     <TwoPages
-      arrangement={both ? arrangement : "One"}
+      arrangement={arrangement}
       ground={color.panel}
       onTouch={chosen.touch}
       first={
@@ -84,13 +81,13 @@ function Homework({
           <Page
             accountId={accountId}
             screen={screen}
-            beside={both ? { ...chosen, low: arrangement === "Below" } : undefined}
+            beside={arrangement === "One" ? undefined : { ...chosen, low: arrangement === "Below" }}
           />
-          <HomeworkUndo accountId={accountId} arrangement={both ? arrangement : "One"} />
+          <HomeworkUndo accountId={accountId} arrangement={arrangement} />
         </View>
       }
       second={
-        chosen.chosen === undefined ? null : (
+        homework === undefined || chosen.chosen === undefined ? null : (
           <Beside
             key={chosen.chosen}
             accountId={accountId}

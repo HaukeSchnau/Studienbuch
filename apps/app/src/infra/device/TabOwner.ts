@@ -59,25 +59,40 @@ const releaseWhenAsked = (device: string) => {
 
 const claims = new Map<string, Promise<Ownership>>();
 
+/** Asks for the device's lock: "owner" once it is granted, and "parked" for a `null` one. */
+const take = (device: string, options: LockOptions) =>
+  new Promise<Ownership>((resolve, reject) => {
+    navigator.locks
+      .request(lockName(device), options, (lock) => {
+        if (lock === null) {
+          resolve("parked");
+
+          return undefined;
+        }
+
+        releaseWhenAsked(device);
+        resolve("owner");
+
+        return holdUntilTheDocumentDies();
+      })
+      .catch(reject);
+  });
+
 /** Whether this tab may open the device's database. Asks once per document. */
 export const claim = (device: string) => {
   const existing = claims.get(device);
 
   if (existing !== undefined) return existing;
 
-  const claimed = new Promise<Ownership>((resolve) => {
-    // After a reload the page before may still hold the lock for a moment.
-    const signal = AbortSignal.timeout(patience);
+  // After a reload the page before may still hold the lock for a moment.
+  const waiting = new AbortController();
 
-    navigator.locks
-      .request(lockName(device), { signal }, () => {
-        releaseWhenAsked(device);
-        resolve("owner");
+  setTimeout(() => waiting.abort(), patience);
 
-        return holdUntilTheDocumentDies();
-      })
-      .catch(() => resolve(signal.aborted ? "parked" : "blocked"));
-  });
+  const claimed = take(device, { signal: waiting.signal })
+    // A page that was busy for as long may have missed a free lock, so it asks once more.
+    .catch(() => take(device, { ifAvailable: true }))
+    .catch((): Ownership => "blocked");
 
   claims.set(device, claimed);
 
