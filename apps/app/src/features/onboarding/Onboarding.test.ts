@@ -149,6 +149,7 @@ const ready = (overrides: Partial<Onboarding.Snapshot> = {}): Onboarding.Reading
       term: Option.some(choices),
       refused: Option.none(),
       asked: Option.none(),
+      lacking: undefined,
       ahead: Option.none(),
       refusedAhead: Option.none(),
       examSubjects: new Map(),
@@ -531,21 +532,37 @@ it("asks about a new Halbjahr on the slip, and with the course step only where t
       reading._tag === "Ready"
         ? Option.getOrUndefined(Option.map(reading.snapshot.asked, ({ change }) => change._tag))
         : undefined,
+      Option.fromUndefinedOr(Onboarding.lacking(AsyncResult.success(reading))).pipe(
+        Option.map(({ start }) => CivilTime.format(start)),
+        Option.getOrUndefined,
+      ),
     ];
   };
 
-  assert.deepStrictEqual(asks("2027-01-20", ahead("ma", "ku")), ["done", "Named"]);
-  assert.deepStrictEqual(asks("2027-02-01", ahead("ma", "ku")), ["done", "Named"]);
+  const lacks = "2027-02-01";
+
+  assert.deepStrictEqual(asks("2027-01-20", ahead("ma", "ku")), ["done", "Named", lacks]);
+  assert.deepStrictEqual(asks("2027-02-01", ahead("ma", "ku")), ["done", "Named", lacks]);
   // Nothing goes on, so the student chooses again, once the Halbjahr begins.
-  assert.deepStrictEqual(asks("2027-01-31", ahead()), ["done", "Choose"]);
-  assert.deepStrictEqual(asks("2027-02-01", ahead()), ["courses", "Choose"]);
-  // A plan that doesn't reach far enough, and lessons still on their way to a new device.
-  assert.deepStrictEqual(asks("2027-02-01", unread), ["done", undefined]);
-  assert.deepStrictEqual(asks("2027-02-01", { ...ahead(), arriving: true }), ["done", undefined]);
+  assert.deepStrictEqual(asks("2027-01-31", ahead()), ["done", "Choose", lacks]);
+  assert.deepStrictEqual(asks("2027-02-01", ahead()), ["courses", "Choose", lacks]);
+  // Every course goes on.
+  assert.deepStrictEqual(
+    asks("2027-02-01", ahead("ma", "ku"), { ...school, enrollments: [chose("ku", "ma")] }),
+    ["done", "Same", undefined],
+  );
+  // A plan that doesn't reach far enough to ask, but may lack a course's lessons.
+  assert.deepStrictEqual(asks("2027-02-01", unread), ["done", undefined, lacks]);
+  // Lessons still on their way to a new device (`Timetable.Plan`'s `unsure`).
+  assert.deepStrictEqual(asks("2027-02-01", { ...ahead(), arriving: true }), [
+    "done",
+    undefined,
+    undefined,
+  ]);
   // The school has classes and no course yet: a choice would stay empty.
   assert.deepStrictEqual(
     asks("2027-02-01", ahead(), { ...school, offerings: [], enrollments: [] }),
-    ["done", undefined],
+    ["done", undefined, undefined],
   );
 });
 

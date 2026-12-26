@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { CivilTime } from "@stu/core";
+import { CivilTime, Notebook } from "@stu/core";
+import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 
@@ -74,6 +75,34 @@ it("calls no gap free while something for the whole Jahrgang is missing", () => 
 
   // Vitest takes any two dates for equal.
   expect(both && [both.start, both.end].map(CivilTime.format)).toEqual([
+    "2026-08-01",
+    "2027-07-31",
+  ]);
+
+  // A course taken offline waits for its lessons, and the summer's plan is still too short.
+  const beside = CourseNotes.of(
+    { plan: {}, carried: [], ungranted: [{ dates: winter, subjects: ["Musik"] }] },
+    AsyncResult.success(
+      Onboarding.Reading.Ready({
+        snapshot: {
+          id: Notebook.Id.make("nb-lena"),
+          schoolName: "Demoschule am Wiesengrund",
+          profile: {},
+          refused: Option.none(),
+          examSubjects: new Map(),
+          term: Option.none(),
+          asked: Option.none(),
+          lacking: summer,
+          ahead: Option.none(),
+          refusedAhead: Option.none(),
+        },
+      }),
+    ),
+    false,
+    date("2027-01-08"),
+  ).lacking;
+
+  expect(beside && [beside.start, beside.end].map(CivilTime.format)).toEqual([
     "2026-08-01",
     "2027-07-31",
   ]);

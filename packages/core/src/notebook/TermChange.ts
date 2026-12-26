@@ -46,8 +46,11 @@ interface Asked {
 }
 
 export type Change = Data.TaggedEnum<{
-  /** There is nothing to ask, or the lessons on the device can't say what. */
-  None: {};
+  /**
+   * There is nothing to ask, or the lessons on the device can't say what. `tooShort` is the Halbjahr
+   * while the plan doesn't reach far enough into it to tell: a course may be missing there.
+   */
+  None: { readonly tooShort: CivilTime.DateRange | undefined };
   /** Every course goes on, and the student hasn't said yes yet. */
   Same: Asked;
   /** Some don't: one or two, or any number of confirmed ones the student can choose another for. */
@@ -57,6 +60,8 @@ export type Change = Data.TaggedEnum<{
 }>;
 
 export const Change = Data.taggedEnum<Change>();
+
+const nothing = Change.None({ tooShort: undefined });
 
 /** School days that hold a lesson of every course: an A and a B week. */
 const twoWeeks = 10;
@@ -90,8 +95,11 @@ const reaches = (
   return until !== undefined && coveredUntil !== undefined && !isBefore(coveredUntil, until);
 };
 
-/** What the lessons say of one course: it goes on, it doesn't, or too few of them are read to tell. */
-type Fate = "GoesOn" | "Gone" | "Unknown";
+/**
+ * What the lessons say of one course: it goes on, it doesn't, the plan is too short to hold its first
+ * one, or they can't tell, as those that could have left the device.
+ */
+type Fate = "GoesOn" | "Gone" | "TooShort" | "Unknown";
 
 interface Judged {
   readonly id: Course.Id;
@@ -146,7 +154,10 @@ const fateOf = (
 
   const since = stopped === undefined ? dates.start : CivilTime.addDays(stopped, 1);
 
-  return reaches(plan, since, dates, isReplaced ? twoWeeks : fourWeeks) ? "Gone" : "Unknown";
+  if (reaches(plan, since, dates, isReplaced ? twoWeeks : fourWeeks)) return "Gone";
+
+  // One that had a lesson has stopped, or the device was offline for weeks.
+  return stopped === undefined ? "TooShort" : "Unknown";
 };
 
 /** The letters of a course's subject, by which two courses are of one. Project days have none. */
@@ -173,7 +184,8 @@ const asksAnew = (held: Held, row: Enrollment.Row, last: ReadonlyArray<Course.Id
 
 /**
  * Of the `judged` courses, those that don't go on in the term of `row`, whose courses it holds, and
- * whether the plan can tell of all the others. `last` are the courses of the Halbjahr before.
+ * whether the plan can tell of all the others, or is too short to for one. `last` are the courses of
+ * the Halbjahr before.
  */
 const missingIn = (
   held: Held,
@@ -225,7 +237,8 @@ const missingIn = (
     missing: fates.flatMap(({ courseId, instead, fate }) =>
       fate === "Gone" ? [{ courseId, instead }] : [],
     ),
-    isSure: !fates.some(({ fate }) => fate === "Unknown"),
+    isSure: !fates.some(({ fate }) => fate === "TooShort" || fate === "Unknown"),
+    isTooShort: fates.some(({ fate }) => fate === "TooShort"),
   };
 };
 
@@ -244,7 +257,7 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
       : Option.map(Enrollment.before(enrollments, terms, term), (last) => ({ term, last })),
   );
 
-  if (Option.isNone(next)) return Change.None();
+  if (Option.isNone(next)) return nothing;
 
   const { term, last } = next.value;
   const { dates } = term.row;
@@ -252,7 +265,7 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
 
   // The school's plan isn't there yet: an answer now would keep no course.
   if (!offerings.some((each) => CourseOffering.isFor(each, { ...last, termId }))) {
-    return Change.None();
+    return nothing;
   }
 
   const answer = Arr.findFirst(enrollments, (each) => each.termId === termId);
@@ -268,15 +281,12 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
     return Change.Choose({ termId, row: { ...last, termId, courseIds: [] } });
   }
 
-  // Before that, a plan the school only began to copy would look complete.
-  if (!reaches(held.plan, dates.start, dates, twoWeeks)) return Change.None();
-
   const judged = Option.match(answer, {
     onNone: () => last.courseIds,
     onSome: ({ courseIds }) => courseIds,
   });
 
-  const { missing, isSure } = missingIn(
+  const { missing, isSure, isTooShort } = missingIn(
     held,
     dates,
     { judged, last: last.courseIds },
@@ -284,6 +294,11 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
     Option.isSome(answer),
     today,
   );
+
+  const none = isTooShort ? Change.None({ tooShort: dates }) : nothing;
+
+  // Before that, a plan the school only began to copy would look complete.
+  if (!reaches(held.plan, dates.start, dates, twoWeeks)) return none;
 
   const goOn = without(row.value, missing);
 
@@ -297,8 +312,7 @@ export const on = (held: Held, today: CivilTime.PlainDate): Change => {
   }
 
   return Arr.match(missing, {
-    onEmpty: () =>
-      Option.isSome(answer) || !isSure ? Change.None() : Change.Same({ termId, row: goOn }),
+    onEmpty: () => (Option.isSome(answer) || !isSure ? none : Change.Same({ termId, row: goOn })),
     onNonEmpty: (some) =>
       Option.isNone(answer) && (some.length > named || !goesOn)
         ? Change.Choose({ termId, row: goOn })

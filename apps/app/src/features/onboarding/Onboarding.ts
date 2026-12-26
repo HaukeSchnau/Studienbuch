@@ -59,6 +59,8 @@ export interface Snapshot extends Student {
   /** The day's term, when the day is in one, with everything that can be chosen in it. */
   readonly term: Option.Option<TermChoices>;
   readonly asked: Option.Option<Asked>;
+  /** The Halbjahr in which a course of theirs is missing, or may be, as its plan is still too short. */
+  readonly lacking: CivilTime.DateRange | undefined;
   /** The Halbjahr to come once its courses are chosen, which the edit in Profil doesn't have. */
   readonly ahead: Option.Option<TermChoices>;
   /** The refused choice for the Halbjahr to come, which the Übersicht shows, as no step does. */
@@ -131,7 +133,8 @@ export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.H
   if (held._tag !== "Ready") return held;
 
   const { school, student } = held;
-  const asked = ahead.arriving ? Option.none() : askedOn(school, student, today, ahead.plan);
+  const change = ahead.arriving ? undefined : TermChange.on({ ...school, plan: ahead.plan }, today);
+  const asked = change === undefined ? Option.none() : askedOn(school, student, change);
 
   // The step of a Halbjahr that begins with a new choice starts from what goes on (`Asked`).
   const term = Option.map(termOn(school, student, today), (each) =>
@@ -161,6 +164,11 @@ export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.H
       refused: Option.filter(student.refused, (each) => !isLater(each)),
       term,
       asked,
+      lacking:
+        change?._tag === "None"
+          ? change.tooShort
+          : Option.getOrUndefined(Option.filter(asked, (each) => each.change._tag !== "Same"))
+              ?.dates,
       ahead: chosen,
       refusedAhead: Option.filter(student.refused, isLater),
     },
@@ -173,11 +181,8 @@ export const on = (held: Held, today: CivilTime.PlainDate, ahead: NextTermPlan.H
 const askedOn = (
   school: SchoolRows,
   student: Student,
-  today: CivilTime.PlainDate,
-  plan: NextTermPlan.Held["plan"],
+  change: TermChange.Change,
 ): Option.Option<Asked> => {
-  const change = TermChange.on({ ...school, plan }, today);
-
   if (change._tag === "None") return Option.none();
 
   return Option.all({
@@ -258,6 +263,7 @@ export const steps = (held: Held, termId: string): Option.Option<Snapshot> => {
     refused: Option.filter(student.refused, (each) => each.termId === termId),
     term: Option.some(term),
     asked: Option.none(),
+    lacking: undefined,
     ahead: Option.none(),
     refusedAhead: Option.none(),
   }));
@@ -384,15 +390,13 @@ export const unchosen = (
     Option.map(({ dates }) => dates),
   );
 
-/** The Halbjahr in which one of the student's courses is missing (`Timetable.Plan`'s `lacking`). */
+/** {@link Snapshot}'s `lacking`, for `Timetable.Plan`'s. */
 export const lacking = (
   reading: AsyncResult.AsyncResult<Reading, unknown>,
 ): CivilTime.DateRange | undefined =>
   reading.pipe(
     AsyncResult.value,
-    Option.flatMap((now) => (now._tag === "Ready" ? now.snapshot.asked : Option.none())),
-    Option.filter(({ change }) => change._tag !== "Same"),
-    Option.map(({ dates }) => dates),
+    Option.map((now) => (now._tag === "Ready" ? now.snapshot.lacking : undefined)),
     Option.getOrUndefined,
   );
 

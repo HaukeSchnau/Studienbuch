@@ -187,10 +187,11 @@ const line = (change: TermChange.Change) =>
 const winter = chosen("winter", ...last);
 const answered = [winter, chosen("summer", ...last)];
 
-/** Each day from 7 January to the last lesson's on which the app asks something else. */
+/** Each day from 7 January to the last lesson's on which `say` finds something else. */
 const asked = (
   enrollments: ReadonlyArray<Enrollment.Row>,
   school: (day: string) => School,
+  say = line,
 ): ReadonlyArray<string> => {
   const said: Array<string> = [];
   let before = "nothing";
@@ -201,7 +202,7 @@ const asked = (
     day = CivilTime.addDays(day, 1)
   ) {
     const today = CivilTime.format(day);
-    const now = line(TermChange.on(device(today, enrollments, school), day));
+    const now = say(TermChange.on(device(today, enrollments, school), day));
 
     if (now !== before) said.push(`${today} ${now}`);
 
@@ -404,6 +405,63 @@ describe("TermChange.on, day by day", () => {
     },
   ])("$name", ({ enrollments, school, said }) => {
     expect(asked(enrollments, school)).toEqual(said);
+  });
+});
+
+/** From which Halbjahr a course may be missing, as the plan is too short to tell. */
+const mayLack = (change: TermChange.Change) =>
+  change._tag === "None" && change.tooShort !== undefined
+    ? `from ${CivilTime.format(change.tooShort.start)}`
+    : "nothing";
+
+// The slip waits for four weeks without a lesson. Until then a day would call the course's time free.
+describe("TermChange.on, while the plan is too short", () => {
+  it.each<{
+    readonly name: string;
+    readonly enrollments: ReadonlyArray<Enrollment.Row>;
+    readonly school: (day: string) => School;
+    readonly said: ReadonlyArray<string>;
+  }>([
+    {
+      name: "a course may be missing until each has a lesson, the last on 9 February",
+      enrollments: [winter],
+      school: () => same,
+      said: ["2027-01-07 from 2027-02-01", "2027-01-13 nothing"],
+    },
+    // The slip names it from 3 February on. In March a device can't tell for good, and doesn't say so:
+    // who never answers would read of no free day until July.
+    {
+      name: "a course that ends with the winter may be, until the slip names it",
+      enrollments: [winter],
+      school: () => running({ ku: until("2027-01-31") }),
+      said: ["2027-01-07 from 2027-02-01", "2027-02-03 nothing"],
+    },
+    {
+      name: "so may one of every other week until its first lesson, on 11 February",
+      enrollments: [chosen("winter", ...last, ...fortnightly)],
+      school: () => running({ sf: allYear, wn: allYear }, ...fortnightly),
+      said: ["2027-01-07 from 2027-02-01", "2027-01-15 nothing"],
+    },
+    {
+      name: "none of a student who said yes, as their courses have no other to choose",
+      enrollments: answered,
+      school: () => running({ ku: until("2027-01-31") }),
+      said: [],
+    },
+  ])("$name", ({ enrollments, school, said }) => {
+    expect(asked(enrollments, school, mayLack)).toEqual(said);
+  });
+
+  it("none that had a lesson, on a device that was offline for three weeks", () => {
+    const today = "2027-02-19";
+    const { plan, ...held } = device(today, [winter], () => same);
+    const coveredUntil = date("2027-02-18");
+    const lessons = plan.lessons.filter((each) => CivilTime.order(each.date, coveredUntil) <= 0);
+    const offline = { ...held, plan: { ...plan, coveredUntil, lessons } };
+
+    expect(TermChange.on(offline, date(today))).toEqual(
+      TermChange.Change.None({ tooShort: undefined }),
+    );
   });
 });
 
