@@ -161,7 +161,7 @@ export const refusalOf = (cause: Cause.Cause<unknown>, takesNew: boolean): Refus
         ? "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du, oder du erstellst zuerst einen neuen."
         : "Ohne E-Mail-Adresse meldest du dich nur mit einem Passkey oder deiner Notfallkarte an. Einen davon behältst du. Einen neuen kannst du erstellen, sobald du hier fertig bist."
       : isSignedOut(error)
-        ? "Deine Anmeldung ist abgelaufen. Melde dich neu an, dann kannst du hier etwas entfernen."
+        ? "Du bist auf diesem Gerät abgemeldet. Melde dich neu an, dann kannst du hier etwas entfernen."
         : isDemoAccount(error)
           ? "Dieses Demo-Konto teilen sich alle Tester, darum lässt sich hier nichts entfernen."
           : isProblem(error)

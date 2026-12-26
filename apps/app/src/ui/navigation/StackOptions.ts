@@ -23,7 +23,8 @@ export const overHero = {
 export const useSheet = () => {
   const { color } = Theme.useTheme();
 
-  return (title: string) =>
+  /** `fitted`: as tall as its content, for a `Sheet` with a `footer`. Else as tall as the screen. */
+  return (title: string, fitted = false) =>
     Platform.OS === "web"
       ? {
           title,
@@ -35,9 +36,9 @@ export const useSheet = () => {
           title,
           headerShown: false,
           presentation: "formSheet" as const,
-          sheetAllowedDetents: [1],
+          sheetAllowedDetents: fitted ? ("fitToContents" as const) : [1],
           sheetGrabberVisible: true,
           sheetCornerRadius: Tokens.radius.panel,
-          contentStyle: { backgroundColor: color.surface },
+          contentStyle: { backgroundColor: fitted ? color.sheet : color.surface },
         };
 };

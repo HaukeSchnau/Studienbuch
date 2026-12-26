@@ -19,8 +19,8 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
 import { KeyProblem, keyReasonOf } from "../keys/KeysUi.tsx";
-import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReconnectPasskeys } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
@@ -125,6 +125,7 @@ function Step({
 }) {
   const router = useRouter();
   const { color } = Theme.useTheme();
+  const loss = NotebookKeys.lossHere(KeysState.useRisk());
   const shown = useAtomValue(WaysInState.shown(accountId));
   const readAgain = useAtomRefresh(WaysInState.listed(accountId));
   const ways = useAtomValue(KeysState.waysIn(accountId));
@@ -138,6 +139,7 @@ function Step({
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why={why}
           onConfirmed={() => {
             state.setConfirming(false);
@@ -195,12 +197,12 @@ function Step({
   if (!list.fresh) {
     return (
       <HeroScreen title="Gerät entfernen" subtitle="Kurz bestätigen" back="/notizbuch-schluessel">
-        <ConfirmSignIn accountId={accountId} why={why} onConfirmed={readAgain} />
+        <ConfirmSignIn accountId={accountId} purpose="removes" why={why} onConfirmed={readAgain} />
       </HeroScreen>
     );
   }
 
-  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly);
+  const step = WaysIn.review(list, rows, removing, state.ticks, devicesOnly, loss);
   const lockedOut = devicesOnly && Option.isSome(step.last);
   const mailbox = AsyncResult.isSuccess(ways) && ways.value.password;
   const markedPasskeys = step.marked.some((row) => row.kind === "passkey");
@@ -254,7 +256,7 @@ function Step({
       return answer === "proceed";
     }
 
-    const now = WaysIn.review(read.value.list, read.value.rows, removing, state.ticks, true);
+    const now = WaysIn.review(read.value.list, read.value.rows, removing, state.ticks, true, loss);
 
     if (Option.isSome(step.last) || Option.isNone(now.last)) return true;
     readAgain();
@@ -271,7 +273,7 @@ function Step({
     const outcome: Done = {
       name: lost.title,
       renewed: !devicesOnly,
-      keeps: [...rows.devices, ...rows.passkeys, ...Option.toArray(rows.card)].filter(
+      keeps: [...rows.devices, ...rows.passkeys, ...WaysIn.cards(rows)].filter(
         (row) =>
           row.wrappers.some((wrapper) => !step.dropped.has(wrapper)) &&
           !(row.kind === "device" && step.choice.sessions.has(row.session)),
@@ -326,8 +328,12 @@ function Step({
     >
       <Card padded>
         <WayRow row={lost} struck />
+        {/* Words approved by the legal thread on 25.12.2026. */}
         <Text variant="subhead" style={{ color: color.inkSoft }}>
-          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es alles von deinem Konto. Bis dahin schützt es seine Displaysperre.`}
+          {`${capitalized(WaysIn.theDevice(lost.title))} wird abgemeldet. Wenn es sich innerhalb von 13 Monaten wieder verbindet, löscht es die Kopie deiner Einträge darauf. Bis dahin kommt jeder an deine Einträge darauf, der es entsperren kann.`}
+        </Text>
+        <Text variant="subhead" style={{ color: color.inkSoft }}>
+          {`Was ${WaysIn.theDevice(lost.title)} noch nicht übertragen hat, geht dabei verloren.`}
         </Text>
         {lockedOut ? null : (
           <Text variant="headline">

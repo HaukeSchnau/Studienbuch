@@ -40,7 +40,7 @@ function Past({ accountId, termId }: { readonly accountId: string; readonly term
   if (!AsyncResult.isSuccess(draft) || AsyncResult.isInitial(reading)) {
     return (
       <Shell back={back} cancel={cancel}>
-        <Waiting />
+        <Waiting school={false} />
       </Shell>
     );
   }

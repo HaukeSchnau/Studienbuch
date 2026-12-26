@@ -1,7 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Link } from "@stu/ui/Link";
-import type * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "expo-router";
@@ -10,38 +9,21 @@ import type { ReactNode } from "react";
 import type { ServerCall } from "../../infra/api/ServerCall.ts";
 import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { Banner } from "../../ui/Banner.tsx";
-import { Dates } from "../../ui/Dates.ts";
 import { Links } from "../../ui/Links.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { InactivityNotice } from "../device-status/InactivityNotice.ts";
+import { Kept } from "../device-status/Kept.ts";
 import { WaysInState } from "../ways-in/WaysInState.ts";
+import { help } from "./KeyStop.tsx";
 import { KeysState } from "./KeysState.ts";
 import { NotebookKeys } from "./NotebookKeys.ts";
 import { OwnDeviceScreen } from "./OwnDeviceScreen.tsx";
 
-const support = Links.mail("Mein Notizbuch passt nicht zu meinem Konto");
-
 const stopped = Links.mail("Meine neuen Einträge gleichen sich nicht ab");
-
-/**
- * Only another device can confirm. With the day of the backup where the server knows it. Words
- * approved by the legal thread on 25.12.2026.
- */
-const onTheOtherDevice = (restoredTo: Option.Option<DateTime.Utc>) => {
-  const { state, used } = Option.match(restoredTo, {
-    onNone: () => ({ state: "einen älteren Stand", used: "zuletzt" }),
-    onSome: (at) => ({
-      state: `den Stand vom ${DateText.formal(Dates.date(at))}`,
-      used: "seitdem",
-    }),
-  });
-
-  return `Wir mussten unseren Server auf ${state} zurücksetzen. Deine neuen Einträge warten auf diesem Gerät. Öffne Studienbuch auf dem anderen Gerät, das du ${used} benutzt hast, und bestätige dort kurz, welche Geräte dir gehören. Hast du es nicht mehr? Dann hol dir Hilfe.`;
-};
 
 /** Why the notebook hasn't opened here yet, while nobody knows whether it is locked. */
 const unopenedSentence: Record<ServerCall.Why | "not-stored", string> = {
-  offline: "Dein Notizbuch öffnet sich, sobald du Internet hast.",
+  offline: "Dein Notizbuch ist hier noch nicht offen. Dafür brauchst du einmal Internet.",
   busy: "Unser Server hat gerade sehr viel zu tun, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
   "server-error":
     "Beim Server ist gerade etwas schiefgelaufen, deshalb ist dein Notizbuch noch nicht offen. Es ist nichts verloren.",
@@ -91,6 +73,7 @@ function Notice({
   const signIn = access === "ended" ? () => router.push("/anmelden") : undefined;
 
   const status = useAtomValue(KeysState.status(accountId));
+  const refused = useAtomValue(KeysState.signInProblem);
   const unopened = NotebookKeys.unopened(status);
   const retry = KeysState.useRetryStatus(accountId);
   const slow = Option.contains(AsyncResult.value(useAtomValue(KeysState.slow(accountId))), true);
@@ -109,6 +92,7 @@ function Notice({
 
   const held = Option.getOrUndefined(KeysState.useHeld(accountId));
   const stands = useAtomValue(KeysState.stands);
+  const risk = KeysState.useRisk();
 
   const restoredTo = Option.flatten(
     AsyncResult.value(useAtomValue(KeysState.restoredTo(accountId))),
@@ -123,9 +107,8 @@ function Notice({
   // `KeyUpkeep` mounts it, so a refresh runs it again.
   const republish = useAtomRefresh(KeysState.republish(accountId));
 
-  // A public computer chose memory. A private window had no choice: it offers no OPFS.
   const storage = AsyncResult.value(useAtomValue(StoragePersistence.state(publicComputer)));
-  const privateWindow = !publicComputer && Option.contains(storage, "memory only");
+  const kept = Kept.place(publicComputer, storage);
 
   if (notHere) return <OwnDeviceScreen />;
 
@@ -151,21 +134,21 @@ function Notice({
         }
       : access === "ended"
         ? {
-            text: "Deine Anmeldung ist abgelaufen. Deine Einträge bleiben auf diesem Gerät und gleichen sich wieder ab, sobald du dich anmeldest.",
+            text: Kept.signedOut(kept),
             action: <Link label="Anmelden" onPress={() => router.push("/anmelden")} />,
           }
         : opensLater !== undefined && !cardStep
           ? opensLater
           : NotebookKeys.locked(status) && !cardStep
             ? {
-                text: "Dein Notizbuch ist gesperrt. Du entsperrst es mit deinem Passkey oder deiner Notfallkarte.",
+                text: NotebookKeys.lockedSentence(status, refused),
                 action: (
                   <Link label="Entsperren" onPress={() => router.push("/notizbuch-entsperren")} />
                 ),
               }
             : stands === "unreviewed"
               ? {
-                  text: "Wir mussten unseren Server auf einen älteren Stand zurücksetzen. Deine neuen Einträge warten auf diesem Gerät, bis du kurz bestätigst, welche Geräte dir gehören.",
+                  text: Kept.unreviewed(kept),
                   action: (
                     <Link
                       label="Kurz bestätigen"
@@ -175,17 +158,17 @@ function Notice({
                 }
               : entryWaits
                 ? {
-                    text: onTheOtherDevice(restoredTo),
-                    action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                    text: Kept.onTheOtherDevice(restoredTo, kept),
+                    action: <Link label="Hilfe holen" {...Links.press(help)} />,
                   }
                 : stands === "mismatch" || held === "old-epoch"
                   ? {
-                      text: "Dein Notizbuch passt nicht zu deinem Konto. Deine neuen Einträge bleiben auf diesem Gerät. Schreib uns, dann helfen wir dir.",
-                      action: <Link label="Hilfe holen" {...Links.press(support)} />,
+                      text: Kept.notTheAccounts(kept),
+                      action: <Link label="Hilfe holen" {...Links.press(help)} />,
                     }
                   : held === "keys-behind"
                     ? {
-                        text: "Dein Notizbuch hat auf einem anderen Gerät einen neuen Schlüssel bekommen. Bis du es hier noch einmal entsperrst, bleiben deine neuen Einträge auf diesem Gerät.",
+                        text: Kept.keyBehind(kept),
                         action: (
                           <Link
                             label="Entsperren"
@@ -211,8 +194,7 @@ function Notice({
                           }
                         : held === "no-verdict"
                           ? {
-                              // Words approved by the legal thread on 25.12.2026.
-                              text: "Eine Änderung hält deine neuen Einträge auf diesem Gerät auf. Meist hilft ein Update der App. Sichere deine Einträge bis dahin als PDF.",
+                              text: Kept.stuck(kept),
                               action: <Link label="Hilfe holen" {...Links.press(stopped)} />,
                             }
                           : Option.isSome(unlinkedPasskey)
@@ -220,7 +202,7 @@ function Notice({
                                 // Words approved by the legal thread on 25.12.2026.
                                 text:
                                   unlinkedPasskey.value === "this-device"
-                                    ? `${passkeySignsInOnly} Geht dieses Gerät verloren oder kaputt, sind deine Einträge weg.`
+                                    ? `${passkeySignsInOnly} ${NotebookKeys.lossHere(risk, "dieses Gerät")}`
                                     : passkeySignsInOnly,
                                 action: (
                                   <Link
@@ -229,9 +211,9 @@ function Notice({
                                   />
                                 ),
                               }
-                            : privateWindow
+                            : kept === "private window"
                               ? {
-                                  text: "Privates Fenster: Was du hier einträgst, ist weg, sobald du das Fenster schließt.",
+                                  text: NotebookKeys.privateWindow,
                                 }
                               : undefined;
 

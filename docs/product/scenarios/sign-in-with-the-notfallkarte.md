@@ -13,7 +13,9 @@ retires the old one and signs out every other device of the account, which keep 
 say that the sign-in ended. It does so only once the student typed the new card back ("Einmal
 abtippen"). Until then the old card works everywhere and the new one nowhere, and leaving the
 read-back, or losing the connection, changes nothing. "Kurz bestätigen" before a new card, a new passkey or "Konto löschen"
-takes the card too. An account signed in on a public computer keeps its card in the tab's memory
+takes the card too. The card of an account with an email address opens the notebook only, so signing in
+with it alone is refused, and the answer sends the student to their email address first and tells them
+to keep the card. An account signed in on a public computer keeps its card in the tab's memory
 when it signs in again there, as its first sign-in chose. The device sends its own key until the
 server holds it, from whatever screen the app shows, so a renewal on another device reaches it. While the
 server is too busy to answer, the app asks again by itself for about 30 seconds, and then says that
@@ -35,9 +37,9 @@ a's sign-in has ended
 | ------------------------------ | -------------------------------------------------------------------------------------------- |
 | One entry signs in and unlocks | After the card, the overview greets the student and no "Dein Notizbuch ist gesperrt" shows   |
 | A typo stays on the device     | Offline, a changed character answers "Da stimmt ein Zeichen nicht"                           |
-| A replaced card is refused     | The old code answers "Diese Notfallkarte gehört zu keinem Konto"                             |
+| A replaced card is refused     | The old code answers "Mit dieser Karte kannst du dich nicht anmelden"                        |
 | Only the read-back replaces    | Before "Einmal abtippen", the old card signs in and the new one answers as unknown           |
-| Other devices are signed out   | Device a shows "Deine Anmeldung ist abgelaufen" and keeps its entries                        |
+| Other devices are signed out   | Device a shows "Du bist auf diesem Gerät abgemeldet" and keeps its entries                   |
 | A public computer works        | With "Öffentlicher Computer", the card signs in and opens the notebook                       |
 | The card confirms a sign-in    | An hour after sign-in, "Notfallkarte erstellen" asks "Kurz bestätigen" and the card confirms |
 | The device's key arrives       | Its first sends lost, a start straight on "Geräte und Schlüssel" says this device opens it   |

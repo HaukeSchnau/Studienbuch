@@ -19,6 +19,7 @@ import { KeysState } from "../keys/KeysState.ts";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { AddressRemoval } from "./AddressRemoval.ts";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInServer } from "./WaysInServer.ts";
 
@@ -101,6 +102,17 @@ export const listed = Atom.family((accountId: string) =>
   }),
 );
 
+/** `AddressRemoval.left` at the press, for "E-Mail-Adresse entfernen". */
+export const withoutAddress = Atom.family((accountId: string) =>
+  runtime(accountId).fn<void>()((_, get) =>
+    AddressRemoval.left.pipe(
+      KeysState.mayRenew(accountId, get),
+      Effect.provide(waysInServer),
+      Effect.ensuring(Effect.sync(() => get.registry.refresh(KeysState.reconciled(accountId)))),
+    ),
+  ),
+);
+
 /** One read of the list and its rows, named by what each device wrote. */
 export interface Shown extends WaysIn.Listed {
   readonly list: Api.List;
@@ -132,20 +144,43 @@ export const shown = Atom.family((accountId: string) =>
 );
 
 /**
- * `WaysIn.passkeyUnlinked` for the notice above the tabs, as after a removal cut the passkey off
- * (ADR 0043). It asks the server for the list only when no passkey and no card opens the notebook,
- * and not while `OnboardingGate` shows the first start, which offers the Notfallkarte itself.
+ * The list for the notice above the tabs and the Übersicht's warning. It asks the server for it only
+ * when no passkey and no card opens the notebook, and not while `OnboardingGate` shows the first
+ * start, which offers the Notfallkarte itself. The server opens a demo account's on every device.
  */
-export const unlinkedPasskey = Atom.family((accountId: string) =>
+const unsecured = Atom.family((accountId: string) =>
   Atom.make((get) =>
     get(KeysState.onlyDevices) &&
+    !get(AccountState.current).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists((signed) => signed.demo),
+    ) &&
     AsyncResult.match(get(OnboardingState.reading(accountId)), {
       onInitial: () => false,
       onFailure: () => true,
       onSuccess: ({ value }) => Onboarding.next(value) === "done",
     })
-      ? Option.flatMap(AsyncResult.value(get(shown(accountId))), WaysIn.passkeyUnlinked)
+      ? AsyncResult.value(get(shown(accountId)))
       : Option.none(),
+  ),
+);
+
+/** `WaysIn.passkeyUnlinked`, as after a removal cut the passkey off (ADR 0043). */
+export const unlinkedPasskey = Atom.family((accountId: string) =>
+  Atom.make((get) => Option.flatMap(get(unsecured(accountId)), WaysIn.passkeyUnlinked)),
+);
+
+/**
+ * Whether the Übersicht warns that this browser may delete the notebook: nothing else opens it, as
+ * after the student skipped the Notfallkarte. Not beside `unlinkedPasskey`, whose notice says it too.
+ */
+export const browserWarns = Atom.family((accountId: string) =>
+  Atom.make(
+    (get) =>
+      get(KeysState.risk) === "browser" &&
+      Option.exists(get(unsecured(accountId)), WaysIn.opensOnlyHere) &&
+      Option.isNone(get(unlinkedPasskey(accountId))),
   ),
 );
 
@@ -166,7 +201,7 @@ export const takesNew = Atom.family((accountId: string) =>
 
 /**
  * Why no screen offers a new card or passkey, outside a review, whose page says it itself: this
- * device lacks a notebook key or is a public computer, which renews nothing, so only another one
+ * device lacks a notebook key or is a public computer, which may never renew, so only another one
  * can (`elsewhere`), or its own renewal isn't through yet (`renewal-due`).
  */
 export const whyNotNew = Atom.family((accountId: string) =>
@@ -218,6 +253,7 @@ export const remove = Atom.family((accountId: string) =>
       sessions: [...choice.sessions],
       passkeys: [...choice.passkeys],
       card: choice.card,
+      unconfirmed: choice.unconfirmed,
     };
 
     return Effect.gen(function* () {

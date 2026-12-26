@@ -41,6 +41,18 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.2, 1.5, 0.4, 1)",
     animationFillMode: "both",
   },
+  sheet: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(260px) scale(2.4) rotate(-24deg)" },
+        "20%": { opacity: 1 },
+        "70%": { transform: "translateY(-10px) scale(1.2) rotate(6deg)" },
+        to: { opacity: 1, transform: "translateY(0) scale(1) rotate(0deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   here: {
     animationKeyframes: [{ from: { opacity: 0 }, to: { opacity: 1 } }],
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",

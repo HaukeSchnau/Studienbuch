@@ -22,6 +22,7 @@ import { Spaces } from "../server/Spaces.ts";
 import { SyncServer } from "../server/SyncServer.ts";
 import { SyncWriter } from "../server/SyncWriter.ts";
 import { Tx } from "../transaction/Tx.ts";
+import { MemoryBucket } from "./MemoryBucket.ts";
 import { Postgres18 } from "./Postgres18.ts";
 import { ServerDatabase } from "./ServerDatabase.ts";
 
@@ -375,7 +376,7 @@ export const recordOf: (
   },
 );
 
-/** The whole engine with test sessions and key records, over the database it is provided. */
+/** The whole engine with test sessions, key records and a bucket, over the database it is provided. */
 export const engineWith = (options?: SyncServer.Options) =>
   SyncServer.layer(definition, options).pipe(
     Layer.provideMerge(
@@ -384,6 +385,7 @@ export const engineWith = (options?: SyncServer.Options) =>
         crypto,
         accountKeys,
         accounts,
+        MemoryBucket.layer,
         suite,
         Listener.layer(PgClient.PgClient, (notification) => notification.payload),
       ),
@@ -441,7 +443,13 @@ export const envelope = (
   keyEpoch = 0,
   format = SealedRow.format,
   suite = CryptoSuite.id,
-) => SealedRow.Envelope.make({ format, suite, keyEpoch, author });
+  blobs?: ReadonlyArray<string>,
+) =>
+  SealedRow.Envelope.make(
+    blobs === undefined
+      ? { format, suite, keyEpoch, author }
+      : { format, suite, keyEpoch, author, blobs },
+  );
 
 const zeroKey = () => Redacted.make(new Uint8Array(32));
 

@@ -12,7 +12,7 @@ import { Form, Lead, OtherWay, ProblemText, reasonOf } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
 /**
- * "Mit Notfallkarte anmelden": the 28 characters sign in to an account without an address and open
+ * "Mit Notfallkarte anmelden": the 28 characters sign in to an account that signed up without an address and open
  * its notebook in one go, on any device, a public computer included. A typo is caught on the
  * device, so it gets its answer offline.
  */
@@ -34,7 +34,8 @@ export function CardSignInScreen() {
     <>
       <AuthHeading>Mit Notfallkarte anmelden</AuthHeading>
       <Lead>
-        Tipp den Code von deiner Karte ein. Damit meldest du dich an und öffnest dein Notizbuch.
+        Tipp den Code von deiner Karte ein. Gehört zu deinem Konto eine E-Mail-Adresse, melde dich
+        besser mit der Adresse an und öffne dein Notizbuch danach mit der Karte.
       </Lead>
       <Form>
         <PublicComputerChoice />

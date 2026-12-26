@@ -1,6 +1,6 @@
 /**
- * `console sessions end`: an operator's lever in an incident (AVV § 7(2), GDPR Art. 32). It ends
- * the sessions of one account, of every account at one school, or of all accounts. Without
+ * `console sessions end`: an operator's lever in an incident (AVV Anlage 1 Nr. 11, GDPR Art. 32).
+ * It ends the sessions of one account, of every account at one school, or of all accounts. Without
  * `--confirm` it only counts them. It prints counts and the ids the operator named, nothing else.
  */
 import * as CliError from "effect/cli/CliError";
@@ -81,7 +81,7 @@ export const described = (
 
 /** What ending an account's sessions from the console does to its key (`Containment`). */
 export const renewalNotice =
-  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait.";
+  "Its key renewal is due. The first of its devices that signs in again and holds the key renews it, leaving out the ended devices and every passkey link; each passkey links itself again at its next use on a device with the key. Until then its encrypted changes wait. A device whose key another device renewed first needs the Notfallkarte, or a passkey used since on a device with the key, before it sends.";
 
 const end = Effect.fn("SessionsCommand.end")(function* (options: {
   readonly account: Option.Option<string>;

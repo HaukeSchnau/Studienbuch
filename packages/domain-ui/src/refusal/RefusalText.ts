@@ -20,7 +20,7 @@ const sentences = {
   "Homework.NotFound": "Diese Hausaufgabe wurde auf einem anderen Gerät gelöscht.",
   "Grade.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
-  "Grade.OffScale": "Diese Note gibt es in diesem Halbjahr nicht.",
+  "Grade.OffScale": "Diesen Wert gibt es in diesem Halbjahr nicht.",
   "Grade.NotFound": "Diese Note wurde auf einem anderen Gerät gelöscht.",
   "Absence.CourseNotChosen":
     "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
@@ -43,11 +43,11 @@ const sentences = {
   "CourseHistory.KurswahlHeld":
     "Für dieses Halbjahr gilt deine Kurswahl. Vielleicht hast du sie auf einem anderen Gerät getroffen.",
   "CourseHistory.NoCourses": "Wähl mindestens einen Kurs.",
-  "Sync.NotMember": "Diese Änderung gehört in ein Notizbuch, in dem du nicht Mitglied bist.",
+  "Sync.NotMember": "Dein Konto hat auf dieses Notizbuch keinen Zugriff mehr.",
   "Sync.NotAllowed": "Hier darfst du nichts ändern.",
   "Sync.Locked": "Dieser Eintrag ist bestätigt und lässt sich nicht mehr ändern.",
   "Sync.BadEnvelope": "Die Änderung kam beschädigt beim Server an. Versuch es noch einmal.",
-  "Sync.TooLarge": "Die Änderung ist zu groß. Kürz den Text und versuch es noch einmal.",
+  "Sync.TooLarge": "Die Änderung ist zu groß. Kürz den Text oder zeichne einfacher.",
   "Sync.UnknownMutator": "Diese Änderung kennt der Server nicht mehr. Aktualisiere die App.",
   "Sync.InvalidArgs": "Der Server konnte die Änderung nicht lesen. Aktualisiere die App.",
   // The device refuses this itself: the row came from a newer app, or its key is locked here.
@@ -59,6 +59,12 @@ const sentences = {
   // The device decides this itself for an old change whose record the server deleted after 90 days.
   "SyncClient.OutcomeUnknown":
     "Diese Änderung ist schon älter, und der Server weiß nicht mehr, ob er sie übernommen hat. Prüf den Eintrag und mach die Änderung noch einmal, wenn sie fehlt.",
+  // The server took no upload of a photo, so the device refuses its command itself.
+  "SyncClient.BlobQuotaFull":
+    "Dein Speicherplatz für Fotos ist voll. Lösch Fotos, die du nicht mehr brauchst, und versuch es in ein paar Wochen noch einmal.",
+  // The device lacks the photo of its own command, which is a bug.
+  "SyncClient.BlobLost":
+    "Das Foto ist nicht mehr auf diesem Gerät. Das ist ein Fehler in der App. Mach das Foto noch einmal.",
   // After the device wiped itself; the server never sends it yet.
   "Sync.DeviceRevoked":
     "Dieses Gerät wurde aus deinem Konto entfernt. Seine Daten wurden gelöscht.",

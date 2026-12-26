@@ -36,6 +36,7 @@ export interface Link {
   readonly events: Stream.Stream<Protocol.Event, Replication.Disconnected>;
   /** Completes with the close code once the connection ended. */
   readonly closed: Effect.Effect<number>;
+  readonly blobs: Ports.BlobRemote;
 }
 
 /** The engine's calls over a connection, with its retries left to the supervisor. */
@@ -68,6 +69,7 @@ export const overRpc = Effect.fnUntraced(function* (
       Stream.catchTags({ RpcClientError: () => Stream.fail(disconnected()) }),
     ),
     closed: connected.closed,
+    blobs: connected.blobs,
   } satisfies Link;
 });
 
@@ -152,6 +154,8 @@ export interface Options {
   ) => Effect.Effect<Link, Ports.ConnectFailed, Scope.Scope>;
   /** One round of push and pull. */
   readonly replicate: SyncRound;
+  /** Moves blobs until the attempt ends (`Transfers.run`). */
+  readonly transfer: (blobs: Ports.BlobRemote) => Effect.Effect<never>;
   readonly session: Ports.Session["Service"];
   readonly lifecycle: Ports.Lifecycle["Service"];
   /** Emits after each local write. */
@@ -464,6 +468,8 @@ export const run = Effect.fnUntraced(function* (options: Options) {
       Effect.flatMap((code) => end(Option.some(code))),
       Effect.forkScoped,
     );
+
+    yield* Effect.forkScoped(options.transfer(link.success.blobs));
 
     // A poke only hints, so the events stream is drained at once, and the round it asks for
     // waits a random part of `pokeSpread`.

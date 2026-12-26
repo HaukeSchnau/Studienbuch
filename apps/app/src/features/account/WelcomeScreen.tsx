@@ -30,6 +30,8 @@ import { TypedCode } from "./TypedCode.ts";
 const wipedSentence: Record<AccountState.Wipe, string> = {
   deviceRemoved:
     "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.",
+  removedWithUnsent:
+    "Dieses Gerät wurde aus deinem Konto entfernt, und was dein Konto hier gespeichert hatte, ist gelöscht. Was es noch nicht übertragen hatte, ist verloren. War das ein Versehen, melde dich wieder an und öffne dein Notizbuch mit deinem Passkey oder deiner Notfallkarte.",
   accountDeleted:
     "Dein Konto wurde gelöscht. Was es auf diesem Gerät gespeichert hatte, ist ebenfalls gelöscht.",
   schoolEnded:

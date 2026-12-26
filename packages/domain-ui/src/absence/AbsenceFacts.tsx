@@ -19,7 +19,8 @@ export interface SignerLine extends Absence.Signing {
 export interface AbsenceLine {
   readonly id: string;
   readonly days: CivilTime.DateRange;
-  readonly reason: string;
+  /** `undefined` where the student gave none. */
+  readonly reason: string | undefined;
   /** Over all its courses. */
   readonly lessons: number;
   /** The names of the courses it missed, such as "Mathematik". */
@@ -59,9 +60,11 @@ export function AbsenceFacts({
       </View>
       <Text variant="headline">
         {AbsenceText.lessons(absence.lessons)}
-        <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
-          , {absence.reason}
-        </Text>
+        {absence.reason === undefined ? null : (
+          <Text variant="headline" weight="regular" style={{ color: color.inkSoft }}>
+            , {absence.reason}
+          </Text>
+        )}
       </Text>
       <Text variant="subhead" style={{ color: color.inkSoft }}>
         {absence.courses.join(", ")}

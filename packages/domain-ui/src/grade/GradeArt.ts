@@ -1,4 +1,4 @@
-// The three kinds of grade (domain.md 2.5) as stickers (D85). GradeMarker draws them on a blob.
+// The three kinds of grade (domain.md 2.5) as stickers (D85).
 import { Sticker } from "@stu/ui/Sticker";
 import * as Record from "effect/Record";
 
@@ -34,7 +34,5 @@ const pieces = {
     stroke(red, 1.8, "M12.8 17.6l1.8 1.8 3.4-4"),
   ],
 } satisfies Record.ReadonlyRecord<string, ReadonlyArray<Sticker.Piece>>;
-
-export type Kind = keyof typeof pieces;
 
 export const drawings = Record.map(pieces, Sticker.svg);

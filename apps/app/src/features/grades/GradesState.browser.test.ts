@@ -17,6 +17,8 @@ import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
+import type { Gradebook } from "./Gradebook.ts";
+import { GradeInput } from "./GradeInput.ts";
 import { GradesState } from "./GradesState.ts";
 
 const accountId = "grades-confirmed-lena";
@@ -146,7 +148,7 @@ const closing: ReadonlyArray<
   ]
 > = [
   [
-    Grade.record.name,
+    Grade.add.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(GradesState.save(accountId), {
         draft: "new-2026-1-ma",
@@ -156,6 +158,7 @@ const closing: ReadonlyArray<
           courseId: Course.Id.make("ma"),
           termId: Term.Id.make("2026-1"),
           valid,
+          replaces: [],
           touched: { kind: "Written", value: 12 },
         }),
       }),
@@ -288,5 +291,89 @@ it.effect("a note typed on after its save isn't measured against the text before
 
     expect(kept).toEqual({ note: "neu und mehr", base: { note: "neu" } });
     expect(DraftBase.newer(kept, { note: "neu" })).toEqual({});
+  }).pipe(Effect.scoped),
+);
+
+// A student catches up on older grades and leaves the date on today, as the sheet opened.
+it.effect.each([
+  {
+    choice: "kept",
+    replace: false,
+    held: [
+      [7, "Referat Oktober"],
+      [12, undefined],
+    ],
+  },
+  { choice: "replaced", replace: true, held: [[12, undefined]] },
+])("a second Mitarbeit on one day: the first is $choice", ({ choice, replace, held }) =>
+  Effect.gen(function* () {
+    const accountId = `grades-one-day-${choice}`;
+    const engine = yield* AccountEngineTesting.offline(accountId, pulled);
+    const reading = GradesState.reading(accountId);
+
+    engine.registry.mount(reading);
+
+    const orals = (held: Option.Option<GradesState.Reading>) =>
+      Option.match(held, {
+        onNone: () => [],
+        onSome: ({ grades }) => grades.filter(({ kind }) => kind === "Oral"),
+      });
+
+    /** Enters a grade as the sheet does, over the grades it shows. */
+    const enter = Effect.fnUntraced(function* (id: string, touched: GradeInput.Draft) {
+      const range = { start: date, end: date };
+
+      const values = GradeInput.values(undefined, touched, {
+        scale: "Points",
+        days: { range },
+        firstDay: date,
+      });
+
+      const shown = orals(yield* AtomRegistry.getResult(engine.registry, reading));
+
+      const sameDay = GradeInput.sameDay(
+        values,
+        shown.map((grade) => ({ ...grade, otherScale: undefined })),
+      );
+
+      const save = GradesState.save(accountId);
+
+      engine.registry.mount(save);
+      engine.registry.set(save, {
+        draft: "new-2026-1-ma",
+        save: GradesState.Save.Create({
+          notebook,
+          id,
+          courseId: Course.Id.make("ma"),
+          termId: Term.Id.make("2026-1"),
+          valid: Option.getOrThrow(GradeInput.decode(values, "Points", { range })),
+          replaces: replace ? sameDay.map((grade) => grade.id) : [],
+          touched,
+        }),
+      });
+      yield* engine.result(save);
+
+      // The screen reads the grade before the next one is entered.
+      return yield* AtomRegistry.toStreamResult(engine.registry, reading).pipe(
+        Stream.map(orals),
+        Stream.filter((grades) => grades.some((grade) => grade.id === id)),
+        Stream.runHead,
+        Effect.map(Option.getOrElse((): ReadonlyArray<Gradebook.Stored> => [])),
+      );
+    });
+
+    yield* enter("6f9619ff-8b86-4011-b42d-00c04fc964ff", {
+      kind: "Oral",
+      value: 7,
+      note: "Referat Oktober",
+    });
+    const both = yield* enter("2b4e28ba-2fa1-41d2-883f-0016d3cca427", { kind: "Oral", value: 12 });
+
+    const entered = both
+      .map((grade) => [grade.value, grade.note] as const)
+      .sort(([one], [other]) => one - other);
+
+    expect(entered).toEqual(held);
+    expect(both.every((grade) => grade.enteredAt !== undefined)).toBe(true);
   }).pipe(Effect.scoped),
 );

@@ -25,7 +25,10 @@ export class Unreachable extends Schema.TaggedError<
 export interface Removal {
   readonly sessions: ReadonlyArray<string>;
   readonly passkeys: ReadonlyArray<string>;
+  /** Every Notfallkarte. */
   readonly card: boolean;
+  /** Only the ones the student hasn't confirmed. */
+  readonly unconfirmed?: boolean;
 }
 
 export type RemoveError =

@@ -1,6 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Card } from "@stu/ui/Card";
-import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -16,21 +15,24 @@ import { useShownOnce } from "../../ui/navigation/useShownOnce.ts";
 import { SettingsGroup, SettingsRow, type SettingsRowProps } from "../../ui/SettingsRow.tsx";
 import { Account } from "../account/Account.ts";
 import { AccountState } from "../account/AccountState.ts";
+import { AddressRow } from "../account/AddressRow.tsx";
 import { DeleteAccountButton } from "../account/DeleteAccountButton.tsx";
 import { SignOutButton } from "../account/SignOutButton.tsx";
 import { AppLockRow } from "../app-lock/AppLockRow.tsx";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import type { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { keyReasonOf } from "../keys/KeysUi.tsx";
 import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
+import { Avatar } from "./Avatar.tsx";
 import { Feedback } from "./Feedback.ts";
 import { Profile } from "./Profile.ts";
 
 /**
  * "Profil", D83's slim profile: who the student is and the way to change it, the notebook's key,
- * the app lock and the app's own pages (about, feedback, diagnostics), and signing out or deleting
- * the account. Settings that have no feature yet stay out.
+ * the account's email address, the app lock and the app's own pages (about, feedback, diagnostics),
+ * and signing out or deleting the account. Settings that have no feature yet stay out.
  */
 export function ProfileScreen() {
   return Option.match(KeysState.useAccountId(), {
@@ -59,7 +61,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
     <HeroScreen
       title={Option.getOrElse(facts.name, () => "Profil")}
       subtitle={Option.getOrUndefined(Profile.placement(facts))}
-      leading={<Avatar name={facts.name} />}
+      leading={<Avatar name={facts.name} size="large" />}
     >
       <FactsCard facts={facts} />
       {Option.isSome(facts.name) ? (
@@ -70,6 +72,9 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       <SettingsGroup title="Notizbuch">
         <NotebookKeyRow accountId={accountId} />
         <EntriesRow accountId={accountId} />
+      </SettingsGroup>
+      <SettingsGroup title="Konto">
+        <AddressRow accountId={accountId} />
       </SettingsGroup>
       <SettingsGroup title="App">
         <AppLockRow accountId={accountId} />
@@ -96,24 +101,6 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
         <DeleteAccountButton />
       </View>
     </HeroScreen>
-  );
-}
-
-/** The initials in a blue circle, as legacy's profile had them, or a person without a name. */
-function Avatar({ name }: { readonly name: Option.Option<string> }) {
-  const { subject } = Theme.useTheme();
-
-  return (
-    <View aria-hidden style={[styles.avatar, { backgroundColor: subject.blue.fill }]}>
-      {Option.match(name, {
-        onNone: () => <Icon name="person" color="#FFFFFF" size={30} />,
-        onSome: (found) => (
-          <Text variant="title2" maxFontSizeMultiplier={1} style={styles.initials}>
-            {Profile.initials(found)}
-          </Text>
-        ),
-      })}
-    </View>
   );
 }
 
@@ -237,7 +224,7 @@ function KeyRowOf({
       icon="key"
       tint="green"
       seed={0}
-      {...keyRow(summary)}
+      {...keyRow(summary, KeysState.useRisk())}
       onPress={() => router.push("/notizbuch-schluessel")}
     />
   );
@@ -245,7 +232,10 @@ function KeyRowOf({
 
 type KeyRow = Pick<SettingsRowProps, "title" | "detail" | "attention" | "pending">;
 
-function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>): KeyRow {
+function keyRow(
+  summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>,
+  risk: StoragePersistence.Risk,
+): KeyRow {
   const title = "Geräte und Schlüssel";
 
   return AsyncResult.match(summary, {
@@ -262,7 +252,7 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
             detail:
               value.securedBy === "devices"
                 ? NotebookKeys.onlyDevicesOpen
-                : "Geht dieses Gerät verloren, sind deine Noten und Hausaufgaben weg.",
+                : NotebookKeys.lossHere(risk, "dieses Gerät"),
             attention: true,
           },
   });
@@ -270,15 +260,6 @@ function keyRow(summary: AsyncResult.AsyncResult<NotebookKeys.Summary, unknown>)
 
 const styles = StyleSheet.create({
   blank: { flex: 1 },
-  avatar: {
-    width: 64,
-    height: 64,
-    borderRadius: Tokens.radius.pill,
-    alignItems: "center",
-    justifyContent: "center",
-    boxShadow: "0 6px 14px rgba(0, 40, 0, 0.25)",
-  },
-  initials: { color: "#FFFFFF" },
   facts: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -9,7 +9,7 @@ import { useStableCallback } from "@stu/ui/useStableCallback";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { DateText } from "@stu/core";
-import type { AgendaItem } from "./AgendaItem.ts";
+import { AgendaItem } from "./AgendaItem.ts";
 import { StandFoot } from "./StandFoot.tsx";
 import { useGrewOn } from "./useGrewOn.ts";
 import { WeekDays } from "./WeekDays.tsx";
@@ -35,6 +35,11 @@ export interface WeekGridProps {
   readonly size?: { readonly width: number; readonly height: number };
   /** The Stand under the grid, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
+  /**
+   * `WeekItem.lastCourses` of a week by its number, under the grid. Given at all, the line keeps its
+   * room in the weeks without one, so turning to another week moves nothing.
+   */
+  readonly lastCourses?: ((page: number) => string | undefined) | undefined;
   /** Opens a lesson. Without it, cells open nothing. */
   readonly onOpen?: ((id: string) => void) | undefined;
 }
@@ -80,6 +85,7 @@ export function WeekGrid({
   onGrow,
   size,
   stand,
+  lastCourses,
   onOpen,
 }: WeekGridProps) {
   const measured = useLayout();
@@ -174,11 +180,36 @@ export function WeekGrid({
           </>
         )}
       </View>
+      {lastCourses === undefined ? null : <LastCourses text={lastCourses(page)} />}
       {stand === undefined ? null : (
         <View style={styles.stand}>
           <StandFoot stand={stand} />
         </View>
       )}
+    </View>
+  );
+}
+
+/** The week's line on a card of its own, or only its room without `text`. */
+function LastCourses({ text }: { readonly text: string | undefined }) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <View
+      accessible={text !== undefined}
+      aria-hidden={text === undefined}
+      inert={text === undefined}
+      pointerEvents={text === undefined ? "none" : undefined}
+      style={[
+        styles.stand,
+        styles.lastCourses,
+        { backgroundColor: color.surface },
+        text === undefined ? styles.unseen : null,
+      ]}
+    >
+      <Text variant="footnote" weight="bold" style={{ color: color.ink }}>
+        {text ?? AgendaItem.lastCoursesLine}
+      </Text>
     </View>
   );
 }
@@ -267,6 +298,8 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radius.field,
     overflow: "hidden",
   },
+  lastCourses: { paddingHorizontal: Tokens.space.md, paddingVertical: Tokens.space.md },
+  unseen: { opacity: 0 },
   pages: { position: "absolute", top: 0, right: 0, bottom: 0 },
   page: { position: "absolute", top: 0, right: edge, bottom: 0, left: lap },
   rail: { position: "absolute", left: 0, bottom: 0 },

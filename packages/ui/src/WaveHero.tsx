@@ -10,6 +10,8 @@ import { useLastLine } from "./useLastLine.ts";
 
 export interface WaveHeroProps {
   readonly title: string;
+  /** The title is the page's heading for screen readers only, and `aside` stays out. */
+  readonly unseen?: boolean;
   /** On a tablet and a wide page: their wider margins. */
   readonly wide?: boolean;
   /** Under the title, such as the sync status. */
@@ -31,6 +33,7 @@ export interface WaveHeroProps {
 /** The Übersicht's green top: the greeting, and the day on its wave. */
 export function WaveHero({
   title,
+  unseen = false,
   wide = false,
   status,
   aside,
@@ -51,28 +54,34 @@ export function WaveHero({
         onLayout={(event) => onColourEnd?.(event.nativeEvent.layout.height - ground)}
       >
         {sky}
-        <View style={[styles.heading, margin]}>
-          {sky === undefined ? null : <Veil />}
-          <View {...words.container} style={styles.title}>
-            <Text
-              {...words.text}
-              variant="greeting"
-              accessibilityRole="header"
-              style={styles.onHero}
-            >
-              {title}
-            </Text>
-            {words.line === undefined ? null : (
-              <Underline
-                line={{ ...words.line, height: words.line.height + drop }}
-                color={color.heroUnderline}
-                delay={240}
-                duration={560}
-              />
-            )}
+        {unseen ? (
+          <Text accessibilityRole="header" style={styles.unseen}>
+            {title}
+          </Text>
+        ) : (
+          <View style={[styles.heading, margin]}>
+            {sky === undefined ? null : <Veil />}
+            <View {...words.container} style={styles.title}>
+              <Text
+                {...words.text}
+                variant="greeting"
+                accessibilityRole="header"
+                style={styles.onHero}
+              >
+                {title}
+              </Text>
+              {words.line === undefined ? null : (
+                <Underline
+                  line={{ ...words.line, height: words.line.height + drop }}
+                  color={color.heroUnderline}
+                  delay={240}
+                  duration={560}
+                />
+              )}
+            </View>
+            {aside}
           </View>
-          {aside}
-        </View>
+        )}
         {status === undefined ? null : (
           <View style={margin}>
             {sky === undefined ? null : <Veil />}
@@ -93,6 +102,7 @@ const drop = 7;
 const ground = 100;
 
 const styles = StyleSheet.create({
+  unseen: { position: "absolute", width: 1, height: 1, overflow: "hidden", opacity: 0.01 },
   heading: {
     flexDirection: "row",
     alignItems: "center",

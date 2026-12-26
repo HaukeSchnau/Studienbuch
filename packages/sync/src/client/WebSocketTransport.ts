@@ -6,8 +6,10 @@
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as Schedule from "effect/Schedule";
@@ -35,7 +37,10 @@ const closeCode = (error: Socket.SocketError) =>
  * with the socket's close code, before the calls in flight fail. Nothing here reconnects: the
  * supervisor does.
  */
-export const fromSocket = Effect.fnUntraced(function* (socket: Socket.Socket) {
+export const fromSocket = Effect.fnUntraced(function* (
+  socket: Socket.Socket,
+  blobs: Ports.BlobRemote,
+) {
   const closed = yield* Deferred.make<number>();
   const end = (code: number) => Effect.asVoid(Deferred.succeed(closed, code));
   const ended = (error: Socket.SocketError) => error.pipe(closeCode, end);
@@ -63,13 +68,66 @@ export const fromSocket = Effect.fnUntraced(function* (socket: Socket.Socket) {
     Effect.provide(Protocol.serialization),
   );
 
-  return { protocol, closed: Deferred.await(closed) } satisfies Ports.Connected;
+  return { protocol, closed: Deferred.await(closed), blobs } satisfies Ports.Connected;
 });
 
 const decodeTicket = Schema.decodeUnknownEffect(Connection.Ticket);
 
 /** How long the ticket route may take before the attempt counts as `unreachable`. */
 export const ticketTimeout = "15 seconds";
+
+/** How long one blob may take. The largest needs 100 s at 40 KB/s. */
+export const transferTimeout = "3 minutes";
+
+/** The blob routes of `origin` (`Connection.blobPath`) as the session of `token`. */
+export const blobs = (
+  http: HttpClient.HttpClient,
+  origin: URL,
+  token: Redacted.Redacted,
+): Ports.BlobRemote => {
+  const unreachable = () => Ports.TransferFailed.make({ reason: "unreachable" });
+
+  const within = <A>(
+    effect: Effect.Effect<A, Ports.TransferFailed | HttpClientError.HttpClientError>,
+  ) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration: transferTimeout,
+        orElse: () => Effect.fail(unreachable()),
+      }),
+      Effect.catchTags({ HttpClientError: () => Effect.fail(unreachable()) }),
+    );
+
+  return {
+    upload: Effect.fnUntraced(function* (hash, ct, from) {
+      const { status } = yield* http.execute(
+        HttpClientRequest.put(Connection.uploadUrl(origin, hash, from)).pipe(
+          HttpClientRequest.bearerToken(token),
+          HttpClientRequest.bodyUint8Array(ct, "application/octet-stream"),
+        ),
+      );
+
+      if (status === 507) return yield* Ports.TransferFailed.make({ reason: "quota-full" });
+
+      if (status === 403) return yield* Ports.TransferFailed.make({ reason: "not-member" });
+
+      if (status !== 204) return yield* unreachable();
+    }, within),
+    download: Effect.fnUntraced(function* (hash) {
+      const response = yield* http.execute(
+        HttpClientRequest.get(Connection.blobUrl(origin, hash)).pipe(
+          HttpClientRequest.bearerToken(token),
+        ),
+      );
+
+      if (response.status === 404) return Option.none<Uint8Array>();
+
+      if (response.status !== 200) return yield* unreachable();
+
+      return Option.some(new Uint8Array(yield* response.arrayBuffer));
+    }, within),
+  };
+};
 
 /** Fetches a ticket with the session's bearer token and opens the socket with it. */
 export const layer = Layer.effect(
@@ -120,7 +178,7 @@ export const layer = Layer.effect(
           Effect.provideService(Socket.WebSocketConstructor, webSocket),
         );
 
-        return yield* fromSocket(socket);
+        return yield* fromSocket(socket, blobs(http, server.origin, token));
       }),
     });
   }),

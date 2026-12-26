@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { AccountKey } from "../accounts/AccountKey.ts";
+import { SealedBlob } from "../blobs/SealedBlob.ts";
 import { Bytes } from "../format/Bytes.ts";
 import type { E2ee } from "../format/E2ee.ts";
 import { RecoveryCode } from "../recovery/RecoveryCode.ts";
@@ -326,6 +327,19 @@ const largeRow = rowCase(
   JSON.stringify({ courseId: "course-de23", title: "Erörterung", description: "x".repeat(1040) }),
 );
 
+const blob: Case = {
+  name: "blob",
+  title: "Foto",
+  values: Effect.gen(function* () {
+    const content = counting(0x01, 48);
+    const { hash, key, ct } = yield* SealedBlob.seal(content).pipe(Effect.orDie);
+    yield* same(yield* SealedBlob.open(key, ct), content, "opened");
+
+    // The hash covers the whole ciphertext, whose 64 KiB would make up most of the file.
+    return { content: hex(content), key, length: String(ct.length), hash };
+  }),
+};
+
 const generation0 = AccountKey.derive(Redacted.make(counting(0xa0, 32)), lena, 0);
 const generation1 = AccountKey.derive(Redacted.make(counting(0xc0, 32)), lena, 1);
 
@@ -545,6 +559,7 @@ export const cases: ReadonlyArray<Case> = [
   prfSalt,
   row,
   largeRow,
+  blob,
   accountKey,
   keyBox,
   historyLink,

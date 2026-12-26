@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as BigDecimal from "effect/BigDecimal";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { CivilTime } from "../civil-time/CivilTime.ts";
@@ -441,5 +442,81 @@ describe("GradeRules", () => {
 
     expect(decode({ written: 0, other: 0 })).toEqual(Option.none());
     expect(decode({ written: 2, other: 3 })).toEqual(Option.some({ written: 2, other: 3 }));
+  });
+});
+
+describe("two grades on one day", () => {
+  const at = (time: string) => DateTime.makeUnsafe(`2026-12-25T${time}:00.000Z`);
+
+  const onDay = (
+    id: string,
+    value: number,
+    rest: Partial<Standing.Grade> = {},
+  ): Standing.Grade => ({
+    id,
+    kind: "Oral",
+    value,
+    date: Fixture.date("2026-12-25"),
+    confirmed: true,
+    ...rest,
+  });
+
+  const overall = { kind: "Overall" } as const;
+  const report = { kind: "Overall", endOfTerm: true } as const;
+
+  // The ids are random, so in half of the cases the one that must not count has the greater one.
+  it.each([
+    [
+      "the one entered last",
+      onDay("a", 12, { enteredAt: at("16:05") }),
+      onDay("b", 7, { enteredAt: at("16:00") }),
+    ],
+    [
+      "the one entered last, whatever its id",
+      onDay("b", 12, { enteredAt: at("16:05") }),
+      onDay("a", 7, { enteredAt: at("16:00") }),
+    ],
+    [
+      "the one with a time over an older app's without",
+      onDay("a", 12, { enteredAt: at("16:05") }),
+      onDay("b", 7),
+    ],
+    ["of two without a time, the greater id on every device", onDay("b", 12), onDay("a", 7)],
+    [
+      "a Zwischenstand entered last",
+      onDay("a", 9.5, { ...overall, enteredAt: at("16:05") }),
+      onDay("b", 8, { ...overall, enteredAt: at("16:00") }),
+    ],
+    [
+      "the Zeugnisnote over a Zwischenstand entered after it",
+      onDay("a", 11, { ...report, enteredAt: at("16:00") }),
+      onDay("b", 9.5, { ...overall, enteredAt: at("16:05") }),
+    ],
+    [
+      "the Zeugnisnote over a Zwischenstand entered before it",
+      onDay("a", 11, { ...report, enteredAt: at("16:05") }),
+      onDay("b", 9.5, { ...overall, enteredAt: at("16:00") }),
+    ],
+    [
+      "an older app's Zeugnisnote over a Zwischenstand",
+      onDay("a", 11, report),
+      onDay("b", 9.5, { ...overall, enteredAt: at("16:05") }),
+    ],
+  ])("%s counts", (_, counts, other) => {
+    const share: GradeRules.Share = { ratio: { written: 1, other: 1 }, from: "State" };
+
+    for (const both of [
+      [counts, other],
+      [other, counts],
+    ]) {
+      const { oral } = Standing.parts(both);
+
+      expect(
+        Option.map(counts.kind === "Oral" ? oral : Option.some(counts), ({ id }) => id),
+      ).toEqual(Option.some(counts.id));
+      expect(
+        Option.map(Standing.value(Standing.ofCourse(both, share)), BigDecimal.toNumberUnsafe),
+      ).toEqual(Option.some(counts.value));
+    }
   });
 });

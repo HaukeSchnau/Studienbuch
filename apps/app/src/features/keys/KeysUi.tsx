@@ -1,6 +1,7 @@
 import { Press } from "@stu/ui/Press";
 import { Alert } from "@stu/ui/Alert";
 import { Icon } from "@stu/ui/Icon";
+import { Link } from "@stu/ui/Link";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -13,6 +14,7 @@ import * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import type { ReactNode } from "react";
+import { useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
 import { ProblemBox } from "../account/AccountForm.tsx";
@@ -25,7 +27,15 @@ export type Glyph = "passkey" | "code" | "device";
 
 /** What a new card is for, in words true of every account that makes one. */
 export const newCardLead =
-  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du keine E-Mail-Adresse angegeben, meldest du dich damit auch an.";
+  "Damit öffnest du dein Notizbuch auf einem neuen Gerät. Hast du dein Konto ohne E-Mail-Adresse angelegt, meldest du dich damit auch an.";
+
+/** Under a new code while an older one waits for the student's word. Words cleared on 25.12.2026. */
+export const anotherCode =
+  "Das ist ein neuer Code. Wirf ältere Zettel erst weg, wenn er bestätigt ist.";
+
+/** What a card is for that signs in for sure. */
+export const signInCardLead =
+  "Mit diesem Code kommst du in dein Konto und an dein Notizbuch, auch auf einem neuen Gerät. Wer ihn hat, kommt auch hinein.";
 
 // A card with dots for a code, in the stroke of @stu/ui's glyphs. It moves into its Icon if another
 // screen needs it.
@@ -138,8 +148,19 @@ export function KeyProblem({ reason }: { readonly reason: Option.Option<Notebook
 export function KeyProblemBox({ reason }: { readonly reason: Option.Option<NotebookKeys.Reason> }) {
   return Option.match(reason, {
     onNone: () => null,
-    onSome: (found) => <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>,
+    onSome: (found) => (
+      <>
+        <ProblemBox>{NotebookKeys.sentence[found]}</ProblemBox>
+        {found === "unreviewed" ? <ToReview /> : null}
+      </>
+    ),
   });
+}
+
+function ToReview() {
+  const router = useRouter();
+
+  return <Link label="Kurz bestätigen" onPress={() => router.push("/notizbuch-schluessel")} />;
 }
 
 /**

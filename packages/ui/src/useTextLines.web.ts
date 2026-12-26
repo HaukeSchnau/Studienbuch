@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
-import { useRef, useState, type ComponentRef } from "react";
+import { use, useRef, useState, type ComponentRef } from "react";
 import type { View } from "react-native";
 
+import { ScreenWidth } from "./ScreenWidth.ts";
 import type { Line, TextLines } from "./useTextLines.ts";
 
 /**
@@ -11,6 +12,7 @@ import type { Line, TextLines } from "./useTextLines.ts";
 export function useTextLines(): TextLines {
   const [lines, setLines] = useState<ReadonlyArray<Line> | undefined>(undefined);
   const node = useRef<unknown>(null);
+  const pictured = use(ScreenWidth.Pictured) !== undefined;
 
   return {
     lines,
@@ -27,6 +29,14 @@ export function useTextLines(): TextLines {
         const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
 
         if (text === null) return;
+
+        // A page zooms and turns its picture of a phone, and boxes are the page's. The one line there
+        // is as wide as its view.
+        if (pictured) {
+          setLines([{ x: 0, y: 0, width: element.offsetWidth, height: element.offsetHeight }]);
+
+          return;
+        }
 
         const range = document.createRange();
 

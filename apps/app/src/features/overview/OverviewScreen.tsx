@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Arrive } from "@stu/ui/Arrive";
 import { Link } from "@stu/ui/Link";
+import { ProfileButton } from "@stu/ui/ProfileButton";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -12,6 +13,7 @@ import { StyleSheet, View } from "react-native";
 import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
+import { useArrangement } from "../../ui/navigation/useArrangement.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkOverview } from "../homework/HomeworkOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
@@ -28,8 +30,8 @@ import {
   useDayHeading,
   useWidePage,
 } from "./DayOverview.tsx";
+import { Profile } from "../profile/Profile.ts";
 import { OverviewState } from "./OverviewState.ts";
-import { ProfileButton } from "./ProfileButton.tsx";
 
 /**
  * "Übersicht", the home: "Moin, Lena!" and the day on the green hero's wave (`DayOverview`), the
@@ -51,6 +53,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const overview = useAtomValue(OverviewState.overview(accountId));
   const listed = useLargeText();
   const wide = useWidePage() && !listed;
+  const railed = useArrangement() !== "bar";
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
 
@@ -73,12 +76,17 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
         subtitle={heading}
         columns={wide}
+        unseen={railed}
         sky={snows ? <DaySnow /> : undefined}
         day={listed ? undefined : <DayOverview accountId={accountId} />}
         status={<OfflineChip offline={offline} onWave={!listed} />}
         refresh={refresh}
         aside={
-          <ProfileButton name={name} onCanvas={listed} onPress={() => router.navigate("/profil")} />
+          <ProfileButton
+            initials={Option.getOrUndefined(Option.map(name, Profile.initials))}
+            onCanvas={listed}
+            onPress={() => router.navigate("/profil")}
+          />
         }
         footer={{
           color: color.panel,

@@ -78,9 +78,9 @@ export function OnboardingScreen({ accountId, reading }: OnboardingScreenProps) 
   }
 
   return (
-    <AuthShell>
+    <AuthShell overTabs>
       {Option.match(steps, {
-        onNone: () => <Waiting />,
+        onNone: () => <Waiting school={reading._tag === "Waiting" && reading.school} />,
         onSome: (ready) =>
           !asksForCard ? (
             <Choices flow={firstStart} accountId={accountId} {...ready} />
@@ -128,7 +128,11 @@ export function Waiting({ school = true }: { readonly school?: boolean }) {
   return (
     <>
       <AuthHeading>Einen Moment …</AuthHeading>
-      {school ? <Lead>Dein Studienbuch holt gerade die Daten deiner Schule.</Lead> : null}
+      {school ? (
+        <Lead>
+          Dein Studienbuch holt die Daten deiner Schule. Dafür braucht es einmal Internet.
+        </Lead>
+      ) : null}
     </>
   );
 }

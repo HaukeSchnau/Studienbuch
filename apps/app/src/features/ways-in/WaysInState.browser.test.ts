@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
+import { StoragePersistence } from "../../infra/offline/StoragePersistence.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import type { NotebookKeys } from "../keys/NotebookKeys.ts";
@@ -59,7 +60,7 @@ it("the notice about a passkey that only signs in waits for the end of the first
   assert.deepStrictEqual(
     {
       loading: notice(AsyncResult.initial(true)),
-      firstStart: notice(AsyncResult.success(Onboarding.Reading.Waiting())),
+      firstStart: notice(AsyncResult.success(Onboarding.Reading.Waiting({ school: true }))),
       after: notice(AsyncResult.success(Onboarding.Reading.NoSchool())),
       // As `OnboardingGate`, which then shows the tabs.
       unreadable: notice(AsyncResult.failure(Cause.die("unreadable"))),
@@ -117,6 +118,72 @@ it("a new card or passkey is offered only while the server takes one", () => {
       review: "review",
       reviewOnPublicComputer: "review",
       noAnswer: "offered",
+    },
+  );
+});
+
+// Only where the browser may delete the notebook, only while nothing else opens it, and never twice.
+it("the Übersicht warns of a browser that may delete the only way in", () => {
+  const warns = ({
+    state = "may be deleted" as StoragePersistence.State,
+    onlyDevices = true,
+    passkeys = [] as typeof signsInOnly.rows.passkeys,
+    reading = Onboarding.Reading.NoSchool() as Onboarding.Reading,
+    demo = false,
+  }) => {
+    const signed = {
+      accountId,
+      token: Option.none(),
+      demo,
+      publicComputer: false,
+      schoolEnded: false,
+    };
+
+    const registry = AtomRegistry.make({
+      initialValues: [
+        [AccountState.current, AsyncResult.success(Option.some(signed)), { skipInitialRun: true }],
+        [AccountState.keepsNothing, AsyncResult.success(false), { skipInitialRun: true }],
+        [StoragePersistence.state(false), AsyncResult.success(state), { skipInitialRun: true }],
+        [KeysState.onlyDevices, onlyDevices],
+        [
+          WaysInState.shown(accountId),
+          AsyncResult.success({ ...signsInOnly, rows: { ...signsInOnly.rows, passkeys } }),
+          { skipInitialRun: true },
+        ],
+        [
+          OnboardingState.reading(accountId),
+          AsyncResult.success(reading),
+          { skipInitialRun: true },
+        ],
+      ],
+    });
+
+    const found = registry.get(WaysInState.browserWarns(accountId));
+    registry.dispose();
+
+    return found;
+  };
+
+  assert.deepStrictEqual(
+    {
+      mayBeDeleted: warns({}),
+      browserKeepsIt: warns({ state: "kept" }),
+      // It has a notice of its own.
+      privateWindow: warns({ state: "memory only" }),
+      cardOrPasskeyOpensIt: warns({ onlyDevices: false }),
+      saidAboveTheTabs: warns({ passkeys: signsInOnly.rows.passkeys }),
+      firstStart: warns({ reading: Onboarding.Reading.Waiting({ school: true }) }),
+      // The server derives a persona's key again at every sign-in.
+      demoAccount: warns({ demo: true }),
+    },
+    {
+      mayBeDeleted: true,
+      browserKeepsIt: false,
+      privateWindow: false,
+      cardOrPasskeyOpensIt: false,
+      saidAboveTheTabs: false,
+      firstStart: false,
+      demoAccount: false,
     },
   );
 });

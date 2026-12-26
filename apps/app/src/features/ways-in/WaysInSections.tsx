@@ -13,6 +13,8 @@ import { View } from "react-native";
 
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { ConfirmSignIn } from "../keys/ConfirmSignIn.tsx";
+import { KeysState } from "../keys/KeysState.ts";
+import { NotebookKeys } from "../keys/NotebookKeys.ts";
 import { ReconnectPasskeys, type useOpenedBefore } from "./ReconnectPasskeys.tsx";
 import { WaysIn } from "./WaysIn.ts";
 import { WaysInState } from "./WaysInState.ts";
@@ -27,13 +29,18 @@ export function useSectionsState() {
 }
 
 /** What the question before removing a passkey or the card says. */
-const question = (row: WaysIn.Passkey | WaysIn.Card) =>
+const question = (row: WaysIn.Passkey | WaysIn.Card, waits: boolean) =>
   row.kind === "passkey"
     ? [
         "Damit meldest du dich nicht mehr an, und dein Notizbuch bekommt einen neuen Schlüssel. Lösch den Passkey auch in deinem Passwort-Manager.",
       ]
     : [
-        "Die Karte meldet dich nicht mehr an und öffnet dein Notizbuch nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel.",
+        row.confirmed
+          ? "Die Karte meldet dich nicht mehr an und öffnet dein Notizbuch nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel."
+          : "Ihr Code öffnet dein Notizbuch dann nicht mehr. Dein Notizbuch bekommt einen neuen Schlüssel.",
+        ...(row.confirmed && waits
+          ? ["Auch die neue Notfallkarte, die du noch nicht bestätigt hast, gilt dann nicht mehr."]
+          : []),
       ];
 
 /**
@@ -65,6 +72,7 @@ export function WaysInSections({
   const [removal, remove] = useAtom(WaysInState.remove(accountId), { mode: "promiseExit" });
   const [checking, check] = useAtom(WaysInState.check(accountId), { mode: "promiseExit" });
   const state = useSectionsState();
+  const loss = NotebookKeys.lossHere(KeysState.useRisk());
 
   if (AsyncResult.isFailure(shown)) {
     return (
@@ -81,11 +89,11 @@ export function WaysInSections({
   const { list, rows, devicesOnly } = shown.value;
 
   const ask = async (row: WaysIn.Passkey | WaysIn.Card) => {
-    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key);
+    const warning = WaysIn.removalWarning(Exit.getSuccess(await check()), row.key, loss);
 
     const answer = await confirm.ask({
       title: `${row.title} entfernen?`,
-      paragraphs: [...question(row), ...warning.paragraphs],
+      paragraphs: [...question(row, Option.isSome(rows.waiting)), ...warning.paragraphs],
       proceed: "Entfernen",
       instead: warning.offerCard && onCard !== undefined ? "Notfallkarte erstellen" : undefined,
     });
@@ -158,14 +166,22 @@ export function WaysInSections({
           </View>
         </Card>
       )}
-      {Option.match(rows.card, {
-        onNone: () => null,
-        onSome: (row) => (
-          <Card padded title="Notfallkarte">
-            <WayRow row={row} trailing={removable(row)} />
-          </Card>
-        ),
-      })}
+      {WaysIn.cards(rows).length === 0 ? null : (
+        <Card padded title="Notfallkarte">
+          <View>
+            {WaysIn.cards(rows).map((row) => (
+              <WayRow key={row.key} row={row} trailing={removable(row)} />
+            ))}
+          </View>
+          {Option.isSome(rows.waiting) ? (
+            <Text variant="subhead" style={{ color: color.inkSoft }}>
+              Öffne Studienbuch auf dem Gerät, auf dem du die neue Karte erstellt hast, und
+              bestätige sie dort. Hast du den Code nicht mehr? Dann entfern sie und erstell eine
+              neue.
+            </Text>
+          ) : null}
+        </Card>
+      )}
       {devicesOnly ? (
         <Text variant="subhead" style={{ color: color.inkSoft }}>
           Passkeys und die Notfallkarte entfernst du, sobald dein Notizbuch hier offen ist.
@@ -174,6 +190,7 @@ export function WaysInSections({
       {state.waiting ? (
         <ConfirmSignIn
           accountId={accountId}
+          purpose="removes"
           why="Bevor du einen Weg in dein Notizbuch entfernst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät deine Passkeys oder deine Notfallkarte entfernen."
           onConfirmed={() => {
             state.setWaiting(false);

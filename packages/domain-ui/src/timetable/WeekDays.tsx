@@ -433,14 +433,14 @@ function Without({
         ]}
       >
         {span.kind === "unpublished"
-          ? "Noch nicht veröffentlicht"
+          ? "So weit reicht dein Plan hier noch nicht."
           : "Ältere Stunden hebt Studienbuch nicht auf."}
       </Text>
     </View>
   );
 }
 
-/** Narrower than this, "veröffentlicht" doesn't fit, and the words run upwards. */
+/** Narrower than this, "Studienbuch" doesn't fit beside the edges, and the words run upwards. */
 const legible = 104;
 
 const styles = StyleSheet.create({

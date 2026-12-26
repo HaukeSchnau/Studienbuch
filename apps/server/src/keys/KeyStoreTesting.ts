@@ -16,6 +16,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KeyStore } from "./KeyStore.ts";
 import { Receipts } from "./Receipts.ts";
 
 export * as KeyStoreTesting from "./KeyStoreTesting.ts";
@@ -267,3 +268,50 @@ export const signedIn = (account: string, minutes: number) =>
       id,
     );
   });
+
+/** The ids of the account's sessions. */
+export const sessions = (account: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql<{ readonly id: string }>`
+      select id from auth_session where "userId" = ${account} order by id
+    `,
+  ).pipe(Effect.map((rows) => rows.map(({ id }) => id)));
+
+/**
+ * Where each of the account's cards stands, by the code `fill` makes: it `counts` once confirmed,
+ * only `opens` the notebook until then, or is `gone`. `dead` counts the cards the server calls
+ * confirmed that none of the codes opens.
+ */
+export const cardsOf = Effect.fnUntraced(function* (account: string, fills: ReadonlyArray<number>) {
+  const seals = yield* KeyStore.fetchSeals(account, Keys.RecoveryCode.make({}));
+  const { wrappers } = yield* KeyStore.state(account, Option.none());
+  const confirmed = new Set<string>();
+
+  for (const { statement, confirmed: counts } of wrappers) {
+    if (statement.kind === Wrapper.kindByte.code && counts) confirmed.add(statement.id);
+  }
+
+  const opened = new Set<string>();
+
+  const cards = yield* Effect.forEach(
+    fills,
+    Effect.fnUntraced(function* (fill) {
+      for (const { statement, seal } of seals.wrappers) {
+        const key = yield* Effect.option(
+          Wrapper.recover("code", secret(fill, 16), account, statement, seal, seals.records),
+        );
+
+        if (Option.isNone(key)) continue;
+        opened.add(statement.id);
+
+        return confirmed.has(statement.id) ? ("counts" as const) : ("opens" as const);
+      }
+
+      return "gone" as const;
+    }),
+    { concurrency: 1 },
+  );
+
+  return { cards, dead: [...confirmed].filter((id) => !opened.has(id)).length };
+});

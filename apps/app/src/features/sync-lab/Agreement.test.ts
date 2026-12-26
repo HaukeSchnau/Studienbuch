@@ -57,6 +57,7 @@ const snapshot = (
     writes: null,
     failure: null,
     sealed: null,
+    refused: null,
   })),
   refusals: [],
 });

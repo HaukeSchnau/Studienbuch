@@ -56,6 +56,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 ## Encryption and secrets
 
 - Grades, absences, homework, signatures, photos and the display name exist in plaintext only on devices. Check every new log line, span attribute, error message, refusal, command log entry and blob: they carry ids, tags and ciphertext. An error that keeps a decoded row as its cause leaks it.
+- A row's photos are named in its content and listed in its envelope. Only the list decides who downloads a photo and when its file goes, so a path that deletes rows or spaces without `Blobs.leave`, or writes an envelope without its list, keeps a file past the 35 days the privacy notice gives, or loses one.
 - The server checks an encrypted write's membership, key epoch, base version and signatures without reading it, and never runs its mutator. The write is a compare-and-swap on the row version.
 - The envelope has a version byte and every box a suite id. A new algorithm is a new suite id, not a migration, and fields inside the ciphertext change additively, like row JSON. A format change ships with test vectors.
 - Demo accounts are the only accounts whose root key the server can derive, and no user-facing call can mark an account as demo.
@@ -108,11 +109,17 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 ## Design against the mocks
 
-- Variant B (D46): the operating system draws navigation, the tab bar, toolbar buttons, sheets, menus, pickers and alerts. Studienbuch draws the content with tokens from `packages/ui`. Custom chrome on iOS or Android is a finding. On the web we draw the chrome too, from the same tokens.
+- Variant B (D46): the operating system draws navigation, the tab bar, toolbar buttons, sheets, menus, pickers and alerts. Studienbuch draws the content with tokens from `packages/ui`. The one exception is Android's tab bar, which is ours (`BarTabs`), because Material's can't move its highlight from tab to tab (D147). Any other custom chrome on iOS or Android is a finding. On the web we draw the chrome too, from the same tokens.
 - Compare the PR's screenshots with the B boards of the [design mocks](https://files.schnau.dev/html/studienbuch-roadmap/design/mocks/index.html?board=today-B) (`today-B`, `week-B`, `grades-B`) and with the legacy Flutter app, which is the behavioral reference.
 - Colors, radii and type come from tokens, as spacing does; lint checks margins, paddings and gaps. Content uses Nunito and native chrome the system font (D47). Android uses our static colors, not the wallpaper's (D48). Subject colors come from the curated palette by subject (D49).
 - Text scales with the system font size. A dense layout switches at large sizes instead of shrinking or clipping, as the week grid does.
 - A visible change shows light and dark mode (D51), links its preview, and has before and after screenshots.
+
+## Sentences
+
+- List every sentence the PR adds, and every one whose condition it changes. For each, name each case that shows it and each screen it shows on. A case it is false in is a finding, and so is a screen it doesn't fit, such as advice to use a button that isn't there.
+- One text for several causes names all of them or none. A fallback names no cause.
+- What the device can't know, the sentence doesn't claim.
 
 ## Tests
 

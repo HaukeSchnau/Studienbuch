@@ -1,4 +1,4 @@
-import { CivilTime, DateText, type HomeworkDates, type School, Timetable } from "@stu/core";
+import { DateText, type HomeworkDates, type School, Timetable } from "@stu/core";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DayLine } from "@stu/domain-ui/timetable/DayLine";
@@ -11,7 +11,7 @@ import { NotebookSchool } from "../device-status/NotebookSchool.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
 import { Onboarding } from "../onboarding/Onboarding.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
-import { TimetableState } from "../timetable/TimetableState.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 
 // What the Übersicht shows, put together from the account's atoms, so its screen only draws.
 
@@ -28,6 +28,8 @@ export interface Overview extends HomeworkState.Screen {
 export interface Agenda extends AgendaItem.Agenda {
   readonly day: DayLine.Day;
   readonly stand: AgendaItem.Stand | undefined;
+  /** The line about the day's courses (`AgendaItem.lastCourses`). */
+  readonly lastCourses: string | undefined;
 }
 
 /**
@@ -50,17 +52,15 @@ export const agendaAt = (
       list.card === undefined
         ? undefined
         : AgendaItem.staleStand(held.observedAt, now, disconnected),
+    lastCourses: AgendaItem.lastCoursesOf(shown, held.carried),
   };
 };
 
-// The week's lessons decide its free periods, so the read starts on its Monday.
 const timetable = Atom.family((accountId: string) =>
   Atom.make((get) =>
-    Option.map(get(DeviceStatus.today(accountId)), (today) => {
-      const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
-
-      return get(TimetableState.reading({ accountId, from: CivilTime.format(monday) }));
-    }),
+    Option.map(get(DeviceStatus.today(accountId)), (today) =>
+      get(TimetableState.thisWeek(accountId, today)),
+    ),
   ),
 );
 
@@ -88,6 +88,7 @@ export const agenda = Atom.family((accountId: string) =>
             card: undefined,
             day: DayLine.unknown(now.value.date),
             stand: undefined,
+            lastCourses: undefined,
           }),
           onSome: (value) =>
             agendaAt(

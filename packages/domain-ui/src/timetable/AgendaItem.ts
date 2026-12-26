@@ -1,8 +1,7 @@
 /**
- * A day's lessons as the Übersicht's card shows them, with the words around them: the hero's line,
+ * A day's lessons as the list at large text shows them, with the words around them: the hero's line,
  * a change's note, the free periods, what a closure says, and the Stand; and one lesson as its sheet
- * shows it. The app builds them from its rows through `Timetable`, and a page with demo data builds
- * the items directly.
+ * shows it. All of it comes from rows through `Timetable`, the landing page's demo day too.
  */
 import {
   CivilTime,
@@ -290,9 +289,12 @@ const onDay = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return word === "heute" || word === "morgen" ? word : `am ${word}`;
 };
 
-/** "Für Montag ist noch nichts veröffentlicht." */
+/**
+ * "Für Montag steht hier noch nichts." The import reads four weeks ahead, so a later day says nothing
+ * about what the school has published.
+ */
 export const unpublished = (day: string): Notice => ({
-  lines: [`Für ${day} ist noch nichts veröffentlicht.`],
+  lines: [`Für ${day} steht hier noch nichts.`],
 });
 
 /** What the Übersicht shows of what `Timetable.shown` picked, at `now`, with `lesson`'s homework. */
@@ -335,6 +337,35 @@ export const agenda = (
     },
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
   });
+
+export const lastCoursesLine = "Noch mit deinen bisherigen Kursen.";
+
+/**
+ * {@link lastCoursesLine} under lessons on `dates` when one of them is in a term read with the last
+ * Kurswahl (`Enrollment.carried`), whose dates `carried` holds.
+ */
+export const lastCourses = (
+  dates: ReadonlyArray<CivilTime.PlainDate>,
+  carried: ReadonlyArray<CivilTime.DateRange>,
+): string | undefined =>
+  dates.some((date) => carried.some((term) => CivilTime.contains(term, date)))
+    ? lastCoursesLine
+    : undefined;
+
+/** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
+export const lastCoursesOf = (
+  shown: Timetable.Shown<Source>,
+  carried: ReadonlyArray<CivilTime.DateRange>,
+): string | undefined =>
+  lastCourses(
+    Timetable.Shown.$match(shown, {
+      Day: ({ date }) => [date],
+      Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
+      Unpublished: () => [],
+      None: () => [],
+    }),
+    carried,
+  );
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {

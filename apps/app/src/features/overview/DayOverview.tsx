@@ -12,6 +12,7 @@ import { useWindowDimensions, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
+import { BrowserWarning } from "../keys/BrowserWarning.tsx";
 import { TimetableRoutes } from "../timetable/TimetableRoutes.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -26,12 +27,14 @@ export function DayOverview({ accountId }: { readonly accountId: string }) {
 
   return Option.match(agenda, {
     onNone: () => null,
-    onSome: ({ day, stand }) => (
+    onSome: ({ day, stand, lastCourses }) => (
       // Phones send a touch and browsers a pointer. The keys and a mouse on its way send the marker.
       <View onTouchStart={touched} onPointerDown={touched}>
         <DayWave
           day={day}
+          note={<BrowserWarning accountId={accountId} />}
           stand={stand}
+          lastCourses={lastCourses}
           wide={wide}
           onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
           onTake={() => haptic("light")}
@@ -89,13 +92,19 @@ export const useSnowfall = () => {
 export function DayListOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
-  const { card, stand } = Option.getOrUndefined(agenda) ?? {};
+  const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
-  return card === undefined ? null : (
+  const note = <BrowserWarning accountId={accountId} />;
+
+  return card === undefined ? (
+    note
+  ) : (
     <DayList
       items={card.items}
       notice={card.notice}
+      note={note}
       stand={stand}
+      lastCourses={lastCourses}
       onOpen={(id) => router.push(TimetableRoutes.lesson(id))}
     />
   );

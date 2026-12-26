@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 
 import { Bytes } from "../format/Bytes.ts";
+import { SealedBlob } from "./SealedBlob.ts";
 
 export * as SealedRow from "./SealedRow.ts";
 
@@ -18,4 +19,10 @@ export class Envelope extends Schema.Class<Envelope, { readonly brand: unique sy
   keyEpoch: Bytes.U32,
   /** The account that wrote the row. The server checks that it is the connection's account. */
   author: Schema.String,
+  /**
+   * Every blob the row's content names, outside the AAD: the server decides by it who may download a
+   * blob and when to delete it. A device reads its blobs from the opened row and never from here.
+   * Absent from an app that knows no blobs, whose write keeps the list the server has.
+   */
+  blobs: Schema.optionalKey(Schema.Array(SealedBlob.Hash)),
 }) {}

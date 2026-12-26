@@ -1,12 +1,11 @@
-import { Press } from "@stu/ui/Press";
-import { Icon } from "@stu/ui/Icon";
+import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
-import { type Href, Stack, useNavigation, useRoute, useRouter } from "expo-router";
+import { type Href, useRouter } from "expo-router";
 import { useState, type ReactNode } from "react";
 import {
   Platform,
@@ -20,8 +19,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
-import { PageBar, type PageBarProps } from "./PageBar.tsx";
+import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { TopStatusBar } from "./TopStatusBar.tsx";
 
 export interface HeroScreenProps {
@@ -38,6 +38,11 @@ export interface HeroScreenProps {
    * as its content.
    */
   readonly columns?: boolean;
+  /**
+   * With a day beside the rail, which shows the name and leads to Profil: the title is only for
+   * screen readers, and `aside` stays out.
+   */
+  readonly unseen?: boolean;
   /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
   readonly dates?: boolean;
   /**
@@ -89,6 +94,7 @@ export function HeroScreen({
   day,
   sky,
   columns = false,
+  unseen = false,
   dates = false,
   fill = false,
   subtitle,
@@ -106,10 +112,9 @@ export function HeroScreen({
   const { color } = Theme.useTheme();
   const wave = day !== undefined;
   const router = useRouter();
-  const navigation = useNavigation();
-  const route = useRoute();
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
+  const scroll = useTabScroll();
   const overCanvas = !wave || cover.overCanvas;
   const window = useWindowDimensions();
   // A banner above the tabs makes the screen lower than the window.
@@ -118,28 +123,9 @@ export function HeroScreen({
   const wide = window.width >= Tokens.layout.wideBreakpoint;
   const top = heroTop(insets.top, dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
-  const firstInStack = navigation.getState()?.routes[0]?.key === route.key;
-
   return (
     <View style={[styles.screen, { backgroundColor: color.canvas }]}>
-      {/* iOS's header has a back button only above another screen of the same stack, so the
-          first screen of a group, as Geräte und Schlüssel above the tabs, brings its own. */}
-      {back !== undefined && bar === undefined && Platform.OS === "ios" && firstInStack ? (
-        <Stack.Screen
-          options={{
-            headerLeft: () => (
-              <Press
-                accessibilityRole="button"
-                accessibilityLabel="Zurück"
-                hitSlop={12}
-                onPress={() => Navigate.back(router, back)}
-              >
-                <Icon name="back" color={color.accent} size={28} />
-              </Press>
-            ),
-          }}
-        />
-      ) : null}
+      {back === undefined || bar !== undefined ? null : <HeaderBack to={back} />}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}
@@ -147,6 +133,7 @@ export function HeroScreen({
         <View style={[styles.underscroll, { backgroundColor: footer.color }]} />
       )}
       <ScrollView
+        ref={scroll}
         style={styles.screen}
         onLayout={fill ? frame.onLayout : undefined}
         contentContainerStyle={[
@@ -178,10 +165,11 @@ export function HeroScreen({
         {wave ? (
           <WaveHero
             title={title}
+            unseen={unseen}
             wide={columns}
             status={status}
             aside={aside}
-            top={top}
+            top={unseen ? top + Tokens.space.lg : top}
             onColourEnd={cover.onHeroEnd}
             wave={day}
             sky={sky}

@@ -15,7 +15,7 @@ import {
 import { CryptoSuite } from "@stu/e2ee";
 import { Command, Sync as SyncDefinition } from "@stu/sync";
 import { Listener, Ports, Pull, Push, Spaces, SyncServer, SyncWriter } from "@stu/sync/server";
-import { Postgres18 } from "@stu/sync/testing";
+import { MemoryBucket, Postgres18 } from "@stu/sync/testing";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -73,7 +73,14 @@ const pausing = Layer.effect(Ports.Accounts)(
 const engine = SyncServer.layer(Studienbuch.schema).pipe(
   Layer.provideMerge(Listener.layer(PgClient.PgClient, (notification) => notification.payload)),
   Layer.provideMerge(
-    Layer.mergeAll(noSessions, Sync.accountKeys, pausing, Deletion.ended, CryptoSuite.layer),
+    Layer.mergeAll(
+      noSessions,
+      Sync.accountKeys,
+      pausing,
+      Deletion.ended,
+      MemoryBucket.layer,
+      CryptoSuite.layer,
+    ),
   ),
   Layer.provideMerge(DatabaseTesting.prepared),
   Layer.provideMerge(NodeServices.layer),

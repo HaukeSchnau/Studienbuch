@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import { Accounts } from "@stu/api/Accounts";
 import { Ports } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -6,10 +7,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import { Deadline } from "../api/Deadline.ts";
 import { AuthApi } from "./AuthApi.ts";
+import { AuthServerTesting } from "./AuthServerTesting.ts";
 
 type Answer = Response | "no answer" | "silence";
 
@@ -55,6 +58,60 @@ it.effect("tells no answer from a server that failed or answered nonsense", () =
         yield* signInAgainst(Response.json({ code: "INVALID_EMAIL_OR_PASSWORD" }, { status: 401 })),
       ],
       ["AuthApi.Unreachable", "AuthApi.ServerFailed", "AuthApi.ServerFailed", "AuthApi.Refused"],
+    );
+  }),
+);
+
+// The address stays because its notice didn't go out. Any other 5xx may have changed something.
+it.effect("tells a removal the server took back from one that broke", () =>
+  Effect.gen(function* () {
+    const removeAgainst = (answer: Answer) =>
+      AuthApi.Service.use((api) =>
+        api.removeAddress(Redacted.make("token-lena"), "lena@example.org"),
+      ).pipe(
+        Effect.flip,
+        Effect.map((error) => (error._tag === "AuthApi.Refused" ? error.code : error._tag)),
+        Effect.provide(answering(answer)),
+      );
+
+    assert.deepStrictEqual(
+      [
+        yield* removeAgainst(Response.json({ code: Accounts.noticeNotSent }, { status: 503 })),
+        yield* removeAgainst(Response.json({ code: "FAILED_TO_UPDATE_USER" }, { status: 500 })),
+        yield* removeAgainst(new Response("Service Unavailable", { status: 503 })),
+      ],
+      [Accounts.noticeNotSent, "AuthApi.ServerFailed", "AuthApi.ServerFailed"],
+    );
+  }),
+);
+
+// The card of an account that added an address signs in beside its password, and a card that only
+// opens the notebook doesn't.
+it.effect("answers each way an account signs in from its logins, whatever its address", () =>
+  Effect.gen(function* () {
+    const account = { id: "lena", email: "lena@example.org", confirmed: true, passkeys: [] };
+    const signsIn = "lenas-passwort-123";
+
+    const waysOf = (held: AuthServerTesting.Account) =>
+      Effect.flatMap(AuthServerTesting.make([held]), ({ layer }) =>
+        AuthApi.Service.use((api) => api.waysIn(Redacted.make("token-lena"))).pipe(
+          Effect.provide(layer),
+        ),
+      );
+
+    assert.deepStrictEqual(
+      [
+        yield* waysOf({ ...account, password: signsIn }),
+        yield* waysOf({ ...account, password: signsIn, card: true }),
+        yield* waysOf({ ...account, email: AuthServerTesting.noAddress, password: "", card: true }),
+        yield* waysOf({ ...account, password: signsIn, card: true, passkeys: ["phone"] }),
+      ],
+      [
+        { password: true, passkey: false, card: false },
+        { password: true, passkey: false, card: true },
+        { password: false, passkey: false, card: true },
+        { password: true, passkey: true, card: true },
+      ],
     );
   }),
 );

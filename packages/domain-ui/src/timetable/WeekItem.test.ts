@@ -256,3 +256,33 @@ describe("WeekItem words", () => {
     expect(WeekItem.heading(date(first), days)).toBe(heading);
   });
 });
+
+describe("WeekItem.lastCourses", () => {
+  const summer = [{ start: date("2027-02-01"), end: date("2027-07-31") }];
+
+  /** Which of the week's lines show: the whole week's, then each day's for the day list. */
+  const lines = (first: string, coveredUntil: string) => {
+    const { columns } = Timetable.week(
+      plan({
+        lessons: [lesson("2027-02-03 08:00-09:30")],
+        closures: [ferien("Halbjahresferien", "2027-02-01", "2027-02-02")],
+        coveredUntil: date(coveredUntil),
+      }),
+      date(first),
+      date("2027-01-30"),
+    );
+
+    return [columns, ...columns.map((column) => [column])].map(
+      (each) => WeekItem.lastCourses(each, summer) !== undefined,
+    );
+  };
+
+  it("stands under the days that rest on last Halbjahr's courses, also those without a lesson", () => {
+    expect(lines("2027-02-01", "2027-02-04")).toEqual([true, false, false, true, true, false]);
+  });
+
+  it("doesn't stand under a week before them or one not in the plan yet", () => {
+    expect(lines("2027-01-25", "2027-02-04")).toEqual([false, false, false, false, false, false]);
+    expect(lines("2027-02-08", "2027-02-04")).toEqual([false, false, false, false, false, false]);
+  });
+});

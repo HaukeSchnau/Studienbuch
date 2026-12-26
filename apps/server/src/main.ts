@@ -54,6 +54,7 @@ import { AccessCommand } from "./school/AccessCommand.ts";
 import { SchoolCommand } from "./school/SchoolCommand.ts";
 import { WebBuilds } from "./routes/WebBuilds.ts";
 import { WellKnown } from "./routes/WellKnown.ts";
+import { BlobJob } from "./sync/BlobJob.ts";
 import { CompactionJob } from "./sync/CompactionJob.ts";
 import { Notebooks } from "./sync/Notebooks.ts";
 import { Sync } from "./sync/Sync.ts";
@@ -162,6 +163,7 @@ const serve = Effect.fn("Server.serve")(
             Layer.provide([Mail.layer, Deletion.ended]),
           ),
           admissions: AccessCodes.layer,
+          blobs: BlobJob.layer,
         }),
       ),
     );

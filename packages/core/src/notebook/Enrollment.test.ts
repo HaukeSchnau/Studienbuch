@@ -7,6 +7,7 @@ import { Course } from "../school/Course.ts";
 import { CourseOffering } from "../school/CourseOffering.ts";
 import { ImportStatus } from "../school/ImportStatus.ts";
 import { SchoolClass } from "../school/SchoolClass.ts";
+import { SchoolYear } from "../school/SchoolYear.ts";
 import { Term } from "../school/Term.ts";
 import { Fixture } from "../testing/Fixture.ts";
 import type { MemoryTx } from "../testing/MemoryTx.ts";
@@ -442,4 +443,100 @@ describe("Enrollment.courseMembership", () => {
       expect(yield* granted(db)).toEqual([]);
     }),
   );
+});
+
+describe("Enrollment.carried", () => {
+  const term = (id: string, schoolYearId: string, start: string, end: string) => ({
+    id,
+    row: {
+      schoolYearId: SchoolYear.Id.make(schoolYearId),
+      name: id,
+      dates: { start: Fixture.date(start), end: Fixture.date(end) },
+    } satisfies Term.Row,
+  });
+
+  const terms = [
+    term("winter", "2026-27", "2026-08-01", "2027-01-31"),
+    term("summer", "2026-27", "2027-02-01", "2027-07-31"),
+    term("next-winter", "2027-28", "2027-08-01", "2028-01-31"),
+    term("next-summer", "2027-28", "2028-02-01", "2028-07-31"),
+  ];
+
+  /** `courses` offered in `termId`, each in a group of its own as the import files them. */
+  const offered = (
+    termId: string,
+    courses: ReadonlyArray<string>,
+    more: Partial<CourseOffering.Row> = {},
+  ): ReadonlyArray<CourseOffering.Row> =>
+    courses.map((course) => ({
+      courseId: Course.Id.make(course),
+      termId: Term.Id.make(termId),
+      gradeLevels: [11],
+      classIds: [],
+      groupKey: course,
+      ...more,
+    }));
+
+  const chosen = (termId: string, ...courses: ReadonlyArray<string>): Enrollment.Row => ({
+    termId: Term.Id.make(termId),
+    gradeLevel: 11,
+    classId: Fixture.class112,
+    courseIds: courses.map((course) => Course.Id.make(course)),
+  });
+
+  const everywhere = terms.flatMap(({ id }) => offered(id, ["ma", "ku"]));
+
+  it.each([
+    {
+      name: "the second Halbjahr takes the first one's courses",
+      enrollments: [chosen("winter", "ku", "ma")],
+      offerings: everywhere,
+      carried: [chosen("summer", "ku", "ma")],
+    },
+    {
+      name: "a course that isn't offered any more goes, and a required one of the class joins",
+      enrollments: [chosen("winter", "ku", "ma")],
+      offerings: [
+        ...offered("summer", ["ma"]),
+        ...offered("summer", ["pw"], { classIds: [Fixture.class112], groupKey: undefined }),
+        ...offered("summer", ["ge"], { classIds: [Fixture.class111], groupKey: undefined }),
+      ],
+      carried: [chosen("summer", "ma", "pw")],
+    },
+    {
+      name: "a Halbjahr with a Kurswahl keeps it, also an empty one",
+      enrollments: [chosen("winter", "ku", "ma"), chosen("summer")],
+      offerings: everywhere,
+      carried: [],
+    },
+    {
+      name: "a new school year takes nothing from an old choice the device still holds",
+      enrollments: [chosen("summer", "ku", "ma")],
+      offerings: everywhere,
+      carried: [],
+    },
+    {
+      name: "a Halbjahr before the first Kurswahl takes nothing",
+      enrollments: [chosen("next-summer", "ma")],
+      offerings: everywhere,
+      carried: [],
+    },
+    {
+      name: "a Halbjahr whose offerings the device doesn't hold takes nothing",
+      enrollments: [chosen("winter", "ku", "ma")],
+      offerings: offered("winter", ["ma", "ku"]),
+      carried: [],
+    },
+    {
+      name: "a Halbjahr that offers none of the last courses takes nothing, not a new required one",
+      enrollments: [chosen("winter", "ku", "ma")],
+      offerings: [
+        ...offered("summer", ["ma-2", "ku-2"]),
+        ...offered("summer", ["pw"], { groupKey: undefined }),
+      ],
+      carried: [],
+    },
+  ])("$name", ({ enrollments, offerings, carried }) => {
+    expect(Enrollment.carried(enrollments, terms, offerings)).toEqual(carried);
+  });
 });

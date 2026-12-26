@@ -10,14 +10,16 @@ import { Keyboard, StyleSheet, View } from "react-native";
 
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
 import { Form, Or, OtherWay, ProblemText, reasonOf, useCredentials } from "./AccountForm.tsx";
+import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 import { PersonaShortcuts } from "./PersonaShortcuts.tsx";
 import { Steps } from "./Steps.ts";
 
 /**
  * "Anmelden", in the old web's order: email and password, "Passwort vergessen?", then "oder", the
- * passkey and the Notfallkarte, which signs in to an account without an address. A device whose session ended goes back to its tabs from here, and a code can't add
- * another account to it.
+ * passkey and the Notfallkarte, which signs in to an account that signed up without an address. A
+ * device whose session ended goes back to its tabs from here, and a code can't add another account
+ * to it.
  */
 export function SignInScreen() {
   const router = useRouter();
@@ -112,7 +114,7 @@ export function SignInScreen() {
         onNone: () => null,
         onSome: (reason) => (
           <View style={styles.passkeyProblem}>
-            <ProblemText reason={Option.some(reason)} />
+            <ProblemText reason={Option.some(Account.withoutPasskey("sign-in")(reason))} />
           </View>
         ),
       })}

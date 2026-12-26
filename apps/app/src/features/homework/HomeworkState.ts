@@ -1,5 +1,5 @@
 import {
-  type CivilTime,
+  CivilTime,
   Course,
   Enrollment,
   Homework,
@@ -7,6 +7,7 @@ import {
   Studienbuch,
   Subject,
   Term,
+  Timetable,
 } from "@stu/core";
 import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
@@ -36,6 +37,7 @@ import { EngineScope } from "../../infra/runtime/EngineScope.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 
 // The notebook's homework as atoms for the screens, on the account's engine: the rows with their
@@ -233,6 +235,10 @@ const read = Effect.gen(function* () {
             course.name,
             Option.fromNullishOr(subjects.get(course.subjectId ?? "")),
           ),
+          short: Option.match(Option.fromNullishOr(subjects.get(course.subjectId ?? "")), {
+            onNone: () => course.name,
+            onSome: SubjectMark.short,
+          }),
         },
       ]),
     ),
@@ -595,7 +601,7 @@ export const save = Atom.family((accountId: string) =>
   ),
 );
 
-/** "Abbrechen": drops the sheet's draft. */
+/** "Verwerfen", and an edit's "Abbrechen": drops the sheet's draft. */
 export const discard = Atom.family((accountId: string) =>
   runtime(accountId).fn<string>()((key, { registry }) =>
     AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
@@ -802,9 +808,29 @@ export const shown = (
       }
     : { ...held, homework: [], refusals: [] };
 
+/** The homework with the time of the lesson it is due in, for what is due today ("heute, 11:40"). */
+export const withTimes = (
+  homework: ReadonlyArray<Stored>,
+  plan: Timetable.Plan<Timetable.Timed>,
+  today: CivilTime.PlainDate,
+): ReadonlyArray<Stored> => {
+  const lessons = Timetable.takingPlace(plan, { start: today, end: today });
+
+  return homework.map((each) => {
+    if (CivilTime.order(each.dueOn, today) !== 0) return each;
+
+    const starts = lessons.flatMap(({ courseId, start }) =>
+      courseId === each.courseId ? [start] : [],
+    );
+
+    return starts.length === 0 ? each : { ...each, dueAt: Math.min(...starts) };
+  });
+};
+
 /**
  * The device's status, today at the school (`DeviceStatus.today`) and what the screens show of the
- * notebook (`shown`). `None` until today is known. Compared by value, so the server confirming a
+ * notebook (`shown`), with the lesson's time where the timetable knows it. `None` until today is
+ * known. Compared by value, so the server confirming a
  * save, which only ends its wait, draws nothing again online.
  */
 export const screen = Atom.family((accountId: string) =>
@@ -818,14 +844,29 @@ export const screen = Atom.family((accountId: string) =>
     const device = get(DeviceStatus.status(accountId));
     const changes = get(asked(accountId));
 
+    const timetable = get(TimetableState.thisWeek(accountId, today.value)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+    );
+
+    const timed = (homework: ReadonlyArray<Stored>) =>
+      Option.match(timetable, {
+        onNone: () => homework,
+        onSome: ({ plan }) => withTimes(homework, plan, today.value),
+      });
+
     return Option.some({
       ...device,
       today: today.value,
       reading: Option.map(held, (value) =>
         shown(
-          Struct.omit({ ...value, homework: withAsked(value.homework, changes, value.holds) }, [
-            "holds",
-          ]),
+          Struct.omit(
+            {
+              ...value,
+              homework: timed(withAsked(value.homework, changes, value.holds)),
+            },
+            ["holds"],
+          ),
           device,
         ),
       ),

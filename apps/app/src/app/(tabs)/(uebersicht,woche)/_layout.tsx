@@ -48,9 +48,12 @@ export default function PlannerLayout({ segment }: { readonly segment: string })
         options={{ title: "Unterschriften", headerShown: false }}
       />
       <Stack.Screen name="stunden/[id]" options={sheet("Stunde")} />
-      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen")} />
-      <Stack.Screen name="hausaufgaben/[id]/bearbeiten" options={sheet("Hausaufgabe bearbeiten")} />
-      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen")} />
+      <Stack.Screen name="hausaufgaben/neu" options={sheet("Hausaufgabe hinzufügen", true)} />
+      <Stack.Screen
+        name="hausaufgaben/[id]/bearbeiten"
+        options={sheet("Hausaufgabe bearbeiten", true)}
+      />
+      <Stack.Screen name="fehlzeiten/neu" options={sheet("Fehlzeit eintragen", true)} />
     </AppStack>
   );
 }
