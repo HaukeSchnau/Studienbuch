@@ -126,6 +126,14 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
       onNone: () => ({}),
       onSome: (until) => ({ AUTH_SECRET_PREVIOUS_UNTIL: until }),
     }),
+    ...Option.match(environment.deletionsBucket, {
+      onNone: () => ({}),
+      onSome: (bucket) => ({
+        DELETIONS_S3_ENDPOINT: Photos.endpoint,
+        DELETIONS_S3_REGION: Photos.region,
+        DELETIONS_S3_BUCKET: bucket,
+      }),
+    }),
     ...Option.match(environment.photos, {
       onNone: () => ({}),
       onSome: ({ store, prefix }) => ({
@@ -156,6 +164,20 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
           sops: `projects/studienbuch/${environment.stage}/auth-secret-previous`,
         },
       }),
+    }),
+    // With the bucket in `env` from the same field, because the server needs all six or none.
+    ...Option.match(environment.deletionsBucket, {
+      onNone: () => ({}),
+      onSome: () => {
+        const key = (name: string) => ({
+          sops: `projects/studienbuch/s3/${environment.stage}-deletions/${name}`,
+        });
+        return {
+          DELETIONS_S3_ACCESS_KEY_ID: key("access-key-id"),
+          DELETIONS_S3_SECRET_ACCESS_KEY: key("secret-access-key"),
+          DELETIONS_ENCRYPTION_KEY: key("encryption-key"),
+        };
+      },
     }),
     // With the bucket in `env` from the same field, because a server with keys and no bucket doesn't
     // start.
