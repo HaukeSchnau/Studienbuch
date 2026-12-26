@@ -13,6 +13,7 @@ export function LessonBeside({
   tallest,
   onHeight,
   close,
+  onPulled,
   onGone,
 }: LessonBesideState & { readonly accountId: string }) {
   return (
@@ -40,6 +41,7 @@ export function LessonBeside({
               leaves={lying.leaves}
               onHeight={onHeight}
               close={close}
+              onPulled={onPulled}
               onClose={onGone}
             />
           )}

@@ -85,6 +85,7 @@
       "default": "./src/OnPaper.web.tsx"
     },
     "./Pages": "./src/Pages.ts",
+    "./paging": "./src/paging.ts",
     "./Paper": "./src/Paper.tsx",
     "./Perch": "./src/Perch.tsx",
     "./Pill": "./src/Pill.tsx",

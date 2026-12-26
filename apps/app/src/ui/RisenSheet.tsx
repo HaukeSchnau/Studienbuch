@@ -1,12 +1,14 @@
 import { Frame } from "@stu/ui/Frame";
-import { Glide } from "@stu/ui/Glide";
 import type { Pages } from "@stu/ui/Pages";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { HeadedSheetProps } from "./HeadedSheet.tsx";
+import { Grabber } from "./SheetBody.tsx";
 import { useRise } from "./useRise.ts";
 
 export interface RisenSheetProps extends Omit<HeadedSheetProps, "holds"> {
@@ -18,6 +20,8 @@ export interface RisenSheetProps extends Omit<HeadedSheetProps, "holds"> {
   readonly replaces: boolean;
   /** It goes down again, and calls `onClose` once it is out of sight. */
   readonly leaves: boolean;
+  /** The finger pulled it down, and it is on its way. */
+  readonly onPulled: () => void;
   /** How high it stands, with its head. */
   readonly onHeight: (height: number) => void;
   /** Its way to close, for a button in it. */
@@ -28,7 +32,8 @@ const { size, left, over } = Tokens.layout.sheetHead;
 
 /**
  * `HeadedSheet` as a part of a page that has room beside it: it rises from the page's lower edge over a
- * half of it, darkens nothing, and the rest stays in use. Its parent is the whole page.
+ * half of it, darkens nothing, and the rest stays in use. A finger pulls it down again. Its parent is
+ * the whole page. The phones have no such sheet of their own, so it is drawn here.
  */
 export function RisenSheet({
   label,
@@ -41,10 +46,10 @@ export function RisenSheet({
 }: RisenSheetProps) {
   const { color, elevation } = Theme.useTheme();
   const insets = useSafeAreaInsets();
-  // Only iOS draws its tab bar over the page. The others' pages end above it.
+  // Only iOS draws its tab bar over the page. Android's page ends above it.
   const below = Platform.OS === "ios" ? insets.bottom : 0;
   const { height } = Frame.useFrame();
-  const { ref, y, spring, onLayout } = useRise(sheet, tallest);
+  const { ref, pan, moves, scrolls, onLayout, onSizes } = useRise(sheet, tallest);
 
   return (
     <View pointerEvents="box-none" style={styles.page}>
@@ -56,25 +61,31 @@ export function RisenSheet({
         pointerEvents="box-none"
         style={[styles.place, { left: insets.left + place.left, width: place.width }]}
       >
-        <Glide y={y} spring={spring} style={{ maxHeight: tallest }}>
-          <View
-            role="region"
-            aria-label={label}
-            style={[styles.card, { backgroundColor: color.sheet, boxShadow: elevation.float }]}
-          >
-            {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the sheet has no header to scroll under, and its page keeps the tab bar's scrolling. */}
-            <ScrollView
-              contentContainerStyle={[styles.content, { paddingBottom: below + Tokens.space.lg }]}
+        <GestureDetector gesture={pan}>
+          <Animated.View style={[{ maxHeight: tallest }, moves]}>
+            <View
+              role="region"
+              aria-label={label}
+              style={[styles.card, { backgroundColor: color.sheet, boxShadow: elevation.float }]}
             >
-              <Frame.Provider value={{ width: place.width, height }}>
-                {children(close)}
-              </Frame.Provider>
-            </ScrollView>
-          </View>
-          <View pointerEvents="none" style={styles.head}>
-            {head}
-          </View>
-        </Glide>
+              {/* oxlint-disable-next-line studienbuch/require-registered-list-scroll -- the sheet has no header to scroll under, and its page keeps the tab bar's scrolling. */}
+              <ScrollView
+                {...onSizes}
+                // Where all of it fits, a finger anywhere on it moves the sheet.
+                scrollEnabled={scrolls}
+                contentContainerStyle={[styles.content, { paddingBottom: below + Tokens.space.lg }]}
+              >
+                <Frame.Provider value={{ width: place.width, height }}>
+                  {children(close)}
+                </Frame.Provider>
+              </ScrollView>
+              <Grabber />
+            </View>
+            <View pointerEvents="none" style={styles.head}>
+              {head}
+            </View>
+          </Animated.View>
+        </GestureDetector>
       </View>
     </View>
   );

@@ -6,7 +6,6 @@ import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Pill } from "@stu/ui/Pill";
-import { Glide } from "@stu/ui/Glide";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -154,31 +153,28 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
         <PerchesContext value={perches}>
           <Arrive delay={110} style={[styles.band, grid ? styles.grow : null]}>
             {grid ? (
-              <View style={[styles.grow, lift > 0 ? styles.lifted : null]}>
-                <Glide y={-lift} spring="sheetOpen" style={styles.grow}>
-                  <WeekGrid
-                    page={page}
-                    week={gridOf}
-                    onTurn={turn}
-                    hours={hours}
-                    wide={wide}
-                    grown={grown}
-                    onGrow={(day) => {
-                      haptic("tick");
-                      show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
-                    }}
-                    stand={card._tag === "Week" ? card.stand : undefined}
-                    lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
-                    onAnswer={openCourses}
-                    chosen={lesson}
-                    onOpen={(id) => {
-                      const cell = gridOf(page)?.cells.find((each) => each.id === id);
+              <WeekGrid
+                page={page}
+                week={gridOf}
+                onTurn={turn}
+                hours={hours}
+                wide={wide}
+                grown={grown}
+                onGrow={(day) => {
+                  haptic("tick");
+                  show(day === grown ? undefined : gridOf(page)?.days[day]?.id);
+                }}
+                stand={card._tag === "Week" ? card.stand : undefined}
+                lastCourses={keepsRoom ? (each) => cardOf(each)?.lastCourses?.week : undefined}
+                onAnswer={openCourses}
+                chosen={lesson}
+                lift={lift}
+                onOpen={(id) => {
+                  const cell = gridOf(page)?.cells.find((each) => each.id === id);
 
-                      if (cell !== undefined) open(cell);
-                    }}
-                  />
-                </Glide>
-              </View>
+                  if (cell !== undefined) open(cell);
+                }}
+              />
             ) : (
               WeekState.Card.$match(card, {
                 Reading: () => null,
@@ -234,6 +230,4 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   band: { gap: Tokens.space.md },
   grow: { flexGrow: 1 },
-  // What moves up under a sheet doesn't reach the title.
-  lifted: { overflow: "hidden" },
 });

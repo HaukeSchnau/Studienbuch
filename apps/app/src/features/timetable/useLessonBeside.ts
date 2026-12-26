@@ -160,7 +160,8 @@ export function useLessonBeside() {
       });
     },
     chosen,
-    lift,
+    /** How far the page moves up now, `undefined` where the sheet never lies below. */
+    lift: below ? lift : undefined,
     /** What the sheet covers from the page's right and from its lower edge. */
     covered:
       lying?.leaves === false
@@ -178,6 +179,7 @@ export function useLessonBeside() {
       tallest: below ? tall - height / 2 + Tokens.layout.sheetHead.over : tall - Tokens.space.xxxl,
       onHeight: setSheet,
       close: row.back,
+      onPulled: clear,
       onGone: () => setLying(undefined),
     },
   };
