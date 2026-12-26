@@ -257,7 +257,7 @@ const ahead = (
 
   const first = nextFrom(stopsOf(shown.rows, shown.date, names, now, []), 0);
 
-  return first === undefined
+  return first === undefined || !isStart(plan, first, shown.date)
     ? []
     : [
         {
@@ -344,12 +344,14 @@ const during = (
   const next = nextFrom(stops, now.time);
 
   if (first === undefined) {
-    return mayLack(plan, now.date)
+    return mayLack(plan, now.date) ||
+      Timetable.asksOn(plan, now.date) ||
+      Timetable.examsOn(plan, now.date).length > 0
       ? nameOnly(now.date, [])
       : { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
   }
 
-  if (first === next) return morning(first);
+  if (first === next) return morning(plan, first, now.date);
 
   const here = stops.find((stop) => stop.start <= now.time && now.time < stop.end);
 
@@ -360,26 +362,50 @@ const during = (
   return next === undefined ? { title: "Durchatmen", line: [] } : pause(next);
 };
 
-const morning = (first: Lesson): Words => ({
-  kicker: `Los geht’s um ${DateText.time(first.start)}`,
-  title: "Guten Morgen",
-  line: [{ text: `Mit ${where(first)}` }],
-});
+/** Whether `date` starts with its `first` lesson: one before it may be off because of its Klausur. */
+const isStart = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  first: Lesson,
+  date: CivilTime.PlainDate,
+) => !Timetable.examsOn(plan, date).some((exam) => exam.start < first.start);
+
+const morning = (
+  plan: Timetable.Plan<AgendaItem.Source>,
+  first: Lesson,
+  date: CivilTime.PlainDate,
+): Words =>
+  isStart(plan, first, date)
+    ? {
+        kicker: `Los geht’s um ${DateText.time(first.start)}`,
+        title: "Guten Morgen",
+        line: [{ text: `Mit ${where(first)}` }],
+      }
+    : nameOnly(date, []);
 
 /**
  * The words once the lessons of `date` are over, or where it has none, and what comes `next` in
  * `line`. It is the weekend once no school day is left before Monday. A day that {@link mayLack} a lesson
- * is neither over nor free.
+ * is neither over nor free, and so is one with an exam to come after `time`.
  */
 const outside = (
   plan: Timetable.Plan<AgendaItem.Source>,
-  date: CivilTime.PlainDate,
+  { date, time }: CivilTime.Moment,
   next: Timetable.Shown<AgendaItem.Source>,
   line: Words["line"],
 ): Words => {
-  if (mayLack(plan, date)) return nameOnly(date, line);
+  const ends = [
+    ...Timetable.takingPlace(plan, { start: date, end: date }),
+    ...Timetable.examsOn(plan, date),
+  ].map(({ end }) => end);
 
-  const ends = Timetable.takingPlace(plan, { start: date, end: date }).map((lesson) => lesson.end);
+  if (
+    mayLack(plan, date) ||
+    ends.some((end) => end > time) ||
+    (ends.length === 0 && Timetable.asksOn(plan, date))
+  ) {
+    return nameOnly(date, line);
+  }
+
   const weekday = CivilTime.dayOfWeek(date);
 
   const tomorrow =
@@ -616,6 +642,10 @@ const holidays = (
   };
 };
 
+/** A wave without lessons under the words of {@link outside}: the sun shines only where they call it free. */
+const quiet = (words: Words, date: CivilTime.PlainDate) =>
+  bare(words, words.title === DateText.weekday(date) ? "bag" : "sun");
+
 /** A day the device holds no timetable for: its name and date. */
 export const unknown = (date: CivilTime.PlainDate): Day =>
   bare(
@@ -644,12 +674,19 @@ export const day = (
       const today = CivilTime.order(date, now.date) === 0;
       const um = `${capital(AgendaItem.dayWord(date, now.date))} um`;
       const evening = Timetable.shown(plan, { date, time: midnight });
-      const end = outside(plan, date, evening, ahead(plan, evening, names, now));
+
+      const end = outside(
+        plan,
+        { date, time: midnight },
+        evening,
+        ahead(plan, evening, names, now),
+      );
+
       const open = Timetable.mayMiss(plan, date, date);
       const between = open ? () => nameOnly(date, []) : pause;
 
       if (!today) {
-        const rest = outside(plan, now.date, shown, ahead(plan, shown, names, now));
+        const rest = outside(plan, now, shown, ahead(plan, shown, names, now));
 
         return {
           stops,
@@ -665,7 +702,14 @@ export const day = (
 
       return {
         stops,
-        parts: partsOf(stops, now, "Um", first === undefined ? rest : morning(first), end, between),
+        parts: partsOf(
+          stops,
+          now,
+          "Um",
+          first === undefined ? rest : morning(plan, first, date),
+          end,
+          between,
+        ),
         at: place(stops, now.time),
         rest,
       };
@@ -675,12 +719,12 @@ export const day = (
 
       return CivilTime.order(date, now.date) === 0
         ? bare({ kicker: DateText.long(date), title: "Noch kein Plan", line }, "bag")
-        : bare(outside(plan, now.date, shown, line), mayLack(plan, now.date) ? "bag" : "sun");
+        : quiet(outside(plan, now, shown, line), now.date);
     },
     Closed: (closed) =>
       CivilTime.order(closed.since, closed.until) === 0
         ? freeDay(closed, now.date)
         : holidays(closed, names, now),
     None: () => unknown(now.date),
-    Unsure: ({ date }) => bare(outside(plan, date, shown, []), mayLack(plan, date) ? "bag" : "sun"),
+    Unsure: ({ date }) => quiet(outside(plan, now, shown, []), date),
   });

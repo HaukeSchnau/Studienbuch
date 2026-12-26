@@ -193,6 +193,7 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
   return Option.some<Reading>({
     plan: {
       unsure,
+      exams: written,
       lessons: attended.map((lesson) => {
         const course = byId.get(lesson.courseId);
 

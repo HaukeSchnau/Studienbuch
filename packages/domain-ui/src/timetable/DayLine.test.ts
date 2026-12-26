@@ -203,6 +203,61 @@ describe("DayLine", () => {
     ]);
   });
 
+  // A lesson may be off because its Klausur takes the time, and an exam needs no lesson at all.
+  it("names no start and calls no day free where a Klausur or the school's own word says otherwise", () => {
+    const klausur = { ...german, courseId: Course.Id.make("de"), kind: "Klausur Sek2" };
+    const inIt = { ...german, ...off, exam: klausur };
+    const alone = { exams: [{ ...klausur, start: at("11:40"), end: at("13:10") }] };
+
+    const says = (text: string): AgendaItem.Source => ({
+      ...german,
+      status: "Cancelled",
+      change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [], text },
+    });
+
+    const on = (
+      lessons: ReadonlyArray<AgendaItem.Source>,
+      time: string,
+      plan: Partial<Timetable.Plan<AgendaItem.Source>> = {},
+      day = wednesday,
+    ) => {
+      const { rest, parts } = dayAt(lessons, day, time, plan);
+
+      return [read(rest), parts[0] === undefined ? "" : read(parts[0].words)];
+    };
+
+    const name = "16. Dezember | Mittwoch | ";
+    const start = "Los geht’s um 11:40 | Guten Morgen | Mit Biologie, Raum NW1";
+    const early = { exams: [klausur] };
+
+    expect([
+      on([{ ...german, ...off }, biology], "7:20"),
+      on([inIt, biology], "7:20"),
+      on([biology], "7:20", early),
+      // The evening before, too.
+      on([inIt, biology], "20:00", {}, "2026-12-15")[0],
+      on([german], "10:00", alone)[0],
+      on([german], "14:00", alone)[0],
+      on([inIt], "7:20")[0],
+      on([says("Aufgaben")], "7:20")[0],
+      on([says("Entfall")], "7:20")[0],
+      on([says("Aufgaben"), fridays], "10:00")[0],
+      on([says("Aufgaben"), biology], "7:20"),
+    ]).toEqual([
+      [start, start],
+      [name, name],
+      [name, name],
+      "Dienstag, 15. Dezember | Heute frei | ",
+      expect.stringContaining(name),
+      expect.stringMatching(/^Geschafft um 13:10 \| Feierabend! /u),
+      name,
+      name,
+      "Alles fällt aus | Heute frei | ",
+      expect.stringContaining(name),
+      [start, start],
+    ]);
+  });
+
   // An 8 o'clock course was just chosen, and only the lesson after it is here.
   it("greets with no start while an earlier lesson may be on its way", () => {
     const greeting = (unsure?: CivilTime.DateRange) =>
