@@ -26,6 +26,9 @@ const lockName = (device: string) => `studienbuch:${device}`;
 const parkedKey = (device: string) => `studienbuch:${device}:parked`;
 const release = "release";
 
+/** How long a page waits for the lock before another tab counts as the owner, in milliseconds. */
+const patience = 1000;
+
 /** The owner's answer to `release` while it holds something (`useHold`). */
 const Refused = Schema.Struct({ refused: Schema.String });
 
@@ -73,22 +76,19 @@ export const claim = (device: string) => {
 
   const claimed = Option.getOrElse(parked(device), () => false)
     ? Promise.resolve<Ownership>("parked")
-    : new Promise<Ownership>((resolve, reject) => {
+    : new Promise<Ownership>((resolve) => {
+        // After a reload the page before may still hold the lock for a moment.
+        const signal = AbortSignal.timeout(patience);
+
         navigator.locks
-          .request(lockName(device), { ifAvailable: true }, (lock) => {
-            if (lock === null) {
-              resolve("parked");
-
-              return undefined;
-            }
-
+          .request(lockName(device), { signal }, () => {
             releaseWhenAsked(device);
             resolve("owner");
 
             return holdUntilTheDocumentDies();
           })
-          .catch(reject);
-      }).catch((): Ownership => "blocked");
+          .catch(() => resolve(signal.aborted ? "parked" : "blocked"));
+      });
 
   claims.set(device, claimed);
 

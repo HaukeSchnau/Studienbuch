@@ -22,3 +22,38 @@ it.effect("a tab whose lock the browser refuses owns nothing", () =>
     assert.strictEqual(claimed, "blocked");
   }),
 );
+
+/** Holds `device`'s lock as the page before does, until the answer is called. */
+const heldBefore = (device: string) =>
+  Effect.promise(
+    () =>
+      new Promise<() => void>((held) => {
+        void navigator.locks.request(
+          `studienbuch:${device}`,
+          () => new Promise<void>((letGo) => held(letGo)),
+        );
+      }),
+  );
+
+// A reload starts the new page while the one before still holds the lock, most of all the second of
+// two quick ones.
+it.effect("a tab reloaded twice in a moment owns its device again", () =>
+  Effect.gen(function* () {
+    const letGo = yield* heldBefore("reloaded");
+    const claimed = TabOwner.claim("reloaded");
+
+    // The browser answers it after the claim's request, which then waits or was refused.
+    yield* Effect.promise(() => navigator.locks.query());
+    letGo();
+
+    assert.strictEqual(yield* Effect.promise(() => claimed), "owner");
+  }),
+);
+
+it.effect("a second tab learns that another one keeps the device", () =>
+  Effect.gen(function* () {
+    yield* heldBefore("elsewhere");
+
+    assert.strictEqual(yield* Effect.promise(() => TabOwner.claim("elsewhere")), "parked");
+  }),
+);
