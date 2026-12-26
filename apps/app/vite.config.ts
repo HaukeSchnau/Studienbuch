@@ -113,6 +113,7 @@ export default defineConfig({
           name: "node",
           // As the root's vite.config.ts, for a busy build machine.
           testTimeout: process.env.CI === "true" ? 20_000 : 5_000,
+          setupFiles: ["../../tools/test-comparisons/Comparisons.setup.ts"],
           include: [
             "src/**/*.test.ts",
             "modules/**/*.test.ts",
@@ -160,7 +161,10 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["src/**/*.browser.test.{ts,tsx}"],
-          setupFiles: ["./src/infra/testing/leaves-no-account.ts"],
+          setupFiles: [
+            "../../tools/test-comparisons/Comparisons.setup.ts",
+            "./src/infra/testing/leaves-no-account.ts",
+          ],
           browser: {
             enabled: true,
             headless: true,

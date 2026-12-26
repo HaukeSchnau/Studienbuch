@@ -178,6 +178,7 @@ Every synced row lives in exactly one space: a student's notebook, a school, a c
 | `deploy/`, `.calder/`, `nix/` | The Alchemy stack, CI, bundle derivations and checks                                                                                                                  |                                                                         |
 | `tools/oxlint/`               | Local lint plugins                                                                                                                                                    |                                                                         |
 | `tools/check-changed/`        | `vp run check:changed`: the checks for the files one change touches                                                                                                   |                                                                         |
+| `tools/test-comparisons/`     | What `expect` and `assert` read in a date, a `Redacted` and a tagged error. Every Vitest project loads it as a setup file                                             |                                                                         |
 
 ## Architecture
 
