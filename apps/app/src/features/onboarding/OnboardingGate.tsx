@@ -94,7 +94,9 @@ function Gate({
 
   const opened = Option.match(ending, {
     onNone: () => <Opened>{children}</Opened>,
-    onSome: (each) => <EndScene {...each} onOpen={() => setEnding(Option.none())} />,
+    onSome: (each) => (
+      <EndScene {...each} accountId={accountId} onOpen={() => setEnding(Option.none())} />
+    ),
   });
 
   if (!unlocked.value) return opened;

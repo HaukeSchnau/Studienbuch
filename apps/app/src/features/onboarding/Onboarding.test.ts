@@ -282,6 +282,43 @@ it("a class answered for another grade level doesn't count for this one, and a l
   assert.isFalse(Onboarding.classAnswered(choices, Onboarding.chooser(choices, 9, Option.none())));
 });
 
+it.each([
+  {
+    name: "a Jahrgang with one class and required courses only",
+    gradeLevel: 11,
+    term: choices,
+    saves: { classId: SchoolClass.Id.make("c11"), courseIds: [Course.Id.make("ph")] },
+  },
+  {
+    name: "a Jahrgang without a class or a course",
+    gradeLevel: 12,
+    term: choices,
+    saves: { classId: undefined, courseIds: [] },
+  },
+  { name: "two classes and electives", gradeLevel: 9, term: choices, saves: undefined },
+  {
+    name: "two classes without an elective",
+    gradeLevel: 9,
+    term: { ...choices, offerings: [offering("ma")] },
+    saves: undefined,
+  },
+  {
+    name: "one free elective",
+    gradeLevel: 11,
+    term: { ...choices, offerings: [offering("if", { gradeLevels: [11], groupKey: "if" })] },
+    saves: undefined,
+  },
+])("the course step asks only where something is to be chosen: $name", (each) => {
+  assert.deepStrictEqual(
+    Onboarding.unasked(each.term, each.gradeLevel).pipe(
+      Option.flatMap(({ choice }) => choice),
+      Option.map(({ classId, courseIds }) => ({ classId, courseIds })),
+      Option.getOrUndefined,
+    ),
+    each.saves,
+  );
+});
+
 it("greets by name once read, and without one when the read failed", () => {
   const failed = AsyncResult.fail("SqlError");
 

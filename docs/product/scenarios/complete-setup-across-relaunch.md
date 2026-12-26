@@ -15,6 +15,14 @@ refused, or when a new term with courses or classes begins without one.
 The first start closes with "Fertig, <name>!", whose "Studienbuch öffnen" leads to the tabs. It shows
 once: after a restart, a new term's choice or an edit the tabs open directly.
 
+What it says about the timetable is true at that moment, and stays while the page is open:
+
+- "Dein Stundenplan ist drin." once the device holds a lesson of the student's courses from today on.
+- "Dein Stundenplan fehlt noch. Er erscheint von selbst, sobald er in Studienbuch bereitsteht." when
+  the school's data has arrived whole without a timetable, as the server's last word also offline.
+- Nothing about it when neither is certain after 2.5 seconds, as offline before the lessons came, or in
+  holidays whose first lessons the school hasn't published.
+
 ## Example
 
 Given a new account on the demo school's course step, with a name, Biologie and Kunst chosen

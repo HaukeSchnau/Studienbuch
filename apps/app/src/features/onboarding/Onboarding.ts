@@ -396,6 +396,30 @@ export const missing = (term: TermChoices, enrollment: Enrollment.Row): Readonly
 export const classAnswered = (term: TermChoices, chooser: CourseOffering.Chooser) =>
   Enrollment.classFits(classesOf(term, chooser.gradeLevel), chooser.classId);
 
+/**
+ * What the course step would save, and the plan's subjects, where it has nothing to show: at most one
+ * class, no elective and no Prüfungsfach to miss. The first start then ends on the step before. `None`
+ * where it asks something.
+ */
+export const unasked = (term: TermChoices, gradeLevel: School.GradeLevel) => {
+  const of = chooser(term, gradeLevel, Option.none());
+  const none = new Set<Course.Id>();
+
+  return classAnswered(term, of) &&
+    electiveGroups(term, of).length === 0 &&
+    leftOut(term, of, none).length === 0
+    ? Option.some({
+        choice: choiceChange(term, {
+          termId: term.id,
+          gradeLevel,
+          classId: of.classId,
+          courseIds: Enrollment.courses(term.offerings, of, none),
+        }),
+        subjects: planSubjects(term, of, none),
+      })
+    : Option.none();
+};
+
 /** One course the student may choose or leave. */
 export interface Elective {
   readonly courseId: Course.Id;
