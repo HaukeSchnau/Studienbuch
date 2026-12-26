@@ -229,7 +229,7 @@ describe("DayLine", () => {
 
     const signs = (day: string, held = [back]) =>
       dayAt(held, day, "10:00", holidays).holidays?.signs.map(({ name, date: on, sign }) => [
-        `${name} ${on}`,
+        `${name} ${on}`.replaceAll("\u00A0", " "),
         sign,
       ]);
 

@@ -225,7 +225,7 @@ function WeekColumn({
   return (
     <View
       role={any ? "group" : undefined}
-      aria-label={any ? `Woche vom ${dayAndMonth(week.monday)}` : undefined}
+      aria-label={any ? `Woche vom ${DateText.longDayMonth(week.monday)}` : undefined}
       style={[styles.week, { width: size }]}
     >
       <View aria-hidden style={{ height: monthLine * fontScale }}>
@@ -405,7 +405,9 @@ function Chosen({
 
   // With the day, as two days can hold the same and the same words are read out once.
   useAnnounceStatus(
-    tapped ? `${dayAndMonth(date)}. ${absences.map(({ text }) => text).join(" ")}` : undefined,
+    tapped
+      ? `${DateText.longDayMonth(date)}. ${absences.map(({ text }) => text).join(" ")}`
+      : undefined,
   );
 
   return (
@@ -414,7 +416,7 @@ function Chosen({
         <Press
           key={absence}
           accessibilityRole="button"
-          accessibilityLabel={`${dayAndMonth(date)}, ${text}`}
+          accessibilityLabel={`${DateText.longDayMonth(date)}, ${text}`}
           onPress={() => onOpen(absence)}
           style={styles.chosen}
         >
@@ -422,7 +424,7 @@ function Chosen({
           <View style={styles.words}>
             {index === 0 ? (
               <Text variant="title3" weight="black">
-                {dayAndMonth(date)}
+                {DateText.longDayMonth(date)}
               </Text>
             ) : null}
             <Text variant="callout" weight="bold">
@@ -435,9 +437,6 @@ function Chosen({
     </View>
   );
 }
-
-/** "30. November" */
-const dayAndMonth = (date: CivilTime.PlainDate) => `${String(date.day)}. ${DateText.month(date)}`;
 
 const spoken = (date: CivilTime.PlainDate, { lessons, inPart, open, exams }: MissedDay) =>
   [
