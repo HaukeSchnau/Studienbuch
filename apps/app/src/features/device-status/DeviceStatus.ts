@@ -191,14 +191,16 @@ const arriving = Atom.family((accountId: string) =>
 );
 
 /**
- * The device has held all of the school's rows once, so what it lacks of them, such as a timetable,
- * the server doesn't have either.
+ * The device has held all rows of the account's school once, so what it lacks of them, such as a
+ * timetable, the server doesn't have either.
  */
 export const schoolArrived = Atom.family((accountId: string) =>
   Atom.make((get) =>
-    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) =>
-      held.some((space) => space.kind === School.Space.name && !space.arriving),
-    ),
+    Option.exists(AsyncResult.value(get(spaces(accountId))), (held) => {
+      const schools = held.filter((space) => space.kind === School.Space.name);
+
+      return schools.length > 0 && schools.every((space) => !space.arriving);
+    }),
   ),
 );
 
