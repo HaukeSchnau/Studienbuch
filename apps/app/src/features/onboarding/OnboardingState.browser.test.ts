@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
@@ -147,8 +148,9 @@ const engine = Effect.gen(function* () {
   const runtime = Atom.runtime(AccountEngine.app(accountId));
   registry.mount(runtime);
 
-  const onEngine = <A, E>(effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient>) =>
-    AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
+  const onEngine = <A, E>(
+    effect: Effect.Effect<A, E, SyncClient.Service | SqlClient.SqlClient | Reactivity.Reactivity>,
+  ) => AtomRegistry.getResult(registry, runtime.atom(effect), { suspendOnWaiting: true });
 
   return { registry, onEngine };
 });
@@ -383,6 +385,64 @@ it.effect("the first start's answers count at sign-out until some device finishe
       yield* AtomRegistry.getResult(registry, draft),
       OnboardingState.emptyDraft,
     );
+  }).pipe(Effect.scoped),
+);
+
+// While a course's lessons still arrive, nobody can tell yet whether the courses go on, and the step
+// gives way for a moment. What the student picked there stays.
+it.effect("a course choice under way outlasts lessons that are still arriving", () =>
+  Effect.gen(function* () {
+    vi.setSystemTime(Date.UTC(2027, 1, 10, 12));
+    yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+
+    const { registry, onEngine } = yield* engine;
+    yield* onEngine(Effect.andThen(seed, named));
+
+    const reading = OnboardingState.reading(accountId);
+    const draft = OnboardingState.draft(accountId);
+    registry.mount(reading);
+    registry.mount(draft);
+    registry.mount(OnboardingState.dropOutlived(accountId));
+
+    const until = (step: Onboarding.Step) =>
+      AtomRegistry.toStreamResult(registry, reading).pipe(
+        Stream.filter((now) => now._tag === "Ready" && Onboarding.next(now) === step),
+        Stream.runHead,
+      );
+
+    const spaces = (
+      change: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+    ) =>
+      onEngine(
+        Effect.andThen(
+          Effect.flatMap(SqlClient.SqlClient, change),
+          Reactivity.invalidate([SyncClient.keys.spaces]),
+        ),
+      );
+
+    yield* until("courses");
+    yield* AtomRegistry.getResult(registry, draft);
+
+    const chosen: OnboardingState.Draft = {
+      ...OnboardingState.emptyDraft,
+      step: "courses",
+      gradeLevel: 9,
+      classId: "9b",
+      chosen: ["mu"],
+      termId: "2026-2",
+    };
+
+    registry.set(draft, chosen);
+
+    yield* spaces(
+      (sql) =>
+        sql`insert into sync_space (id, kind, role) values ('course-ku', 'course', 'reader')`,
+    );
+    yield* until("done");
+    yield* spaces((sql) => sql`delete from sync_space where id = 'course-ku'`);
+    yield* until("courses");
+
+    assert.deepStrictEqual(yield* AtomRegistry.getResult(registry, draft), chosen);
   }).pipe(Effect.scoped),
 );
 

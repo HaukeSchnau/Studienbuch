@@ -3,6 +3,7 @@ import { UpdateNotice } from "../../features/device-status/UpdateNotice.tsx";
 import { DeviceNaming } from "../../features/ways-in/DeviceNaming.tsx";
 import { AccountNotice } from "../../features/keys/AccountNotice.tsx";
 import { OnboardingGate } from "../../features/onboarding/OnboardingGate.tsx";
+import { ComesBack } from "../../features/profile/ComesBack.tsx";
 import { RailStudent } from "../../features/profile/RailStudent.tsx";
 import { ApplyUpdates } from "../../infra/updates/ApplyUpdates.tsx";
 import { AppTabs } from "../../ui/navigation/AppTabs.tsx";
@@ -24,6 +25,7 @@ export default function TabsLayout() {
           <AccountNotice>
             <OnboardingGate>
               <ApplyUpdates />
+              <ComesBack />
               <AppTabs student={<RailStudent />} />
             </OnboardingGate>
           </AccountNotice>

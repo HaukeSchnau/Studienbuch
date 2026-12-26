@@ -18,6 +18,8 @@ export * as GradeInput from "./GradeInput.ts";
  * Fields they didn't touch aren't kept, so they follow the grade as it is now (`values`).
  */
 export const Draft = Schema.Struct({
+  /** The course picked in the sheet, where it opened without one. */
+  course: Schema.optionalKey(Schema.String),
   kind: Schema.optionalKey(GradeRules.Kind),
   value: Schema.optionalKey(Schema.Finite),
   /** The scale `value` was picked on. 5 points aren't the mark 5 once the Jahrgang is corrected. */
@@ -44,9 +46,9 @@ export const typedSince = (submitted: Draft, now: Draft, saved: boolean): Draft 
     : { ...typed, scale: now.scale };
 };
 
-/** The draft of a grade's edit, or of a new grade of the course in the term. */
-export const draftKey = (id: string | undefined, courseId: string, termId: string) =>
-  id ?? `new-${termId}-${courseId}`;
+/** The draft of a grade's edit, or of a new grade in the term, of the course or of one still to pick. */
+export const draftKey = (id: string | undefined, courseId: string | undefined, termId: string) =>
+  id ?? `new-${termId}-${courseId ?? ""}`;
 
 /** A grade as the device holds it, which an edit starts from. */
 export interface Current {
@@ -100,7 +102,7 @@ export const values = (
     readonly end: CivilTime.PlainDate;
   },
 ): Values => {
-  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "replaces"]);
+  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "course", "replaces"]);
 
   const held: Values = {
     ...(current === undefined
@@ -155,7 +157,7 @@ export const sameDay = <Entry extends Current & { readonly otherScale: Graded | 
  */
 export const change = (
   touched: Draft,
-  changes: Omit<Draft, "replaces" | "scale" | "base">,
+  changes: Omit<Draft, "course" | "replaces" | "scale" | "base">,
   shown: Values,
   current: Current | undefined,
 ): Draft => {
@@ -172,6 +174,16 @@ export const change = (
     texts(current),
   );
 };
+
+/** The course picked in a sheet that opened without one, while the student still takes it. */
+export const picked = <A extends { readonly id: string; readonly chosen: boolean }>(
+  { course }: Pick<Draft, "course">,
+  courses: ReadonlyArray<A>,
+): A | undefined => courses.find(({ id, chosen }) => chosen && id === course);
+
+/** The draft with another course, whose grades of the day are others to keep or replace. */
+export const pick = (touched: Draft, course: string): Draft =>
+  touched.course === course ? touched : { ...Struct.omit(touched, ["replaces"]), course };
 
 /**
  * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that

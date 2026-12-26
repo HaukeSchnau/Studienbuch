@@ -31,7 +31,7 @@ missing again
 | Ended Halbjahre without courses are offered | Last school year's two Halbjahre show in the "Halbjahr" switch beside this one's           |
 | A missing Halbjahr says what to do          | Picked, it shows "Noch keine Kurse in diesem Halbjahr" and "Kurse eintragen"               |
 | The steps start from the Jahrgang of then   | "Kurse eintragen" opens with Jahrgang 10 chosen; "Speichern" returns to Noten on that term |
-| A recorded Halbjahr shows its courses       | Its courses show under "Kurse", with "Kurse ändern"                                        |
+| A recorded Halbjahr shows its courses       | Its courses show as stickers to enter a grade on, with "Kurse ändern"                      |
 | It takes grades                             | A Klausur entered in one of its courses shows on the course's page                         |
 | Its courses can change                      | "Kurse ändern" with Musik instead of Kunst shows Musik and no longer Kunst                 |
 | Removing keeps the grades                   | After "Halbjahr entfernen", the course with the grade still shows                          |

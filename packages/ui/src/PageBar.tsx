@@ -16,11 +16,16 @@ export interface PageBarProps {
   /** The title's own colour, white on homework's blue. */
   readonly titleColor?: string | undefined;
   /** The page's one thing to do, at the right, such as "Note eintragen". */
-  readonly action?:
-    | { readonly label: string; readonly icon: IconName; readonly onPress: () => void }
-    | undefined;
+  readonly action?: PageAction | undefined;
   /** The word at the right that drops what was entered, once there is something to drop. */
   readonly leave?: { readonly label: string; readonly onPress: () => void } | undefined;
+}
+
+/** One thing to do on a page, as a glyph beside its title or its way back. */
+export interface PageAction {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly onPress: () => void;
 }
 
 /**
@@ -58,16 +63,14 @@ export function PageBar({ color, onBack, title, titleColor, action, leave }: Pag
   );
 }
 
-function Glyph({
+/** A glyph to press, whose target reaches past what it draws. */
+export function Glyph({
   label,
   icon,
   color,
   onPress,
-}: {
-  readonly label: string;
-  readonly icon: IconName;
+}: PageAction & {
   readonly color: string;
-  readonly onPress: () => void;
 }) {
   return (
     <Press
@@ -80,6 +83,12 @@ function Glyph({
     </Press>
   );
 }
+
+/** Where the action's glyph stands: its middle from the bar's right edge, and its foot below the top. */
+export const actionAt = {
+  right: Tokens.layout.margin - Tokens.space.md + Tokens.layout.minTarget / 2,
+  bottom: Tokens.layout.minTarget,
+};
 
 const styles = StyleSheet.create({
   // The glyphs' drawn edges stand on the margin.

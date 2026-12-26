@@ -22,9 +22,26 @@ export const course = (courseId: string, termId: string | undefined) => ({
   params: termId === undefined ? { courseId } : { courseId, halbjahr: termId },
 });
 
+/** Noten's param for the course that stands beside the list (`useSecond`). */
+export const param = "kurs";
+
+/** Noten on a Halbjahr with a course beside the list, where two pages fit. */
+export const beside = (courseId: string, termId: string | undefined) => ({
+  pathname: "/noten" as const,
+  params: {
+    [param]: courseId,
+    ansicht: param,
+    ...(termId === undefined ? null : { halbjahr: termId }),
+  },
+});
+
 /** The sheet that enters a grade of the course in the term. */
 export const add = (courseId: string, termId: string) =>
   ({ pathname: "/noten/[courseId]/neu", params: { courseId, halbjahr: termId } }) as const;
+
+/** The same sheet before a course is picked, from a Halbjahr without a grade. */
+export const addAny = (termId: string) =>
+  ({ pathname: "/noten/neu", params: { halbjahr: termId } }) as const;
 
 /** The sheet that enters the Abitur exam result of a subject. */
 export const exam = (subjectId: string) =>

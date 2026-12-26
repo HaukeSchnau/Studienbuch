@@ -29,6 +29,7 @@ import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
@@ -202,6 +203,10 @@ const read = Effect.gen(function* () {
             subjectId: course.subjectId,
             kind: Option.flatMap(subject, Subject.kindOf),
             ...SubjectMark.named(course.name, subject),
+            short: Option.match(subject, {
+              onNone: () => course.name,
+              onSome: SubjectMark.short,
+            }),
           },
         ];
       }),
@@ -448,6 +453,28 @@ export const enterExamResult = Atom.family((accountId: string) =>
         { open, entry: subjectId },
       ),
     ).pipe(Effect.mapError(unsaved), AccountEngine.inEngineScope),
+  ),
+);
+
+/**
+ * Hands what was begun in the sheet without a course to `courseId`. What that course's own draft held
+ * stays where the newer one says nothing.
+ */
+export const adopt = Atom.family((accountId: string) =>
+  runtime(accountId).fn<{ readonly courseId: string; readonly termId: string }>()(
+    ({ courseId, termId }, { registry }) =>
+      Effect.gen(function* () {
+        const at = (course: string | undefined) =>
+          draft({ accountId, key: GradeInput.draftKey(undefined, course, termId) });
+
+        const loose = at(undefined);
+        const { course: _, ...begun } = yield* AtomRegistry.getResult(registry, loose);
+        const own = at(courseId);
+        const held = yield* AtomRegistry.getResult(registry, own);
+
+        yield* own.put(registry, { ...held, ...begun });
+        yield* loose.drop(registry);
+      }).pipe(AccountEngine.inEngineScope),
   ),
 );
 

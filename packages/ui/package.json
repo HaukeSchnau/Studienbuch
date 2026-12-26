@@ -17,6 +17,7 @@
     "./Button": "./src/Button.tsx",
     "./Card": "./src/Card.tsx",
     "./Checkable": "./src/Checkable.tsx",
+    "./ChosenGround": "./src/ChosenGround.tsx",
     "./Chips": "./src/Chips.tsx",
     "./Checkbox": "./src/Checkbox.tsx",
     "./Dial": {
@@ -30,6 +31,10 @@
     "./Drop": {
       "react-native": "./src/Drop.tsx",
       "default": "./src/Drop.web.tsx"
+    },
+    "./Fade": {
+      "react-native": "./src/Fade.tsx",
+      "default": "./src/Fade.web.tsx"
     },
     "./Fall": {
       "react-native": "./src/Fall.tsx",
@@ -59,6 +64,7 @@
       "react-native": "./src/Glide.tsx",
       "default": "./src/Glide.web.tsx"
     },
+    "./HeaderPill": "./src/HeaderPill.tsx",
     "./Heading": "./src/Heading.tsx",
     "./HeadingPress": {
       "react-native": "./src/HeadingPress.tsx",
@@ -74,6 +80,7 @@
       "react-native": "./src/Lightbox.tsx",
       "default": "./src/Lightbox.web.tsx"
     },
+    "./Lands": "./src/Lands.tsx",
     "./Link": "./src/Link.tsx",
     "./MarkerBlob": "./src/MarkerBlob.tsx",
     "./Note": "./src/Note.tsx",
@@ -90,6 +97,10 @@
     "./Pages": "./src/Pages.ts",
     "./paging": "./src/paging.ts",
     "./Paper": "./src/Paper.tsx",
+    "./Pen": {
+      "react-native": "./src/Pen.tsx",
+      "default": "./src/Pen.web.tsx"
+    },
     "./Perch": "./src/Perch.tsx",
     "./Pill": "./src/Pill.tsx",
     "./PillChoice": "./src/PillChoice.tsx",
@@ -177,6 +188,10 @@
       "react-native": "./src/useFocusPastDisabled.ts",
       "default": "./src/useFocusPastDisabled.web.ts"
     },
+    "./useFocusReturns": {
+      "react-native": "./src/useFocusReturns.ts",
+      "default": "./src/useFocusReturns.web.ts"
+    },
     "./useFocusWhenLost": {
       "react-native": "./src/useFocusWhenLost.ts",
       "default": "./src/useFocusWhenLost.web.ts"
@@ -186,6 +201,7 @@
       "react-native": "./src/useKeptFocus.ts",
       "default": "./src/useKeptFocus.web.ts"
     },
+    "./useLands": "./src/useLands.ts",
     "./useLargeText": "./src/useLargeText.ts",
     "./useLayout": "./src/useLayout.ts",
     "./useLingeringOrder": "./src/useLingeringOrder.ts",

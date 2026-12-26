@@ -51,6 +51,8 @@ export interface Shown {
   readonly id: string;
   /** "16. bis 20. November" */
   readonly heading: string;
+  /** "16.–20. Nov." */
+  readonly short: string;
   /** "KW 47, A-Woche" */
   readonly name: string;
   readonly offline: DeviceStatus.Status["offline"];
@@ -199,6 +201,7 @@ export const week = Atom.family(
       return Option.some({
         id: CivilTime.isoWeek(monday),
         heading: WeekItem.heading(monday, days),
+        short: WeekItem.short(monday, days),
         name: WeekItem.name(monday, Option.getOrUndefined(label)),
         offline,
         card,

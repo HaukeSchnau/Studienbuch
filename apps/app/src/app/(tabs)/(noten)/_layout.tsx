@@ -24,6 +24,7 @@ export default function GradesLayout() {
         name="kurse-eintragen"
         options={{ title: "Kurse eintragen", headerShown: false }}
       />
+      <Stack.Screen name="noten/neu" options={sheet("Note eintragen", true)} />
       <Stack.Screen name="noten/[courseId]/neu" options={sheet("Note eintragen", true)} />
       <Stack.Screen name="noten/[courseId]/[id]" options={sheet("Note bearbeiten", true)} />
       <Stack.Screen name="noten/pruefung/[subjectId]" options={sheet("Prüfungsergebnis", true)} />

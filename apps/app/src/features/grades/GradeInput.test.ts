@@ -226,6 +226,29 @@ describe("GradeInput.sameDay", () => {
     });
   });
 
+  it("another course drops the choice to replace, and keeps what was picked", () => {
+    const touched = { kind: "Oral", value: 9, course: "de", replaces: ["a"] } as const;
+
+    expect(GradeInput.pick(touched, "de")).toBe(touched);
+    expect(GradeInput.pick(touched, "ma")).toEqual({ kind: "Oral", value: 9, course: "ma" });
+  });
+
+  it.each([
+    ["ma", "ma"],
+    // Dropped from the course choice since, on this device or another.
+    ["ku", undefined],
+    [undefined, undefined],
+  ])("a draft that picked %s is for %s", (course, id) => {
+    const courses = [
+      { id: "ma", chosen: true },
+      { id: "ku", chosen: false },
+    ];
+
+    const draft = course === undefined ? {} : { course };
+
+    expect(GradeInput.picked(draft, courses)?.id).toBe(id);
+  });
+
   it("a correction keeps the topic it began from", () => {
     const current = { ...mark, note: "alt" };
 
