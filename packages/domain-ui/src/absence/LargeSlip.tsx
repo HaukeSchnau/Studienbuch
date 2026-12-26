@@ -123,7 +123,8 @@ export function LargeSlip({
           rules(color.paperRule, line, (small ? close : top) - under),
         ]}
       >
-        {still ? <ScrollingHead>{head}</ScrollingHead> : head}
+        {/* Another order has other rows, so what the old ones measured goes with them. */}
+        {still ? <ScrollingHead key={String(wordsFirst)}>{head}</ScrollingHead> : head}
         {children}
       </Paper>
     </MostScale>
