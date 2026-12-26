@@ -49,8 +49,9 @@ export function Button({
   const { color, elevation } = Theme.useTheme();
   const ref = useFocusPastDisabled(busy);
 
-  // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour.
-  const dimmed = disabled && (kind === "action" || large);
+  // The old web dimmed its blue button rather than greying it, so "Weiter" keeps its colour. A question's
+  // red one is disabled only for a moment, and grey would flash.
+  const dimmed = disabled && (kind === "action" || kind === "danger" || large);
 
   const look =
     disabled && !dimmed

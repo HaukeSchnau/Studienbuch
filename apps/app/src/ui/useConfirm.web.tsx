@@ -8,14 +8,12 @@ import * as Option from "effect/Option";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
-import { isHurried } from "./hurry.ts";
+import { useBreath } from "./useBreath.web.ts";
 import type { Answer, Question } from "./useConfirm.tsx";
 
 interface Asked {
   readonly question: Question;
   readonly answer: (answer: Answer) => void;
-  /** `answer` for a press, which an `unhurried` question may not take yet. */
-  readonly choose: (answer: Answer) => void;
 }
 
 /**
@@ -34,17 +32,7 @@ export function useConfirm(askable = true) {
           resolve(given);
         };
 
-        let since = performance.now();
-
-        const choose = (given: Answer) => {
-          const hurried = isHurried(question, since);
-
-          since = performance.now();
-
-          if (!hurried) answer(given);
-        };
-
-        setAsked(Option.some({ question, answer, choose }));
+        setAsked(Option.some({ question, answer }));
       }),
     [],
   );
@@ -65,11 +53,13 @@ export function useConfirm(askable = true) {
   return { ask, dialog };
 }
 
-function Dialog({ question, answer, choose }: Asked) {
+function Dialog({ question, answer }: Asked) {
   const { color, elevation } = Theme.useTheme();
   const title = useFocusOnMount();
   const titleId = useId();
   const textId = useId();
+  const destroys = question.harmless !== true;
+  const waits = useBreath(destroys);
 
   return (
     <Modal
@@ -85,7 +75,8 @@ function Dialog({ question, answer, choose }: Asked) {
         <View
           aria-hidden
           onStartShouldSetResponder={() => true}
-          onResponderRelease={() => choose("cancel")}
+          // The second click of a double one doesn't close it either.
+          onResponderRelease={() => (waits ? undefined : answer("cancel"))}
           style={[StyleSheet.absoluteFill, styles.scrim]}
         />
         <View
@@ -120,15 +111,16 @@ function Dialog({ question, answer, choose }: Asked) {
             </View>
             <View style={styles.choices}>
               {question.instead === undefined ? null : (
-                <Button label={question.instead} block onPress={() => choose("instead")} />
+                <Button label={question.instead} block onPress={() => answer("instead")} />
               )}
               <Button
                 label={question.proceed}
-                kind={question.harmless === true ? "filled" : "danger"}
+                kind={destroys ? "danger" : "filled"}
                 block
-                onPress={() => choose("proceed")}
+                disabled={waits}
+                onPress={() => answer("proceed")}
               />
-              <Button label="Abbrechen" kind="secondary" block onPress={() => choose("cancel")} />
+              <Button label="Abbrechen" kind="secondary" block onPress={() => answer("cancel")} />
             </View>
           </ScrollView>
         </View>
