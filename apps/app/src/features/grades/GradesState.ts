@@ -457,8 +457,8 @@ export const enterExamResult = Atom.family((accountId: string) =>
 );
 
 /**
- * Hands what was begun in the sheet without a course to the course picked there, else to the one whose
- * sheet opens. What that course's own draft held stays where the newer one says nothing.
+ * Hands what was begun in the sheet without a course to `courseId`. What that course's own draft held
+ * stays where the newer one says nothing.
  */
 export const adopt = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly courseId: string; readonly termId: string }>()(
@@ -468,8 +468,8 @@ export const adopt = Atom.family((accountId: string) =>
           draft({ accountId, key: GradeInput.draftKey(undefined, course, termId) });
 
         const loose = at(undefined);
-        const { course, ...begun } = yield* AtomRegistry.getResult(registry, loose);
-        const own = at(course ?? courseId);
+        const { course: _, ...begun } = yield* AtomRegistry.getResult(registry, loose);
+        const own = at(courseId);
         const held = yield* AtomRegistry.getResult(registry, own);
 
         yield* own.put(registry, { ...held, ...begun });

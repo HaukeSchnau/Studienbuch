@@ -91,19 +91,6 @@ function AccountSheet({
     GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, termId ?? "") }),
   );
 
-  const adopt = useAtomSet(GradesState.adopt(accountId));
-
-  // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
-  const adopts =
-    id === undefined &&
-    courseId !== undefined &&
-    termId !== undefined &&
-    Option.exists(AsyncResult.value(loose), (held) => Object.keys(held).length > 0);
-
-  useWhen(adopts, () => {
-    if (courseId !== undefined && termId !== undefined) adopt({ courseId, termId });
-  });
-
   // Gone, as when another device deleted it. Its edit draft would never be read again.
   const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
 
@@ -116,6 +103,29 @@ function AccountSheet({
       Option.flatMap(reading, (held) => open(held, today, { courseId, id, termId: sheetTerm })),
     ),
   );
+
+  const [adopted, adopt] = useAtom(GradesState.adopt(accountId));
+
+  const begun = AsyncResult.value(loose).pipe(
+    Option.filter((held) => Object.keys(held).length > 0),
+  );
+
+  // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
+  const adopts =
+    id === undefined &&
+    courseId !== undefined &&
+    Option.isSome(opened.value) &&
+    Option.isSome(begun);
+
+  useWhen(adopts, () => {
+    if (courseId === undefined || Option.isNone(opened.value) || Option.isNone(begun)) return;
+
+    const { term } = opened.value.value;
+    const picked = GradeInput.picked(begun.value, term.courses);
+
+    // A draft of a course the student no longer takes would have no sheet that shows it.
+    adopt({ courseId: picked?.id ?? courseId, termId: term.id });
+  });
 
   // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
@@ -152,7 +162,10 @@ function AccountSheet({
   // Nothing for the moment until the draft is read, so the sheet opens at its full height.
   if (
     Option.isSome(reading) &&
-    (AsyncResult.isInitial(draft) || AsyncResult.isInitial(loose) || adopts)
+    (AsyncResult.isInitial(draft) ||
+      AsyncResult.isInitial(loose) ||
+      // On a full device the form shows what it holds, and why that isn't kept.
+      (adopts && !AsyncResult.isFailure(adopted)))
   ) {
     return null;
   }
@@ -287,9 +300,8 @@ function Entry({
   const isNew = current === undefined;
   const picks = openedFor === undefined;
 
-  // From `touched`, which a closing sheet still holds. A picked one may have left the course choice.
-  const course =
-    openedFor ?? term.courses.find(({ id, chosen }) => chosen && id === touched.course);
+  // From `touched`, which a closing sheet still holds.
+  const course = openedFor ?? GradeInput.picked(touched, term.courses);
 
   const texts = GradeInput.texts(current);
   const days = Gradebook.days(term, today, current?.date);

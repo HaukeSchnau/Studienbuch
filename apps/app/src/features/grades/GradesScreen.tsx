@@ -412,7 +412,13 @@ function TermGrades({
   const { width } = Frame.useFrame();
   const wide = chosen === undefined && width >= Tokens.layout.widePage;
   const visible = useInFront();
-  const places = useStickerPlaces(term.id, width);
+
+  const places = useStickerPlaces({
+    termId: term.id,
+    width,
+    lands: first === undefined && visible,
+  });
+
   const scale = Gradebook.scale(term);
   const estimated = term.courses.some((course) => course.standing._tag === "Estimated");
   const projected = Option.filter(abitur, () => term.examSubjects);
@@ -499,7 +505,7 @@ function TermGrades({
         year={term.year}
         onOpen={onOpen}
         chosen={chosen}
-        landing={{ of: places.of, visible }}
+        landing={{ of: places.of, had: places.had, visible }}
       />
       {estimated ? (
         <Text variant="footnote" style={{ color: color.inkSoft }}>

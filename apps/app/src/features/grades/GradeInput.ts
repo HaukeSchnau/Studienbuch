@@ -175,6 +175,12 @@ export const change = (
   );
 };
 
+/** The course picked in a sheet that opened without one, while the student still takes it. */
+export const picked = <A extends { readonly id: string; readonly chosen: boolean }>(
+  { course }: Pick<Draft, "course">,
+  courses: ReadonlyArray<A>,
+): A | undefined => courses.find(({ id, chosen }) => chosen && id === course);
+
 /** The draft with another course, whose grades of the day are others to keep or replace. */
 export const pick = (touched: Draft, course: string): Draft =>
   touched.course === course ? touched : { ...Struct.omit(touched, ["replaces"]), course };

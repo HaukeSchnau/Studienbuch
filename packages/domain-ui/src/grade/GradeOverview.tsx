@@ -49,6 +49,8 @@ export interface CourseRowsProps {
   /** Where the stickers fly in from as the Halbjahr gets its first grade (`useStickerPlaces`). */
   readonly landing?: {
     readonly of: (courseId: string) => Place | undefined;
+    /** Whether the row stands in for a sticker, and so takes the focus that was on it. */
+    readonly had: (courseId: string) => boolean;
     /** Whether the student sees the page, rather than a sheet over it. */
     readonly visible: boolean;
   };
@@ -90,19 +92,24 @@ export function CourseRows({
 
   return (
     <View>
-      {inOrder(scale, courses).map((course, index) => (
-        <CourseRow
-          key={course.id}
-          course={course}
-          today={today}
-          year={year}
-          divided={index > 0}
-          onOpen={onOpen}
-          from={isFirstGrade && course.grades === 1 ? landing?.of(course.id) : undefined}
-          visible={landing?.visible ?? true}
-          chosen={chosen === undefined ? undefined : course.id === chosen}
-        />
-      ))}
+      {inOrder(scale, courses).map((course, index) => {
+        const lands = isFirstGrade && course.grades === 1 ? landing : undefined;
+
+        return (
+          <CourseRow
+            key={course.id}
+            course={course}
+            today={today}
+            year={year}
+            divided={index > 0}
+            onOpen={onOpen}
+            from={lands?.of(course.id)}
+            returns={lands?.had(course.id) === true && lands.visible}
+            visible={landing?.visible ?? true}
+            chosen={chosen === undefined ? undefined : course.id === chosen}
+          />
+        );
+      })}
     </View>
   );
 }
@@ -114,6 +121,7 @@ function CourseRow({
   divided,
   onOpen,
   from,
+  returns,
   visible,
   chosen,
 }: {
@@ -123,12 +131,14 @@ function CourseRow({
   readonly divided: boolean;
   readonly onOpen: (courseId: string) => void;
   readonly from: Place | undefined;
+  /** The keyboard focus comes to it from the first page (`useFocusReturns`). */
+  readonly returns: boolean;
   readonly visible: boolean;
   readonly chosen: boolean | undefined;
 }) {
   const { color } = Theme.useTheme();
   const stand = GradeText.stand(course.standing);
-  const row = useFocusReturns(from !== undefined && visible, closes);
+  const row = useFocusReturns(returns, closes);
 
   const detail = [
     ...(course.examSubject === undefined ? [] : [GradeText.weighed(course.examSubject)]),
