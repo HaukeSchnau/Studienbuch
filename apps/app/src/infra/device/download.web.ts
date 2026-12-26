@@ -12,8 +12,9 @@ const revoke = (url: string) =>
  * without waiting, so it stays inside the press that asked for it. The browser doesn't say what became
  * of the file.
  */
-export const download = Option.some<HandOver.HandOver>((file) =>
-  Effect.gen(function* () {
+export const download = Option.some<HandOver.HandOver>({
+  tellsOutcome: false,
+  give: Effect.fnUntraced(function* (file) {
     const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.type }));
     const link = document.createElement("a");
 
@@ -25,4 +26,4 @@ export const download = Option.some<HandOver.HandOver>((file) =>
 
     yield* revoke(url);
   }),
-);
+});

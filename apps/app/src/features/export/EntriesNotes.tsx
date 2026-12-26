@@ -29,26 +29,21 @@ export function EntriesNotes({
   readonly last?: boolean;
 }) {
   const [saving, save] = useAtom(EntriesState.save(accountId));
-  const failed = AsyncResult.isFailure(saving) && !saving.waiting;
+  const failed = Option.flatten(AsyncResult.value(useAtomValue(EntriesState.failed(accountId))));
   // The button may stand at the screen's foot, and the note below it.
-  const shown = useShown(failed, arrives);
+  const shown = useShown(Option.isSome(failed), arrives);
 
   const lacking = AsyncResult.value(useAtomValue(EntriesState.lacking(accountId))).pipe(
     Option.filter(({ missing }) => missing > 0),
   );
 
-  if (saving.waiting || (!failed && Option.isNone(lacking))) return null;
-
-  const withPhotos = Option.exists(
-    AsyncResult.error(saving),
-    (error) => error._tag === "EntriesState.NotSaved" && error.photos,
-  );
+  if (saving.waiting || (Option.isNone(failed) && Option.isNone(lacking))) return null;
 
   return (
     <View ref={shown} style={styles.notes}>
-      {failed ? (
+      {Option.isSome(failed) ? (
         <Said text={Entries.notSaved(last)}>
-          {withPhotos ? (
+          {failed.value.photos ? (
             <View style={styles.way}>
               <Button
                 small

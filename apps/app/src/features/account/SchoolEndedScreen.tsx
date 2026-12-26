@@ -29,12 +29,13 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
   const focus = useFocusOnMount();
   const press = EntriesState.usePress(accountId);
   const saving = useAtomValue(EntriesState.save(accountId));
+  const failed = useAtomValue(EntriesState.failed(accountId));
   const confirm = useConfirm();
   const [leaving, leave] = useAtom(AccountState.leaveSchool);
   const problem = useAtomValue(AccountState.deletionProblem);
 
   const next = async () => {
-    if (AsyncResult.isFailure(saving)) {
+    if (failed.pipe(AsyncResult.value, Option.flatten, Option.isSome)) {
       const answer = await confirm.ask({
         title: "Einträge löschen?",
         paragraphs: [
@@ -94,7 +95,7 @@ export function SchoolEndedScreen({ accountId }: { readonly accountId: string })
             label="Weiter"
             block
             // The file with its photos takes a moment, and this would delete them under it.
-            busy={leaving.waiting || saving.waiting}
+            busy={leaving.waiting || saving.waiting || AsyncResult.isInitial(failed)}
             onPress={() => void next()}
           />
         </View>

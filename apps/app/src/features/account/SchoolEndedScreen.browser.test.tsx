@@ -729,3 +729,64 @@ it.effect('a save that failed says so, goes without the photos, and has "Weiter"
     expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
   }).pipe(Effect.scoped),
 );
+
+// With very many photos Android ends the app rather than failing, and nobody is left to say so.
+it.effect("a save the app never finished counts as failed once it runs again", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-unfinished";
+    const opening = yield* Deferred.make<void>();
+
+    const print = HandOver.printed(() => {
+      Deferred.doneUnsafe(opening, Effect.void);
+
+      return new Promise<void>(() => {});
+    });
+
+    const registry = AtomRegistry.make({
+      initialValues: [[PdfFile.handOver, Option.some(print)]],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    // The account's database stays open while no screen shows.
+    registry.mount(Atom.runtime(AccountEngine.device));
+    yield* heldHere(registry, accountId);
+
+    yield* here(
+      registry,
+      Effect.flatMap(
+        engineOf(accountId),
+        (engine) => Context.get(engine, SqlClient.SqlClient)`
+          update base_row set data = json_set(data, '$.attachments', json(${json([elsewhere])}))
+          where tbl = 'Homework'
+        `,
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const view = yield* step(registry, accountId);
+      yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+      yield* Deferred.await(opening);
+    }).pipe(Effect.scoped);
+
+    // The app ends here, with all it had in memory.
+    const save = EntriesState.save(accountId);
+    yield* Effect.promise(() => expect.poll(() => registry.getNodes().has(save)).toBe(false));
+
+    const view = yield* step(registry, accountId);
+
+    yield* Effect.promise(() =>
+      expect
+        .element(view.getByText(/^Deine Einträge wurden gerade nicht gesichert/u))
+        .toBeVisible(),
+    );
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
+    );
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("heading", { name: "Einträge löschen?" })).toBeVisible(),
+    );
+  }).pipe(Effect.scoped),
+);

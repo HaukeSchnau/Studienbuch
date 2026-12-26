@@ -3,6 +3,7 @@ import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 
 import { download } from "../device/download.ts";
+import type { HandOver } from "../device/HandOver.ts";
 import type { Pdf } from "./Pdf.ts";
 import { Logging } from "../telemetry/Logging.ts";
 
@@ -22,6 +23,14 @@ export const writer = Logging.runtime
 /** `download`, as an atom so that a test can have a print view that doesn't open. */
 export const handOver = Atom.make(() => download).pipe(Atom.keepAlive);
 
+/** Writes `document` as a file called `name`, once the writer loaded. */
+export const write = (get: Atom.FnContext, name: string, document: Pdf.Document) =>
+  Effect.map(get.result(writer), ({ PdfWriter }): HandOver.File => ({
+    name,
+    type: "application/pdf",
+    bytes: PdfWriter.make(document),
+  }));
+
 /**
  * Writes `document` and hands it to the student as `name`, where the platform can (`download`): a
  * download on the web, the print sheet on phones.
@@ -29,8 +38,5 @@ export const handOver = Atom.make(() => download).pipe(Atom.keepAlive);
 export const save = (get: Atom.FnContext, name: string, document: Pdf.Document) =>
   Option.match(get.registry.get(handOver), {
     onNone: () => Effect.void,
-    onSome: (hand) =>
-      Effect.flatMap(get.result(writer), ({ PdfWriter }) =>
-        hand({ name, type: "application/pdf", bytes: PdfWriter.make(document) }),
-      ),
+    onSome: ({ give }) => Effect.flatMap(write(get, name, document), give),
   });

@@ -3,7 +3,6 @@ import { Course, Lesson, Notebook, Subject, Teacher } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { DeviceDatabase, DeviceSchema, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
-import type * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -163,64 +162,93 @@ export const lacking = Atom.family((accountId: string) =>
 );
 
 /**
- * The PDF didn't reach the student. `photos`: it held some, or was to go without them, so "Ohne Fotos
- * sichern" is a way on.
+ * A file that was begun and, as far as the device knows, never reached the student. `photos`: the
+ * entries have some, so "Ohne Fotos sichern" is a way on.
  */
-export class NotSaved extends Schema.TaggedError<NotSaved, { readonly brand: unique symbol }>()(
-  "EntriesState.NotSaved",
-  { photos: Schema.Boolean },
-) {}
+const Unfinished = Schema.Struct({ begun: Schema.Boolean, photos: Schema.Boolean });
 
-/** Also when making the file broke, as without the memory for it: the student has none either way. */
-const orNotSaved = (photos: boolean) =>
-  Effect.catchCause((cause: Cause.Cause<unknown>) =>
-    Effect.andThen(
-      Effect.logWarning("The entries weren't saved", cause),
-      Effect.fail(NotSaved.make({ photos })),
-    ),
-  );
+const unfinished = Atom.family((accountId: string) =>
+  Kept.atom({
+    runtime: runtime(accountId),
+    key: "entries-unfinished",
+    schema: Unfinished,
+    empty: { begun: false, photos: false },
+  }),
+);
 
-/** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
+/** "Einträge sichern": the PDF of what the device holds, handed over (`HandOver`). */
 export const save = Atom.family((accountId: string) =>
   runtime(accountId).fn((which: "with-photos" | "without-photos", get) =>
-    Effect.flatMap(
-      get.result(source(accountId)),
-      Option.match({
-        onNone: () => Effect.void,
-        onSome: (held) =>
-          Effect.gen(function* () {
-            const hand = (photos: Entries.Photos) =>
-              Effect.suspend(() =>
-                PdfFile.save(get, Entries.fileName(held.now), Entries.document(held, photos)),
-              );
+    Effect.gen(function* () {
+      const found = yield* get.result(source(accountId));
+      const platform = get.registry.get(PdfFile.handOver);
 
-            // The student chose it, so no note says what it lacks, and one from before stays.
-            if (which === "without-photos") {
-              return yield* hand(PhotoFiles.leftOut).pipe(orNotSaved(true));
-            }
+      if (Option.isNone(found) || Option.isNone(platform)) return;
 
-            const refs = Entries.photosOf(held);
-            const photos = yield* PhotoFiles.read(refs).pipe(orNotSaved(refs.length > 0));
-            const note = lacking(accountId);
-            const before = yield* Effect.option(get.result(note));
-            const lacks = { missing: refs.length - photos.found.size, again: photos.again };
+      const held = found.value;
+      const { give, tellsOutcome } = platform.value;
+      const refs = Entries.photosOf(held);
 
-            // Before the file, which may take the page away. A device that can't keep the note still
-            // gets the file, and a file nobody got leaves the note about the last one.
-            yield* Effect.ignore(note.put(get.registry, lacks));
-            yield* hand(photos).pipe(
-              orNotSaved(photos.found.size > 0),
-              Effect.tapError(() =>
-                Option.match(before, {
-                  onNone: () => Effect.void,
-                  onSome: (was) => Effect.ignore(note.put(get.registry, was)),
-                }),
-              ),
-            );
-          }),
-      }),
-    ),
+      // A device that can't keep a note still gets the file.
+      const note = (begun: boolean) =>
+        Effect.ignore(
+          unfinished(accountId).put(get.registry, { begun, photos: begun && refs.length > 0 }),
+        );
+
+      const make = Effect.gen(function* () {
+        const read =
+          which === "with-photos" ? Option.some(yield* PhotoFiles.read(refs)) : Option.none();
+
+        const photos = Option.getOrElse(read, (): Entries.Photos => PhotoFiles.leftOut);
+
+        const file = yield* PdfFile.write(
+          get,
+          Entries.fileName(held.now),
+          Entries.document(held, photos),
+        );
+
+        // Without the photos the student chose it, so no note says what the file lacks.
+        const lacks = Option.match(read, {
+          onNone: () => Effect.void,
+          onSome: ({ found: here, again }) =>
+            Effect.ignore(
+              lacking(accountId).put(get.registry, { missing: refs.length - here.size, again }),
+            ),
+        });
+
+        const settled = Effect.andThen(lacks, note(false));
+
+        // The iPhone's Safari takes the page away with the file. A phone says whether the student got
+        // it, and nothing is noted about a file nobody has.
+        yield* tellsOutcome
+          ? Effect.andThen(give(file), settled)
+          : Effect.andThen(settled, give(file));
+      });
+
+      // Before the file: for want of memory Android may end the app, and nobody could note it then.
+      if (tellsOutcome) yield* note(true);
+
+      yield* make.pipe(
+        Effect.tapCause((cause) =>
+          Effect.andThen(Effect.logWarning("The entries weren't saved", cause), note(true)),
+        ),
+      );
+    }),
   ),
+);
+
+/**
+ * Whether the last file never reached the student, until the next press, also after the app ended
+ * while it made the file. Unknown until the device has read its note.
+ */
+export const failed = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const { waiting } = get(save(accountId));
+
+    return AsyncResult.map(get(unfinished(accountId)), ({ begun, photos }) =>
+      begun && !waiting ? Option.some({ photos }) : Option.none(),
+    );
+  }),
 );
 
 /** What a press on "Einträge sichern" does now. */
