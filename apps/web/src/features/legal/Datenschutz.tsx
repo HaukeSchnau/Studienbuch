@@ -83,7 +83,9 @@ export function Datenschutz() {
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;b DSGVO bei
         vertragsbezogenen Anfragen, sonst Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Wir
         löschen die Nachrichten, sobald sie nicht mehr benötigt werden und keine gesetzlichen
-        Aufbewahrungspflichten entgegenstehen.
+        Aufbewahrungspflichten entgegenstehen. An Adressen unter studienbuch.app können Sie uns
+        nicht schreiben. Solche Nachrichten verwirft unser E-Mail-Dienstleister Scaleway, ohne dass
+        wir sie erhalten.
       </p>
 
       <h2>3. Nutzung der App</h2>
