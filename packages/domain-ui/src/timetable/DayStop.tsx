@@ -1,4 +1,5 @@
 import { DateText } from "@stu/core";
+import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Perch } from "@stu/ui/Perch";
@@ -10,7 +11,7 @@ import { Tokens } from "@stu/ui/Tokens";
 import { Rider } from "@stu/ui/Trail";
 import type { Crowd } from "@stu/ui/wave";
 import * as Arr from "effect/Array";
-import { type ComponentRef, useRef } from "react";
+import { type ComponentRef, type ReactNode, useRef } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -78,6 +79,7 @@ const labelOf = (
   slot: number,
   scale: number,
   look: Look,
+  news: DayLine.News | undefined,
 ): Label => {
   const room = slot - 2;
   const sizes = looks[look];
@@ -102,7 +104,7 @@ const labelOf = (
 
   const time: LabelLine = { kind: "plain", text: clock.text, size: clock.size / 2 };
 
-  if (stop.kind === "free") {
+  if (stop.kind === "free" || news === "off") {
     return { name, lines: [time], changed: false, exam: false };
   }
 
@@ -112,7 +114,7 @@ const labelOf = (
     return {
       name,
       lines: [time],
-      changed: off === undefined && note !== undefined,
+      changed: note !== undefined,
       exam: exam !== undefined,
     };
   }
@@ -162,7 +164,7 @@ const labelOf = (
             ...(taught ? [line("note", teacher.now)] : []),
             ...word,
           ]
-        : [line("off", off)]),
+        : [line(news?.missed.includes(stop.id) === true ? "plain" : "off", off), ...word]),
       // A lesson may be off because of its exam.
       ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
     ],
@@ -175,6 +177,8 @@ export const labelled = (
   slot: number,
   scale: number,
   look: Look,
+  /** Good news isn't red, and on a day off the words above say it for every lesson. */
+  news?: DayLine.News,
 ): ReadonlyArray<{ readonly stop: DayLine.Stop; readonly label: Label }> => {
   const names = DayNames.of(stops, {
     size: looks[look].name,
@@ -185,9 +189,20 @@ export const labelled = (
 
   return Arr.zipWith(stops, names, (stop, name) => ({
     stop,
-    label: labelOf(stop, name, slot, scale, look),
+    label: labelOf(stop, name, slot, scale, look, news),
   }));
 };
+
+/** What good news puts in the place of a missed lesson's sticker. */
+export interface Missed {
+  /** The cup for sleeping in, or nothing. */
+  readonly cup: boolean;
+  /** Every lesson of the day is off. */
+  readonly all: boolean;
+  /** Milliseconds until its sticker hops off, or the cup lands, on the one time it moves. */
+  readonly moves?: number | undefined;
+  readonly to: "offLeft" | "offRight";
+}
 
 /** A lesson on the wave: its sticker on the line and its label under it, one button to its sheet. */
 export function DayStop({
@@ -202,6 +217,7 @@ export function DayStop({
   top,
   scale,
   delay,
+  missed,
   onOpen,
 }: {
   readonly stop: DayLine.Stop;
@@ -217,6 +233,7 @@ export function DayStop({
   readonly top: number;
   readonly scale: number;
   readonly delay: number;
+  readonly missed?: Missed | undefined;
   readonly onOpen: (id: string) => void;
 }) {
   const { color } = Theme.useTheme();
@@ -228,32 +245,48 @@ export function DayStop({
   const off = stop.kind === "lesson" && stop.off !== undefined;
   const quiet = off || over || stop.kind === "free";
 
+  const sticker =
+    stop.kind === "free" ? (
+      <Drawing xml={DayArt.free} size={crowd.size} />
+    ) : (
+      <LessonSticker mark={stop.mark} off={off && missed === undefined} size={crowd.size} />
+    );
+
   const content = (
     <>
-      <Rider x={x} crowd={crowd} delay={delay}>
-        <Perch id={stop.id} around={around}>
-          {stop.kind === "free" ? (
-            <Drawing xml={DayArt.free} size={crowd.size} />
-          ) : (
-            <LessonSticker mark={stop.mark} off={off} size={crowd.size} />
-          )}
-          {stop.kind === "lesson" && stop.homework === true ? (
-            <Badge icon="book" fill={color.homework} glyph={color.onHomework} style={styles.book} />
-          ) : null}
-          {label.exam ? (
-            <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
-          ) : null}
-          {label.changed ? (
-            <View
-              style={[
-                styles.changed,
-                label.exam ? styles.underPencil : null,
-                { backgroundColor: color.note },
-              ]}
-            />
-          ) : null}
-        </Perch>
-      </Rider>
+      {missed === undefined ? (
+        <Rider x={x} crowd={crowd} delay={delay}>
+          <Perch id={stop.id} around={around}>
+            {sticker}
+            {stop.kind === "lesson" && stop.homework === true ? (
+              <Badge
+                icon="book"
+                fill={color.homework}
+                glyph={color.onHomework}
+                style={styles.book}
+              />
+            ) : null}
+            {label.exam ? (
+              <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
+            ) : null}
+            {label.changed ? (
+              <View
+                style={[
+                  styles.changed,
+                  label.exam ? styles.underPencil : null,
+                  { backgroundColor: color.note },
+                ]}
+              />
+            ) : null}
+          </Perch>
+        </Rider>
+      ) : (
+        <Rider x={x} crowd={crowd} delay={delay}>
+          <InPlace missed={missed} size={crowd.size}>
+            {sticker}
+          </InPlace>
+        </Rider>
+      )}
       <View style={[styles.label, { top }]}>
         <Struck by={off ? 2 * scale : undefined} color={color.inkSoft}>
           <Text
@@ -316,7 +349,7 @@ export function DayStop({
   ) : (
     <Press
       ref={around}
-      accessibilityLabel={Spoken.lesson(stop)}
+      accessibilityLabel={missed?.all === true ? Spoken.missed(stop) : Spoken.lesson(stop)}
       accessibilityRole="button"
       gives="cell"
       onPress={() => onOpen(stop.id)}
@@ -324,6 +357,27 @@ export function DayStop({
     >
       {content}
     </Press>
+  );
+}
+
+/** The cup in the place of a missed lesson's `children`, or its sticker as it hops off, or nothing. */
+function InPlace({
+  missed: { cup, moves, to },
+  size,
+  children,
+}: {
+  readonly missed: Missed;
+  readonly size: number;
+  readonly children: ReactNode;
+}) {
+  const stands = cup ? <Drawing xml={DayArt.free} size={size} /> : null;
+
+  return moves === undefined ? (
+    stands
+  ) : (
+    <Arrive from={cup ? "drop" : to} delay={moves} duration={cup ? 620 : 1000}>
+      {stands ?? children}
+    </Arrive>
   );
 }
 

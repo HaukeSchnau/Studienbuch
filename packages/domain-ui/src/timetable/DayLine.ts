@@ -4,6 +4,7 @@
  * same day as a list is `AgendaItem.agenda`.
  */
 import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
@@ -85,6 +86,9 @@ export interface Holidays {
 /** The sun on days off, the school bag where there is no plan. */
 export type Alone = "sun" | "bag";
 
+/** Every lesson of today is off, or those with these ids are, before the first that takes place. */
+export type News = "off" | { readonly missed: ReadonlyArray<string> };
+
 export interface Day {
   readonly stops: ReadonlyArray<Stop>;
   /** Left to right, over the whole wave. */
@@ -99,6 +103,8 @@ export interface Day {
   readonly alone?: Alone | undefined;
   /** "Morgen", "Montag": whose lessons these are, on any day but today. */
   readonly other?: string | undefined;
+  /** What the wave celebrates. */
+  readonly news?: News | undefined;
 }
 
 /** A line's pieces as one text. */
@@ -126,8 +132,8 @@ const pieces = (named: AgendaItem.Named | undefined, write = (name: string) => n
       ];
 
 /** "Brandt Voss, Raum A101" */
-const who = ({ teacher, room, off }: Lesson): ReadonlyArray<Piece> => {
-  if (off !== undefined) return [{ text: off }];
+const who = ({ teacher, room, off, note }: Lesson): ReadonlyArray<Piece> => {
+  if (off !== undefined) return [{ text: [off, note].filter(Boolean).join(", ") }];
 
   const taught = pieces(teacher);
   const places = pieces(room, roomName);
@@ -145,14 +151,19 @@ const who = ({ teacher, room, off }: Lesson): ReadonlyArray<Piece> => {
 
 /** "Mathematik, Klausur" */
 const orExam = (lesson: Lesson) =>
-  lesson.exam === undefined ? lesson.subject : `${lesson.subject}, ${ExamLine.short(lesson.exam)}`;
+  lesson.exam === undefined ? where(lesson) : `${lesson.subject}, ${ExamLine.short(lesson.exam)}`;
 
 /** Where a lesson is, which nobody says of the exam in one that is off. */
 const held = ({ off, room }: Lesson) => (off === undefined ? (room?.now ?? "") : "");
 
 /** "Biologie, Raum NW3", or the exam of one that names no room. */
-const where = (lesson: Lesson) =>
-  held(lesson) === "" ? orExam(lesson) : `${lesson.subject}, ${roomName(held(lesson))}`;
+const where = (lesson: Lesson): string => {
+  const room = held(lesson);
+
+  if (room !== "") return `${lesson.subject}, ${roomName(room)}`;
+
+  return lesson.exam === undefined ? lesson.subject : orExam(lesson);
+};
 
 /** "heute" as "Heute", at the start of a line. */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -255,6 +266,8 @@ const ahead = (
   shown: Timetable.Shown<AgendaItem.Source>,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
+  /** What it says of the lesson: its room, or its exam. */
+  what: (first: Lesson) => string = where,
 ): Words["line"] => {
   if (shown._tag === "Unpublished") {
     return AgendaItem.unpublished(AgendaItem.dayWord(shown.date, now.date)).lines.map((text) => ({
@@ -270,7 +283,7 @@ const ahead = (
     ? []
     : [
         {
-          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(first.start)} ${where(first)}`,
+          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(first.start)} ${what(first)}`,
         },
       ];
 };
@@ -334,6 +347,60 @@ const known = (
       : [{ text: `Um ${DateText.time(next.start)} ${where(next)}` }],
   );
 
+/** "Chemie fällt aus", "Chemie und Englisch fallen aus": several by their short names. */
+const missing = (missed: ReadonlyArray<Lesson>) => {
+  const [one, ...more] = Arr.dedupeWith(missed, (a, b) => a.subject === b.subject);
+
+  if (one === undefined) return "";
+
+  if (more.length === 0) return `${one.subject} fällt aus`;
+
+  const names = [one, ...more].map(({ short }) => short);
+
+  return `${names.slice(0, -1).join(", ")} und ${names.at(-1) ?? ""} fallen aus`;
+};
+
+/** The ids of the lessons a late start misses. */
+const missedIn = (news: Option.Option<Timetable.News<AgendaItem.Source>>) =>
+  Option.match(news, {
+    onNone: () => [],
+    onSome: (each) => (each._tag === "Late" ? each.missed.map(({ id }) => id) : []),
+  });
+
+/**
+ * The words for good news of today: all day for a day off, whose line looks ahead to `next`, and before
+ * the first lesson for a late start.
+ */
+const newsWords = (
+  news: Timetable.News<AgendaItem.Source>,
+  stops: ReadonlyArray<Stop>,
+  now: CivilTime.Moment,
+  next: () => Words["line"],
+): Option.Option<Words> => {
+  if (news._tag === "Off") {
+    return Option.some({
+      kicker: DateText.long(now.date),
+      title: "Alles fällt aus!",
+      line: next(),
+    });
+  }
+
+  const [first] = stops.flatMap(lessonOf);
+  const ids = new Set(news.missed.map(({ id }) => id));
+
+  const missed = stops.flatMap((stop) =>
+    stop.kind === "lesson" && ids.has(stop.id) ? [stop] : [],
+  );
+
+  return first === undefined || now.time >= first.start
+    ? Option.none()
+    : Option.some({
+        kicker: `Los geht’s um ${DateText.time(first.start)}`,
+        title: "Ausschlafen!",
+        line: [{ text: missing(missed) }],
+      });
+};
+
 /** The words at `now` on the day itself. */
 const during = (
   plan: Timetable.Plan<AgendaItem.Source>,
@@ -365,11 +432,7 @@ const during = (
 
   if (Timetable.mayHide(plan, now.date)) return known(plan, now.date, next);
 
-  if (first === undefined) {
-    return Timetable.asksOn(plan, now.date)
-      ? nameOnly(now.date, [])
-      : { kicker: "Alles fällt aus", title: "Heute frei", line: [] };
-  }
+  if (first === undefined) return nameOnly(now.date, []);
 
   if (first === next) return morning(plan, now.date, first);
 
@@ -709,6 +772,8 @@ export const day = (
   names: AgendaItem.Names,
   now: CivilTime.Moment,
   homework: ReadonlyArray<HomeworkDates.OfCourse>,
+  /** The plan is no older than a screen has to say. An old one can't know that a lesson is back. */
+  isFresh = true,
 ): Day =>
   Timetable.Shown.$match(shown, {
     Day: ({ date, rows }) => {
@@ -739,7 +804,21 @@ export const day = (
         };
       }
 
-      const rest = during(plan, stops, now);
+      const news = isFresh ? Timetable.goodNews(plan, date) : Option.none();
+
+      const words = Option.getOrUndefined(
+        Option.flatMap(news, (each) =>
+          newsWords(each, stops, now, () => ahead(plan, evening, names, now, orExam)),
+        ),
+      );
+
+      if (words !== undefined && Option.exists(news, Timetable.News.$is("Off"))) {
+        const off: Day = { stops, parts: [{ to: 1, words }], at: 0, rest: words, news: "off" };
+
+        return off;
+      }
+
+      const rest = words ?? during(plan, stops, now);
       const [first] = stops.flatMap(lessonOf);
       const start = open ? known : morning;
 
@@ -749,12 +828,13 @@ export const day = (
           stops,
           now,
           "Um",
-          first === undefined ? rest : start(plan, date, first),
+          words ?? (first === undefined ? rest : start(plan, date, first)),
           end,
           between,
         ),
         at: place(stops, now.time),
         rest,
+        news: words === undefined ? undefined : { missed: missedIn(news) },
       };
     },
     Unpublished: ({ date }) => {

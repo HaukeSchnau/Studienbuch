@@ -195,6 +195,10 @@ describe("AgendaItem", () => {
       word({}),
       word(changed("Cancelled", {})),
       word({ status: "Cancelled" }),
+      word(changed("Cancelled", {}, "Aufgaben")),
+      word(changed("Cancelled", {}, "Entfall")),
+      // Its pill says "Klausur" already.
+      word({ ...changed("Cancelled", {}, "Klausur"), exam: { ...lesson({}), kind: "Klausur" } }),
       word(changed("Released", {})),
       word(changed("Substitution", { teachers: ["bra"] })),
       word(changed("Supervised", {})),
@@ -207,6 +211,9 @@ describe("AgendaItem", () => {
       word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }, "EVA") }),
     ]).toEqual([
       "- / -",
+      "- / Entfall",
+      "- / Entfall",
+      "Aufgaben / Entfall",
       "- / Entfall",
       "- / Entfall",
       "- / Freisetzung",

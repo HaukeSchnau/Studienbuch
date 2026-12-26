@@ -46,7 +46,7 @@ export interface Lesson {
   readonly phase: Phase;
   /** On the lesson running now: "Noch 50 Minuten". */
   readonly remaining?: string | undefined;
-  /** The yellow note of a change: "Vertretung", "Raumänderung". */
+  /** The yellow note of a change: "Vertretung", "Raumänderung", or "Aufgaben" for a lesson that is off. */
   readonly note?: string | undefined;
   /** The name is struck through, with this beside it: "Entfall", "Freisetzung". */
   readonly off?: string | undefined;
@@ -177,7 +177,10 @@ export const lesson = (
     time: DateText.range(source.start, source.end),
     phase: phases[phase],
     remaining: phase === "Running" ? remaining(Timetable.minutesLeft(source, now)) : undefined,
-    note: Option.getOrUndefined(Option.map(shared.note, changeText)),
+    // Its exam's pill says the same as a school's "Klausur".
+    note:
+      Option.getOrUndefined(Option.map(shared.note, changeText)) ??
+      (source.exam === undefined ? Timetable.asks(source) : undefined),
     homework: phase !== "Over" && HomeworkDates.isOpenFor(homework, source.courseId, source.date),
   };
 };
