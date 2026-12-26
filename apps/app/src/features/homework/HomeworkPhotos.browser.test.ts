@@ -3,6 +3,7 @@ import { CivilTime, Course, Homework, Notebook } from "@stu/core";
 import { type Outbox, SyncClient } from "@stu/sync/client";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -12,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { JpegTesting } from "../../infra/photos/JpegTesting.ts";
+import { PhotoDrafts } from "../../infra/photos/PhotoDrafts.ts";
 import { Photos } from "../../infra/photos/Photos.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -58,17 +60,17 @@ const sheet = Effect.fnUntraced(function* (accountId: string) {
 
   const drafted = (count: number) => until(photos, (refs) => refs.length === count);
 
-  /** A photo the sheet shows as being read, until `read` completes. */
+  /** A photo the sheet shows as being read, until `read` completes, and the work that puts it there. */
   const reading = Effect.fnUntraced(function* () {
     const read = yield* Deferred.make<Photos.Taken, Photos.Unreadable>();
-    yield* read.pipe(Deferred.await, choose, Effect.forkScoped);
+    const put = yield* read.pipe(Deferred.await, choose, Effect.forkScoped);
 
     yield* AtomRegistry.toStream(registry, HomeworkPhotos.state({ accountId, place })).pipe(
       Stream.filter(({ running }) => running),
       Stream.runHead,
     );
 
-    return read;
+    return [read, put] as const;
   });
 
   /** Chooses a photo the browser reads with `reading`. */
@@ -134,7 +136,7 @@ it.effect("a photo still being read when its sheet closes waits there for the ne
   Effect.gen(function* () {
     const open = yield* sheet("photo-sheet-closes");
     const leave = open.registry.mount(open.photos);
-    const read = yield* open.reading();
+    const [read] = yield* open.reading();
 
     leave();
     yield* Deferred.succeed(read, taken);
@@ -150,7 +152,7 @@ it.effect("a save waits for a photo still being read, and sends the homework bef
   Effect.gen(function* () {
     const open = yield* sheet("photo-with-homework");
     yield* open.choose(Effect.succeed(taken));
-    const read = yield* open.reading();
+    const [read] = yield* open.reading();
 
     open.press(() => true);
     assert.isTrue(open.registry.get(open.save).waiting);
@@ -173,7 +175,7 @@ it.effect("a photo that fails while the save waits for it keeps the sheet as it 
     const state = HomeworkPhotos.state({ accountId: open.accountId, place: { draft: "new" } });
 
     yield* open.choose(Effect.succeed(taken));
-    const read = yield* open.reading();
+    const [read] = yield* open.reading();
     open.press(() => true);
     yield* Deferred.fail(read, Photos.Unreadable.make());
 
@@ -240,41 +242,54 @@ it.effect(
     }),
 );
 
-it.effect("Verwerfen drops the photos too, also one that is still being read", () =>
+it.effect("Verwerfen drops the photos at once, and one still being read lands nowhere", () =>
   Effect.gen(function* () {
     const open = yield* sheet("photo-discarded");
     const discard = HomeworkState.discard(open.accountId);
+    const state = HomeworkPhotos.state({ accountId: open.accountId, place: { draft: "new" } });
+    const nothing = { running: false, problem: Option.none() };
 
     yield* open.choose(Effect.succeed(taken));
-    const read = yield* open.reading();
+    const [read, put] = yield* open.reading();
 
+    // A reload from here on finds nothing of the sheet.
     open.registry.set(discard, "new");
-    yield* Deferred.succeed(read, taken);
     yield* open.result(discard);
-
     yield* open.drafted(0);
+    assert.deepStrictEqual(open.registry.get(state), nothing);
+
+    yield* Deferred.succeed(read, taken);
+    yield* Fiber.join(put);
+    assert.deepStrictEqual(yield* open.run(PhotoDrafts.refs("new")), []);
+    assert.deepStrictEqual(open.registry.get(state), nothing);
   }),
 );
 
-it.effect("Verwerfen leaves alone what the next sheet chooses while it still waits", () =>
+it.effect("the next sheet waits for no photo of the one before, and doesn't fail with it", () =>
   Effect.gen(function* () {
     const open = yield* sheet("photo-next-sheet");
     const discard = HomeworkState.discard(open.accountId);
-    const slow = yield* open.reading();
+    const [slow, put] = yield* open.reading();
 
     open.registry.mount(discard);
     open.registry.set(discard, "new");
     // The sheet is open again, for another homework.
     yield* open.choose(Effect.succeed({ ...taken, width: 24, height: 16 }));
-    yield* Deferred.succeed(slow, taken);
     yield* open.result(discard);
-
     const left = yield* open.drafted(1);
-
     assert.deepStrictEqual(
       left.map(({ width }) => width),
       [24],
     );
+
+    open.press(() => true);
+    assert.strictEqual((yield* open.result(open.save))._tag, "Done");
+    yield* Deferred.fail(slow, Photos.Unreadable.make());
+    yield* Fiber.join(put);
+    assert.deepStrictEqual(yield* open.waiting, ["homework.create", "homework.addPhoto"]);
+
+    const state = HomeworkPhotos.state({ accountId: open.accountId, place: { draft: "new" } });
+    assert.deepStrictEqual(open.registry.get(state), { running: false, problem: Option.none() });
   }),
 );
 
@@ -297,7 +312,7 @@ it.effect(
       assert.deepStrictEqual(problems(), [Option.none(), Option.none()]);
 
       // The sheet closed with the press, so only the homework's page can still say it.
-      const read = yield* open.reading();
+      const [read] = yield* open.reading();
       open.press(() => false);
       yield* Deferred.fail(read, Photos.Unreadable.make());
       yield* open.result(open.save);

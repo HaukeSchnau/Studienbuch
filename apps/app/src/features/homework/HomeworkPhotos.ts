@@ -46,6 +46,8 @@ export const drafted = Atom.family(({ accountId, draft }: Draft) =>
 interface Work {
   /** The next photo's number. */
   readonly next: number;
+  /** Every photo with a number below this went with "Verwerfen", whatever becomes of it. */
+  readonly dropped: number;
   /** Chosen and not there yet. */
   readonly running: ReadonlySet<number>;
   /** Those that didn't make it, each with its error's tag. */
@@ -58,6 +60,7 @@ interface Work {
 
 const nothing: Work = {
   next: 0,
+  dropped: 0,
   running: new Set(),
   failed: new Map(),
   landed: new Map(),
@@ -110,7 +113,10 @@ const adding = (notebook: Notebook.Id, id: Homework.Id, { ref, ct }: Photos.Seal
     { blobs: [{ hash: ref.blob, key: ref.key, ct }] },
   );
 
-/** Reads a chosen photo, seals it and puts it in its place. What goes wrong stands in `state`. */
+/**
+ * Reads a chosen photo, seals it and puts it in its place, unless "Verwerfen" dropped it meanwhile.
+ * What goes wrong stands in `state`.
+ */
 export const put = (
   accountId: string,
   place: Place,
@@ -118,6 +124,7 @@ export const put = (
   registry: AtomRegistry.AtomRegistry,
 ) => {
   const at = work({ accountId, place: nameOf(place) });
+  const isDropped = (turn: number) => turn < registry.get(at).dropped;
 
   return Effect.acquireUseRelease(
     Effect.sync(() =>
@@ -142,14 +149,28 @@ export const put = (
             })),
           ),
         ),
-        Effect.flatMap((sealed) => keep(place, sealed)),
+        Effect.flatMap((sealed) =>
+          Effect.gen(function* () {
+            if (isDropped(turn)) return;
+            yield* keep(place, sealed);
+
+            // "Verwerfen" looked for the draft's photos while this one was being written.
+            if ("draft" in place && isDropped(turn)) {
+              yield* PhotoDrafts.forget(place.draft, [sealed.ref.blob]);
+            }
+          }),
+        ),
         Effect.catch((error) =>
           Effect.sync(() =>
-            registry.update(at, (was) => ({
-              ...was,
-              failed: new Map([...was.failed, [turn, error._tag]]),
-              problem: Option.some(error._tag),
-            })),
+            registry.update(at, (was) =>
+              turn < was.dropped
+                ? was
+                : {
+                    ...was,
+                    failed: new Map([...was.failed, [turn, error._tag]]),
+                    problem: Option.some(error._tag),
+                  },
+            ),
           ),
         ),
       ),
@@ -268,9 +289,32 @@ const forget = (
     refs.map((ref) => ref.blob),
   ).pipe(Effect.andThen(clear(accountId, { draft }, registry)));
 
-/** "Verwerfen": every photo chosen before it goes, also one that is still being read. */
-export const discard = (draft: Draft, registry: AtomRegistry.AtomRegistry) =>
-  Effect.flatMap(settled(draft, registry), ({ refs }) => forget(draft, refs, registry));
+/**
+ * "Verwerfen", called at the press: every photo chosen before it goes at once, and one still being
+ * read belongs to no sheet from then on. A photo chosen later is another sheet's.
+ */
+export const discard = ({ accountId, draft }: Draft, registry: AtomRegistry.AtomRegistry) => {
+  const at = work({ accountId, place: nameOf({ draft }) });
+  const { next } = registry.get(at);
+
+  registry.update(at, (was) => ({
+    ...was,
+    dropped: next,
+    running: nothing.running,
+    problem: Option.none(),
+  }));
+
+  return Effect.gen(function* () {
+    const refs = yield* PhotoDrafts.refs(draft);
+    // Read after them, so that a photo the next sheet put there meanwhile has its number.
+    const { landed } = registry.get(at);
+
+    yield* PhotoDrafts.forget(
+      draft,
+      refs.flatMap(({ blob }) => ((landed.get(blob) ?? -1) < next ? [blob] : [])),
+    );
+  });
+};
 
 /** Takes one photo out of the sheet again. */
 export const drop = Atom.family((accountId: string) =>

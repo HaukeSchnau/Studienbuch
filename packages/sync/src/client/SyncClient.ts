@@ -31,7 +31,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { Attachments } from "../definition/Attachments.ts";
+import { Attachments } from "../definition/Attachments.ts";
 import { Restore } from "../definition/Restore.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Bounds } from "../protocol/Bounds.ts";
@@ -1424,14 +1424,31 @@ export const make = Effect.fnUntraced(function* (
     again(
       keys.replaced,
       Effect.gen(function* () {
-        const whole = replaced.part.length === 0;
+        const isBack = (yield* Replaced.entry(replaced)) !== null;
 
-        if (whole && (yield* Replaced.entry(replaced)) !== null) return Option.none();
+        if (replaced.part.length === 0 && isBack) return Option.none();
+        const taken = yield* Replaced.take(replaced);
 
-        return Option.map(yield* Replaced.take(replaced), ({ space, table, id, part, row }) => ({
+        // A deleted entry comes back with its files, which only its own version holds.
+        const whole = isBack
+          ? Option.none()
+          : Arr.findFirst(
+              yield* Replaced.list,
+              (each) => each.part.length === 0 && Replaced.sameRow(each, replaced),
+            );
+
+        return Option.map(taken, ({ space, table, id, part, row }) => ({
           name: Restore.nameOf(table),
           version: 1,
-          args: { space, id, part, row },
+          args: {
+            space,
+            id,
+            part,
+            row: Option.match(whole, {
+              onNone: () => row,
+              onSome: (deleted) => Attachments.joined(row, deleted.row),
+            }),
+          },
         }));
       }),
     );

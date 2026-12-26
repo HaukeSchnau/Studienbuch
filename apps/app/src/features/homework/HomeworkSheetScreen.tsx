@@ -293,6 +293,9 @@ function Entry({
   });
 
   const drop = () => {
+    // The homework is on its way with what the student pressed for, maybe waiting for a photo.
+    if (running()) return;
+
     haptic("light");
     send(touched);
     discard(draftKey);
@@ -374,7 +377,7 @@ function Entry({
             ? {
                 ...photos,
                 onRemove: (hash) => {
-                  if (done) return;
+                  if (done || running()) return;
 
                   dropPhoto({ draft: draftKey, hash });
                   // Without the last one, a course picked for it is no draft any more.
