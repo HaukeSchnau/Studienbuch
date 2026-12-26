@@ -221,13 +221,7 @@ function Words({
 
   return (
     <>
-      {focuses === undefined ? (
-        title
-      ) : (
-        <Focused key={focuses} name={detail.title}>
-          {title}
-        </Focused>
-      )}
+      {focuses === undefined ? title : <Focused key={focuses}>{title}</Focused>}
       {detail.waiting ? (
         <View style={styles.waiting}>
           <StatusSticker status="waiting" size={22} />
@@ -246,11 +240,11 @@ function Words({
 }
 
 /** A title that takes the focus as it appears, so a screen reader and Tab go on from it. */
-function Focused({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+function Focused({ children }: { readonly children: ReactNode }) {
   const focus = useFocusOnMount();
 
   return (
-    <View ref={focus} accessible accessibilityRole="header" accessibilityLabel={name} tabIndex={-1}>
+    <View ref={focus} tabIndex={-1}>
       {children}
     </View>
   );
