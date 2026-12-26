@@ -119,12 +119,11 @@ const said = (
   const rooms: ReadonlyArray<Said> =
     room === "" ? [] : [{ kind: "room", ...several(room, atSeam) }];
 
-  const inNote = rooms.map((said): Said => ({ ...said, kind: "note" }));
   const isNew = cell.room?.was !== undefined && room !== "";
   const untaught = isUntaught(cell);
 
   const changes: ReadonlyArray<Said> = [
-    ...(isNew ? inNote : []),
+    ...(isNew ? rooms.map((said): Said => ({ ...said, kind: "note" })) : []),
     ...(teacher !== ""
       ? [{ kind: "note", ...several(teacher, firstPart) } as const]
       : word === undefined || (isNew && !untaught)
@@ -135,11 +134,8 @@ const said = (
   const unchanged = isNew ? [] : rooms;
   const exams = exam === undefined ? [] : [exam];
 
-  // A change without a new value, such as "Verlegt", marks the room in the one line there is.
-  const one =
-    changes.length > 0 && teacher === "" && rooms.length > 0 && !untaught
-      ? inNote
-      : [...changes, ...rooms].slice(0, 1);
+  // What changed, else the room: an unchanged room never stands on the note.
+  const one = [...changes, ...rooms].slice(0, 1);
 
   const usual: ReadonlyArray<Said> =
     full && teacher === "" && cell.teacher !== undefined && cell.teacher.now !== ""

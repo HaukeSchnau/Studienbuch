@@ -72,7 +72,7 @@ describe("WeekItem.week", () => {
         closures: [ferien("Brückentag", "2026-11-17", "2026-11-17")],
         coveredUntil: date("2026-11-18"),
       }),
-      spans: ["closure 1-1 Brückentag bis 17. November", "unpublished 3-4"],
+      spans: ["closure 1-1 Brückentag bis 17.\u00A0November", "unpublished 3-4"],
     },
     {
       name: "joins neighbouring days the server no longer keeps",
@@ -89,8 +89,8 @@ describe("WeekItem.week", () => {
         ],
       }),
       spans: [
-        "closure 2-2 Studientag bis 18. November",
-        "closure 3-4 Weihnachtsferien bis 9. Januar",
+        "closure 2-2 Studientag bis 18.\u00A0November",
+        "closure 3-4 Weihnachtsferien bis 9.\u00A0Januar",
       ],
     },
   ])("$name", ({ plan, spans, today = "2026-11-16" }) => {
@@ -248,8 +248,8 @@ describe("WeekItem words", () => {
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16. bis 20. November" },
-    { monday: "2026-11-16", days: 6, heading: "16. bis 21. November" },
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November" },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November" },
     { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
     { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
   ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {

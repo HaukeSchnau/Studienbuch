@@ -36,8 +36,8 @@ describe("NewPasswordWait", () => {
         "morgen, 14:31 Uhr",
         "heute, 14:30 Uhr",
         "heute, 23:59 Uhr",
-        "übermorgen, 00:00 Uhr",
-        "morgen, 00:15 Uhr",
+        "übermorgen, 0:00 Uhr",
+        "morgen, 0:15 Uhr",
       ],
     );
   });

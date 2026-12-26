@@ -35,7 +35,7 @@ export function DateChips({ label, choices, picked, calendar }: DateChipsProps) 
   const shown =
     picked === undefined
       ? "Datum"
-      : `${DateText.shortWeekday(picked)} ${DateText.dayMonth(picked, picked)}`;
+      : `${DateText.shortWeekday(picked)}\u00A0${DateText.dayMonth(picked, picked)}`;
 
   return (
     <View style={chipRow}>

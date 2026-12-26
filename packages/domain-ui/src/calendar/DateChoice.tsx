@@ -79,7 +79,7 @@ export function useCalendarOpen() {
 
 /** "Fr, 20.11.2026", as legacy's button showed the date. */
 const short = (date: CivilTime.PlainDate) =>
-  `${DateText.shortWeekday(date)}, ${DateText.numeric(date)}`;
+  `${DateText.shortWeekday(date)},\u00A0${DateText.numeric(date)}`;
 
 const styles = StyleSheet.create({
   part: { gap: Tokens.space.sm, borderTopWidth: 1, paddingTop: Tokens.space.md },

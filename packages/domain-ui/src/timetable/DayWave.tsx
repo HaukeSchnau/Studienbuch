@@ -27,7 +27,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
-import { DayStop, heightOf, labelOf, type Look } from "./DayStop.tsx";
+import { DayStop, heightOf, labelled, type Look } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
@@ -94,11 +94,11 @@ export function DayWave({
       : { ...usual, grown: Math.max(usual.rest, Math.min(usual.grown, clear / usual.size)) };
   };
 
-  const stops = day.stops.map((stop, index) => {
+  const stops = labelled(day.stops, slot, fontScale, look).map(({ stop, label }, index) => {
     const x = across((index + 0.5) / day.stops.length);
     const words = day.parts.find((each) => each.stop === index)?.words ?? day.rest;
 
-    return { stop, x, label: labelOf(stop, slot, fontScale, look), crowd: crowdAt(x, words) };
+    return { stop, x, label, crowd: crowdAt(x, words) };
   });
 
   // The longest label sets the wave's height, so nothing below moves with the finger.
