@@ -166,16 +166,18 @@ const read = Effect.fn("TimetableState.read")(function* (from: string) {
 
   const attended = lessons.filter(chosen);
 
-  // A course's lessons lie in its space, which may still be arriving or not be granted yet.
-  const arrived = new Set(
-    (yield* SyncClient.spaces.run()).flatMap(({ id, arriving }) => (arriving ? [] : [id])),
+  // The server confirms a Kurswahl and lists its courses' spaces in one answer. Which space is which
+  // course's only their lessons say, so one still arriving leaves every Halbjahr open.
+  const arriving = (yield* SyncClient.spaces.run()).some(
+    (space) => space.kind === Course.Space.name && space.arriving,
   );
 
   const awaited = Arr.sort(
     terms.flatMap(({ id, row }) =>
       CivilTime.format(row.dates.end) >= from &&
       enrollments.some(
-        ({ termId, courseIds }) => termId === id && courseIds.some((each) => !arrived.has(each)),
+        ({ termId, courseIds }) =>
+          termId === id && (arriving || courseIds.some((each) => !granted.has(each))),
       )
         ? [row.dates]
         : [],

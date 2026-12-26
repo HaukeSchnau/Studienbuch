@@ -365,7 +365,7 @@ it.effect("names a subject chosen offline until the server confirmed the choice"
   }).pipe(Effect.scoped),
 );
 
-// A new device pulls the Kurswahl before the lessons, and a day without them would read as free.
+// The server gives a course's space an id of its own, and the course is only its key there.
 it.effect("is unsure of a Halbjahr until the lessons of every chosen course have arrived", () =>
   Effect.gen(function* () {
     const onEngine = yield* device("timetable-unsure");
@@ -373,36 +373,59 @@ it.effect("is unsure of a Halbjahr until the lessons of every chosen course have
     yield* onEngine(january);
 
     const unsure = (
-      statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+      ...statements: ReadonlyArray<
+        (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>
+      >
     ) =>
       onEngine(
-        SqlClient.SqlClient.pipe(
-          Effect.flatMap(statement),
-          Effect.andThen(TimetableState.query.run("2027-01-25")),
-          Effect.map((held) => {
-            const { plan } = Option.getOrThrow(held);
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* Effect.forEach(statements, (each) => each(sql), { concurrency: 1 });
+          const { plan } = Option.getOrThrow(yield* TimetableState.query.run("2027-01-25"));
 
-            return plan.unsure === undefined
-              ? undefined
-              : [CivilTime.format(plan.unsure.start), CivilTime.format(plan.unsure.end)];
-          }),
-        ),
+          return plan.unsure === undefined
+            ? undefined
+            : [CivilTime.format(plan.unsure.start), CivilTime.format(plan.unsure.end)];
+        }),
       );
+
+    const all = yield* unsure(
+      (sql) => sql`update sync_space set id = 'space-' || id where kind = 'course'`,
+      (sql) => sql`update base_row set space = 'space-' || space where space in ('c-ma', 'c-sp')`,
+    );
+
+    const cut = yield* unsure(
+      (sql) =>
+        sql`update sync_space set synced_at = null, first_synced_at = null where id = 'space-c-sp'`,
+    );
+
+    const whole = yield* unsure(
+      (sql) =>
+        sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = 'space-c-sp'`,
+    );
+
+    // The rows come again, as after a restore of the server, and the old ones stay so long.
+    const again = yield* unsure(
+      (sql) => sql`update sync_space set synced_at = null where id = 'space-c-sp'`,
+    );
+
+    // Chosen while the outbox waits: the lessons of Musik can't be here yet.
+    const chosen = yield* unsure(
+      (sql) => sql`
+        insert into pending_row (space, tbl, id, data) values
+          ('nb-lena', 'Enrollment', 'winter', '{"termId":"winter","gradeLevel":11,"courseIds":["c-ma","c-mu"]}')
+      `,
+    );
 
     const winter = ["2026-08-01", "2027-01-31"];
 
-    const arrived = (id: string) => (sql: SqlClient.SqlClient) =>
-      sql`update sync_space set synced_at = 0, first_synced_at = 0 where id = ${id}`;
-
-    expect([
-      yield* unsure((sql) => sql`update sync_space set synced_at = null, first_synced_at = null`),
-      yield* unsure(arrived("c-ma")),
-      yield* unsure(arrived("c-sp")),
-      // Its lessons come again whole, as after a restore of the server, and the old ones stay so long.
-      yield* unsure((sql) => sql`update sync_space set synced_at = null where id = 'c-sp'`),
-      // Chosen, and its space isn't even listed yet.
-      yield* unsure((sql) => sql`delete from sync_space where id = 'c-sp'`),
-    ]).toEqual([winter, winter, undefined, undefined, winter]);
+    expect({ all, cut, whole, again, chosen }).toEqual({
+      all: undefined,
+      cut: winter,
+      whole: undefined,
+      again: undefined,
+      chosen: winter,
+    });
   }).pipe(Effect.scoped),
 );
 
