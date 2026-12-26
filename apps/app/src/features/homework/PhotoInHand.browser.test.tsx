@@ -31,6 +31,9 @@ function Photos({ on }: { readonly on: "Beside" | "Own" }) {
   );
 }
 
+const wide = [1210, 834] as const;
+const narrow = [500, 834] as const;
+
 /** Beside the list and on its own, a homework is on two different pages. */
 function Device() {
   const on = useAtomValue(shown);
@@ -39,7 +42,11 @@ function Device() {
 }
 
 it("a photo in the hand is still there on the page the homework moves to", async () => {
+  const { innerWidth, innerHeight } = window;
+  await using _window = { [Symbol.asyncDispose]: () => page.viewport(innerWidth, innerHeight) };
   const registry = AtomRegistry.make();
+
+  await page.viewport(...wide);
 
   await using _view = await render(
     <RegistryContext.Provider value={registry}>
@@ -47,18 +54,21 @@ it("a photo in the hand is still there on the page the homework moves to", async
     </RegistryContext.Provider>,
   );
 
+  const small = page.getByRole("button", { name: "Foto, groß ansehen" });
   const viewer = page.getByRole("button", { name: "Foto entfernen" });
 
-  await userEvent.click(page.getByRole("button", { name: "Foto, groß ansehen" }));
+  await userEvent.click(small);
   await expect.element(viewer).toBeVisible();
 
   registry.set(picture, HomeworkPhoto.Picture.Loading({ offline: false }));
+  await page.viewport(...narrow);
   registry.set(shown, "Own");
   await expect.element(viewer).not.toBeInTheDocument();
   registry.set(picture, here);
   await expect.element(viewer).toBeVisible();
 
   // Unfolded again, too.
+  await page.viewport(...wide);
   registry.set(shown, "Beside");
   await expect.element(viewer).toBeVisible();
 
@@ -66,6 +76,15 @@ it("a photo in the hand is still there on the page the homework moves to", async
   registry.set(shown, "None");
   await expect.element(viewer).not.toBeInTheDocument();
   registry.set(shown, "Beside");
-  await expect.element(page.getByRole("button", { name: "Foto, groß ansehen" })).toBeVisible();
+  await expect.element(small).toBeVisible();
+  await expect.element(viewer).not.toBeInTheDocument();
+
+  // And from the Übersicht, which opens a page of its own on a wide window too.
+  await userEvent.click(small);
+  await expect.element(viewer).toBeVisible();
+  registry.set(shown, "None");
+  await expect.element(viewer).not.toBeInTheDocument();
+  registry.set(shown, "Own");
+  await expect.element(small).toBeVisible();
   await expect.element(viewer).not.toBeInTheDocument();
 });
