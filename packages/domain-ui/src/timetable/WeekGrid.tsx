@@ -1,6 +1,8 @@
 import { Pager } from "@stu/ui/Pager";
+import { Glide } from "@stu/ui/Glide";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
+import { Springs } from "@stu/ui/Springs";
 import { Text } from "@stu/ui/Text";
 import { TextWidth } from "@stu/ui/TextWidth";
 import { Theme } from "@stu/ui/Theme";
@@ -46,6 +48,13 @@ export interface WeekGridProps {
   readonly onAnswer?: ((termId: string) => void) | undefined;
   /** Opens a lesson. Without it, cells open nothing. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** The lesson whose sheet is open beside the week. */
+  readonly chosen?: string | undefined;
+  /**
+   * How far the lessons move up under the days' names, for a sheet below that would hide one.
+   * `undefined` where no sheet can lie below.
+   */
+  readonly lift?: number | undefined;
 }
 
 // The weekdays' heads and the hours' rail at the left with its times, on a phone and from 768 points on.
@@ -92,7 +101,10 @@ export function WeekGrid({
   lastCourses,
   onAnswer,
   onOpen,
+  chosen,
+  lift,
 }: WeekGridProps) {
+  const { color } = Theme.useTheme();
   const measured = useLayout();
   const grewOn = useGrewOn(grown, page);
   // The neighbours' days follow unseen once this week's have come to rest, so a tap moves them at once.
@@ -108,6 +120,10 @@ export function WeekGrid({
     Tokens.type.caption.maxScale,
   );
 
+  // Until the lessons are back in their place, the names have a ground to hide them. At rest it would cut
+  // the red clock and now's dot, which stand higher than their minute.
+  const [rested] = useSettled(lift ?? 0, Springs.takes("sheetOpen"));
+  const covers = (lift ?? 0) > 0 || rested > 0;
   const shown = week(page);
 
   // The neighbours count too, so nothing moves as one of them becomes the shown week.
@@ -149,6 +165,9 @@ export function WeekGrid({
           still={each !== grewOn}
           onGrow={onGrow === undefined ? undefined : grow}
           onOpen={onOpen === undefined ? undefined : open}
+          chosen={chosen}
+          lift={lift}
+          covers={covers}
         />
       </View>
     );
@@ -158,10 +177,13 @@ export function WeekGrid({
     <View style={styles.screen}>
       <View
         onLayout={size === undefined ? measured.onLayout : undefined}
-        style={size === undefined ? [styles.grid, { minHeight: heads + least }] : size}
+        style={[
+          size === undefined ? [styles.grid, { minHeight: heads + least }] : size,
+          lift === undefined ? null : styles.cut,
+        ]}
       >
         {width === 0 ? null : (
-          <>
+          <Glide y={-(lift ?? 0)} spring="sheetOpen" style={StyleSheet.absoluteFill}>
             {onTurn === undefined ? (
               <View style={[styles.pages, { left: rail - lap }]}>{days(page)}</View>
             ) : (
@@ -182,7 +204,13 @@ export function WeekGrid({
               scale={scale}
               sizes={wide ? sizes.wide : sizes.phone}
             />
-          </>
+            {/* The times go under it as the lessons go under the days' names. */}
+            <Glide y={lift ?? 0} spring="sheetOpen" style={styles.corner}>
+              {covers ? (
+                <View style={{ width: rail, height: heads, backgroundColor: color.canvas }} />
+              ) : null}
+            </Glide>
+          </Glide>
         )}
       </View>
       {lastCourses === undefined ? null : (
@@ -328,6 +356,8 @@ function Rail({
 const styles = StyleSheet.create({
   screen: { flexGrow: 1 },
   grid: { flexGrow: 1 },
+  cut: { overflow: "hidden" },
+  corner: { position: "absolute", top: 0, left: 0, pointerEvents: "none" },
   stand: {
     marginHorizontal: Tokens.space.md,
     marginTop: Tokens.space.sm,

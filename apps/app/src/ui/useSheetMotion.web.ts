@@ -6,13 +6,8 @@ import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { type ComponentRef, useEffect, useRef } from "react";
 import { StyleSheet, type View } from "react-native";
 
+import { lets, pull } from "./pulling.ts";
 import { useWhen } from "./useWhen.ts";
-
-/** A sheet closes after this share of its height, counting this many seconds of the finger's speed. */
-const closes = { after: 0.38, ahead: 0.12 };
-
-/** Pulled up, it follows at an eighth: there is nothing above it. */
-const upwards = 0.12;
 
 /** Milliseconds until the sheet is out of the window. Its spring only settles after that. */
 const gone = 260;
@@ -30,12 +25,15 @@ const elementOf = (view: ComponentRef<typeof View> | null) =>
  */
 export function useSheetMotion({
   closing = false,
+  arrived = false,
   dialog,
   takes = () => true,
   onLeave,
   onClose,
 }: {
   readonly closing?: boolean;
+  /** It is there at once, as in the place of another one. */
+  readonly arrived?: boolean;
   readonly dialog: boolean;
   /** Whether a drag that went `by` points moves the sheet, and not what is in it. */
   readonly takes?: (by: number) => boolean;
@@ -43,7 +41,7 @@ export function useSheetMotion({
   readonly onLeave?: (speed: number) => void;
   readonly onClose: () => void;
 }) {
-  const up = useArrived(true);
+  const up = useArrived(!arrived);
   const opened = useRef(0);
   const sheet = useRef<ComponentRef<typeof View>>(null);
   const dim = useRef<ComponentRef<typeof View>>(null);
@@ -105,14 +103,14 @@ export function useSheetMotion({
     axis: "y",
     onTake: (by) => (takes(by) ? elementOf(sheet.current) : undefined),
     onMove: (by) => {
-      if (leaving.current === undefined) place(by > 0 ? by : by * upwards);
+      if (leaving.current === undefined) place(pull(by));
     },
     onRelease: ({ by, speed, cancelled }) => {
       const height = elementOf(sheet.current)?.offsetHeight ?? 0;
 
       if (leaving.current !== undefined) return;
 
-      if (!cancelled && by + speed * closes.ahead > height * closes.after) leave(by, speed);
+      if (!cancelled && lets(by, speed, height)) leave(by, speed);
       else place(0, "sheetOpen");
     },
   });
