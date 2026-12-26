@@ -56,6 +56,8 @@ const forgotten = (
   failure: null,
   sealed: null,
   refused: null,
+  saw: null,
+  lost: null,
 });
 
 const note = (id: string) => ({ notebook: "nb-lena", id });

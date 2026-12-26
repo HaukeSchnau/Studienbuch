@@ -122,6 +122,8 @@ export const Row = Sync.table("Absence", {
   },
   indexes: ["termId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["reason", "parentSignature", "classTeacherSignature"],
+  keepsEach: ["teacherSignatures"],
 });
 
 export type Row = Sync.Row<typeof Row>;

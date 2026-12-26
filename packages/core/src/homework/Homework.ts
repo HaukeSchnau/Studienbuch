@@ -59,6 +59,7 @@ export const Row = Sync.table("Homework", {
   },
   indexes: ["dueOn", "courseId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["title", "description"],
 });
 
 export type Row = Sync.Row<typeof Row>;

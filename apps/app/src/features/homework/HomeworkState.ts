@@ -13,7 +13,14 @@ import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Tx } from "@stu/sync";
-import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
+import {
+  DeviceDatabase,
+  DeviceSchema,
+  type Outbox,
+  type Replaced,
+  SyncClient,
+  SyncQuery,
+} from "@stu/sync/client";
 import { eq } from "drizzle-orm";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -36,6 +43,7 @@ import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Versions } from "../replaced/Versions.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
 import { Refused } from "./Refused.ts";
@@ -63,6 +71,10 @@ export interface Reading {
   readonly homework: ReadonlyArray<Stored>;
   /** The notebook's refused changes, oldest first, apart from the course choice. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The versions this device replaced unseen, oldest first. */
+  readonly replaced: ReadonlyArray<Versions.Version<Homework.Row>>;
+  /** Those of every area, whose refused restores all show here (`Studienbuch.shownIn`). */
+  readonly replacedAnywhere: ReadonlyArray<Replaced.Kept>;
   /** The school's terms and the notebook's course choices, which `choices` picks Fach from. */
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly enrollments: ReadonlyArray<HomeworkInput.Chosen>;
@@ -218,12 +230,16 @@ const read = Effect.gen(function* () {
   )).filter((row) => row.space === notebook.id);
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("homework"));
+  const replaced = yield* Versions.of(Homework.Row);
+  const replacedAnywhere = yield* SyncClient.replaced.run();
 
   return Option.some<Held>({
     holds: yield* mark,
     notebook: Notebook.Id.make(notebook.id),
     homework,
     refusals,
+    replaced,
+    replacedAnywhere,
     terms,
     enrollments,
     courses: new Map(
@@ -251,7 +267,7 @@ const read = Effect.gen(function* () {
  */
 export const query = SyncQuery.read({
   tables: [Notebook.Row, Course.Row, Subject.Row, Homework.Row, Term.Row, Enrollment.Row],
-  queries: [SyncClient.refusals],
+  queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -643,7 +659,7 @@ export const shown = (
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
       }
-    : { ...held, homework: [], refusals: [] };
+    : { ...held, homework: [], refusals: [], replaced: [], replacedAnywhere: [] };
 
 /** The homework with the time of the lesson it is due in, for what is due today ("heute, 11:40"). */
 export const withTimes = (

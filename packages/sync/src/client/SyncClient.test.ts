@@ -92,7 +92,7 @@ describe("SyncClient.mutate", () => {
 
         expect(mutationId, driver).toBe(1);
         expect(yield* notes, driver).toEqual([
-          { space: "nb-lena", id: "n1", title: "Vokabeln", done: null },
+          { space: "nb-lena", id: "n1", title: "Vokabeln", done: null, signed: null },
         ]);
         expect(yield* decodeNotes(yield* notes), driver).toStrictEqual([
           { space: "nb-lena", id: "n1", title: "Vokabeln" },
@@ -118,6 +118,16 @@ describe("SyncClient.mutate", () => {
             failure: null,
             sealed: null,
             refused: null,
+            saw: [
+              {
+                space: "nb-lena",
+                table: "Note",
+                id: "n1",
+                seen: {},
+                mine: { title: "Vokabeln" },
+              },
+            ],
+            lost: null,
           },
         ]);
         expect((yield* (yield* SyncClient.Service).status.get).waiting, driver).toBe(1);

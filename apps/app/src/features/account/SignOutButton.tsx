@@ -1,5 +1,5 @@
 import { RegistryContext, useAtom, useAtomMount } from "@effect/atom-react";
-import { Studienbuch } from "@stu/core";
+import { Absence, Grade, Homework, Studienbuch } from "@stu/core";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
 import * as Exit from "effect/Exit";
@@ -20,16 +20,19 @@ import { Account } from "./Account.ts";
 import { ProblemText, reasonOf, SkyLink } from "./AccountForm.tsx";
 import { AccountState } from "./AccountState.ts";
 
-/** The pages that show their area's refused changes at the top. */
+/** The pages that show their area's refused changes and replaced versions at the top. */
 const pages = [
-  ["homework", HomeworkRoutes.list],
-  ["absences", AbsencesRoutes.list],
-  ["grades", GradesRoutes.tab],
+  ["homework", Homework.Row.name, HomeworkRoutes.list],
+  ["absences", Absence.Row.name, AbsencesRoutes.list],
+  ["grades", Grade.Row.name, GradesRoutes.tab],
 ] as const;
 
-/** The first page that shows one of `refusals`, for "Ansehen". */
-const pageOf = (refusals: AccountEngine.Unsent["refusals"]) =>
-  pages.find(([area]) => refusals.some(Studienbuch.shownIn(area)))?.[1];
+/** The first page that shows one of them, for "Ansehen". */
+const pageOf = ({ refusals, replaced }: AccountEngine.Unsent) =>
+  pages.find(
+    ([area, table]) =>
+      refusals.some(Studienbuch.shownIn(area)) || replaced.some((each) => each.table === table),
+  )?.[2];
 
 /** What the question offers in place of signing out (`Account.SignOutWarning`). */
 const instead = {
@@ -110,16 +113,14 @@ function SignOut({
 
     const warning = Account.signOutWarning(unsent, notebook, !offerCard);
 
-    // A locked notebook's pages show no refused changes. Read only at a press inside the tabs, as
+    // A locked notebook's pages show neither. Read only at a press inside the tabs, as
     // reading the status starts work on the key, which waits behind the app lock.
     const readable = () =>
       Option.contains(NotebookKeys.unlocked(registry.get(KeysState.status(accountId))), true);
 
     const page =
       offerRefusals && readable()
-        ? AsyncResult.value(unsent).pipe(
-            Option.flatMapNullishOr(({ refusals }) => pageOf(refusals)),
-          )
+        ? AsyncResult.value(unsent).pipe(Option.flatMapNullishOr(pageOf))
         : Option.none();
 
     const answer = await Option.match(warning, {

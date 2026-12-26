@@ -29,7 +29,8 @@ export interface RefusalCardProps {
   readonly kept?: string | undefined;
   /** The changes that could only fail with this one. The buttons act on them too. */
   readonly hanging?: ReadonlyArray<Hanging> | undefined;
-  readonly onDismiss: () => void;
+  /** Lets the change go. Absent, like `onRetry`, while another decision has to come first. */
+  readonly onDismiss?: (() => void) | undefined;
   /** False while the note's screen is behind another one, which reads the same refusal out. */
   readonly announce: boolean;
 }
@@ -99,12 +100,16 @@ export function RefusalCard({
             ))}
           </View>
         )}
-        <View style={styles.actions}>
-          {onRetry === undefined ? null : (
-            <Button small kind="note" label="Nochmal versuchen" onPress={onRetry} />
-          )}
-          <Link variant="subhead" tone="noteInk" label="Verwerfen" onPress={onDismiss} />
-        </View>
+        {onRetry === undefined && onDismiss === undefined ? null : (
+          <View style={styles.actions}>
+            {onRetry === undefined ? null : (
+              <Button small kind="note" label="Nochmal versuchen" onPress={onRetry} />
+            )}
+            {onDismiss === undefined ? null : (
+              <Link variant="subhead" tone="noteInk" label="Verwerfen" onPress={onDismiss} />
+            )}
+          </View>
+        )}
       </Note>
     </Alert>
   );

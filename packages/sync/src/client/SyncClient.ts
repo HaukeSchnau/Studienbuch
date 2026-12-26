@@ -32,6 +32,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { Attachments } from "../definition/Attachments.ts";
+import { Restore } from "../definition/Restore.ts";
 import { Sync } from "../definition/Sync.ts";
 import { Bounds } from "../protocol/Bounds.ts";
 import { Command } from "../protocol/Command.ts";
@@ -47,6 +48,7 @@ import { Rebase } from "./Rebase.ts";
 import { Replication } from "./Replication.ts";
 import { Keyring } from "./Keyring.ts";
 import { Rejoin } from "./Rejoin.ts";
+import { Replaced } from "./Replaced.ts";
 import { Sealing } from "./Sealing.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 import { Supervisor } from "./Supervisor.ts";
@@ -161,6 +163,18 @@ export interface Filing {
 export const filed = (mutator: Sync.AnyMutator, entry: string) =>
   Outbox.filedAt(mutator.name, entry);
 
+/**
+ * Whether a refused restore of a whole entry waits: `replaced` holds a newer version of that entry,
+ * which the student decides about first. `redo` changes nothing until then.
+ */
+export const waitsForNewer = (
+  refused: Pick<Outbox.Rejected, "name" | "args">,
+  replaced: ReadonlyArray<Replaced.Kept>,
+) =>
+  Option.exists(Restore.wholeOf(refused), (whole) =>
+    replaced.some((each) => each.part.length === 0 && Replaced.sameRow(each, whole)),
+  );
+
 export interface Status {
   /** Whether the engine has a connection to the server. */
   readonly connection: "offline" | "connecting" | "online";
@@ -239,8 +253,9 @@ export interface Interface {
   ) => Effect.Effect<ReadonlyArray<Mutation>, MutateError<CallError<C>>>;
   /**
    * Runs a refused command again from its stored arguments and drops the refusal, in one
-   * transaction. `None` when the refusal is gone already, as after a second tap. When the run
-   * fails, the refusal stays.
+   * transaction. `None` when the refusal is gone already, as after a second tap, or when it was to
+   * bring back an entry that is back: that is among the replaced ones again. The refusal stays
+   * when the run fails, and while a newer version of that entry is among the replaced ones.
    */
   readonly redo: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
@@ -251,6 +266,20 @@ export interface Interface {
   readonly dismiss: (
     rejected: Pick<Outbox.Rejected, "clientId" | "mutationId">,
   ) => Effect.Effect<void, SqlError.SqlError>;
+  /**
+   * Writes a value of `replaced` back into its entry, or the whole entry where it is gone, and drops
+   * it from `replaced`, in one transaction. `None` when it is gone or a newer one took its place,
+   * or when it is a whole entry that is back, which it would write over. When the write fails, it
+   * stays.
+   */
+  readonly restore: (
+    replaced: Replaced.Key,
+  ) => Effect.Effect<
+    Option.Option<Mutation>,
+    MutateError<{ readonly _tag: string }> | Refusal.UnknownMutator
+  >;
+  /** Drops a value of `replaced`: the entry stays as it is. */
+  readonly forget: (replaced: Replaced.Key) => Effect.Effect<void, SqlError.SqlError>;
   readonly status: {
     readonly get: Effect.Effect<Status>;
     /** The status now, then each change. */
@@ -358,6 +387,16 @@ export const refusals: SyncQuery.SyncQuery<
 > = {
   keys: [keys.refusals],
   run: () => Outbox.rejected,
+};
+
+/** What a command of this device took away unseen on another device's rows, oldest first. */
+export const replaced: SyncQuery.SyncQuery<
+  void,
+  ReadonlyArray<Replaced.Kept>,
+  SqlError.SqlError
+> = {
+  keys: [keys.replaced],
+  run: () => Replaced.list,
 };
 
 /** The commands waiting for the server, oldest first, as the Sync Lab lists them. */
@@ -483,18 +522,27 @@ const encodeRevoked = Schema.encodeEffect(Protocol.DeviceRevoked);
 
 const encodeRefusal = Schema.encodeEffect(Refusal.Device);
 
-const SpaceRow = Schema.Struct({ id: Schema.String, kind: Schema.String, role: Schema.String });
+const SpaceRow = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.String,
+  role: Schema.String,
+  restored: Schema.BooleanFromBit,
+});
 
 const decodeSpaces = Schema.decodeUnknownEffect(Schema.Array(SpaceRow));
 
-/** The kind and the account's role of each of `spaces` that the device knows. */
+/** Each of `spaces` that the device knows, with the account's role. */
 const knownSpaces = Effect.fnUntraced(function* (spaces: ReadonlyArray<string>) {
   const sql = yield* SqlClient.SqlClient;
 
   if (spaces.length === 0) return new Map<string, typeof SpaceRow.Type>();
 
   const rows = yield* Effect.orDie(
-    decodeSpaces(yield* sql`select id, kind, role from sync_space where ${sql.in("id", spaces)}`),
+    decodeSpaces(
+      yield* sql`
+        select id, kind, role, restored from sync_space where ${sql.in("id", spaces)}
+      `,
+    ),
   );
 
   return new Map(rows.map((row) => [row.id, row]));
@@ -632,7 +680,7 @@ export const make = Effect.fnUntraced(function* (
 
       if (entry.mode === "Mutate") {
         return command.blobs.length === 0
-          ? { ...entry, writes: null }
+          ? { ...entry, writes: null, saw: null }
           : yield* Effect.die(`${mutator.name} writes readable rows, which hold no blobs`);
       }
 
@@ -668,7 +716,12 @@ export const make = Effect.fnUntraced(function* (
 
       writers.wrote(mutationId, writes);
 
-      return { ...entry, writes };
+      // What the student sees may be newer than what comes back (`Outbox.restore`).
+      const saw = command.spaces.some((space) => spaces.get(space)?.restored === true)
+        ? null
+        : yield* Replaced.saw(definition, rows);
+
+      return { ...entry, writes, saw };
     });
 
     const ran = yield* Effect.forEach(commands, run, { concurrency: 1 });
@@ -688,6 +741,7 @@ export const make = Effect.fnUntraced(function* (
       failure: null,
       sealed: null,
       refused: null,
+      lost: null,
     }));
 
     const { clientId, first } = yield* Outbox.append(entries);
@@ -1026,12 +1080,14 @@ export const make = Effect.fnUntraced(function* (
     );
 
   /** Refuses the command that brought a blob the server will never have, and runs the rest again. */
-  const refuseBlob = (hash: string, refusal: Refusal.Device) =>
+  const refuseBlob = (hash: string, refusal: Refusal.BlobLost | Refusal.BlobQuotaFull) =>
     commit(
       Effect.gen(function* () {
         const reason = yield* Effect.orDie(encodeRefusal(refusal));
 
-        if (!(yield* BlobCache.refuse(hash, reason))) return { tables: [] };
+        const lost = refusal._tag === "SyncClient.BlobLost";
+
+        if (!(yield* BlobCache.refuse(hash, reason, lost))) return { tables: [] };
 
         return { tables: [...(yield* Rebase.replay(definition, actor)), keys.outbox] };
       }),
@@ -1104,7 +1160,9 @@ export const make = Effect.fnUntraced(function* (
 
   yield* retryBoxes;
   yield* BlobCache.sweep;
-  yield* Keyring.forgetExpired(yield* Clock.currentTimeMillis);
+  const startedAt = yield* Clock.currentTimeMillis;
+  yield* Keyring.forgetExpired(startedAt);
+  yield* Replaced.prune(definition, startedAt);
 
   const rounds = yield* Semaphore.make(1);
 
@@ -1199,14 +1257,26 @@ export const make = Effect.fnUntraced(function* (
     return mutations;
   });
 
-  const redo: Interface["redo"] = (rejected) =>
+  /** Runs the command `taken` took from the engine's table `key`, unless it was gone. */
+  const again = <E>(
+    key: string,
+    taken: Effect.Effect<
+      Option.Option<Pick<Outbox.Command, "name" | "version" | "args">>,
+      E,
+      SqlClient.SqlClient
+    >,
+  ) =>
     commit(
       Effect.gen(function* () {
-        const taken = yield* Outbox.take(rejected.clientId, rejected.mutationId);
+        const command = yield* taken;
 
-        if (Option.isNone(taken)) return { mutation: Option.none<Mutation>(), tables: [] };
-        const { name, version, args } = taken.value;
-        const mutator = definition.mutators.find((each) => each.name === name);
+        if (Option.isNone(command)) {
+          return { mutation: Option.none<Mutation>(), tables: [key, keys.replaced] };
+        }
+
+        const { name, version, args } = command.value;
+        const { Mutate, Seal } = definition.byName.mutators;
+        const mutator = Mutate.get(name) ?? Seal.get(name);
 
         if (mutator === undefined) return yield* Refusal.UnknownMutator.make({ mutator: name });
 
@@ -1216,10 +1286,12 @@ export const make = Effect.fnUntraced(function* (
 
         // The device kept its blobs with the refusal, and an upload that failed starts over.
         const queued = yield* queue([{ mutator, version, args, ...invocation, blobs: [] }]);
+        // The entry may hold other kept values again, as those of one that came back whole.
+        const pruned = yield* Replaced.prune(definition, yield* Clock.currentTimeMillis);
 
         return {
           mutation: Option.some(Arr.headNonEmpty(queued.mutations)),
-          tables: [...queued.tables, keys.refusals],
+          tables: [...queued.tables, key, ...(pruned ? [keys.replaced] : [])],
         };
       }),
     ).pipe(
@@ -1227,6 +1299,56 @@ export const make = Effect.fnUntraced(function* (
       Effect.tap((mutation) =>
         Option.isSome(mutation) ? PubSub.publish(writes, undefined) : Effect.void,
       ),
+    );
+
+  const redo: Interface["redo"] = ({ clientId, mutationId }) =>
+    again(
+      keys.refusals,
+      Effect.gen(function* () {
+        const refused = Arr.findFirst(
+          yield* Outbox.rejected,
+          (each) => each.clientId === clientId && each.mutationId === mutationId,
+        );
+
+        const whole = Option.flatMap(refused, Restore.wholeOf);
+
+        if (Option.isNone(whole) || (yield* Replaced.entry(whole.value)) === null) {
+          return yield* Outbox.take(clientId, mutationId);
+        }
+
+        // The entry is back. Run as new, the restore would count the texts it leaves out as seen.
+        // Its card takes no newer one's place, which the student hasn't decided about.
+        const kept = yield* Replaced.list;
+
+        if (!Option.exists(refused, (each) => waitsForNewer(each, kept))) {
+          yield* Replaced.file([whole.value], yield* Clock.currentTimeMillis);
+          yield* Outbox.take(clientId, mutationId);
+        }
+
+        return Option.none();
+      }),
+    );
+
+  const restore: Interface["restore"] = (replaced) =>
+    again(
+      keys.replaced,
+      Effect.gen(function* () {
+        const whole = replaced.part.length === 0;
+
+        if (whole && (yield* Replaced.entry(replaced)) !== null) return Option.none();
+
+        return Option.map(yield* Replaced.take(replaced), ({ space, table, id, part, row }) => ({
+          name: Restore.nameOf(table),
+          version: 1,
+          args: { space, id, part, row },
+        }));
+      }),
+    );
+
+  const forget: Interface["forget"] = (replaced) =>
+    Replaced.take(replaced).pipe(
+      Effect.andThen(reactivity.invalidate([keys.replaced])),
+      Effect.provideService(SqlClient.SqlClient, sql),
     );
 
   const dismiss: Interface["dismiss"] = (rejected) =>
@@ -1289,6 +1411,8 @@ export const make = Effect.fnUntraced(function* (
     file,
     redo,
     dismiss,
+    restore,
+    forget,
     replicate,
     unlock,
     accountKeys,

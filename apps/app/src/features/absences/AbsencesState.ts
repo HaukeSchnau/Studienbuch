@@ -34,6 +34,7 @@ import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Versions } from "../replaced/Versions.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 import { AbsenceInput } from "./AbsenceInput.ts";
@@ -54,6 +55,8 @@ export interface Reading extends AbsenceBook.Source {
   readonly notebook: Notebook.Id;
   /** The absence changes the server or this device refused, oldest first. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The versions this device replaced unseen, oldest first. */
+  readonly replaced: ReadonlyArray<Versions.Version<Absence.Row>>;
   /** The notebook's copies of its Kurswahlen, which `shown` falls back to. */
   readonly kept: ReadonlyArray<CourseHistory.Kept>;
   readonly looks: AbsenceBook.Desk["looks"];
@@ -127,6 +130,7 @@ const read = Effect.gen(function* () {
   const [school] = inSchool(yield* Effect.flatMap(db.select().from(Device.School), decode.school));
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("absences"));
+  const replaced = yield* Versions.of(Absence.Row);
 
   return Option.some<Reading>({
     notebook: Notebook.Id.make(notebook.id),
@@ -138,6 +142,7 @@ const read = Effect.gen(function* () {
     ofAge: profiles.find((row) => row.space === notebook.id)?.adult ?? false,
     school: school ?? {},
     refusals,
+    replaced,
     courses: new Map(
       courses.map((course) => [
         course.id,
@@ -181,7 +186,7 @@ const query = SyncQuery.read({
     NotebookProfile.Row,
     Absence.Row,
   ],
-  queries: [SyncClient.refusals],
+  queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
@@ -215,7 +220,7 @@ const shown = (
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
       }
-    : { ...held, absences: [], refusals: [] };
+    : { ...held, absences: [], refusals: [], replaced: [] };
 
 /**
  * The device's status, today at the school and what the screens show of the notebook. `None` until all

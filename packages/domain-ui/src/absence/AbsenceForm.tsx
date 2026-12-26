@@ -181,7 +181,7 @@ export function AbsenceForm({
       <View style={styles.reason}>
         <WritingField
           named
-          label="Grund (freiwillig)"
+          label={`${AbsenceText.reason} (freiwillig)`}
           value={values.reason}
           onChangeText={(text) => onChange({ reason: text.replaceAll(/\s*\n\s*/gu, " ") })}
           maxLength={Absence.reasonMaxLength}
