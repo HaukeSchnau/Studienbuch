@@ -9,7 +9,7 @@ import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
-import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
+import { FocusedTitle } from "@stu/ui/FocusedTitle";
 import { keepFocusFor } from "@stu/ui/useKeptFocus";
 import { useLargeFont } from "@stu/ui/useLargeText";
 import type { ReactNode } from "react";
@@ -221,13 +221,7 @@ function Words({
 
   return (
     <>
-      {focuses === undefined ? (
-        title
-      ) : (
-        <Focused key={focuses} name={detail.title}>
-          {title}
-        </Focused>
-      )}
+      {focuses === undefined ? title : <FocusedTitle key={focuses}>{title}</FocusedTitle>}
       {detail.waiting ? (
         <View style={styles.waiting}>
           <StatusSticker status="waiting" size={22} />
@@ -242,17 +236,6 @@ function Words({
         <SheetText color={color.paperInk}>{detail.description}</SheetText>
       )}
     </>
-  );
-}
-
-/** A title that takes the focus as it appears, so a screen reader and Tab go on from it. */
-function Focused({ name, children }: { readonly name: string; readonly children: ReactNode }) {
-  const focus = useFocusOnMount();
-
-  return (
-    <View ref={focus} accessible accessibilityRole="header" accessibilityLabel={name} tabIndex={-1}>
-      {children}
-    </View>
   );
 }
 
