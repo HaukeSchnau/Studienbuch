@@ -159,6 +159,9 @@ const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { 
 const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
 
+/** What every test's comparisons run through, which each vite.config.ts names. */
+const comparisons = "tools/test-comparisons/Comparisons.setup.ts";
+
 /**
  * The sync simulation every night: 500 random workloads on each database from the night's seed,
  * where a pull request runs 10 from a fixed one. A failure prints its replay token and the shrunk
@@ -241,7 +244,7 @@ const tests = [
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
     ],
-    inputs: Files.of("vite.config.ts"),
+    inputs: Files.of("vite.config.ts", comparisons),
     vitest: ["vp", "test"],
   }),
   // Both app steps take every test file in the app and its vite.config.ts picks the project that runs
@@ -258,6 +261,7 @@ const tests = [
     inputs: Files.union(
       Files.of(
         "apps/app/vite.config.ts",
+        comparisons,
         "apps/app/licenses/native.json",
         "apps/app/public/sw.js",
         "bun.lock",
@@ -277,7 +281,7 @@ const tests = [
     dir: "apps/app",
     tests: ["**/*.browser.test.ts", "**/*.browser.test.tsx"],
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", comparisons),
       Files.imports([
         "apps/app/src/**/*.web.ts",
         "apps/app/src/**/*.web.tsx",
@@ -294,7 +298,7 @@ const tests = [
     setup: install,
     dir: "apps/server",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -305,7 +309,7 @@ const tests = [
     setup: install,
     dir: "apps/e2e",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/e2e/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -329,7 +333,7 @@ const tests = [
       "src/sync/BlobRoutes.test.ts",
       "src/updates/Updates.test.ts",
     ],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["bun", "--bun", "vp", "test"],
   }),
@@ -341,6 +345,7 @@ const tests = [
     tests: ["src/**/*.test.ts"],
     inputs: Files.of(
       "packages/sync/vite.config.ts",
+      comparisons,
       postgresSetup,
       "packages/sync/src/testing/FileFetch.setup.ts",
     ),
