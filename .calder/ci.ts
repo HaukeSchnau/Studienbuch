@@ -776,7 +776,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
     // A stage that fails keeps its state, and the step fails once every other stage had its turn.
     "failed=0",
     `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/.*|\\1|p' <<<"$listing" | sort -u); do`,
-    '  if ! state=$(node ../tools/pull-request-state/pull-request-state.ts "${stage#pr-}"); then',
+    '  if ! state=$(node pull-request-state.ts "${stage#pr-}"); then',
     '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
     "    failed=1",
     '  elif [ "$state" = closed ]; then',

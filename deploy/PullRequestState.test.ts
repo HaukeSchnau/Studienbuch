@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { parse } from "./PullRequestState.ts";
+import * as Option from "effect/Option";
+import { PullRequestState } from "./PullRequestState.ts";
 
 const tangled = (state: string) =>
   JSON.stringify({ uri: "at://did:plc:x/org.tangled.track.ticket/7", value: { state } });
@@ -12,7 +13,7 @@ it.each([
   ["Tangled, closed", tangled("closed"), "closed"],
   ["Tangled, merged", tangled("completed"), "closed"],
 ])("reads the state: %s", (_, body, state) => {
-  expect(parse(body)).toBe(state);
+  expect(PullRequestState.parse(body)).toEqual(Option.some(state));
 });
 
 it.each([
@@ -26,5 +27,5 @@ it.each([
   ["a page instead of JSON", "<html>502 Bad Gateway</html>"],
   ["nothing", ""],
 ])("says nothing when the answer isn't clear: %s", (_, body) => {
-  expect(parse(body)).toBeUndefined();
+  expect(PullRequestState.parse(body)).toEqual(Option.none());
 });
