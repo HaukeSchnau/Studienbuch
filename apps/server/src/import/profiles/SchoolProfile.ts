@@ -43,6 +43,11 @@ export interface SchoolProfile {
   readonly school: School.Row;
   /** The grade levels whose courses, classes and lessons enter the School space. */
   readonly gradeLevels: ReadonlyArray<School.GradeLevel>;
+  /**
+   * The grade levels of the students whose own timetables the nightly self-check reads, apart from whose
+   * lessons a run reads. With none it asks WebUntis for no student at all and measures nothing.
+   */
+  readonly studentViewLevels: ReadonlyArray<School.GradeLevel>;
   /** By the class's WebUntis short name. */
   readonly classify: (name: string) => Classification;
   /**
@@ -106,6 +111,9 @@ export interface Schedule {
   readonly nightly: Run;
 }
 
+const isOf = (levels: ReadonlyArray<School.GradeLevel>, classification: Classification) =>
+  classification._tag !== "Collection" && levels.includes(classification.gradeLevel);
+
 /** The grade level of a class whose lessons the import reads, if it reads them. */
 export const gradeLevelRead = (
   profile: SchoolProfile,
@@ -115,16 +123,13 @@ export const gradeLevelRead = (
     ? Option.some(classification.gradeLevel)
     : Option.none();
 
-/**
- * Whether the nightly run reads this student's own timetable: one of their classes is of a grade
- * level whose lessons the import reads.
- */
+/** Whether the nightly run reads this student's own timetable: one of their classes is of such a level. */
 export const readsStudent = (
   profile: SchoolProfile,
   student: { readonly classes: ReadonlyArray<{ readonly class: { readonly shortName: string } }> },
 ) =>
   student.classes.some(({ class: each }) =>
-    Option.isSome(gradeLevelRead(profile, profile.classify(each.shortName))),
+    isOf(profile.studentViewLevels, profile.classify(each.shortName)),
   );
 
 // Compatibility forms such as full-width letters and composed umlauts compare as their plain forms.

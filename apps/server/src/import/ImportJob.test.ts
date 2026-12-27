@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { TelemetryTesting } from "../infra/telemetry/TelemetryTesting.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { WebUntisTesting } from "../infra/webuntis/WebUntisTesting.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
@@ -192,6 +193,53 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           checked: { tag: "Measured", sent: 24 },
         });
       }),
+    );
+
+    // The error of an answer webuntis-api can't read quotes the value it stumbled over.
+    it.effect("a students' directory in another form names no pupil in logs, traces or rows", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const ran = yield* runWith("job-directory", {
+          answer: ({ name }) =>
+            Effect.succeed(
+              name === "timetable/filter STUDENT"
+                ? Option.some({
+                    status: 200,
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      resourceType: "STUDENT",
+                      students: "Frieda Musterkind",
+                    }),
+                  })
+                : Option.none(),
+            ),
+        });
+
+        const rows = yield* sql<{ readonly row: string }>`
+          select row from (
+            select path || body::text as row from source_version where school_id = 'job-directory'
+            union all select r::text from import_run r where school_id = 'job-directory'
+          ) as rows
+        `;
+
+        const { lines } = yield* TelemetryTesting.Captured;
+
+        expect({
+          outcome: ran.outcome,
+          failures: Option.map(ran.report, ({ failures }) => failures),
+          captured: lines.length > 0,
+          leaks: TelemetryTesting.holding(
+            [...lines, ...rows.map(({ row }) => row)],
+            ["Frieda", "Musterkind"],
+          ),
+        }).toEqual({
+          outcome: Option.some("Published"),
+          failures: Option.some({ DecodeError: 1 }),
+          captured: true,
+          leaks: [],
+        });
+      }).pipe(Effect.provide(TelemetryTesting.layer)),
     );
 
     it.effect("a run whose window crosses into the next school year sends no more", () =>

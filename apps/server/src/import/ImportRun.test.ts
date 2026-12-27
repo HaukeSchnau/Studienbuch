@@ -18,6 +18,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Struct from "effect/Struct";
 import * as TestClock from "effect/testing/TestClock";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
+import { TelemetryTesting } from "../infra/telemetry/TelemetryTesting.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { Access } from "../school/Access.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
@@ -141,10 +142,10 @@ const shorterDirectory = (client: Client): Client => ({
   timetable: {
     ...client.timetable,
     getFilter: (input) =>
-      input.resourceType === "STUDENT"
+      input.resourceType === "TEACHER"
         ? Effect.map(client.timetable.getFilter(input), (filter) => ({
             ...filter,
-            students: filter.students.slice(0, -1),
+            teachers: filter.teachers.toReversed(),
           }))
         : client.timetable.getFilter(input),
   },
@@ -254,6 +255,7 @@ const checkpointDays = (school: string) =>
     return { days, revision: row?.revision };
   });
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const decodeSelfCheck = Schema.decodeUnknownEffect(Schema.fromJsonString(SelfCheck.Result));
 
 /** The school's self-checks, run by run. */
@@ -325,6 +327,12 @@ const withoutClass111 = planted(
     body.classes = list(body.classes).filter((each) => object(object(each).class).id !== 111);
   },
 );
+
+/** The invented school without a recording of `11.1`'s view, so a read of it fails. */
+const withoutView111 = {
+  ...TinySchool.corpus,
+  reads: new Map([...TinySchool.corpus.reads].filter(([path]) => path !== entriesOf(111))),
+};
 
 /** `11.1`'s outing on 11 November under `LZ`, who teaches the class nothing else. */
 const withOuting = planted(TinySchool.corpus, entriesOf(111), (body) => {
@@ -1487,6 +1495,13 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           where school_id = ${school} and path = ${RecordedWebUntis.paths.filter(10, "CLASS")}
         `;
 
+        // The list holds every pupil's exams, and the import asks only for course, class and teacher.
+        const [exams] = yield* sql<{ readonly exams: number; readonly students: number }>`
+          select count(*)::int as exams, sum(jsonb_array_length(exam->'students'))::int as students
+          from source_version, jsonb_array_elements(body->'exams') as exam
+          where school_id = ${school} and path = ${RecordedWebUntis.paths.exams(10)}
+        `;
+
         const kept = (yield* checkpoint(school))?.previous ?? "";
         const stored = yield* SourceStore.recording(school);
         const fromStore = yield* ImportTesting.naive({ ...named, reads: stored });
@@ -1497,6 +1512,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           drift: ran.report.drift,
           // Students stay in the students' own directory, which this plan doesn't read.
           directoryStudents: directory?.students,
+          exams,
           // The store keeps WebUntis's free text; the checkpoint only stock phrases, as rows do.
           freeText: [text.includes("Herr Beispiel"), kept.includes("Herr Beispiel")],
           // The exam's students, the account's own name, and the planted ones.
@@ -1507,6 +1523,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           outcome: "Published",
           drift: ["<year>/entries/CLASS/<id> days[].gridEntries[].secretNote"],
           directoryStudents: 0,
+          exams: { exams: 1, students: 0 },
           freeText: [true, false],
           names: [],
         });
@@ -1667,7 +1684,130 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }),
     );
 
-    it.effect("a night whose students' directory changed keeps none older than 35 days", () =>
+    // The store files a read under what was asked for, so the pupils would lie there as teachers.
+    it.effect.each([
+      {
+        asked: "TEACHER",
+        answered: "STUDENT",
+        outcome: "Incomplete",
+        checks: [],
+      },
+      {
+        asked: "STUDENT",
+        answered: "TEACHER",
+        outcome: "Published",
+        checks: ["SourceStore.Unstorable"],
+      },
+    ] as const)("refuses the $answered directory for the $asked one", (each) =>
+      Effect.gen(function* () {
+        const school = `tiny-directory-${each.asked.toLowerCase()}`;
+        const sql = yield* SqlClient.SqlClient;
+
+        const mixedUp = (client: Client): Client => ({
+          ...client,
+          timetable: {
+            ...client.timetable,
+            getFilter: (input) =>
+              client.timetable.getFilter(
+                input.resourceType === each.asked
+                  ? { ...input, resourceType: each.answered }
+                  : input,
+              ),
+          },
+        });
+
+        const source = recorded(TinySchool.corpus, mixedUp);
+        const ran = yield* runAt(morning, options(school, { source }));
+
+        const stored = yield* sql<{ readonly path: string }>`
+          select path from source_version
+          where school_id = ${school} and (
+            path like ${`%filter-${each.asked}`}
+            or (path like '%/filter-%' and jsonb_array_length(body->'students') > 0)
+          )
+        `;
+
+        expect({
+          outcome: ran.outcome,
+          checks: (yield* selfChecks(school)).map((check) =>
+            check._tag === "Measured" ? "measured" : check.reason,
+          ),
+          stored,
+        }).toEqual({ outcome: each.outcome, checks: each.checks, stored: [] });
+      }),
+    );
+
+    // Until the school has signed, say. What the check kept of the students goes with it.
+    it.effect(
+      "a profile that reads no student's view asks for no student and warns of nothing",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-no-views";
+          const sql = yield* SqlClient.SqlClient;
+          yield* runAt(DateTime.subtract(morning, { days: 7 }), options(school));
+          const { lines } = yield* TelemetryTesting.Captured;
+          const before = lines.length;
+          const { profile } = options(school);
+          const off = options(school, { profile: { ...profile, studentViewLevels: [] } });
+          const ran = yield* runAt(morning, off);
+
+          const [kept] = yield* sql<{ readonly kurswahl: number; readonly views: number }>`
+          select jsonb_array_length(kurswahl) as kurswahl,
+            (select count(*)::int from source_version
+              where school_id = ${school} and path like '%/entries/STUDENT/%'
+                and observed_at = ${DateTime.toDateUtc(morning)}) as views
+          from import_school where school_id = ${school}
+        `;
+
+          expect({
+            outcome: ran.outcome,
+            reads: Object.keys(ran.report.reads).filter((read) => read.includes("STUDENT")),
+            checks: (yield* selfChecks(school)).map((check) =>
+              check._tag === "Measured" ? "measured" : check.reason,
+            ),
+            kept,
+            warned: lines.slice(before).filter((line) => line.includes('"level":"WARN"')),
+          }).toEqual({
+            outcome: "Published",
+            reads: [],
+            checks: ["measured", SelfCheck.off],
+            kept: { kurswahl: 0, views: 0 },
+            warned: [],
+          });
+        }).pipe(Effect.provide(TelemetryTesting.layer)),
+    );
+
+    it.effect("switched off, the first run drops the kept Kurswahlen, however it ends", () =>
+      Effect.gen(function* () {
+        const school = "tiny-off-incomplete";
+        const sql = yield* SqlClient.SqlClient;
+
+        const kept = Effect.map(
+          sql<{ readonly kurswahl: number }>`
+            select jsonb_array_length(kurswahl) as kurswahl from import_school
+            where school_id = ${school}
+          `,
+          ([row]) => row?.kurswahl,
+        );
+
+        yield* runAt(DateTime.subtract(morning, { days: 7 }), options(school));
+        const before = yield* kept;
+        const { profile } = options(school);
+
+        const ran = yield* runAt(
+          morning,
+          options(school, {
+            nightly: false,
+            profile: { ...profile, studentViewLevels: [] },
+            source: recorded(withoutView111),
+          }),
+        );
+
+        expect([before, ran.outcome, yield* kept]).toEqual([8, "Incomplete", 0]);
+      }),
+    );
+
+    it.effect("a run whose teachers' directory changed keeps none older than 35 days", () =>
       Effect.gen(function* () {
         const school = School.Id.make("tiny-directory");
         const sql = yield* SqlClient.SqlClient;
@@ -1679,7 +1819,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         const kept = yield* sql<{ readonly observed: string }>`
           select to_char(observed_at at time zone 'UTC', 'YYYY-MM-DD') as observed
           from source_version
-          where school_id = ${school} and path = ${RecordedWebUntis.paths.filter(10, "STUDENT")}
+          where school_id = ${school} and path = ${RecordedWebUntis.paths.filter(10, "TEACHER")}
         `;
 
         expect([ran.outcome, kept.map(({ observed }) => observed)]).toEqual([
@@ -1687,6 +1827,138 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           ["2026-12-08"],
         ]);
       }),
+    );
+
+    // WebUntis answers with every pupil of the school, whichever years the import reads. The night
+    // needs the list for itself only.
+    it.effect.each([
+      { name: "whose lessons nobody reads", gradeLevels: [11, 12, 13] as const, lessons: false },
+      { name: "whose lessons a run reads", gradeLevels: [8, 11, 12, 13] as const, lessons: true },
+    ])("keeps no students' directory, nor a pupil below the self-check's years $name", (each) =>
+      Effect.gen(function* () {
+        const { gradeLevels, lessons } = each;
+        const school = `tiny-pupils-${gradeLevels.length}`;
+        const sql = yield* SqlClient.SqlClient;
+
+        const pupil = (id: number, schoolClass: string) => ({
+          student: { id, shortName: `P${id}`, longName: `Kind ${id}`, displayName: `Kind ${id}` },
+          classes: [
+            {
+              class: { id: 1, shortName: schoolClass, longName: "", displayName: "" },
+              dateRange: { start: "2026-08-13", end: "2027-07-07" },
+              department: null,
+            },
+          ],
+          assignmentGroups: [],
+          imageUrl: null,
+        });
+
+        const corpus = planted(
+          TinySchool.corpus,
+          RecordedWebUntis.paths.filter(10, "STUDENT"),
+          (body) => {
+            body.students = [...list(body.students), pupil(98_581, "8.1"), pupil(98_551, "5.1")];
+          },
+        );
+
+        const { profile } = options(school);
+
+        const ran = yield* runAt(
+          morning,
+          options(school, { profile: { ...profile, gradeLevels }, source: recorded(corpus) }),
+        );
+
+        const directories = yield* sql<{ readonly path: string }>`
+          select path from source_version where school_id = ${school} and path like '%filter-STUDENT'
+        `;
+
+        const holding = yield* sql<{ readonly row: string }>`
+          select row from (
+            select path || body::text as row from source_version where school_id = ${school}
+            union all select r::text from import_run r where school_id = ${school}
+            union all select s::text from import_school s where school_id = ${school}
+          ) as rows
+          where row ~ '985[58]1'
+        `;
+
+        const course = ImportIds.course(School.Id.make(school), thisYear, "DE/8.1");
+
+        expect({
+          outcome: ran.outcome,
+          checks: (yield* selfChecks(school)).map((check) =>
+            check._tag === "Measured" ? check.students : check.reason,
+          ),
+          directories,
+          holding,
+          lessons: (yield* published(school)).some((line) => line.includes(course)),
+        }).toEqual({
+          outcome: "Published",
+          checks: [8],
+          directories: [],
+          holding: [],
+          lessons,
+        });
+      }),
+    );
+
+    // The rule holds for the lists stored before it too: they go by age like every version.
+    it.effect(
+      "the first run stores exams without pupils, and the lists with them go after 35 days",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-exams");
+          const sql = yield* SqlClient.SqlClient;
+          const exams = RecordedWebUntis.paths.exams(10);
+
+          // Student 504 with a Nachteilsausgleich, as WebUntis sends it with the exam.
+          const corpus = throughJanuary(
+            planted(TinySchool.corpus, exams, (body) => {
+              Object.assign(object(list(object(list(body.exams)[0]).students)[0]), {
+                gradeProtection: true,
+                disadvantageCompensation: true,
+                gender: "W",
+              });
+            }),
+          );
+
+          const before = DateTime.subtract(morning, { minutes: 10 });
+          const [first] = corpus.reads.get(exams)?.versions ?? [];
+
+          yield* sql`
+          insert into source_version (school_id, path, day, observed_at, hash, body)
+          values (${school}, ${exams}, null, ${DateTime.toDateUtc(before)}, 'an earlier build',
+            ${yield* encodeJson(first?.body ?? {})}::jsonb)
+        `;
+
+          const stored = Effect.map(
+            sql<{ readonly day: string; readonly pupils: boolean; readonly marked: boolean }>`
+              select to_char(observed_at at time zone 'UTC', 'YYYY-MM-DD') as day,
+                jsonb_path_exists(body, '$.exams[*].students[*]') as pupils,
+                jsonb_path_exists(body, '$.** ? (@.disadvantageCompensation == true)') as marked
+              from source_version where school_id = ${school} and path = ${exams} order by observed_at
+            `,
+            (rows) => ({
+              pupils: rows.flatMap(({ day, pupils }) => (pupils ? [day] : [])),
+              marked: rows.flatMap(({ day, marked }) => (marked ? [day] : [])),
+              newestHasPupils: rows.at(-1)?.pupils,
+            }),
+          );
+
+          const source = recorded(corpus);
+          yield* runAt(morning, options(school, { source }));
+          const release = yield* stored;
+          yield* runAt(DateTime.add(morning, { days: 34 }), options(school, { source }));
+          const month = yield* stored;
+          yield* runAt(DateTime.add(morning, { days: 36 }), options(school, { source }));
+
+          const old = ["2026-11-02"];
+
+          expect({ release, month, later: yield* stored }).toEqual({
+            release: { pupils: old, marked: old, newestHasPupils: false },
+            month: { pupils: old, marked: old, newestHasPupils: false },
+            later: { pupils: [], marked: [], newestHasPupils: false },
+          });
+        }),
     );
 
     // An outing's course is over with its day, and so is a course an older rule made for one,
