@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Fleet from "@schnau/fleet";
 import * as Alchemy from "alchemy";
@@ -5,12 +7,8 @@ import * as Output from "alchemy/Output";
 import * as State from "alchemy/State";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { Environments } from "./environments.ts";
 import * as Platform from "./platform/fleet.ts";
 import * as Photos from "./platform/photos.ts";
@@ -43,41 +41,40 @@ const skipPreview = (reason: string) =>
     process.stderr.write(`no preview: ${reason}\n`, () => process.exit(noPreviewCode));
   });
 
-/** A page of a pull request's changed files from Gitea, at most 50 by its default limit. */
-const ChangedFiles = Schema.Array(
-  Schema.Struct({ filename: Schema.String, previous_filename: Schema.optional(Schema.String) }),
-);
+/** The public repository. The checkout is shallow, so the pull request's history comes from there. */
+const repository = "https://git.schnau.dev/schnau/Studienbuch.git";
 
 /**
- * Every path the pull request changes against its merge base, both names of a renamed file, or none
- * when Gitea can't say within 30 seconds, and the preview then deploys.
+ * Every path the pull request changes against its merge base with main, both names of a renamed file,
+ * or none when git can't say within 30 seconds, and the preview then deploys. The first fetch brings
+ * commits only, the second the two trees without their files.
  */
 const changedPaths = Effect.fn(
-  function* (pr: string) {
-    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-    const page = (n: number) =>
-      client
-        .get(`https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/${pr}/files`, {
-          urlParams: { page: n, limit: 50 },
-        })
-        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(ChangedFiles)));
-
-    const paths: Array<string> = [];
-    for (let n = 1; ; n++) {
-      const files = yield* page(n);
-      paths.push(
-        ...files.flatMap((file) => [
-          file.filename,
-          ...(file.previous_filename === undefined ? [] : [file.previous_filename]),
-        ]),
-      );
-      if (files.length === 0) return Option.some(paths);
-    }
+  function* () {
+    const { stdout } = yield* Effect.tryPromise((signal) =>
+      promisify(execFile)(
+        "bash",
+        [
+          "-euo",
+          "pipefail",
+          "-c",
+          `head=$(git rev-parse HEAD) work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags "$0" "$work/history"
+          git -C "$work/history" fetch -q --filter=tree:0 origin "$head"
+          base=$(git -C "$work/history" merge-base "$head" main)
+          git init -q "$work/trees"
+          git -C "$work/trees" fetch -q --depth=1 --filter=blob:none "$0" "$base" "$head"
+          git -C "$work/trees" diff --name-only --no-renames -z "$base" "$head"`,
+          repository,
+        ],
+        { signal, maxBuffer: 64 * 1024 * 1024 },
+      ),
+    );
+    return stdout.split("\0").filter((path) => path !== "");
   },
-  Effect.provide(FetchHttpClient.layer),
   Effect.timeout("30 seconds"),
   Effect.option,
-  Effect.map(Option.flatten),
 );
 
 /**
@@ -96,11 +93,11 @@ const previewOrSkip = Effect.fn(function* (stage: string) {
   const stages = (yield* store.value).listStages(stack.name).pipe(Effect.orDie);
   if ((yield* stages).includes(stage)) return;
 
-  const paths = yield* changedPaths(stage.slice("pr-".length));
+  const paths = yield* changedPaths();
   if (Option.exists(paths, (paths) => !paths.some(Environments.deploys)))
     return yield* skipPreview("this pull request changes nothing a preview deploys");
 
-  // Read again: another pull request may have taken a slot while Gitea answered.
+  // Read again: another pull request may have taken a slot while git answered.
   yield* Option.match(Environments.noRoomFor(stage, yield* stages), {
     onNone: () => Effect.void,
     onSome: skipPreview,
