@@ -45,8 +45,8 @@ without a default, and a new table's foreign key without `ON DELETE CASCADE` to 
 or to a new table that deletes in an older one cascade into.
 
 A flagged statement passes when the comment above it, after the `--> statement-breakpoint` before
-it, reads `-- contract: #<n>`, and a commit Calder deployed to beta (its `calder/deploy-beta`
-status on Gitea) contains pull request n's merge. Merged alone isn't enough: until beta deploys
+it, reads `-- contract: #<n>`, and a commit whose `deploy-beta` step passed in Calder contains
+what pull request n merged. Merged alone isn't enough: until beta deploys
 it, the release a rollback lands on may predate it. Whether n really stopped using the old shape
 is for the review. drizzle-kit writes no comments, so add the marker to the generated
 `migration.sql` by hand. `vp run migrations:rebase` keeps it.
@@ -98,7 +98,7 @@ build reads the schema exactly as the newer one left it.
   goes or changes; a new field joins the list.
 
 `vp run check:migrations` reads this folder too and fails, with no marker that passes, on a
-migration main has that this tree changed, or lacks though its history had it (Gitea's history
+migration main has that this tree changed, or lacks though its history had it (the repository's history
 tells a revert from a branch behind main), and in a migration main lacks on any `DROP`, `RENAME`,
 `__new_` copy, `NOT NULL` column without a default, `CREATE VIEW`, `CREATE UNIQUE INDEX` or index
 on `base_row` or `pending_row`. When drizzle-kit writes a view's or a row index's `DROP` or

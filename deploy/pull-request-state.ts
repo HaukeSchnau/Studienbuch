@@ -1,4 +1,4 @@
-// Prints whether a pull request is "open" or "closed", merged ones included, and fails when the forge
+// Prints whether a pull request is "open" or "closed", merged ones included, and fails when the knot
 // doesn't say: reconcile-previews (.calder/ci.ts) destroys a closed one's preview.
 // Usage: node pull-request-state.ts <number>
 import * as Option from "effect/Option";
@@ -11,17 +11,20 @@ if (number === undefined || !/^[1-9]\d*$/.test(number)) {
   process.exit(2);
 }
 
-// On Tangled: https://knot.schnau.dev/xrpc/com.atproto.repo.getRecord with the repository's DID as
-// `repo`, `collection=org.tangled.track.ticket` and the number as `rkey`.
-const response = await fetch(
-  `https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/${number}`,
-  { signal: AbortSignal.timeout(30_000) },
-);
+const query = new URLSearchParams({
+  repo: "did:plc:657465f6mbsntwsspjfbazwy",
+  collection: "org.tangled.track.ticket",
+  rkey: number,
+});
+
+const response = await fetch(`https://knot.schnau.dev/xrpc/com.atproto.repo.getRecord?${query}`, {
+  signal: AbortSignal.timeout(30_000),
+});
 
 const state = response.ok ? PullRequestState.parse(await response.text()) : Option.none();
 
 if (Option.isNone(state)) {
-  console.error(`the forge didn't say (HTTP ${response.status})`);
+  console.error(`the knot didn't say (HTTP ${response.status})`);
   process.exit(1);
 }
 

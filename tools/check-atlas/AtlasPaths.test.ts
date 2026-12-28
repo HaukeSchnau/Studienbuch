@@ -3,10 +3,10 @@ import { expect, it } from "@effect/vitest";
 import { AtlasPaths } from "./AtlasPaths.ts";
 
 const atlas = `
-<p>Source: <a href="https://git.schnau.dev/schnau/Studienbuch/src/branch/main/tools/gone.ts">gone</a>,
+<p>Source: <a href="https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/tools/gone.ts">gone</a>,
 read by <code>packages/sync/src/Gone.ts</code>, served at <code>/api/sync</code>.</p>
 <script>
-const GIT = "https://git.schnau.dev/schnau/Studienbuch/src/branch/main/";
+const GIT = "https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/";
 const ADR = { 1: "0001-kept", 2: "0002-gone" };
 const BOXES = { sync: { t: "Sync", f: ["packages/sync/src/Kept.ts", "flake.nix"], a: [1, 29] } };
 const STEPS = [{ title: "Push", where: ["apps/app/src/app/homework/[id].tsx", "apps/server/src/Gone.ts"] }];

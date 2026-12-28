@@ -25,7 +25,7 @@ ssh srv-1 'clickhouse client -q "
 `crash.frames` holds positions, the place of the throw first, and no function names. Rebuild the JavaScript of that revision, which takes a few minutes, and look the position up. The app's module paths and the order of its modules depend on the installed packages, so install them at that revision.
 
 ```sh
-git clone git@git.schnau.dev:schnau/Studienbuch.git /tmp/crash && cd /tmp/crash
+git clone https://knot.schnau.dev/schnau.dev/studienbuch /tmp/crash && cd /tmp/crash
 git checkout <crash.release.revision>
 nix develop .#ci && bun install && cd apps/app
 export CI=1 EXPO_PUBLIC_API_URL=https://beta.studienbuch.app EXPO_PUBLIC_REVISION=$(git rev-parse HEAD)

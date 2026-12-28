@@ -553,7 +553,7 @@ svg .st { font-size: 12.5px; font-weight: 700; fill: var(--ink); }
       <tr><th>everything</th><td>the global Temporal polyfill; <code>vitest</code> in tests</td><td>Civil time uses the functional API (ADR 0001); tests use <code>@effect/vitest</code>.</td></tr>
     </tbody>
   </table></div>
-  <p class="hint">Source: <a href="https://git.schnau.dev/schnau/Studienbuch/src/branch/main/tools/oxlint/studienbuch/boundaries">tools/oxlint/studienbuch/boundaries</a>, and <a href="https://git.schnau.dev/schnau/Studienbuch/src/branch/main/tools/oxlint/studienbuch/rules/no-ambient-clock-or-random.ts">no-ambient-clock-or-random.ts</a> for core's clock reads. The plugin's other rules sit beside it in <a href="https://git.schnau.dev/schnau/Studienbuch/src/branch/main/tools/oxlint/studienbuch/rules">tools/oxlint/studienbuch/rules</a>, one file each, and each file says what it checks and where.</p>
+  <p class="hint">Source: <a href="https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/tools/oxlint/studienbuch/boundaries">tools/oxlint/studienbuch/boundaries</a>, and <a href="https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/tools/oxlint/studienbuch/rules/no-ambient-clock-or-random.ts">no-ambient-clock-or-random.ts</a> for core's clock reads. The plugin's other rules sit beside it in <a href="https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/tools/oxlint/studienbuch/rules">tools/oxlint/studienbuch/rules</a>, one file each, and each file says what it checks and where.</p>
 </section>
 
 <section id="app">
@@ -831,7 +831,7 @@ DIAGRAMS.system = {
   nodes: [
     { id: "cfdns", x: 250, y: 20, w: 180, h: 60, t: "Cloudflare DNS", s: "beta.studienbuch.app\nA record to srv-2", k: "infra" },
     { id: "tsdns", x: 250, y: 96, w: 180, h: 60, t: "Tailnet DNS", s: "*.studienbuch.schnau.dev\nto srv-2's Tailnet IP", k: "infra" },
-    { id: "gitea", x: 470, y: 20, w: 170, h: 60, t: "Gitea", s: "git.schnau.dev, PRs", k: "infra" },
+    { id: "tangled", x: 470, y: 20, w: 170, h: 60, t: "Tangled", s: "tangled.schnau.dev, PRs", k: "infra" },
     { id: "calder", x: 670, y: 20, w: 230, h: 60, t: "Calder", s: "CI and deploys, runs on srv-2\nbuilds on tower or dev-hauke", k: "infra" },
     { id: "alstate", x: 930, y: 20, w: 250, h: 60, t: "Alchemy state", s: "a Cloudflare worker\nholds each stage's resources", k: "infra" },
 
@@ -872,7 +872,7 @@ DIAGRAMS.system = {
     { a: "prN", b: "pg", l: "", k: "plain" },
     { a: "beta", b: "smtp", k: "plain", as: "r", bs: "l", ao: -24, ex: 905, la: [905, 240], lanchor: "middle" },
     { a: "beta", b: "webuntis", k: "plain", as: "b", bs: "l", ao: 70, ex: 912, via: [[600, 430], [912, 430], [912, 411]], ms: "M2" },
-    { a: "gitea", b: "calder", k: "plain" },
+    { a: "tangled", b: "calder", k: "plain" },
     { a: "calder", b: "ctrl", l: "alchemy deploy\nFleet.Service", k: "plain", ao: 0 },
     { a: "calder", b: "alstate", l: "state", k: "dash" },
     { a: "calder", b: "cfdns", k: "dash", as: "t", bs: "t", via: [[785, 8], [340, 8]] },
@@ -1409,7 +1409,7 @@ DIAGRAMS.ship = {
     { x: 10, y: 448, w: 1160, h: 180, t: "Phones: store builds once beta is ready", k: "dash" },
   ],
   nodes: [
-    { id: "c-push", x: 30, y: 48, w: 150, h: 70, t: "jj-push", s: "a bookmark to Gitea\nPR opened with tea" },
+    { id: "c-push", x: 30, y: 48, w: 150, h: 70, t: "jj-push", s: "a bookmark to Tangled\nPR opened with tangled" },
     { id: "c-plan", x: 210, y: 48, w: 160, h: 70, t: "Calder plans", s: ".calder/ci.ts\nreuses results" , k: "infra" },
     { id: "c-checks", x: 400, y: 36, w: 230, h: 94, t: "Checks", s: "fmt, lint, knip, typecheck\ntest, test-app, app browser\ntest-server, test-sync, deploy,\ne2e on the bundle" },
     { id: "c-build", x: 400, y: 146, w: 230, h: 86, t: "Artifacts", s: "bundle (x86_64, tower or\ndev-hauke), node (aarch64)" , k: "infra" },
@@ -1457,7 +1457,7 @@ const INFO = {
 
   tsdns: { t: "Tailnet DNS", k: "infra", d: ["Hauke's infra writes a private wildcard <code>*.studienbuch.schnau.dev</code> that points at srv-2's Tailnet address. Every preview <code>pr-N</code> lives under it, with a DNS-01 wildcard certificate.", "It lives in <code>~/infra</code>, not in this repository."], a: [7] },
 
-  gitea: { t: "Gitea", k: "infra", d: ["The real home of the code at git.schnau.dev. Agents push a bookmark with jj and open the PR with <code>tea</code>; GitHub is a mirror for outside contributors.", "Every PR and every push to main starts a Calder run."], a: [8] },
+  tangled: { t: "Tangled", k: "infra", d: ["The real home of the code at tangled.schnau.dev. Agents push a bookmark with jj and open the PR with <code>tangled pr create</code>; GitHub is a mirror for outside contributors.", "Every PR and every push to main starts a Calder run."], a: [8] },
 
   calder: { t: "Calder", k: "infra", d: ["Hauke's CI and deploy system. It runs <code>.calder/ci.ts</code>: checks, the bundle, the flake checks, then the preview or beta deploy, and after beta the store builds.", "It runs on srv-2 and builds the x86_64 bundle on the tower or dev-hauke, the aarch64 checks elsewhere. It reuses results that <code>calder check</code> already produced."], f: [".calder/ci.ts", ".calder/flake.ts"], a: [7, 10] },
 
@@ -1868,7 +1868,7 @@ const INFO = {
   "l-public": { t: "Public computer", k: "infra", d: ["A choice on the web sign-in. Session, secrets and database stay in the tab's memory, so closing it leaves nothing. A public computer starts an account's notebook key only with a Notfallkarte in the tab, as a card sign-up's, and sends the card's wrapper with it; without one it starts none (<code>NotHere</code>) and sends the student to their own device. An account that has a key unlocks with a passkey or the Notfallkarte on every visit, and keeps no device seed unless the tab started the key.", "While changes or a Notfallkarte wait to be sent, or a refused change is there, closing or reloading the tab asks first. Another tab's \"Hier verwenden\" doesn't take the device over from it, because that would sign out unasked; the other tab says why."], f: ["apps/app/src/infra/device/public-computer.web.ts", "apps/app/src/features/keys/PublicComputerChoice.web.tsx", "apps/app/src/features/account/PublicComputerGuard.web.tsx"] },
 
   /* ship */
-  "c-push": { t: "Push a bookmark", d: ["Agents work in their own jj workspace, push a bookmark to Gitea and open the PR with <code>tea</code>. Before that, <code>calder check</code> runs the same plan on the working copy, and the push reuses its results."], a: [8] },
+  "c-push": { t: "Push a bookmark", d: ["Agents work in their own jj workspace, push a bookmark to Tangled and open the PR with <code>tangled pr create</code>. Before that, <code>calder check</code> runs the same plan on the working copy, and the push reuses its results."], a: [8] },
 
   "c-plan": { t: "Calder's plan", k: "infra", d: ["<code>.calder/ci.ts</code> declares every job and their order. The format, lint, typecheck and test jobs time out after 15 minutes; the Nix builds have no limit of their own."], f: [".calder/ci.ts"] },
 
@@ -1878,7 +1878,7 @@ const INFO = {
 
   "c-smoke": { t: "serverSmoke", d: ["serverSmoke runs the bundle against PostgreSQL 18: prepare, verify, serve, readiness with the revision, pages and ETags, then SIGTERM. It is the only check a preview waits for.", "closureGuard, which fails when the bundle drags in other store paths, runs with the other checks; beta waits for it, a preview doesn't."], f: ["nix/server-smoke.nix", "nix/closure-guard.nix", ".calder/ci.ts"], a: [5, 7] },
 
-  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service.", "Best effort (ADR 0033): when six previews run, or the PR changes nothing the bundle or the stack reads (its files from Gitea), the stack exits with the step's skip code, and <code>preview</code> and <code>preview-url</code> end as skipped without failing the run."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
+  "c-preview": { t: "Preview deploy", k: "wire", d: ["After serverSmoke only, not after all checks: Hauke can look at <code>pr-N.studienbuch.schnau.dev</code> while tests still run. <code>alchemy deploy --stage pr-N</code> declares the Fleet service.", "Best effort (ADR 0033): when six previews run, or the PR changes nothing the bundle or the stack reads (its files against its merge base), the stack exits with the step's skip code, and <code>preview</code> and <code>preview-url</code> end as skipped without failing the run."], f: ["deploy/alchemy.run.ts", "deploy/environments.ts"], a: [7] },
 
   "c-url": { t: "preview-url", k: "wire", d: ["Waits until readiness reports the new revision, then comments \"Preview: url\" on the PR."], f: [".calder/ci.ts"] },
 
@@ -2050,7 +2050,7 @@ const WALK = {
 };
 
 "use strict";
-const GIT = "https://git.schnau.dev/schnau/Studienbuch/src/branch/main/";
+const GIT = "https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/";
 const ADR = {
   1: "0001-model-civil-time-explicitly", 2: "0002-restart-in-place",
   3: "0003-three-apps-one-server-process-one-origin", 4: "0004-runtime-contract",
