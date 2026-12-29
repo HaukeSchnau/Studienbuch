@@ -43,7 +43,7 @@ const appEnv = Object.entries(app.env)
   .join(" ");
 
 /** The public repository, which pull-request jobs reach through Calder's egress allowlist. */
-const repository = "https://git.schnau.dev/schnau/Studienbuch.git";
+const repository = "https://knot.schnau.dev/schnau.dev/studienbuch";
 
 /**
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
@@ -56,7 +56,7 @@ const repository = "https://git.schnau.dev/schnau/Studienbuch.git";
  *
  * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
  * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
- * reads main from Gitea, because a sibling may have merged after this branch's base, so the task
+ * reads main from the repository, because a sibling may have merged after this branch's base, so the task
  * runs every time.
  */
 const quickChecks = Task.make("quick-checks", {

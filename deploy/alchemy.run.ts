@@ -42,7 +42,7 @@ const skipPreview = (reason: string) =>
   });
 
 /** The public repository. The checkout is shallow, so the pull request's history comes from there. */
-const repository = "https://git.schnau.dev/schnau/Studienbuch.git";
+const repository = "https://knot.schnau.dev/schnau.dev/studienbuch";
 
 /**
  * Every path the pull request changes against its merge base with main, both names of a renamed file,

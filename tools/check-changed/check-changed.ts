@@ -239,7 +239,7 @@ const runAtlas = files.some(
 
 if (runAtlas) steps.push({ name: "atlas paths", args: ["run", "check:atlas"] });
 
-// It reads main's migrations from Gitea, so it runs only when this change touches migrations.
+// It clones main for its migrations, so it runs only when this change touches migrations.
 if (migrationsChanged || files.some((file) => file.startsWith("tools/check-migrations/"))) {
   steps.push({ name: "migrations", args: ["run", "check:migrations"] });
 }
