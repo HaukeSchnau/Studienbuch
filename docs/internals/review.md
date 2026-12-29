@@ -127,3 +127,4 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 - Don't ask for one assertion per constant, label, copy text or `switch` case, for a smoke run, or for a test that mirrors mock calls.
 - Flag a new test that breaks those rules and name the fix: fold it into the existing case or table, delete it, or keep it at one layer.
 - A logic, data, state or protocol fix needs a test that fails without it. A visual fix needs before and after screenshots and no test, so don't ask for one.
+
