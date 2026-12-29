@@ -2,7 +2,7 @@
 // lists a box's main files, `where` a walkthrough step's, `a` a box's ADR numbers, and `ADR` maps
 // numbers to file names.
 // Hand-written links and `<code>` paths sit in the markup.
-const LINK = /\/src\/branch\/main\/(?<path>[^"'`<>\s#?$]+)/gu;
+const LINK = /\/blob\/main\/(?<path>[^"'`<>\s#?$]+)/gu;
 const FILE_LIST = /\b(?:f|where): \[(?<list>(?:\s*"[^"]*",?)*\s*)\]/gu;
 const ADR_MAP = /\bconst ADR = \{(?<map>[^}]*)\}/u;
 const ADR_ENTRY = /(?<number>\d+): "/gu;
