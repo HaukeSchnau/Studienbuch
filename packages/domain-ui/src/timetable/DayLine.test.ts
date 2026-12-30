@@ -337,6 +337,118 @@ describe("DayLine", () => {
     ]);
   });
 
+  // Whoever reads only this line must not miss the exam, so it goes before the room.
+  it("names the exam of the lesson to come instead of its room", () => {
+    const written = (day: string, subject: keyof typeof subjects, times: string, kind?: string) => {
+      const row = lesson(day, subject, times);
+
+      return { ...row, exam: { ...row, kind } };
+    };
+
+    const klausur = written(wednesday, "de", "8:00-9:30", "Klausur Sek2");
+    const later = written(wednesday, "ma", "11:40-13:10", "Lernkontrolle");
+    const thursday = written("2026-12-17", "bi", "8:00-9:30");
+    const free = lesson(friday, "sp", "9:50-11:20");
+    const january = written("2027-01-11", "ma", "8:00-9:30", "Klausur");
+
+    const on = (lessons: ReadonlyArray<AgendaItem.Source>, time: string) =>
+      read(dayAt(lessons, wednesday, time).rest);
+
+    const holidays = dayAt([january], "2026-12-28", "10:00", {
+      closures: [
+        {
+          name: "Weihnachtsferien",
+          dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
+        },
+      ],
+    });
+
+    const reformation = dayAt([thursday], wednesday, "10:00", {
+      closures: [{ name: "Feiertag", dates: [{ start: date(wednesday), end: date(wednesday) }] }],
+    });
+
+    expect([
+      on([klausur, later], "7:20"),
+      on([klausur, later], "9:40"),
+      on([klausur, later, free], "10:24"),
+      on([klausur, thursday], "14:00"),
+      ...holidays.parts.slice(-1).map(({ words }) => read(words)),
+      read(reformation.rest),
+    ]).toEqual([
+      "Los geht’s um 8:00 | Guten Morgen | Mit Deutsch, Klausur",
+      "Pause bis 11:40 | Durchatmen | Dann Mathematik, Lernkontrolle",
+      "Bis 11:40 | Freistunde | Dann Mathematik, Lernkontrolle",
+      "Geschafft um 9:30 | Feierabend! | Morgen um 8:00 Biologie, Klausur",
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
+      "Heute frei | Feiertag | Morgen um 8:00 Biologie, Klausur",
+    ]);
+  });
+
+  it("names the exam of two lessons at once, and the start of one that begins before its lesson", () => {
+    const beside = lesson(wednesday, "ma", "8:00-9:30");
+    const klausur = { ...beside, exam: { ...beside, kind: "Klausur" } };
+    const early = { ...biology, exam: { ...biology, start: at("11:00"), kind: "Klausur" } };
+    const over = { exam: { ...beside, end: at("11:20"), kind: "Klausur" } };
+
+    /** What the wave says with the finger on the exam's sticker. */
+    const sticker = (day: string, time: string) =>
+      dayAt([german, early], day, time)
+        .parts.filter(({ stop }) => stop === 1)
+        .map(({ words }) => read(words));
+
+    const january = lesson("2027-01-11", "de", "8:00-9:30");
+    const second = lesson("2027-01-11", "ma", "8:00-9:30");
+
+    const on = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) =>
+      read(dayAt(lessons, day, time).rest);
+
+    const holidays = dayAt(
+      [january, { ...second, exam: { ...second, kind: "Klausur" } }],
+      "2026-12-28",
+      "10:00",
+      {
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
+          },
+        ],
+      },
+    );
+
+    expect([
+      on([german, klausur], wednesday, "7:20"),
+      on([german, klausur], "2026-12-15", "15:00"),
+      ...holidays.parts.slice(-1).map(({ words }) => read(words)),
+      on([german, early], wednesday, "9:40"),
+      on([german, early], wednesday, "11:10"),
+      on([german, early, lesson(friday, "sp", "9:50-11:20")], wednesday, "10:24"),
+      on([early], wednesday, "9:40"),
+      // One exam over two lessons runs once.
+      on(
+        [
+          { ...beside, ...over },
+          { ...maths, exam: { ...over.exam } },
+        ],
+        wednesday,
+        "8:10",
+      ),
+      ...sticker(wednesday, "9:40"),
+      ...sticker("2026-12-15", "15:00"),
+    ]).toEqual([
+      "Los geht’s um 8:00 | Guten Morgen | Mit Mathematik, Klausur",
+      expect.stringContaining("Morgen um 8:00 Mathematik, Klausur"),
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
+      "Pause bis 11:00 | Durchatmen | Dann Biologie, Klausur",
+      "Klausur, noch 120 Minuten | Biologie | Winter, Raum NW1",
+      "Bis 11:00 | Freistunde | Dann Biologie, Klausur",
+      "Los geht’s um 11:00 | Guten Morgen | Mit Biologie, Klausur",
+      "Klausur, noch 80 Minuten | Mathematik | Brandt, Raum A101",
+      "Um 11:00, Klausur | Biologie | Winter, Raum NW1",
+      "Morgen um 11:00, Klausur | Biologie | Winter, Raum NW1",
+    ]);
+  });
+
   // Without a lesson, and in one that is off, a Klausur between two lessons is no break and not free.
   it.each([
     { name: "no lesson holds", isHeld: false },

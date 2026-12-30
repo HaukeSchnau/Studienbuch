@@ -584,13 +584,19 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
 
   if (Option.isSome(closure)) {
     const resumes = schoolDayFrom(CivilTime.addDays(closure.value.until, 1));
+    const taking = on(resumes).filter((lesson) => !isOff(lesson) || lesson.exam !== undefined);
+
+    // Of lessons that start together, the one with an exam.
+    const written = taking.find(
+      ({ start, exam }) => start === taking[0]?.start && exam !== undefined,
+    );
 
     return Shown.Closed({
       ...closure.value,
       resumes,
       first:
         covered(plan, resumes) && !mayMiss(plan, resumes, resumes)
-          ? Arr.findFirst(on(resumes), (lesson) => !isOff(lesson)).pipe(
+          ? Option.fromUndefinedOr(written ?? taking[0]).pipe(
               Option.filter(
                 (lesson) => !examsOn(plan, resumes).some((exam) => exam.start < lesson.start),
               ),

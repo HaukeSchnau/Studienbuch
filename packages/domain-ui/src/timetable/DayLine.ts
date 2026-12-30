@@ -20,6 +20,8 @@ export interface Lesson extends AgendaItem.Lesson {
   readonly start: number;
   readonly end: number;
   readonly short: string;
+  /** When its exam starts, where that is before the lesson: `startOf`. */
+  readonly from?: number | undefined;
 }
 
 /** What stands on the wave: a lesson, or a free period between two. */
@@ -149,22 +151,6 @@ const who = ({ teacher, room, off, note }: Lesson): ReadonlyArray<Piece> => {
   ];
 };
 
-/** "Mathematik, Klausur" */
-const orExam = (lesson: Lesson) =>
-  lesson.exam === undefined ? where(lesson) : `${lesson.subject}, ${ExamLine.short(lesson.exam)}`;
-
-/** Where a lesson is, which nobody says of the exam in one that is off. */
-const held = ({ off, room }: Lesson) => (off === undefined ? (room?.now ?? "") : "");
-
-/** "Biologie, Raum NW3", or the exam of one that names no room. */
-const where = (lesson: Lesson): string => {
-  const room = held(lesson);
-
-  if (room !== "") return `${lesson.subject}, ${roomName(room)}`;
-
-  return lesson.exam === undefined ? lesson.subject : orExam(lesson);
-};
-
 /** "heute" as "Heute", at the start of a line. */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -233,18 +219,21 @@ export const place = (stops: ReadonlyArray<Stop>, time: number) => {
   return before.at + (after.at - before.at) * Math.min(1, Math.max(0, share));
 };
 
+/** When the student has to be there. */
+export const startOf = ({ from, start }: Pick<Lesson, "from" | "start">) => from ?? start;
+
 /** What a break says: until when, and what comes then. */
 const pause = (next: Lesson): Words => ({
-  kicker: `Pause bis ${DateText.time(next.start)}`,
+  kicker: `Pause bis ${DateText.time(startOf(next))}`,
   title: "Durchatmen",
-  line: [{ text: `Dann ${where(next)}` }],
+  line: [{ text: `Dann ${AgendaItem.toCome(next)}` }],
 });
 
 /** A free period, or a lesson that doesn't take place, up to `end` or the `next` lesson. */
 const free = (title: string, end: number, next: Lesson | undefined): Words => ({
-  kicker: `Bis ${DateText.time(next?.start ?? end)}`,
+  kicker: `Bis ${DateText.time(next === undefined ? end : startOf(next))}`,
   title,
-  line: next === undefined ? [] : [{ text: `Dann ${where(next)}` }],
+  line: next === undefined ? [] : [{ text: `Dann ${AgendaItem.toCome(next)}` }],
 });
 
 /** A lesson the student goes to: one that is off, too, while its exam is written. */
@@ -253,9 +242,16 @@ const takesPlace = (stop: Stop): stop is Lesson =>
 
 const lessonOf = (stop: Stop): ReadonlyArray<Lesson> => (takesPlace(stop) ? [stop] : []);
 
+/** The first of `lessons`, and of those that start together the one with an exam. */
+const firstOf = (lessons: ReadonlyArray<Lesson>) => {
+  const [first] = lessons;
+
+  return lessons.find(({ start, exam }) => start === first?.start && exam !== undefined) ?? first;
+};
+
 /** The first lesson from `time` on that takes place. */
 const nextFrom = (stops: ReadonlyArray<Stop>, time: number) =>
-  stops.flatMap(lessonOf).find((lesson) => lesson.start >= time);
+  firstOf(stops.flatMap(lessonOf).filter((lesson) => lesson.start >= time));
 
 /**
  * "Morgen um 8:00 Chemie, Raum NW2", or that the school hasn't published the day. Nothing while an
@@ -266,8 +262,6 @@ const ahead = (
   shown: Timetable.Shown<AgendaItem.Source>,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
-  /** What it says of the lesson: its room, or its exam. */
-  what: (first: Lesson) => string = where,
 ): Words["line"] => {
   if (shown._tag === "Unpublished") {
     return AgendaItem.unpublished(AgendaItem.dayWord(shown.date, now.date)).lines.map((text) => ({
@@ -283,7 +277,7 @@ const ahead = (
     ? []
     : [
         {
-          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(first.start)} ${what(first)}`,
+          text: `${capital(AgendaItem.dayWord(shown.date, now.date))} um ${DateText.time(startOf(first))} ${AgendaItem.toCome(first)}`,
         },
       ];
 };
@@ -307,7 +301,7 @@ const lessonWords = (
 
   return {
     kicker: [
-      `${lesson.phase === "past" ? "War um" : um} ${DateText.time(lesson.start)}`,
+      `${lesson.phase === "past" ? "War um" : um} ${DateText.time(startOf(lesson))}`,
       ...(exam === undefined ? [] : [exam]),
     ].join(", "),
     title: lesson.subject,
@@ -344,7 +338,7 @@ const known = (
     date,
     next === undefined || Timetable.mayMiss(plan, date, date)
       ? []
-      : [{ text: `Um ${DateText.time(next.start)} ${where(next)}` }],
+      : [{ text: `Um ${DateText.time(startOf(next))} ${AgendaItem.toCome(next)}` }],
   );
 
 /** "Chemie fällt aus", "Chemie und Englisch fallen aus" */
@@ -386,7 +380,7 @@ const newsWords = (
   }
 
   const taught = stops.flatMap(lessonOf);
-  const [first] = taught;
+  const first = firstOf(taught);
   const ids = new Set(news.missed.map(({ id }) => id));
 
   // A subject that still comes today isn't off, such as one half of its double period.
@@ -401,12 +395,12 @@ const newsWords = (
   // A Klausur is named before what is off, so nobody reads over it.
   const namesFirst = missed.length === 0 || first?.exam !== undefined;
 
-  return first === undefined || now.time >= first.start
+  return first === undefined || now.time >= startOf(first)
     ? Option.none()
     : Option.some({
-        kicker: `Los geht’s um ${DateText.time(first.start)}`,
+        kicker: `Los geht’s um ${DateText.time(startOf(first))}`,
         title: "Ausschlafen!",
-        line: [{ text: namesFirst ? `Mit ${orExam(first)}` : missing(missed) }],
+        line: [{ text: namesFirst ? `Mit ${AgendaItem.toCome(first)}` : missing(missed) }],
       });
 };
 
@@ -429,14 +423,14 @@ const during = (
           line: [
             {
               text: running
-                .map((lesson) => [lesson.short, held(lesson)].filter(Boolean).join(": "))
+                .map((lesson) => [lesson.short, AgendaItem.held(lesson)].filter(Boolean).join(": "))
                 .join(", "),
             },
           ],
         };
   }
 
-  const first = lessons[0];
+  const first = firstOf(lessons);
   const next = nextFrom(stops, now.time);
 
   if (Timetable.mayHide(plan, now.date)) return known(plan, now.date, next);
@@ -459,7 +453,7 @@ const isStart = (
   plan: Timetable.Plan<AgendaItem.Source>,
   first: Lesson,
   date: CivilTime.PlainDate,
-) => !Timetable.examsOn(plan, date).some((exam) => exam.start < first.start);
+) => !Timetable.examsOn(plan, date).some((exam) => exam.start < startOf(first));
 
 const morning = (
   plan: Timetable.Plan<AgendaItem.Source>,
@@ -468,9 +462,9 @@ const morning = (
 ): Words =>
   isStart(plan, first, date)
     ? {
-        kicker: `Los geht’s um ${DateText.time(first.start)}`,
+        kicker: `Los geht’s um ${DateText.time(startOf(first))}`,
         title: "Guten Morgen",
-        line: [{ text: `Mit ${where(first)}` }],
+        line: [{ text: `Mit ${AgendaItem.toCome(first)}` }],
       }
     : nameOnly(date, []);
 
@@ -559,14 +553,17 @@ const partsOf = (
   return all;
 };
 
-/** A lesson's phase, in which the exam of one that is off runs as if it took place. */
+/** A lesson's phase, in which its exam runs from `from` on, and in one that is off. */
 const phaseOf = (
   { exam, change, status, ...lesson }: AgendaItem.Source,
+  from: number | undefined,
   names: AgendaItem.Names,
   now: CivilTime.Moment,
 ) =>
   AgendaItem.lesson(
-    exam === undefined ? { ...lesson, change, status } : { ...lesson, status: "Regular" },
+    exam === undefined
+      ? { ...lesson, change, status }
+      : { ...lesson, start: from ?? lesson.start, status: "Regular" },
     names,
     now,
     [],
@@ -579,19 +576,34 @@ const stopsOf = (
   names: AgendaItem.Names,
   now: CivilTime.Moment,
   homework: ReadonlyArray<HomeworkDates.OfCourse>,
-) =>
-  rows.map(
+) => {
+  // An exam over several lessons starts with the first of them.
+  const begun = new Set<string>();
+
+  return rows.map(
     Timetable.Row.$match({
-      Lesson: ({ lesson }): Stop => ({
-        ...AgendaItem.lesson(lesson, names, now, homework),
-        phase: phaseOf(lesson, names, now),
-        start: lesson.start,
-        end: lesson.end,
-        short: Option.match(lesson.subject, {
-          onNone: () => lesson.course,
-          onSome: SubjectMark.short,
-        }),
-      }),
+      Lesson: ({ lesson }): Stop => {
+        const { exam } = lesson;
+        const key = exam === undefined ? undefined : `${exam.courseId} ${String(exam.start)}`;
+        const isFirst = key !== undefined && !begun.has(key);
+
+        if (key !== undefined) begun.add(key);
+
+        const from =
+          isFirst && exam !== undefined && exam.start < lesson.start ? exam.start : undefined;
+
+        return {
+          ...AgendaItem.lesson(lesson, names, now, homework),
+          phase: phaseOf(lesson, from, names, now),
+          start: lesson.start,
+          end: lesson.end,
+          from,
+          short: Option.match(lesson.subject, {
+            onNone: () => lesson.course,
+            onSome: SubjectMark.short,
+          }),
+        };
+      },
       Free: ({ start, end }): Stop => ({
         kind: "free",
         id: `free-${String(start)}`,
@@ -601,6 +613,7 @@ const stopsOf = (
       }),
     }),
   );
+};
 
 /** A day whose wave has no lessons: one sticker stands there, so it never lies empty. */
 const bare = (rest: Words, alone: Alone): Day => ({
@@ -617,10 +630,12 @@ type Closed = Extract<Timetable.Shown<AgendaItem.Source>, { readonly _tag: "Clos
 const firstAfter = ({ first }: Closed, names: AgendaItem.Names, now: CivilTime.Moment) =>
   Option.getOrUndefined(
     Option.map(first, (each) => {
-      const { subject, mark, room } = AgendaItem.lesson(each, names, now, []);
-      const place = room === undefined || room.now === "" ? "" : `, ${roomName(room.now)}`;
+      const lesson = AgendaItem.lesson(each, names, now, []);
 
-      return { mark, text: `${DateText.time(each.start)} ${subject}${place}` };
+      return {
+        mark: lesson.mark,
+        text: `${DateText.time(each.start)} ${AgendaItem.toCome(lesson)}`,
+      };
     }),
   );
 
@@ -628,7 +643,9 @@ const firstAfter = ({ first }: Closed, names: AgendaItem.Names, now: CivilTime.M
 const freeDay = (closed: Closed, names: AgendaItem.Names, now: CivilTime.Moment): Day => {
   const { name, resumes, first, opens } = closed;
   const today = now.date;
-  const lesson = opens ? undefined : firstAfter(closed, names, now);
+  // "Weiter geht’s" names no lesson, so an exam in the first one takes the other line.
+  const isNamed = !opens || Option.exists(first, ({ exam }) => exam !== undefined);
+  const lesson = isNamed ? firstAfter(closed, names, now) : undefined;
 
   if (lesson !== undefined) {
     const word = capital(AgendaItem.dayWord(resumes, today));
@@ -817,7 +834,7 @@ export const day = (
 
       const words = Option.getOrUndefined(
         Option.flatMap(news, (each) =>
-          newsWords(each, stops, now, () => ahead(plan, evening, names, now, orExam)),
+          newsWords(each, stops, now, () => ahead(plan, evening, names, now)),
         ),
       );
 
@@ -828,7 +845,7 @@ export const day = (
       }
 
       const rest = words ?? during(plan, stops, now);
-      const [first] = stops.flatMap(lessonOf);
+      const first = firstOf(stops.flatMap(lessonOf));
       const start = open ? known : morning;
 
       return {

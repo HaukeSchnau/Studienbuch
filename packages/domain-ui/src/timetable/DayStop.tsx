@@ -19,7 +19,7 @@ import { LessonSticker } from "../subject/LessonSticker.tsx";
 import { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
-import type { DayLine } from "./DayLine.ts";
+import { DayLine } from "./DayLine.ts";
 import { DayNames } from "./DayNames.ts";
 import { Spoken } from "./Spoken.ts";
 import { Struck } from "./Struck.tsx";
@@ -97,7 +97,7 @@ const labelOf = (
 
   // A time is never shortened. On the most crowded days it gets as small as its slot: fitted at twice
   // the size, because `fit` abbreviates what would go below 11.
-  const clock = TextWidth.fit({ texts: [DateText.time(stop.start)] }, "700", {
+  const clock = TextWidth.fit({ texts: [DateText.time(DayLine.startOf(stop))] }, "700", {
     size: 2 * sizes.line * scale,
     room: 2 * slot,
   });
@@ -129,7 +129,7 @@ const labelOf = (
       : [line("note", note, AgendaItem.shortChange(note))];
 
   // A wide page has room for the time and the room on one line, unless the day is full.
-  const both = `${DateText.time(stop.start)}, ${place?.now ?? ""}`;
+  const both = `${DateText.time(DayLine.startOf(stop))}, ${place?.now ?? ""}`;
 
   const fits =
     TextWidth.fitting([both], "700", { size: sizes.line * scale, room })?.size ===
