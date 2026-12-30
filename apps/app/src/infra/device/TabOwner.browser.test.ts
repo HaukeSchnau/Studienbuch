@@ -70,3 +70,22 @@ it.effect("a second tab learns that another one keeps the device", () =>
     assert.strictEqual(yield* Effect.promise(() => TabOwner.claim("elsewhere")), "parked");
   }),
 );
+
+it.effect("a second tab whose browser won't say who owns the device owns nothing", () =>
+  Effect.gen(function* () {
+    yield* heldBefore("unsaid");
+
+    const query = navigator.locks.query.bind(navigator.locks);
+
+    const claimed = yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        // oxlint-disable-next-line schnau/no-throwing-errors -- it plays a browser that refuses to answer
+        navigator.locks.query = () => Promise.reject(new DOMException("no", "SecurityError"));
+      }),
+      () => Effect.promise(() => TabOwner.claim("unsaid")),
+      () => Effect.sync(() => void (navigator.locks.query = query)),
+    );
+
+    assert.strictEqual(claimed, "blocked");
+  }),
+);

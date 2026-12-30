@@ -76,7 +76,6 @@ export const claim = (device: string) => {
 
     navigator.locks
       .request(lockName(device), { signal: waiting.signal }, () => {
-        // It said "parked" already, so it lets go at once.
         if (waiting.signal.aborted) return undefined;
 
         releaseWhenAsked(device);
@@ -86,21 +85,30 @@ export const claim = (device: string) => {
       })
       .catch(() => say("blocked"));
 
+    /** Unless it was granted meanwhile. A grant that comes later lets go at once. */
+    const giveUp = (ownership: Ownership) => {
+      if (answer !== undefined) return;
+
+      waiting.abort();
+      say(ownership);
+    };
+
     // A page that was busy since it asked may own the lock without knowing. The browser brings that
     // grant before it says who holds the lock, so a holder it names then is another tab.
     const look = async () => {
-      const { held = [] } = await navigator.locks.query();
-
       if (answer !== undefined) return;
 
-      if (held.some(({ name }) => name === lockName(device))) {
-        waiting.abort();
-        say("parked");
-      } else lookLater();
+      const { held = [] } = await navigator.locks.query();
+
+      if (held.some(({ name }) => name === lockName(device))) giveUp("parked");
+      else lookLater();
     };
 
     // After a reload the page before may still hold the lock for a moment.
-    const lookLater = () => setTimeout(() => void look(), patience);
+    const lookLater = () =>
+      setTimeout(() => {
+        look().catch(() => giveUp("blocked"));
+      }, patience);
 
     lookLater();
   }).catch((): Ownership => "blocked");
