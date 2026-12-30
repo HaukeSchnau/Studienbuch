@@ -23,7 +23,8 @@ is private, holds the contacts and the message templates this page refers to.
 
 1. **Write down the time** you learned of it, how, and from whom or which alert. Every deadline
    below counts from that time. Put it in your message to the Geschäftsführer
-   (step 2), and open the [incident record](#the-incident-record) with it.
+   (step 2), and open the [incident record](#the-incident-record) with it. If srv-2 may be
+   compromised or is down, open the record on srv-1.
 2. **Tell the Geschäftsführer of Urbs UG**, who decides. Urbs has no deputy. No notice goes to a
    school without the Geschäftsführer, however long it takes (decided on 24 December 2026). Nobody
    can approve one in their place. Send a message in a T3 thread, which pushes to their phone, and
@@ -32,8 +33,10 @@ is private, holds the contacts and the message templates this page refers to.
    needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
    hurt yourself"). The incident's folder is the one exception: create it and write the record and
    the evidence into it without a go.
-3. **Tell the Urbs legal thread the incident id**, so it mirrors the record into Urbs UG's
-   internal incident log without personal data (GDPR Art. 33(5)).
+3. **Send the record to the Urbs legal thread** as soon as it is open, with the incident id and the
+   time from step 1, and again right after each larger entry
+   ([what goes into the message](#the-record-goes-to-the-legal-thread)). The opening matters most,
+   because the reporting periods run from that time.
 4. **Decide which kind it is** ([What counts](#what-counts-as-an-incident)). One event can be all
    three. When unsure, treat it as a breach, and check the CRA too: the CRA's early warning has a
    24-hour clock, and Urbs aims for the same with the school.
@@ -42,7 +45,8 @@ is private, holds the contacts and the message templates this page refers to.
 6. **Contain it** with the Geschäftsführer's go ([Containing it](#containing-it)). The AVV asks for
    containment at once (Anlage 1 Nr. 11).
 7. **Preserve evidence** before a retention clock deletes it
-   ([Evidence](#evidence-without-plaintext)). The journal keeps 10 days, its copies 8.
+   ([Evidence](#evidence-without-plaintext)). The journal keeps 9 to 10 days, its copy 8. Write the
+   SHA-256 sums into the record and send them to the legal thread.
 8. **Start the reports** ([Who is told](#who-is-told-by-when)). Send what you know; the rest can
    follow (AVV Ziffer 6, CRA Art. 14(2) and 14(4)).
 
@@ -58,6 +62,32 @@ ssh srv-2 sudo -n install -d -m 0700 /root/incidents/<incident id>
 The Geschäftsführer of Urbs UG reads the record there. Its entries are times,
 facts, effects and actions taken, the documentation GDPR Art. 33(5) asks for. Keep a record even
 when nobody is notified.
+
+If srv-2 may be compromised or is down, keep the record on srv-1 from the start, in the same folder
+there, beside the second copy of the [evidence](#evidence-without-plaintext). The legal thread's own
+repository is on srv-2 too. If the suspicion comes later, copy `record.md` to srv-1 once and go on
+only there:
+
+```sh
+ssh srv-1 "sudo -n install -d -m 0700 /root/incidents/<incident id>"
+ssh srv-2 "sudo -n cat /root/incidents/<incident id>/record.md" \
+  | ssh srv-1 "sudo -n tee /root/incidents/<incident id>/record.md >/dev/null"
+```
+
+### The record goes to the legal thread
+
+The folder has no backup, so the record's lasting copy is the one in Urbs UG's internal incident log.
+The Urbs legal thread writes it there from your messages, and the nightly backup takes that log. Send
+the thread the record:
+
+- when you open it;
+- right after each larger entry;
+- complete, before the incident closes.
+
+The message holds times, facts, effects, actions, numbers and the SHA-256 sums, and of a receipt its
+time, channel and reference number. It never holds an account id, a name, an address or an IP
+address. What needs an id stays in the folder. While srv-2 is down the thread can't answer, so send
+what it missed once srv-2 is back.
 
 ## What counts as an incident
 
@@ -561,29 +591,74 @@ instructs Urbs, and hands the answer over, free of charge and within one month o
 
 ## Evidence without plaintext
 
-Logs expire on their own: srv-2's journal after at most 10 days, VictoriaLogs and vitals' copies
-of it after 8, backups after 35. The AVV lets Urbs keep logs longer to
-investigate a concrete incident (Anlage 1). So export what the incident needs before then:
+Logs expire on their own: srv-2's journal after 9 to 10 days, its copy in vitals' ClickHouse on
+srv-1 after 8, backups after 35. The journal goes sooner when srv-2 logs more than its 6 GB hold;
+fleet's alert `StudienbuchJournalShort` says so. The AVV lets Urbs keep logs longer to
+investigate a concrete incident (Anlage 1). So export what the incident needs before then. Put the
+time of the export into the file's name, so that a later one doesn't overwrite it:
 
 ```sh
-ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json \
-  | sudo -n tee /root/incidents/<incident id>/journal.json >/dev/null"
+ssh srv-2 "sudo -n fleet logs studienbuch-beta --since '<time>' --until '<time>' -o json --all \
+  | sudo -n tee /root/incidents/<incident id>/journal-<export time>.json >/dev/null"
 ```
 
-The journal export covers VictoriaLogs and vitals, which copy it. Beta's route writes no Caddy
-access log on srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request record.
+Check when the export starts, in UTC, without printing a line of it:
+
+```sh
+ssh srv-2 "sudo -n head -1 /root/incidents/<incident id>/journal-<export time>.json" \
+  | jq -r '.__REALTIME_TIMESTAMP | tonumber / 1000000 | todate'
+```
+
+Take the copy on srv-1 as well when the export starts later than the incident, because the journal has
+then dropped the beginning, and always when srv-2 may be compromised or is down. `<host>` is srv-2, and
+in those two cases srv-1, where the folder is made first. The two hosts aren't independent of
+each other, so compare the two exports. The query's times are Berlin's:
+
+```sh
+ssh srv-1 "clickhouse client --readonly 1 -q \"SELECT ts, unit, ident, priority, msg FROM vitals.logs
+  WHERE host = 'srv-2' AND unit = 'fleet-service@studienbuch-beta.service'
+    AND ts >= toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
+    AND ts < toDateTime('<YYYY-MM-DD hh:mm:ss>', 'Europe/Berlin')
+  ORDER BY ts FORMAT JSONEachRow\"" \
+  | ssh <host> "sudo -n tee /root/incidents/<incident id>/journal-copy-<export time>.json >/dev/null"
+```
+
+The copy leaves out the text of lines over 4096 bytes. Beta's route writes no Caddy access log on
+srv-2 (`/var/log/caddy`, checked 11.12.2026), so the journal is the request record.
 
 Also copy into the record the output of the checks you ran: `fleet status`, `calder runs`,
 `import status`.
 
+- Right after an export, write the SHA-256 of every exported file into `record.md`, and
+  [send the sums to the legal thread](#the-record-goes-to-the-legal-thread). They stay after the
+  evidence is deleted:
+
+  ```sh
+  ssh <host> "sudo -n sh -c 'cd /root/incidents/<incident id> && find . -type f ! -name record.md -exec sha256sum {} +'"
+  ```
+
+- Never print an export or `record.md`. What an agent prints or types stays in its thread, and the
+  hosts' backups keep that for up to a year. Filter on the host, and print counts and times. Where an
+  id has to be read, read only that.
+
 - Evidence stays on srv-2, in `/root/incidents/<incident id>/`. Never copy it to a laptop, a chat, an
-  issue, a pull request or this repository.
+  issue, a pull request or this repository. If srv-2 itself may be compromised, put a second copy in
+  the same folder on srv-1, and check it against the sums. The copy leaves out `record.md`, which is
+  kept on srv-1 then:
+
+  ```sh
+  ssh srv-1 "sudo -n install -d -m 0700 /root/incidents"
+  ssh srv-2 "sudo -n tar -C /root/incidents --exclude=record.md -c <incident id>" | ssh srv-1 "sudo -n tar -C /root/incidents -x"
+  ```
+
+- `/root/incidents` has no backup on either host, because a backup would keep the evidence for up to a
+  year after the incident closed.
 - Never copy the database, a dump, a backup snapshot or a device's data as evidence. Answer a
   question about the database with a query that returns ids and counts, never `data` columns or
   email addresses, and only with the Geschäftsführer's go.
 - Never stop or delay the retention timers. Export first, so the clocks can keep running for
   everyone else's data.
-- The folder goes when [the incident closes](#closing-an-incident).
+- The folder goes when [the incident closes](#closing-an-incident), on both hosts.
 
 ## Closing an incident
 
@@ -591,9 +666,16 @@ An incident closes when the cause is fixed on beta, the reports above are sent, 
 holds the timeline, the facts, the effects and the actions taken (Art. 33(5)). Write what would
 have caught it sooner as a follow-up, and fix the cause where the code allows.
 
-Then delete the incident's folder on srv-2, the exported logs included. First the Urbs legal thread
-confirms that it holds the record and the receipts, because GDPR Art. 33(5) asks for the
-documentation. Tell it the date of the deletion.
+Then, in this order:
+
+1. Send the Urbs legal thread the complete record, with the SHA-256 sums
+   ([what goes into the message](#the-record-goes-to-the-legal-thread)). If a receipt itself lies in
+   the folder, ask the thread where it goes.
+2. Wait until it confirms that it holds the complete record. Without that, deleting the folder deletes
+   the only documentation, which GDPR Art. 33(5) asks Urbs to keep.
+3. Delete the incident's folder on srv-2, the exported logs included, and on the same day the one on
+   srv-1 if there is one.
+4. Tell the thread the date of the deletion.
 
 ## The legacy app
 
