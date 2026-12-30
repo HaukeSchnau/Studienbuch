@@ -663,6 +663,7 @@ describe.skipIf(Postgres18.socket === null)("Compaction on PostgreSQL 18", () =>
         yield* sql<{ readonly waiting: number }>`
           select count(*)::int as waiting from pg_stat_activity
           where datname = current_database() and wait_event_type = 'Lock'
+            and wait_event <> 'object' -- NOTIFY's, which all test files share
         `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) >= 1 }));
 
         yield* Deferred.succeed(commit, undefined);
