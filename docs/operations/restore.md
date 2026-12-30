@@ -254,13 +254,37 @@ ahead of this database", go by the table's first row.
 ## When the server closes by mistake
 
 The same error without anyone having restored is a false alarm. No deploy goes through then, but the
-release that runs keeps serving until something restarts it. Devices fetch everything again, and key
-renewals wait 35 days. With the Geschäftsführer's go, open it and deploy again:
+release that runs keeps serving until something restarts it, and then stays closed. Devices fetch
+everything again, and key renewals wait 35 days.
 
-```sh
-ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
-calder rerun --force <the last run of main>
-```
+1. **Prove that nobody restored a backup.** Opening a server on one brings deleted accounts back. As
+   `postgres` on srv-2:
+
+   ```sh
+   PGOPTIONS='-c default_transaction_read_only=on' psql -X -d fleet-studienbuch-beta \
+     -c 'select started_at, data_until, mark from restore_start order by started_at desc limit 2' \
+     -c 'select marked_at from deletion_list'
+   ```
+
+   It is a false alarm only when all three hold. Otherwise go on with step 7 of the restore.
+   - **The number before the slash in `mark` is the same in both rows.** A dump that is written back
+     makes the table anew, with another number.
+   - **`data_until` in the first row is minutes before the failed deploy** or before the server stopped.
+     In a backup it is the backup's time, and in an old copy of PostgreSQL's data files the copy's.
+   - **Nobody ran steps 3 to 7 since `data_until`:** ask, and look for `pg_restore` and `psql` in
+     `ssh srv-2 "sudo -n journalctl --since '<data_until>' _COMM=sudo"`. `calder runs studienbuch` names
+     the deploys since then.
+
+2. **Find who wrote the list.** The error comes when the list's marker is newer than this database knows,
+   as when another server with beta's settings and a database of its own ran. While it runs, the next
+   deploy fails again, so stop it first.
+
+3. **With the Geschäftsführer's go,** open the server and deploy again:
+
+   ```sh
+   ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
+   calder rerun --force <the last run of main>
+   ```
 
 The console runs the release that deployed last. If that one is from before ADR 0054, as when the
 first deploy with it raises the alarm, it has no `restore` command. Then, as `postgres` on srv-2,
