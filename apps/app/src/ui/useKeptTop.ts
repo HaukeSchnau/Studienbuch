@@ -74,13 +74,14 @@ export function useKeptTop({
         stood.current = false;
       }
     },
-    /** The page itself goes to `y`, such as to a place it kept. Further up is only another top. */
+    /** The page itself goes to `y`: to a place it kept, or to a top, also behind another page. */
     onJump: (y: number) => {
-      if (y <= 0) return;
+      stood.current = y <= 0;
+
+      if (stood.current) return;
 
       at.current = y;
       until.current = 0;
-      stood.current = false;
     },
   };
 }
