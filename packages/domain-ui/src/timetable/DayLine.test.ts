@@ -83,11 +83,12 @@ const dayAt = (
   day: string,
   time: string,
   plan: Partial<Timetable.Plan<AgendaItem.Source>> = {},
+  isFresh = true,
 ) => {
   const held = { lessons, closures: [], coveredUntil: date("2027-01-29"), ...plan };
   const now: CivilTime.Moment = { date: date(day), time: at(time) };
 
-  return DayLine.day(held, Timetable.shown(held, now), names, now, []);
+  return DayLine.day(held, Timetable.shown(held, now), names, now, [], isFresh);
 };
 
 /** The words as one text, a struck piece in tildes. */
@@ -146,13 +147,14 @@ describe("DayLine", () => {
       "Jetzt, noch 56 Minuten | Sport | Dreyer, Sporthalle",
       "Jetzt, noch 56 Minuten | Mathe und Sport | Mathe: A101, Sport: Sporthalle",
       "Klausur, noch 56 Minuten | Mathematik | Brandt, Raum A101",
-      "Alles fällt aus | Heute frei | ",
+      expect.stringMatching(/^Mittwoch, 16. Dezember \| Alles fällt aus! \| /u),
     ]);
   });
 
   // Its lesson may be the day's only one, or the one after the last.
   it("never calls a day free or over while a course of it may be missing", () => {
     const lacking = { start: date("2026-12-01"), end: date("2027-01-31") };
+    const school = lesson("2026-12-19", "ma", "9:50-11:20");
 
     const words = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) => {
       const { rest, alone } = dayAt(lessons, day, time, { lacking });
@@ -166,12 +168,14 @@ describe("DayLine", () => {
       words([{ ...german, ...off }], wednesday, "7:20"),
       words([], wednesday, "7:20"),
       words([german], "2026-12-19", "10:00"),
+      words([school, lesson("2026-12-21", "de", "9:50-11:20")], "2026-12-19", "13:20"),
     ]).toEqual([
       ["17. Dezember | Donnerstag | Morgen um 8:00 Mathematik, Raum A101", undefined],
       ["16. Dezember | Mittwoch | Freitag um 8:00 Mathematik, Raum A101", undefined],
       ["16. Dezember | Mittwoch | ", undefined],
       [expect.stringContaining("16. Dezember | Mittwoch | "), "bag"],
       [expect.stringContaining("Wochenende!"), "sun"],
+      ["19. Dezember | Samstag | Montag um 9:50 Deutsch, Raum A102", undefined],
     ]);
   });
 
@@ -203,6 +207,76 @@ describe("DayLine", () => {
     ]);
   });
 
+  it("celebrates a day off and a late start, until school would have ended or the first lesson starts", () => {
+    const tomorrow = lesson("2026-12-17", "ma", "8:00-9:30");
+    const klausur = { ...tomorrow, exam: { ...tomorrow, kind: "Klausur Sek2" } };
+    const gone = (each: AgendaItem.Source) => ({ ...each, ...off });
+    const all = [gone(german), gone(maths)];
+    const sport = lesson(wednesday, "sp", "13:50-14:35");
+
+    // An exam without a lesson, and one in a lesson with a room.
+    const afternoon = lesson(wednesday, "ma", "15:00-16:30");
+    const alone = { ...afternoon, roomIds: [], exam: { ...afternoon, kind: "Klausur" } };
+    const written = { ...maths, exam: { ...maths, kind: "Klausur" } };
+
+    const at = (
+      lessons: ReadonlyArray<AgendaItem.Source>,
+      time: string,
+      isFresh = true,
+      exams: ReadonlyArray<AgendaItem.Source> = [],
+    ) => {
+      const { rest, news, stops } = dayAt(lessons, wednesday, time, { exams }, isFresh);
+
+      return [
+        read(rest),
+        news === undefined || news === "off" ? news : news.missed.length,
+        stops.length,
+      ];
+    };
+
+    const free = "Mittwoch, 16. Dezember | Alles fällt aus! | Morgen um 8:00 Mathematik";
+    const late = "Los geht’s um 11:40 | Ausschlafen! | ";
+
+    expect([
+      at([...all, tomorrow], "7:20"),
+      at([...all, tomorrow], "11:19"),
+      at([...all, tomorrow], "11:20"),
+      at([...all, klausur], "9:00"),
+      at([...all, tomorrow], "9:00", false),
+      at([gone(german), maths], "7:20"),
+      at([gone(german), maths], "9:49"),
+      at([gone(german), maths], "9:50"),
+      at([gone(german), maths], "7:20", false),
+      at([...all, biology], "9:00"),
+      at([...all, gone(biology), sport], "7:20"),
+      // A double period split by a change is one subject.
+      at([gone(german), gone(lesson(wednesday, "de", "9:50-11:20")), biology], "7:20"),
+      // Its other half takes place, so Deutsch isn't off.
+      at([gone(german), lesson(wednesday, "de", "9:50-11:20")], "7:20"),
+      at([...all, biology, lesson(wednesday, "ma", "13:50-14:35")], "7:20"),
+      // A Klausur is what the day still wants, so the line names it and not what is off.
+      at([gone(german)], "7:20", true, [alone]),
+      at([gone(german), written], "7:20"),
+    ]).toEqual([
+      [`${free}, Raum A101`, "off", 2],
+      [`${free}, Raum A101`, "off", 2],
+      ["Mittwoch, 16. Dezember | Heute frei | Morgen um 8:00 Mathematik, Raum A101", undefined, 1],
+      [`${free}, Klausur`, "off", 2],
+      ["16. Dezember | Mittwoch | ", undefined, 2],
+      ["Los geht’s um 9:50 | Ausschlafen! | Deutsch fällt aus", 1, 2],
+      ["Los geht’s um 9:50 | Ausschlafen! | Deutsch fällt aus", 1, 2],
+      ["Jetzt, noch 90 Minuten | Mathematik | Brandt, Raum A101", undefined, 2],
+      ["Los geht’s um 9:50 | Guten Morgen | Mit Mathematik, Raum A101", undefined, 2],
+      [`${late}Deutsch und Mathematik fallen aus`, 2, 3],
+      [`Los geht’s um 13:50 | Ausschlafen! | Deutsch, Mathematik und Biologie fallen aus`, 3, 4],
+      [`${late}Deutsch fällt aus`, 2, 3],
+      ["Los geht’s um 9:50 | Ausschlafen! | Mit Deutsch, Raum A102", 1, 2],
+      [`${late}Deutsch fällt aus`, 2, 4],
+      ["Los geht’s um 15:00 | Ausschlafen! | Mit Mathematik, Klausur", 1, 2],
+      ["Los geht’s um 9:50 | Ausschlafen! | Mit Mathematik, Klausur", 1, 2],
+    ]);
+  });
+
   // A lesson may be off because its Klausur takes the time, and an exam needs no lesson at all.
   it("starts with a Klausur, and calls no day free where one or the school's own word says otherwise", () => {
     const klausur = { ...german, courseId: Course.Id.make("de"), kind: "Klausur Sek2" };
@@ -230,13 +304,14 @@ describe("DayLine", () => {
 
     const name = "16. Dezember | Mittwoch | ";
     const start = "Los geht’s um 11:40 | Guten Morgen | Mit Biologie, Raum NW1";
-    const early = { exams: [by] };
     const morning = "Los geht’s um 8:00 | Guten Morgen | Mit Deutsch, Klausur";
+    const early = { exams: [by] };
 
     expect([
-      on([{ ...german, ...off }, biology], "7:20"),
+      on([german, biology].slice(1), "7:20"),
       on([inIt, biology], "7:20"),
       on([biology], "7:20", early),
+      on([maths, biology], "9:00", early)[0],
       // The evening before, too.
       on([inIt, biology], "20:00", {}, "2026-12-15")[0],
       on([german], "10:00", alone)[0],
@@ -250,14 +325,127 @@ describe("DayLine", () => {
       [start, start],
       [morning, morning],
       [morning, morning],
+      "Klausur, noch 30 Minuten | Deutsch | ",
       "Dienstag, 15. Dezember | Heute frei | Morgen um 8:00 Deutsch, Klausur",
       "Pause bis 11:40 | Durchatmen | Dann Deutsch, Klausur",
       expect.stringMatching(/^Geschafft um 13:10 \| Feierabend! /u),
       morning,
       name,
-      "Alles fällt aus | Heute frei | ",
+      expect.stringContaining("Alles fällt aus!"),
       expect.stringContaining(name),
       [start, start],
+    ]);
+  });
+
+  // Whoever reads only this line must not miss the exam, so it goes before the room.
+  it("names the exam of the lesson to come instead of its room", () => {
+    const written = (day: string, subject: keyof typeof subjects, times: string, kind?: string) => {
+      const row = lesson(day, subject, times);
+
+      return { ...row, exam: { ...row, kind } };
+    };
+
+    const klausur = written(wednesday, "de", "8:00-9:30", "Klausur Sek2");
+    const later = written(wednesday, "ma", "11:40-13:10", "Lernkontrolle");
+    const thursday = written("2026-12-17", "bi", "8:00-9:30");
+    const free = lesson(friday, "sp", "9:50-11:20");
+    const january = written("2027-01-11", "ma", "8:00-9:30", "Klausur");
+
+    const on = (lessons: ReadonlyArray<AgendaItem.Source>, time: string) =>
+      read(dayAt(lessons, wednesday, time).rest);
+
+    const holidays = dayAt([january], "2026-12-28", "10:00", {
+      closures: [
+        {
+          name: "Weihnachtsferien",
+          dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
+        },
+      ],
+    });
+
+    const reformation = dayAt([thursday], wednesday, "10:00", {
+      closures: [{ name: "Feiertag", dates: [{ start: date(wednesday), end: date(wednesday) }] }],
+    });
+
+    expect([
+      on([klausur, later], "7:20"),
+      on([klausur, later], "9:40"),
+      on([klausur, later, free], "10:24"),
+      on([klausur, thursday], "14:00"),
+      ...holidays.parts.slice(-1).map(({ words }) => read(words)),
+      read(reformation.rest),
+    ]).toEqual([
+      "Los geht’s um 8:00 | Guten Morgen | Mit Deutsch, Klausur",
+      "Pause bis 11:40 | Durchatmen | Dann Mathematik, Lernkontrolle",
+      "Bis 11:40 | Freistunde | Dann Mathematik, Lernkontrolle",
+      "Geschafft um 9:30 | Feierabend! | Morgen um 8:00 Biologie, Klausur",
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
+      "Heute frei | Feiertag | Morgen um 8:00 Biologie, Klausur",
+    ]);
+  });
+
+  it("names the exam of two lessons at once, and the start of one that begins before its lesson", () => {
+    const beside = lesson(wednesday, "ma", "8:00-9:30");
+    const klausur = { ...beside, exam: { ...beside, kind: "Klausur" } };
+    const early = { ...biology, exam: { ...biology, start: at("11:00"), kind: "Klausur" } };
+    const over = { exam: { ...beside, end: at("11:20"), kind: "Klausur" } };
+
+    /** What the wave says with the finger on the exam's sticker. */
+    const sticker = (day: string, time: string) =>
+      dayAt([german, early], day, time)
+        .parts.filter(({ stop }) => stop === 1)
+        .map(({ words }) => read(words));
+
+    const january = lesson("2027-01-11", "de", "8:00-9:30");
+    const second = lesson("2027-01-11", "ma", "8:00-9:30");
+
+    const on = (lessons: ReadonlyArray<AgendaItem.Source>, day: string, time: string) =>
+      read(dayAt(lessons, day, time).rest);
+
+    const holidays = dayAt(
+      [january, { ...second, exam: { ...second, kind: "Klausur" } }],
+      "2026-12-28",
+      "10:00",
+      {
+        closures: [
+          {
+            name: "Weihnachtsferien",
+            dates: [{ start: date("2026-12-23"), end: date("2027-01-09") }],
+          },
+        ],
+      },
+    );
+
+    expect([
+      on([german, klausur], wednesday, "7:20"),
+      on([german, klausur], "2026-12-15", "15:00"),
+      ...holidays.parts.slice(-1).map(({ words }) => read(words)),
+      on([german, early], wednesday, "9:40"),
+      on([german, early], wednesday, "11:10"),
+      on([german, early, lesson(friday, "sp", "9:50-11:20")], wednesday, "10:24"),
+      on([early], wednesday, "9:40"),
+      // One exam over two lessons runs once.
+      on(
+        [
+          { ...beside, ...over },
+          { ...maths, exam: { ...over.exam } },
+        ],
+        wednesday,
+        "8:10",
+      ),
+      ...sticker(wednesday, "9:40"),
+      ...sticker("2026-12-15", "15:00"),
+    ]).toEqual([
+      "Los geht’s um 8:00 | Guten Morgen | Mit Mathematik, Klausur",
+      expect.stringContaining("Morgen um 8:00 Mathematik, Klausur"),
+      "Montag, 11. Januar | Wieder Schule | Um 8:00 Mathematik, Klausur",
+      "Pause bis 11:00 | Durchatmen | Dann Biologie, Klausur",
+      "Klausur, noch 120 Minuten | Biologie | Winter, Raum NW1",
+      "Bis 11:00 | Freistunde | Dann Biologie, Klausur",
+      "Los geht’s um 11:00 | Guten Morgen | Mit Biologie, Klausur",
+      "Klausur, noch 80 Minuten | Mathematik | Brandt, Raum A101",
+      "Um 11:00, Klausur | Biologie | Winter, Raum NW1",
+      "Morgen um 11:00, Klausur | Biologie | Winter, Raum NW1",
     ]);
   });
 
@@ -507,9 +695,17 @@ describe("DayLine", () => {
   });
 
   it("keeps the snow for the winter, and a single day off to one line", () => {
-    const off = (name: string, start: string, end: string, day: string, next: string) =>
+    const off = (
+      name: string,
+      start: string,
+      end: string,
+      day: string,
+      next: string,
+      lacking?: CivilTime.DateRange,
+    ) =>
       dayAt([lesson(next, "ma", "8:00-9:30")], day, "10:00", {
         closures: [{ name, dates: [{ start: date(start), end: date(end) }] }],
+        lacking,
       });
 
     // A school that calls them only "Ferien": winter by their first day, to their last Saturday.
@@ -535,6 +731,18 @@ describe("DayLine", () => {
       undefined,
       "sun",
       "Heute frei | Reformationstag | Weiter geht’s am Montag, 3. November, um 8:00",
+    ]);
+
+    // A course is missing, which may meet before Mathematik.
+    const lacking = { start: date("2025-08-01"), end: date("2026-01-31") };
+
+    expect(
+      ["2025-11-03", "2025-11-01"].map((next) =>
+        read(off("Reformationstag", "2025-10-31", "2025-10-31", "2025-10-31", next, lacking).rest),
+      ),
+    ).toEqual([
+      "Heute frei | Reformationstag | Montag um 8:00 Mathematik, Raum A101",
+      "Heute frei | Reformationstag | Morgen um 8:00 Mathematik, Raum A101",
     ]);
   });
 
@@ -631,11 +839,9 @@ describe("DayLine", () => {
     expect([
       words("8:30", { ...german, ...off }, maths).lessons[0],
       words("8:30", { ...german, ...off }, lesson(wednesday, "ma", "8:00-9:30")).lessons,
-      words("7:20", { ...german, ...off }).lessons,
     ]).toEqual([
       "Um 8:00 | ~Deutsch~ | Entfall",
       ["Um 8:00 | ~Deutsch~ | Entfall", "Jetzt, noch 60 Minuten | Mathematik | Brandt, Raum A101"],
-      ["Um 8:00 | ~Deutsch~ | Entfall"],
     ]);
 
     // One long lesson beside two short ones: no break while it goes on, and the marker is at it.

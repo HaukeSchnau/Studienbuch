@@ -9,6 +9,8 @@ export type Landed = RefObject<ComponentRef<typeof View> | null>;
 
 export interface StampProps {
   readonly text: string;
+  /** `StampMark`'s */
+  readonly large?: boolean;
   /** What a screen reader says as it lands, such as "Klausur Mathematik geklärt". */
   readonly spoken: string;
   /** Once, as it hits the paper: for the haptic and the confetti. */
@@ -16,12 +18,16 @@ export interface StampProps {
 }
 
 /** The green stamp that lands on a slip once its signatures are in, or on a Klausur that is settled. */
-export function Stamp({ text, spoken, onLand }: StampProps) {
+export function Stamp({ text, large, spoken, onLand }: StampProps) {
   const ref = useLanding(onLand);
 
   useAnnounceStatus(spoken);
 
-  return <StampMark ref={ref}>{text}</StampMark>;
+  return (
+    <StampMark ref={ref} large={large}>
+      {text}
+    </StampMark>
+  );
 }
 
 /** Calls `onLand` once, when the stamp that just appeared touches the paper. */

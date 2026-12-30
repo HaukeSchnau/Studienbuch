@@ -21,7 +21,7 @@ const statements = (name: string) =>
 const order = await Effect.runPromiseExit(MainMigrations.read(folder));
 
 if (Exit.isFailure(order)) {
-  console.error(`migrations:rebase: couldn't read main's migrations from Gitea`);
+  console.error(`migrations:rebase: couldn't read main's migrations`);
   console.error(Cause.pretty(order.cause));
   process.exit(1);
 }

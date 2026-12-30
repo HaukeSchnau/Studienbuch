@@ -1,10 +1,9 @@
 name: CLA
 
-# The canonical repository is Forgejo at `git.schnau.dev`, and CI lives in `.gitea/workflows`.
+# The canonical repository is on Tangled, at `tangled.schnau.dev`, and its CI is Calder (`.calder/ci.ts`).
 # This is the one workflow that has to run on the GitHub mirror instead: outside contributors reach
 # the project through GitHub, and the CLA bot needs the GitHub pull request API to record a
-# signature. Forgejo Actions ignores `.github/workflows` while `.gitea/workflows` exists, so this
-# file does not duplicate QA on the canonical remote.
+# signature.
 #
 # Signatures are stored in `.cla/signatures.json` on `main`, committed by the bot. The record is a
 # GitHub username, user ID, pull request number, and timestamp. No email address is stored.

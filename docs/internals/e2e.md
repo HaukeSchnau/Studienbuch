@@ -46,7 +46,9 @@ accounts of a server that ended with the run.
 1. Pick the contract and read its evidence table. If none states the rule, write the contract first
    (`TEMPLATE.md`), since the test follows it and not the other way round.
 2. Start from `RunSchool.test`, which hands every test `school`: a fresh school with three
-   required courses (Deutsch, Englisch, Mathematik) and an access code for any number of students.
+   required courses (Deutsch, Englisch, Mathematik), without lessons, and an access code for any number of
+   students. A scenario that needs lessons, such as for a Fehlzeit, makes its own school with
+   `RunSchool.create({ lessons: true })`.
    Never use the demo school's rows or a persona's notebook; another run may change them.
 3. Reuse the steps in `src/student/`, `src/homework/` and `src/device/`, and add a module next to
    them for a new area rather than repeating locators in tests. Find elements as the screen reader does

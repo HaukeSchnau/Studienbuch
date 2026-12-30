@@ -4,7 +4,8 @@
  * shows it. All of it comes from rows through `Timetable`, the landing page's demo day too.
  */
 import {
-  CivilTime,
+  CivilDate,
+  type CivilTime,
   DateText,
   HomeworkDates,
   type School,
@@ -46,7 +47,7 @@ export interface Lesson {
   readonly phase: Phase;
   /** On the lesson running now: "Noch 50 Minuten". */
   readonly remaining?: string | undefined;
-  /** The yellow note of a change: "Vertretung", "Raumänderung". */
+  /** The yellow note of a change: "Vertretung", "Raumänderung", or "Aufgaben" for a lesson that is off. */
   readonly note?: string | undefined;
   /** The name is struck through, with this beside it: "Entfall", "Freisetzung". */
   readonly off?: string | undefined;
@@ -177,7 +178,10 @@ export const lesson = (
     time: DateText.range(source.start, source.end),
     phase: phases[phase],
     remaining: phase === "Running" ? remaining(Timetable.minutesLeft(source, now)) : undefined,
-    note: Option.getOrUndefined(Option.map(shared.note, changeText)),
+    // Its exam's pill says the same as a school's "Klausur".
+    note:
+      Option.getOrUndefined(Option.map(shared.note, changeText)) ??
+      (source.exam === undefined ? Timetable.asks(source) : undefined),
     homework: phase !== "Over" && HomeworkDates.isOpenFor(homework, source.courseId, source.date),
   };
 };
@@ -199,6 +203,8 @@ export interface Detail {
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
+  /** Where to read what the school wrote beside it and the import may not show (`hasOtherText`). */
+  readonly elsewhere?: string | undefined;
   /** The exam written in it, with its time where that isn't the lesson's: "Klausur Sek2, 9:50 bis 10:35". */
   readonly exam?: string | undefined;
   /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 8:00". */
@@ -231,6 +237,10 @@ export const detail = (
           : `${ExamLine.name(source.exam)}, ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase: phrase === (off ?? note) ? undefined : phrase,
+    elsewhere:
+      source.hasOtherText === true
+        ? "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis."
+        : undefined,
     due: Option.match(next, {
       onNone: () => "Die nächste Stunde steht noch nicht im Plan.",
       onSome: (lesson) =>
@@ -275,6 +285,19 @@ const onDay = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return word === "heute" || word === "morgen" ? word : `am ${word}`;
 };
 
+/** Where a lesson is, which nobody says of the exam in one that is off. */
+export const held = ({ off, room }: Pick<Lesson, "off" | "room">) =>
+  off === undefined ? (room?.now ?? "") : "";
+
+/** A lesson ahead in a sentence: "Biologie, Raum NW3", or "Mathematik, Klausur", so nobody misses it. */
+export const toCome = (ahead: Pick<Lesson, "subject" | "exam" | "off" | "room">) => {
+  if (ahead.exam !== undefined) return `${ahead.subject}, ${ExamLine.short(ahead.exam)}`;
+
+  const room = held(ahead);
+
+  return room === "" ? ahead.subject : `${ahead.subject}, ${roomName(room)}`;
+};
+
 /**
  * "Für Montag steht hier noch nichts." The import reads four weeks ahead, so a later day says nothing
  * about what the school has published.
@@ -299,19 +322,18 @@ export const agenda = (
       heading: `Das steht ${onDay(date, now.date)} an:`,
       card: { items: [], notice: unpublished(dayWord(date, now.date)) },
     }),
-    Closed: ({ name, until, resumes, first }) => {
+    Closed: ({ name, until, resumes, first, opens }) => {
       const title =
-        CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
+        CivilDate.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
 
-      const firstLesson = Option.map(first, (each) => {
-        const { subject } = SubjectMark.named(each.course, each.subject);
-        const room = named(each.roomIds, [], names.rooms)?.now ?? "";
-
-        return `Um ${DateText.time(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
-      });
+      const firstLesson = Option.map(
+        first,
+        (each) =>
+          `Um ${DateText.time(each.start)} ${opens ? "mit " : ""}${toCome(lesson(each, names, now, []))}.`,
+      );
 
       return {
         heading: undefined,
@@ -363,7 +385,7 @@ export const lastCourses = (
   dates: ReadonlyArray<CivilTime.PlainDate>,
   notes: ReadonlyArray<CourseNote>,
 ): CourseLine | undefined =>
-  notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)));
+  notes.find((note) => dates.some((date) => CivilDate.contains(note.dates, date)));
 
 /**
  * {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. Where it names

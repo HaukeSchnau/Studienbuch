@@ -6,8 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "./PulledTesting.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import { Names } from "../device/Names.ts";
 import { DeviceSessions } from "../keychain/DeviceSessions.ts";
@@ -23,10 +23,9 @@ const device = "shared";
 const visit = (accountId: string, publicComputer: boolean) =>
   Effect.gen(function* () {
     const secrets = yield* Ports.DeviceSecrets;
-    const sql = yield* SqlClient.SqlClient;
 
     yield* secrets.set("root-key", crypto.getRandomValues(new Uint8Array(32)));
-    yield* sql`insert into base_row (space, tbl, id, version, data) values ('n', 'Homework', 'h', 1, '{}')`;
+    yield* PulledTesting.rows([["n", "Homework", PulledTesting.entryId(1), {}]]);
   }).pipe(
     Effect.provide(
       Layers.account(accountId, publicComputer).pipe(

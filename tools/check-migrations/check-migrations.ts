@@ -14,7 +14,7 @@ const { serverFolder: folder, deviceFolder } = MainMigrations;
 const order = await Effect.runPromiseExit(MainMigrations.read(folder));
 
 if (Exit.isFailure(order)) {
-  console.error(`check:migrations: couldn't read main's migrations from Gitea`);
+  console.error(`check:migrations: couldn't read main's migrations`);
   console.error(Cause.pretty(order.cause));
   process.exit(1);
 }
@@ -58,7 +58,7 @@ const named = [
 const deployed = await Effect.runPromiseExit(MainMigrations.deployed(named));
 
 if (Exit.isFailure(deployed)) {
-  console.error(`check:migrations: couldn't read from Gitea which pull requests beta runs`);
+  console.error(`check:migrations: couldn't read which pull requests beta runs`);
   console.error(Cause.pretty(deployed.cause));
   process.exit(1);
 }
@@ -91,7 +91,7 @@ if (unsafe.length === 0) {
       "  3. Once beta got the one that stopped, a pull request drops or tightens the old shape,",
       "     with a comment above the statement:",
       "       -- contract: #<the pull request that stopped> stopped using <what>",
-      `See https://git.schnau.dev/schnau/Studienbuch/src/branch/main/${Contract.doc}.`,
+      `See https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/${Contract.doc}.`,
     ].join("\n"),
   );
   process.exitCode = 1;
@@ -100,7 +100,7 @@ if (unsafe.length === 0) {
 const mainDevice = await Effect.runPromiseExit(MainMigrations.mainSql(deviceFolder));
 
 if (Exit.isFailure(mainDevice)) {
-  console.error(`check:migrations: couldn't read main's device migrations from Gitea`);
+  console.error(`check:migrations: couldn't read main's device migrations`);
   console.error(Cause.pretty(mainDevice.cause));
   process.exit(1);
 }
@@ -115,16 +115,16 @@ const head = NodeChildProcess.execFileSync("git", ["rev-parse", "HEAD"], {
 const since = await Effect.runPromiseExit(MainMigrations.landedSince(deviceFolder, head, missing));
 
 if (Exit.isFailure(since)) {
-  console.error(`check:migrations: couldn't ask Gitea which device migrations ${head} has`);
+  console.error(`check:migrations: couldn't ask the knot which device migrations ${head} has`);
   console.error(Cause.pretty(since.cause));
   process.exit(1);
 }
 
-// A local revision Gitea doesn't know can't tell a revert from a branch behind main; its pull
-// request's run, whose head Gitea has, can.
+// A local revision the knot doesn't know can't tell a revert from a branch behind main; its pull
+// request's run, whose head the knot has, can.
 if (since.value === null && missing.length > 0) {
   console.log(
-    `${deviceFolder}: this tree lacks ${missing.join(", ")} from main, and Gitea doesn't know ` +
+    `${deviceFolder}: this tree lacks ${missing.join(", ")} from main, and the knot doesn't know ` +
       `${head} to tell a revert from a branch behind main. The pull request's run checks it.`,
   );
 }
@@ -149,7 +149,7 @@ if (narrowing.length === 0) {
       "Device migrations only expand, and no marker passes them: add tables, and columns that are",
       "nullable or have a default. A column that falls out of use stays. Views and the row tables'",
       "indexes come from DeviceSchema at every open; delete the lines drizzle-kit wrote for them.",
-      `See https://git.schnau.dev/schnau/Studienbuch/src/branch/main/${Contract.doc}.`,
+      `See https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/${Contract.doc}.`,
     ].join("\n"),
   );
   process.exitCode = 1;

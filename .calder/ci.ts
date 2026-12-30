@@ -43,7 +43,7 @@ const appEnv = Object.entries(app.env)
   .join(" ");
 
 /** The public repository, which pull-request jobs reach through Calder's egress allowlist. */
-const gitea = "https://git.schnau.dev/schnau/Studienbuch";
+const repository = "https://knot.schnau.dev/schnau.dev/studienbuch";
 
 /**
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
@@ -56,7 +56,7 @@ const gitea = "https://git.schnau.dev/schnau/Studienbuch";
  *
  * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
  * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
- * reads main from Gitea, because a sibling may have merged after this branch's base, so the task
+ * reads main from the repository, because a sibling may have merged after this branch's base, so the task
  * runs every time.
  */
 const quickChecks = Task.make("quick-checks", {
@@ -85,12 +85,12 @@ const quickChecks = Task.make("quick-checks", {
     "fingerprints=$(mktemp -d)",
     `runtime() { (cd "$2/${app.dir}" && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") >"$fingerprints/$3-$1.json" && node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1" "$fingerprints/$3-$1.json"; }`,
     // The fingerprints of the main commit this tree left from, in a fresh install of that commit. The
-    // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
-    // lacks compares with main's head.
+    // checkout is shallow, so the history comes from the forge, commits only (about 1 MB). A commit the
+    // forge lacks compares with main's head.
     "main_fingerprints() {",
     "  local history main head base how tree store install",
     "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
-    `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
+    `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${repository} "$history" || return`,
     '  main=$(git -C "$history" rev-parse main)',
     '  if git -C "$history" fetch -q --filter=tree:0 origin "$head" && base=$(git -C "$history" merge-base "$head" main); then how=merge-base; else base=$main how=main; fi',
     '  echo "comparing with $base ($how)"',
@@ -98,7 +98,7 @@ const quickChecks = Task.make("quick-checks", {
     '    cp "$fingerprints/head-ios.json" "$fingerprints/base-ios.json" && cp "$fingerprints/head-android.json" "$fingerprints/base-android.json" || return',
     "  else",
     "    tree=$(mktemp -d)",
-    `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
+    `    git -C "$tree" init -q && git -C "$tree" fetch -q --depth=1 ${repository} "$base" && git -C "$tree" checkout -q FETCH_HEAD && rm -rf "$tree/.git" || return`,
     // A base from before the move to Bun has no bun.lock and installs with the pnpm it pins.
     '    if [ -f "$tree/bun.lock" ]; then install=(bun install); else install=(bun x "$(node -p \'require(process.argv[1]).packageManager\' "$tree/package.json")" install); fi',
     '    (cd "$tree" && "${install[@]}" --frozen-lockfile --ignore-scripts) || return',
@@ -739,7 +739,12 @@ const stack = {
 const previewStack = {
   ...stack,
   env: "preview-state",
-  secrets: { FLEET_TOKEN_FILE: "preview-placement-token" },
+  secrets: {
+    FLEET_TOKEN_FILE: "preview-placement-token",
+    // The previews' own photo store, which a preview's end empties below its prefix.
+    PREVIEW_PHOTOS_ACCESS_KEY_ID_FILE: "preview-photos-access-key-id",
+    PREVIEW_PHOTOS_SECRET_ACCESS_KEY_FILE: "preview-photos-secret-access-key",
+  },
 };
 
 const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
@@ -754,7 +759,9 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ...Object.fromEntries(
+      Object.entries(previewStack.secrets).map(([env, name]) => [env, Secret.file(name)]),
+    ),
     ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
@@ -769,7 +776,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
     // A stage that fails keeps its state, and the step fails once every other stage had its turn.
     "failed=0",
     `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/.*|\\1|p' <<<"$listing" | sort -u); do`,
-    `  if ! state=$(node --input-type=module -e 'const response = await fetch("https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/" + process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1); } console.log((await response.json()).state);' "\${stage#pr-}"); then`,
+    '  if ! state=$(node pull-request-state.ts "${stage#pr-}"); then',
     '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
     "    failed=1",
     '  elif [ "$state" = closed ]; then',
@@ -806,7 +813,13 @@ export default Environments.project({
     // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
     ...Environments.preview(
       { stack: previewStack, artifacts, readiness },
-      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
+      {
+        // Calder's comment on the pull request, where whoever tests meets it. Previews hold demo data only.
+        url: (_pr, outputs) =>
+          `${outputs.url}\n\nTesting photos: only drawn sheets or pictures without people, and nothing real from a school.`,
+        gate: [serverSmoke],
+        skipCode: 75,
+      },
     ),
     On.pullRequest([
       e2e,

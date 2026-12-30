@@ -12,6 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { NotebookSchool } from "./NotebookSchool.ts";
@@ -68,20 +69,14 @@ it.effect("the device holds the shown school's end from its record until its can
     yield* onEngine(
       Effect.gen(function* () {
         yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-        const sql = yield* SqlClient.SqlClient;
 
-        yield* sql`
-          insert into sync_space (id, kind, role, version) values
-            ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1),
-            ('leaving', 'school', 'reader', 1)
-        `;
+        yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school", leaving: "school" });
 
-        yield* sql`
-          insert into base_row (space, tbl, id, version, data) values
-            ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-            ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
-            ('leaving', 'SchoolEnd', 'leaving', 1, '{"endsOn":"2027-06-30"}')
-        `;
+        yield* PulledTesting.rows([
+          ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+          ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+          ["leaving", "SchoolEnd", "leaving", { endsOn: "2027-06-30" }],
+        ]);
       }),
     );
 
@@ -98,15 +93,7 @@ it.effect("the device holds the shown school's end from its record until its can
 
     expect(yield* holds(undefined), "another school's end").toEqual(Option.some(undefined));
 
-    yield* pulled(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) => sql`
-          insert into base_row (space, tbl, id, version, data) values
-            ('demo', 'SchoolEnd', 'demo', 2, '{"endsOn":"2027-07-31"}')
-        `,
-      ),
-    );
+    yield* pulled(PulledTesting.rows([["demo", "SchoolEnd", "demo", { endsOn: "2027-07-31" }]], 2));
 
     expect(yield* holds("2027-07-31"), "after the record").toEqual(Option.some("2027-07-31"));
 

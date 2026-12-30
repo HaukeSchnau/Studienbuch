@@ -2,7 +2,16 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { WebUntisClient } from "@schnau/webuntis-api";
 import { describe, expect, it, layer } from "@effect/vitest";
-import { Notebook, CivilTime, Enrollment, School, SchoolEnd, Studienbuch, Term } from "@stu/core";
+import {
+  Notebook,
+  CivilTime,
+  Course,
+  Enrollment,
+  School,
+  SchoolEnd,
+  Studienbuch,
+  Term,
+} from "@stu/core";
 import { CryptoSuite } from "@stu/e2ee";
 import { Command as SyncCommand } from "@stu/sync";
 import { Listener, Ports, Pull, Push, SyncServer } from "@stu/sync/server";
@@ -518,6 +527,9 @@ const confirmed = (id: string, token: Option.Option<string>) =>
     ),
   );
 
+/** The id of the homework that Tom's phone sealed. */
+const sealed = "00000000-0000-4000-8000-000000000001";
+
 /**
  * A school with its exit recorded, and `other`, which stays. Lena reads only the school, Tom both;
  * his phone's command log holds a Kurswahl at each, one from before the log named spaces, and a
@@ -536,7 +548,7 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
     yield* publish(school);
     yield* sql`
       insert into space (id, kind, parent_id, key)
-      values (${`${school}-course`}, 'course', ${school}, 'c1')
+      values (${yield* Schools.courseSpace(school, "c1")}, 'course', ${school}, 'c1')
     `;
     // The import's row, as a live test's pause leaves it.
     yield* Lease.pause(school, "fixture");
@@ -555,15 +567,17 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
   const kept = Notebook.Id.make(`${tom}-kept`);
   yield* SchoolTesting.alsoAt(tom, other, kept);
 
-  const [course] = yield* sql<{ readonly id: string }>`
-    select id from space where parent_id = ${school} and kind = 'course' order by id limit 1
+  const [course] = yield* sql<{ readonly space: string; readonly id: string }>`
+    select id as space, key as id from space
+    where parent_id = ${school} and kind = 'course' order by id limit 1
   `;
 
-  const courseId = course?.id ?? "";
+  const courseSpace = course?.space ?? "";
+  const courseId = Course.Id.make(course?.id ?? "");
 
   yield* sql`
     insert into space_member (space_id, account_id, role, granted_by)
-    values (${courseId}, ${tom}, 'reader', ${notebook})
+    values (${courseSpace}, ${tom}, 'reader', ${notebook})
   `;
 
   const session = { id: `${lena}-session`, token: `${lena}-token` };
@@ -605,13 +619,24 @@ const leaving = Effect.fn("SchoolExitTest.leaving")(function* (tag: string, with
   yield* logged(
     4,
     "Seal",
-    sql`jsonb_build_object('writes', jsonb_build_array(jsonb_build_object('space', ${notebook}::text, 'id', 'h1', 'bytes', 10, 'sha256', 'c0ffee')), 'keys', jsonb_build_array())`,
+    sql`jsonb_build_object('writes', jsonb_build_array(jsonb_build_object('space', ${notebook}::text, 'id', ${sealed}::text, 'bytes', 10, 'sha256', 'c0ffee')), 'keys', jsonb_build_array())`,
     null,
   );
 
   yield* recordExit(school);
 
-  return { school, other, lena, tom, notebook, kept, course: courseId, session, client };
+  return {
+    school,
+    other,
+    lena,
+    tom,
+    notebook,
+    kept,
+    course: courseId,
+    courseSpace,
+    session,
+    client,
+  };
 });
 
 type Leaving = Effect.Success<ReturnType<typeof leaving>>;
@@ -787,7 +812,9 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const fixture = yield* leaving("day", true);
-          const { school, other, tom, notebook, kept, course, session, client } = fixture;
+
+          const { school, other, tom, notebook, kept, course, courseSpace, session, client } =
+            fixture;
 
           // A hand-over of its account data, and a deletion on its instruction, whose records
           // outlive the school.
@@ -821,7 +848,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
 
           // Tom's phone pulls with the cursors it held: the school's at 0, the other's current.
           const pulled = yield* SchoolTesting.pullOnce(tom, [
-            ...[school, course, notebook].map((space) => ({ space, version: 0 })),
+            ...[school, courseSpace, notebook].map((space) => ({ space, version: 0 })),
             ...versions,
           ]);
 
@@ -844,7 +871,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
             deleted: "ok",
             notified: [session.id],
             lenasPhone: Option.some({ ending: "accountDeleted", schoolEnded: true }),
-            removed: [course, notebook, school].toSorted(),
+            removed: [courseSpace, notebook, school].toSorted(),
             commands: [
               { mutationId: 1, detail: { argsBytes: expect.any(Number) } },
               {
@@ -855,7 +882,7 @@ describe.skipIf(Postgres18.socket === null)("SchoolExit's deletion on PostgreSQL
               {
                 mutationId: 4,
                 detail: {
-                  writes: [{ space: notebook, id: "h1", bytes: 10, sha256: "c0ffee" }],
+                  writes: [{ space: notebook, id: sealed, bytes: 10, sha256: "c0ffee" }],
                   keys: [],
                 },
               },

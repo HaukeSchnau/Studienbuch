@@ -93,7 +93,7 @@ function AccountProfile({ accountId }: { readonly accountId: string }) {
       <SettingsGroup>
         <OwnRows accountId={accountId} facts={facts} keys={row("geraete")} />
         <AddressRow accountId={accountId} {...row("adresse")} />
-        <EntriesRow accountId={accountId} />
+        <EntriesRow accountId={accountId} noted={chosen !== "loeschen" || arrangement === "One"} />
         <AppLockRow accountId={accountId} />
         <SettingsRow
           art={ProfileArt.notebook}

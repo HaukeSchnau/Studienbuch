@@ -80,6 +80,7 @@ const released = {
     roomIds: "json",
     status: "text",
     change: "json",
+    hasOtherText: "boolean",
   },
   Exam: {
     courseId: "text",

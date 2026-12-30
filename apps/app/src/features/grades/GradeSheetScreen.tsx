@@ -70,9 +70,7 @@ function AccountSheet({
   readonly termId: string | undefined;
 }) {
   const router = useRouter();
-  const key = GradeInput.draftKey(id, courseId, termId ?? "");
   const status = useAtomValue(GradesState.screen(accountId));
-  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const reset = useAtomSet(GradesState.save(accountId));
   const running = useRunning(GradesState.save(accountId));
   const resetRemoved = useAtomSet(GradesState.remove(accountId));
@@ -87,15 +85,6 @@ function AccountSheet({
     Option.fromNullishOr(value.grades.find((each) => each.id === id)),
   );
 
-  const loose = useAtomValue(
-    GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, termId ?? "") }),
-  );
-
-  // Gone, as when another device deleted it. Its edit draft would never be read again.
-  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
-
-  useWhen(gone, () => discard(key));
-
   const sheetTerm = Option.match(stored, { onNone: () => termId, onSome: (each) => each.termId });
 
   const opened = useKept(
@@ -104,6 +93,20 @@ function AccountSheet({
     ),
   );
 
+  // The Halbjahr the sheet shows, which an address may leave out or name wrongly.
+  const shownTerm = Option.getOrUndefined(opened.value)?.term.id ?? termId ?? "";
+  const key = GradeInput.draftKey(id, courseId, shownTerm);
+  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
+
+  const loose = useAtomValue(
+    GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, shownTerm) }),
+  );
+
+  // Gone, as when another device deleted it. Its edit draft would never be read again.
+  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
+
+  useWhen(gone, () => discard(key));
+
   const [adopted, adopt] = useAtom(GradesState.adopt(accountId));
 
   const begun = AsyncResult.value(loose).pipe(
@@ -111,21 +114,19 @@ function AccountSheet({
   );
 
   // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
-  const adopts =
-    id === undefined &&
-    courseId !== undefined &&
-    Option.isSome(opened.value) &&
-    Option.isSome(begun);
+  const heir =
+    id !== undefined || courseId === undefined
+      ? Option.none()
+      : Option.flatMap(begun, (held) =>
+          Option.flatMap(opened.value, ({ term }) => GradeInput.heir(held, term.courses, courseId)),
+        );
 
-  useWhen(adopts, () => {
-    if (courseId === undefined || Option.isNone(opened.value) || Option.isNone(begun)) return;
+  // What goes to another course happens beside this one's form, which stays as it is.
+  const adopts = Option.exists(heir, (to) => to === courseId);
 
-    const { term } = opened.value.value;
-    const picked = GradeInput.picked(begun.value, term.courses);
-
-    // A draft of a course the student no longer takes would have no sheet that shows it.
-    adopt({ courseId: picked?.id ?? courseId, termId: term.id });
-  });
+  useWhen(Option.isSome(heir), () =>
+    Option.map(heir, (to) => adopt({ courseId: to, termId: shownTerm })),
+  );
 
   // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
@@ -316,8 +317,11 @@ function Entry({
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course?.entries ?? []) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  // Several grades with their topics make a tall sentence, which would cover the dial.
-  const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
+  // Several grades with their topics make a tall sentence, which would cover the dial. One topic of
+  // up to 80 letters makes three or four lines.
+  const topic = sameDay.value[0]?.note ?? "";
+  const foot = sameDay.value.length > 1 ? "Tall" : topic.length > 80 ? "Long" : "Short";
+  const pinned = useRoomToPin(foot);
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -352,7 +356,7 @@ function Entry({
             termId: term.id,
             valid,
             scale,
-            replaces: replacing ? sameDay.value.map((each) => each.id) : [],
+            replaces: replacing ? sameDay.value : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
@@ -431,7 +435,10 @@ function Entry({
           if (busy() || done) return;
 
           haptic("tick");
-          change({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+          change({
+            ...touched,
+            replacing: replace ? sameDay.value.map(({ id, note }) => ({ id, note })) : [],
+          });
         }}
       />
     );

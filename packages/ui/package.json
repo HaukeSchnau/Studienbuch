@@ -219,6 +219,7 @@
     "./useSpring": "./src/useSpring.ts",
     "./useSettled": "./src/useSettled.ts",
     "./useStableCallback": "./src/useStableCallback.ts",
+    "./useWidth": "./src/useWidth.ts",
     "./Wipe": {
       "react-native": "./src/Wipe.tsx",
       "default": "./src/Wipe.web.tsx"

@@ -1,6 +1,6 @@
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
-import { Paper, ruledLine } from "@stu/ui/Paper";
+import { Paper, PaperLines, ruledLine } from "@stu/ui/Paper";
 import { Press } from "@stu/ui/Press";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -159,20 +159,18 @@ function Subjects({ subjects }: Pick<TermSlipProps, "subjects">) {
   const rows = Arr.chunksOf(subjects, perRow);
 
   return (
-    <View
+    <PaperLines
       accessible
       accessibilityRole="image"
       accessibilityLabel={subjects.map(({ name }) => name).join(", ")}
       onLayout={onLayout}
-      style={styles.subjects}
+      // One row takes two lines of the paper and two rows three, so the text below stands on its lines.
+      count={layout === undefined ? 2 : Math.max(2, 1.5 * rows.length)}
     >
       {layout === undefined
         ? null
         : rows.map((row) => (
-            <View
-              key={row[0].name}
-              style={[styles.row, { height: (rows.length === 1 ? 2 : 1.5) * ruledLine }]}
-            >
+            <View key={row[0].name} style={styles.row}>
               {row.map(({ name, mark, missing }) =>
                 mark.art === undefined ? (
                   <View key={name} style={missing ? styles.gone : null}>
@@ -184,16 +182,14 @@ function Subjects({ subjects }: Pick<TermSlipProps, "subjects">) {
               )}
             </View>
           ))}
-    </View>
+    </PaperLines>
   );
 }
 
 const styles = StyleSheet.create({
   slip: { rowGap: 0 },
   line: { lineHeight: ruledLine },
-  // One row takes two lines of the paper and two rows three, so the text below stands on its lines.
-  subjects: { minHeight: 2 * ruledLine },
-  row: { flexDirection: "row", alignItems: "center", columnGap: StickerRows.gap },
+  row: { flex: 1, flexDirection: "row", alignItems: "center", columnGap: StickerRows.gap },
   gone: { opacity: 0.45 },
   groups: {
     flexDirection: "row",

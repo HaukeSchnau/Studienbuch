@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Ids } from "@stu/sync";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -8,7 +9,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { DeviceStatus } from "./DeviceStatus.ts";
 
 const space = (kind: string, arriving: boolean) => ({
-  id: kind,
+  id: Ids.SpaceId.make(kind),
   kind,
   role: "owner",
   version: null,

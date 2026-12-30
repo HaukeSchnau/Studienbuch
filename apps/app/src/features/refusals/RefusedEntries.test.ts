@@ -48,6 +48,30 @@ it("an entry that was missing at the time and is on the device now isn't called 
   ]);
 });
 
+// Legal's condition for keeping it: nothing passes it on to a teacher, a parent or the school.
+it("the PDF leaves out what reminds the student alone of a missed Klausur", () => {
+  const settled = refused(1, Absence.settleExam.name, "a", "Absence.NotFound");
+  const signed = refused(2, Absence.sign.name, "a", "Absence.NotFound");
+  const entered = refused(3, Absence.enter.name, "new", "Sync.NotMember");
+  const ofNew = refused(4, Absence.settleExam.name, "new", "Absence.NotFound");
+
+  const words = {
+    change: ({ mutationId }: Outbox.Rejected) => String(mutationId),
+    kept: () => undefined,
+    holds: () => false,
+  };
+
+  expect(
+    RefusedEntries.cards([settled, signed, entered, ofNew], words).map(({ about, hanging }) => [
+      about,
+      hanging.length,
+    ]),
+  ).toEqual([
+    ["2", 0],
+    ["3", 0],
+  ]);
+});
+
 // Every area's refused restores show with the homework, while the newer card is in its own area.
 it("a refused restore offers nothing while a newer version of its entry waits for a decision", () => {
   const entry = { space: "nb-lena", table: Grade.Row.name, id: "g", row: {} };

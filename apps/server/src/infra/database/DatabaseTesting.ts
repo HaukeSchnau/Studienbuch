@@ -17,6 +17,10 @@ import { Migrations } from "./Migrations.ts";
 
 export * as DatabaseTesting from "./DatabaseTesting.ts";
 
+// Every commit with a `NOTIFY` takes one lock (`object`) for the whole PostgreSQL, which all test files
+// share. A commit may wait for it for a moment, and that isn't the wait a test looks for.
+const forLock = "wait_event_type = 'Lock' and wait_event <> 'object'";
+
 /**
  * Waits until `count` transactions in this database wait for another's lock. It asks again at
  * once, because nothing else could tell.
@@ -25,7 +29,7 @@ export const waiting = (count: number) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql<{ readonly waiting: number }>`
       select count(*)::int as waiting from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
+      where datname = current_database() and ${sql.literal(forLock)}
     `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) >= count })),
   );
 
@@ -40,7 +44,7 @@ export const waitedFor = (count: number, millis: number) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql<{ readonly waited: number }>`
       select count(*)::int as waited from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
+      where datname = current_database() and ${sql.literal(forLock)}
         and clock_timestamp() - query_start > ${millis} * interval '1 millisecond'
     `.pipe(Effect.repeat({ until: ([row]) => (row?.waited ?? 0) >= count })),
   );
@@ -132,6 +136,103 @@ export const stalled = Layer.unwrap(
   }),
 );
 
+const schoolTables = [
+  "School",
+  "SchoolYear",
+  "Term",
+  "Subject",
+  "SchoolClass",
+  "Course",
+  "CourseOffering",
+  "Teacher",
+  "Room",
+  "Closure",
+  "WeekLabel",
+  "ImportStatus",
+  "SchoolEnd",
+];
+
+/**
+ * Refuses spaces and rows under ids the server doesn't give: such an id once hid a fault from every
+ * test, since a course's space and the course had the same one. Stricter than the server in one point,
+ * a test gives no two things one id. Two transactions at once can still do that.
+ */
+const refuseImpossible = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  // The tables whose rows carry another's id on purpose.
+  const whose = (table: string) => `case ${table}
+    when 'ImportStatus' then 'School' when 'SchoolEnd' then 'School'
+    when 'NotebookProfile' then 'Notebook' when 'Enrollment' then 'Term' else ${table} end`;
+
+  const listed = schoolTables.map((table) => `'${table}'`).join(", ");
+
+  yield* sql.unsafe(`create index test_row_id on sync_row (id)`);
+  yield* sql.unsafe(`
+    create function test_space() returns trigger language plpgsql as $$ declare
+      other text := (select tbl from sync_row where id = new.id and tbl ~ '^[A-Z]'
+        and ${whose("tbl")} is distinct from initcap(new.kind) limit 1);
+    begin
+      if new.kind = 'course' and new.id is distinct from 'course-' || left(encode(sha256(
+        convert_to(new.parent_id, 'UTF8') || '\\x00'::bytea || convert_to(new.key, 'UTF8')
+      ), 'hex'), 32) then
+        raise exception 'The course space % isn''t the one of Schools.courseSpace', new.id;
+      end if;
+      if other is not null then
+        raise exception 'The % space % has the id of a %', new.kind, new.id, other;
+      end if;
+      return new;
+    end $$
+  `);
+  yield* sql.unsafe(`
+    create trigger test_space before insert or update of id, kind, parent_id, key on space
+    for each row execute function test_space()
+  `);
+  yield* sql.unsafe(`
+    create function test_row() returns trigger language plpgsql as $$ declare
+      held space := (select s from space s where s.id = new.space_id);
+      wanted text := case when new.tbl in (${listed}) then 'school'
+        when new.tbl in ('Lesson', 'Exam') then 'course' else 'notebook' end;
+      only_id text := case
+        when ${whose("new.tbl")} in ('School', 'Notebook') then new.space_id
+        when new.tbl = 'Enrollment' then new.data ->> 'termId'
+        when new.tbl = 'CourseOffering' then (new.data ->> 'courseId') || '@' || (new.data ->> 'termId')
+      end;
+      other text := (select tbl from sync_row where id = new.id and tbl ~ '^[A-Z]'
+        and ${whose("tbl")} <> ${whose("new.tbl")} limit 1);
+    begin
+      if new.tbl !~ '^[A-Z]' or held.kind is null or held.kind not in ('school', 'course', 'notebook') then
+        return new;
+      end if;
+      if length(new.id) not between 1 and 64 then
+        raise exception 'The % % has an id outside Ids.Id', new.tbl, new.id;
+      end if;
+      if held.kind <> wanted then
+        raise exception 'The % % doesn''t lie in a %''s space', new.tbl, new.id, wanted;
+      end if;
+      if wanted = 'course' and new.data ->> 'courseId' <> held.key then
+        raise exception 'The % % lies in the space of another course', new.tbl, new.id;
+      end if;
+      if new.id <> only_id then
+        raise exception 'The % % has the id % on the server', new.tbl, new.id, only_id;
+      end if;
+      if new.data is not null and new.tbl in
+        ('Homework', 'Grade', 'Absence', 'ExamSubjects', 'CourseHistory', 'DeviceName', 'NotebookProfile') then
+        raise exception 'The server never holds a % in plaintext', new.tbl;
+      end if;
+      if other is not null or (${whose("new.tbl")} not in ('School', 'Notebook')
+        and exists (select 1 from space where id = new.id)) then
+        raise exception 'The % % has the id of a %', new.tbl, new.id, coalesce(other, 'space');
+      end if;
+      return new;
+    end $$
+  `);
+  yield* sql.unsafe(`
+    create trigger test_row before insert or update of space_id, tbl, id on sync_row
+    for each row execute function test_row()
+  `);
+});
+
 /**
  * A fresh database on the test run's PostgreSQL 18 at the release's schema, as `prepare` leaves it
  * before any seed. Each build is a database of its own.
@@ -142,6 +243,7 @@ export const prepared = Layer.effectDiscard(
     yield* Migrations.apply(
       yield* Migrations.read(path.join(import.meta.dirname, "../../../migrations")),
     );
+    yield* refuseImpossible;
     yield* SyncEpoch.start(Option.none());
   }),
 ).pipe(Layer.provideMerge(Postgres18.database(Postgres18.socket ?? "")));

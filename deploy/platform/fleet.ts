@@ -3,6 +3,7 @@ import type { Input } from "alchemy/Input";
 import type * as Redacted from "effect/Redacted";
 import * as Option from "effect/Option";
 import type { Environment } from "../environments.ts";
+import * as Photos from "./photos.ts";
 
 /** What Calder built and deploys: the revision, the JS bundle and Bun for the host's system. */
 export interface Release {
@@ -125,6 +126,17 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
       onNone: () => ({}),
       onSome: (until) => ({ AUTH_SECRET_PREVIOUS_UNTIL: until }),
     }),
+    ...Option.match(environment.photos, {
+      onNone: () => ({}),
+      onSome: ({ store, prefix }) => ({
+        S3_ENDPOINT: Photos.endpoint,
+        S3_REGION: Photos.region,
+        S3_BUCKET: Photos.bucketOf(store),
+        S3_PREFIX: prefix,
+        // Who may upload, which is nobody without it (`PhotoAccounts` in apps/server).
+        ...(store === "previews" ? { PHOTO_ACCOUNTS: "*" } : {}),
+      }),
+    }),
   },
   secrets: {
     ...secrets,
@@ -143,6 +155,15 @@ export const spec = (environment: Environment, release: Release, secrets: Secret
         AUTH_SECRET_PREVIOUS: {
           sops: `projects/studienbuch/${environment.stage}/auth-secret-previous`,
         },
+      }),
+    }),
+    // With the bucket in `env` from the same field, because a server with keys and no bucket doesn't
+    // start.
+    ...Option.match(environment.photos, {
+      onNone: () => ({}),
+      onSome: ({ store }) => ({
+        S3_ACCESS_KEY_ID: { sops: `projects/studienbuch/s3/${store}/access-key-id` },
+        S3_SECRET_ACCESS_KEY: { sops: `projects/studienbuch/s3/${store}/secret-access-key` },
       }),
     }),
   },

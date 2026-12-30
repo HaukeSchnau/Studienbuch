@@ -346,6 +346,20 @@ describe("Timetable.blocks", () => {
     ).toEqual(["ma 9:50-10:35", "ma 10:35-11:20", "bi 11:40-12:25", "bi 12:25-13:10"]);
   });
 
+  // The words stand beside one half only, and the block still says so whichever half it is.
+  it.each([0, 1])("joins a double period the school wrote beside, in half %s", (half) => {
+    const blocks = Timetable.blocks(
+      ["9:50-10:35", "10:35-11:20"].map((hours, index) =>
+        lesson(`2026-11-18 ${hours} ma`, {
+          ...cancelled,
+          ...(index === half ? { hasOtherText: true } : undefined),
+        }),
+      ),
+    );
+
+    expect([times(blocks), blocks[0]?.hasOtherText]).toEqual([["ma 9:50-11:20"], true]);
+  });
+
   it("joins a double period an exam spans, and splits one it takes half of", () => {
     const exam = Timetable.examOf(
       [written("2026-11-18 9:50-11:20 ma")],
@@ -644,6 +658,172 @@ describe("Timetable.shown", () => {
     },
   ])("shows $name", ({ plan, now, shown }) => {
     expect(describeShown(Timetable.shown(plan, now))).toBe(shown);
+  });
+});
+
+describe("Timetable.goodNews", () => {
+  const day = "2026-11-18";
+
+  const said = (text: string): Partial<Timetable.Timed> => ({
+    ...cancelled,
+    change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [], text },
+  });
+
+  const wroteMore: Partial<Timetable.Timed> = { ...cancelled, hasOtherText: true };
+
+  const released: Partial<Timetable.Timed> = {
+    status: "Changed",
+    change: { kind: "Released", previousTeacherIds: [], previousRoomIds: [], text: "Freisetzung" },
+  };
+
+  const chemistry = (more: Partial<Timetable.Timed> = cancelled) =>
+    lesson(`${day} 8:00-9:30 ch`, more);
+
+  const english = (more: Partial<Timetable.Timed> = cancelled) =>
+    lesson(`${day} 9:50-11:20 en`, more);
+
+  const german = lesson(`${day} 11:40-13:10 de`);
+  const exam = { ...chemistry({}), kind: "Klausur" };
+
+  const afternoon = lesson(`${day} 15:00-16:30 ma`, {
+    exam: { ...lesson(`${day} 15:00-16:30 ma`), kind: "Klausur" },
+  });
+
+  const winter = { start: date("2026-08-01"), end: date("2027-01-31") };
+
+  it.each<{
+    readonly name: string;
+    readonly lessons: ReadonlyArray<Listed>;
+    readonly plan?: Partial<Timetable.Plan<Listed>>;
+    readonly news: string;
+  }>([
+    { name: "every lesson off", lessons: [chemistry(), english()], news: "Off" },
+    { name: "one lesson, and it is off", lessons: [chemistry()], news: "Off" },
+    {
+      name: "every lesson off, one by Freisetzung",
+      lessons: [chemistry(released), english()],
+      news: "Off",
+    },
+    {
+      name: "every lesson off with the word Entfall",
+      lessons: [chemistry(said("Entfall"))],
+      news: "Off",
+    },
+    {
+      name: "every lesson off, one with work to do",
+      lessons: [chemistry(said("Aufgaben")), english()],
+      news: "none",
+    },
+    {
+      name: "every lesson off, one with a text the import dropped",
+      lessons: [chemistry(wroteMore), english()],
+      news: "none",
+    },
+    {
+      name: "the first off, a later one off with a text the import dropped",
+      lessons: [chemistry(), english({}), lesson(`${day} 11:40-13:10 de`, wroteMore)],
+      news: "Late ch",
+    },
+    {
+      name: "every lesson off, and an exam without one before them",
+      lessons: [english()],
+      plan: { exams: [chemistry({ exam })] },
+      news: "none",
+    },
+    {
+      name: "every lesson off, and an exam without one after them",
+      lessons: [chemistry(), english()],
+      plan: { exams: [afternoon] },
+      news: "Late ch, en",
+    },
+    { name: "the first lesson off", lessons: [chemistry(), english({}), german], news: "Late ch" },
+    { name: "the first two off", lessons: [chemistry(), english(), german], news: "Late ch, en" },
+    {
+      name: "the first off, an exam takes its time",
+      lessons: [chemistry({ ...cancelled, exam }), german],
+      news: "none",
+    },
+    {
+      name: "the first off, with work to do",
+      lessons: [chemistry(said("EVA")), german],
+      news: "none",
+    },
+    {
+      name: "the first off, another at its time",
+      lessons: [chemistry(), lesson(`${day} 8:00-9:30 sp`), german],
+      news: "none",
+    },
+    {
+      name: "the first off, another beginning within it",
+      lessons: [chemistry(), lesson(`${day} 8:45-9:30 sp`)],
+      news: "none",
+    },
+    { name: "one in the middle off", lessons: [chemistry({}), english(), german], news: "none" },
+    { name: "the last off", lessons: [chemistry({}), english()], news: "none" },
+    { name: "nothing off", lessons: [chemistry({}), german], news: "none" },
+    { name: "no lesson", lessons: [], news: "none" },
+    {
+      name: "every lesson off, others on their way",
+      lessons: [chemistry()],
+      plan: { unsure: winter },
+      news: "none",
+    },
+    {
+      name: "the first off, a course missing",
+      lessons: [chemistry(), german],
+      plan: { lacking: winter },
+      news: "none",
+    },
+  ])("$name: $news", ({ lessons, plan, news }) => {
+    const held = { lessons, closures: [], coveredUntil: date("2026-11-27"), ...plan };
+
+    expect(
+      Option.match(Timetable.goodNews(held, date(day)), {
+        onNone: () => "none",
+        onSome: (each) =>
+          each._tag === "Off"
+            ? "Off"
+            : `Late ${each.missed.map(({ courseId }) => courseId).join(", ")}`,
+      }),
+    ).toBe(news);
+  });
+
+  it.each([
+    { name: "every lesson off", last: cancelled, exams: [], end: "11:20" },
+    { name: "the last lesson off", last: cancelled, exams: [], taught: true, end: "9:30" },
+    { name: "an exam without a lesson", taught: true, last: {}, exams: [afternoon], end: "16:30" },
+    {
+      name: "a lesson off for its exam",
+      taught: true,
+      last: { ...cancelled, exam },
+      exams: [],
+      end: "11:20",
+    },
+    {
+      name: "every lesson off, the first for its exam",
+      start: { ...cancelled, exam },
+      last: cancelled,
+      exams: [],
+      end: "9:30",
+    },
+  ])("keeps a day with $name on the page until $end", ({ taught, start, last, exams, end }) => {
+    const plan = {
+      lessons: [
+        chemistry(start ?? (taught === true ? {} : cancelled)),
+        english(last),
+        lesson("2026-11-19 8:00-9:30 ma"),
+      ],
+      exams,
+      closures: [],
+      coveredUntil: date("2026-11-27"),
+    };
+
+    const at = (time: number) =>
+      describeShown(Timetable.shown(plan, { date: date(day), time })).slice(0, 14);
+
+    const { time } = moment(day, end);
+
+    expect([at(time - 60_000), at(time)]).toEqual(["Day 2026-11-18", "Day 2026-11-19"]);
   });
 });
 

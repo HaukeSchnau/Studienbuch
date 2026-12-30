@@ -47,14 +47,7 @@ export function FirstHomework({ points, leaves }: FirstHomeworkProps) {
       <View ref={page} collapsable={false} style={styles.page}>
         {points && !large && ways !== undefined ? <Way {...ways} /> : null}
         <View ref={art} aria-hidden collapsable={false} style={styles.art}>
-          <Arrive from="small" duration={520}>
-            <Drawing xml={DayArt.bag} size={bag} />
-            <View style={styles.pencil}>
-              <Arrive from="hop" delay={draws.delay} duration={draws.duration}>
-                <Drawing xml={StatusArt.pencil} size={50} />
-              </Arrive>
-            </View>
-          </Arrive>
+          <Backpack />
         </View>
         <View accessibilityLiveRegion="polite" style={styles.words}>
           <Heading variant="title2" weight="black" style={styles.white}>
@@ -66,6 +59,33 @@ export function FirstHomework({ points, leaves }: FirstHomeworkProps) {
         </View>
       </View>
     </Fade>
+  );
+}
+
+/**
+ * The backpack alone, on the second page where a homework's sheet will lie. The words then stand in the
+ * list, and the plus on its page, so no line leads there.
+ */
+export function FirstBeside({ leaves }: Pick<FirstHomeworkProps, "leaves">) {
+  return (
+    <Fade gone={leaves} duration={Springs.takes("rowClose")} style={styles.beside}>
+      <View aria-hidden style={styles.art}>
+        <Backpack />
+      </View>
+    </Fade>
+  );
+}
+
+function Backpack() {
+  return (
+    <Arrive from="small" duration={520}>
+      <Drawing xml={DayArt.bag} size={bag} />
+      <View style={styles.pencil}>
+        <Arrive from="hop" delay={draws.delay} duration={draws.duration}>
+          <Drawing xml={StatusArt.pencil} size={50} />
+        </Arrive>
+      </View>
+    </Arrive>
   );
 }
 
@@ -157,6 +177,12 @@ const styles = StyleSheet.create({
     gap: Tokens.space.xl,
     paddingVertical: Tokens.space.xl,
     paddingHorizontal: Tokens.layout.margin,
+  },
+  // Over the first sheet as it comes.
+  beside: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
   },
   way: { position: "absolute" },
   art: { width: bag, height: bag },

@@ -1,10 +1,11 @@
-import { Absence, CivilTime, Course } from "@stu/core";
+import { Absence, CivilTime, Course, Signature } from "@stu/core";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import type { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { AbsenceBook } from "./AbsenceBook.ts";
 
 // What a refused absence change was, in one line for its card, built from the command's stored
@@ -118,3 +119,23 @@ export const change = (
     ? `${verb}: ${when}`
     : `${verb}: Fehlzeit ${when}`;
 };
+
+const decodeSignature = Schema.decodeUnknownOption(
+  Schema.toCodecJson(Schema.Struct({ signature: Signature.Drawn })),
+);
+
+/** The signature of a refused change, which no other device got. */
+const drawing = (rejected: Pick<Outbox.Rejected, "args">): Option.Option<Signature.Strokes> =>
+  Option.map(decodeSignature(rejected.args), ({ signature }) => signature.strokes);
+
+/** What the cards of the absences, and the PDF, say of their refused changes. */
+export const words = (
+  { courses, codes, absences }: Pick<AbsenceBook.Source, "courses" | "codes" | "absences">,
+  today: CivilTime.PlainDate,
+): RefusedEntries.Words => ({
+  change: (rejected, created) =>
+    change(rejected, { courses, codes, absences: withCreated(absences, created) }, today),
+  kept,
+  drawing,
+  holds: (id) => absences.some((each) => each.id === id),
+});

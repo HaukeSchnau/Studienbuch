@@ -127,6 +127,26 @@ export const fit = (words: Words, weight: Weight, frame: Frame): Fitted =>
     size: smallest,
   };
 
+/**
+ * The size at which a text keeps its words whole, because the phones break one that is too wide at any
+ * letter: `size`, or down to `least` where a word needs it. A word too wide even then, such as an
+ * address, breaks and shrinks nothing.
+ */
+export const whole = (
+  text: string,
+  weight: Weight,
+  { size, least, room }: Frame & { readonly least: number },
+) => {
+  const tightest = Math.min(size, Math.max(size * 0.6, least));
+
+  const widths = text
+    .split(/\s+|(?<=-)/u)
+    .map((word) => width(word, weight))
+    .filter((wide) => wide > 0 && wide * tightest <= room);
+
+  return Math.min(size, ...widths.map((wide) => room / wide));
+};
+
 const softHyphen = "\u00AD";
 
 /** `text` in lines no wider than `limit` font sizes, broken at spaces and soft hyphens. */

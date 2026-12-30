@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
 import { SchoolTesting } from "../../school/SchoolTesting.ts";
 import { NamedSchoolTesting } from "../corpus/NamedSchoolTesting.ts";
+import { Policy } from "../corpus/Policy.ts";
 import { TinySchool } from "../evaluation/TinySchool.ts";
 import { SourceStore } from "./SourceStore.ts";
 
@@ -21,6 +22,67 @@ const versions = (school: string) =>
       from source_version where school_id = ${school} order by line
     `,
   ).pipe(Effect.map((rows) => rows.map(({ line }) => line)));
+
+describe("SourceStore.sanitize", () => {
+  const read = (path: string) => {
+    const body = TinySchool.corpus.reads.get(path)?.versions[0]?.body ?? null;
+
+    return path.includes("/entries/") ? { path, range: week, body } : { path, body };
+  };
+
+  const week = { start: "2026-11-02", end: "2026-11-06" };
+  const { entries, filter } = RecordedWebUntis.paths;
+
+  const [classView, student, other] = [
+    entries(10, "CLASS", 111),
+    entries(10, "STUDENT", 501),
+    entries(10, "STUDENT", 502),
+  ];
+
+  // The store files an answer under what was asked for, so pupils would lie there as something else.
+  it.each([
+    { asked: filter(10, "TEACHER"), answered: filter(10, "STUDENT"), kept: false },
+    { asked: filter(10, "STUDENT"), answered: filter(10, "TEACHER"), kept: false },
+    { asked: filter(10, "STUDENT"), answered: filter(10, "STUDENT"), kept: true },
+    // Only pupils matter here. WebUntis may name another directory's kind in a way we haven't seen.
+    { asked: filter(10, "TEACHER"), answered: filter(10, "ROOM"), kept: true },
+    { asked: classView, answered: student, kept: false },
+    { asked: student, answered: classView, kept: false },
+    { asked: student, answered: other, kept: false },
+    { asked: student, answered: student, kept: true },
+    { asked: classView, answered: classView, kept: true },
+  ])("asked for $asked and answered with $answered, it keeps the answer: $kept", (each) => {
+    const { asked, answered, kept } = each;
+
+    expect(Result.isSuccess(SourceStore.sanitize({ ...read(answered), path: asked }))).toBe(kept);
+  });
+
+  it("refuses a class's view with a single day of a pupil at its end", () => {
+    const bodyOf = (path: string): Policy.JsonObject => {
+      const { body } = read(path);
+
+      return Policy.isObject(body) ? body : {};
+    };
+
+    const daysOf = (path: string) => {
+      const { days } = bodyOf(path);
+
+      return Array.isArray(days) ? days : [];
+    };
+
+    const keeps = (days: ReturnType<typeof daysOf>) => {
+      const body = { ...bodyOf(classView), days };
+
+      return Result.isSuccess(SourceStore.sanitize({ path: classView, range: week, body }));
+    };
+
+    const pupils = daysOf(student).slice(-1);
+
+    expect(pupils.length).toBe(1);
+    expect(keeps(daysOf(classView))).toBe(true);
+    expect(keeps([...daysOf(classView), ...pupils])).toBe(false);
+  });
+});
 
 describe.skipIf(Postgres18.socket === null)("SourceStore on PostgreSQL 18", () => {
   layer(SchoolTesting.database)((it) => {
@@ -40,6 +102,20 @@ describe.skipIf(Postgres18.socket === null)("SourceStore on PostgreSQL 18", () =
         ];
 
         expect(written).toEqual([2, 0, 1, 1]);
+      }),
+    );
+
+    it.effect("writes no students' directory, which lists every pupil of the school", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("store-pupils");
+        const directory = (type: string) => ({ path: `10/filter-${type}`, body: { students: [] } });
+
+        const written = yield* SourceStore.write(school, at("2026-11-02T05:00:00Z"), [
+          directory("STUDENT"),
+          directory("CLASS"),
+        ]);
+
+        expect([written, yield* versions(school)]).toEqual([1, ["10/filter-CLASS - 2026-11-02"]]);
       }),
     );
 

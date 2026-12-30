@@ -5,7 +5,7 @@
  * development and preview servers answer, to a signed-in account.
  */
 import { Dev } from "@stu/api/Dev";
-import { School, Studienbuch } from "@stu/core";
+import { CivilTime, School, Studienbuch, Timetable } from "@stu/core";
 import { Ports, SyncServer } from "@stu/sync/server";
 import { System } from "@stu/api/System";
 import * as Clock from "effect/Clock";
@@ -15,6 +15,7 @@ import type * as Headers from "effect/http/Headers";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { AccountLookup } from "../account/AccountLookup.ts";
 import { AccountReport } from "../account/AccountReport.ts";
 import { Containment } from "../account/Containment.ts";
@@ -39,12 +40,53 @@ const subjects = [
   { id: "en", name: "Englisch", shortName: "EN" },
 ];
 
+const encodeDate = Schema.encodeEffect(CivilTime.PlainDate);
+
+const hour = 3_600_000;
+
+/** A lesson of each course on every weekday of `today`'s school week and the one before it. */
+const lessonsAround = Effect.fn("Shortcuts.lessonsAround")(function* (today: CivilTime.PlainDate) {
+  const monday = Timetable.schoolWeek(today);
+
+  const dates = yield* Effect.forEach(
+    [-7, -6, -5, -4, -3, 0, 1, 2, 3, 4],
+    (days) => encodeDate(CivilTime.addDays(monday, days)),
+    { concurrency: 1 },
+  );
+
+  return Object.fromEntries(
+    subjects.map(({ id }, block) => {
+      const courseId = Schools.simpleCourse(id);
+      const start = (8 + 2 * block) * hour;
+
+      const lessons = dates.map((date) => [
+        `${courseId}-${date}`,
+        {
+          courseId,
+          date,
+          start,
+          end: start + 1.5 * hour,
+          teacherIds: [],
+          roomIds: [],
+          status: "Regular" as const,
+        },
+      ]);
+
+      return [courseId, Object.fromEntries(lessons)];
+    }),
+  );
+}, Effect.orDie);
+
 /**
  * A school of its own under a random id, with this school year's two terms and one course of each
  * subject offered in both, and an access code for any number of sign-ups. The answer names today's
- * term.
+ * term. `lessons` is `Dev.createSchool`'s.
  */
-export const createSchool = Effect.gen(function* () {
+export const createSchool = Effect.fn("Shortcuts.createSchool")(function* ({
+  lessons,
+}: {
+  readonly lessons: boolean;
+}) {
   const crypto = yield* Crypto.Crypto;
   const bytes = yield* Effect.orDie(crypto.randomBytes(6));
   const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -54,7 +96,8 @@ export const createSchool = Effect.gen(function* () {
   const today = yield* Schools.today(school);
   const gradeLevels = [gradeLevel];
   const { data, term } = yield* Schools.simple({ id, school, today, gradeLevels, subjects });
-  yield* Schools.publish(data, Schools.removeMissing(today));
+  const taught = lessons ? { ...data, lessons: yield* lessonsAround(today) } : data;
+  yield* Schools.publish(taught, Schools.removeMissing(today));
 
   const { code } = yield* Effect.orDie(
     // One run of the end-to-end tests signs up a handful of students to its own school.
@@ -221,7 +264,8 @@ export const handlers = Dev.Rpcs.toLayer(
     });
 
     return Dev.Rpcs.of({
-      "Dev.createSchool": (_, { headers }) => Effect.andThen(caller(headers), createSchool),
+      "Dev.createSchool": (options, { headers }) =>
+        Effect.andThen(caller(headers), createSchool(options)),
       "Dev.admit": ({ school }, { headers }) =>
         Effect.flatMap(caller(headers), (account) =>
           admit(account, school, (id) => Schools.offered(id, gradeLevel)),

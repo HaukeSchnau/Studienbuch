@@ -13,6 +13,12 @@ const twoLines = 100;
 /** The lines of a notice that show at least, also where they take more than its share. */
 const fewest = 2;
 
+/** What a sheet needs at the usual text size to show a field and the button below it. */
+const fieldAndButton = 4 * Tokens.layout.minTarget;
+
+/** How tall Android's keyboard is on a phone at most, with the three buttons below it. */
+const keyboard = 340;
+
 /** How far a notice's words grow, as headings do. Larger ones would leave a small phone no page. */
 export const mostScale = 2;
 
@@ -52,6 +58,13 @@ const linesBeside = (wayOut: number, text: string, frame: Frame) => {
 /** Whether the first lines of a notice find no place under those above, so it waits until they are gone. */
 export const waits = (text: string, frame: Frame) =>
   frame.above > 0 && linesBeside(Tokens.layout.minTarget, text, frame) < fewest;
+
+/**
+ * Whether a notice that ends at `bottom` leaves a sheet below it too little to type in once the keyboard
+ * opens. The sheet keeps `inset`, the window's own at the top, free below the notice.
+ */
+export const stepsAside = (bottom: number, inset: number, frame: Frame) =>
+  frame.height - keyboard - bottom - inset < fieldAndButton * scaleOf(frame);
 
 /**
  * How tall the text may be above a way out of the height `wayOut`. The last line is cut in half, which

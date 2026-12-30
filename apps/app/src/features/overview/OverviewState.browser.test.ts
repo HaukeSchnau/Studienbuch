@@ -1,16 +1,18 @@
 import { expect, it } from "@effect/vitest";
 import { CivilTime, DateText, Homework, Notebook, NotebookProfile } from "@stu/core";
 import { Ports, SyncClient, SyncQuery } from "@stu/sync/client";
+import { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -32,6 +34,8 @@ const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 
 const today = Schema.decodeSync(CivilTime.PlainDate)("2026-11-16");
 
+const before = Schema.decodeSync(CivilTime.PlainDate)("2026-11-09");
+
 /**
  * An engine that stays offline, with a notebook at a school, one homework and one refused change,
  * as a pull leaves them.
@@ -40,17 +44,18 @@ const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" });
 
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}'),
-      ('nb-lena', 'Homework', ${homeworkId}, 1, '{"courseId":"c-1","title":"Vokabeln","dueOn":"2026-11-20"}')
-  `;
+  yield* PulledTesting.rows([
+    ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+    [
+      "nb-lena",
+      "Homework",
+      homeworkId,
+      { courseId: "c-1", title: "Vokabeln", dueOn: "2026-11-20" },
+    ],
+  ]);
 
   yield* sql`
     insert into sync_rejected_command (client_id, mutation_id, name, version, args, at, reason)
@@ -207,13 +212,9 @@ it.effect(
 
       // A lesson row that lacks what every lesson has.
       yield* onEngine(
-        Effect.flatMap(
-          SqlClient.SqlClient,
-          (sql) => sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('demo', 'Lesson', 'broken', 1, '{"date":"2026-11-16"}')
-        `,
-        ),
+        PulledTesting.rows([
+          [PulledTesting.courseSpace("c-1"), "Lesson", "broken", { date: "2026-11-16" }],
+        ]),
       );
 
       yield* AtomRegistry.toStream(registry, OverviewState.overview("reads-tom")).pipe(
@@ -242,6 +243,41 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.each<{
+  readonly name: string;
+  readonly news?: DayLine.News;
+  readonly on?: CivilTime.PlainDate;
+  readonly moves: boolean;
+}>([
+  { name: "good news, seen for the first time", news: "off", moves: true },
+  { name: "good news of another day before", news: "off", on: before, moves: true },
+  { name: "good news celebrated today", news: { missed: ["l-1"] }, on: today, moves: false },
+  { name: "a day as planned", moves: false },
+])("the wave celebrates once a day: $name", ({ news, on, moves }) => {
+  const now = { date: today, time: 0, at: 0, timeZone: "Europe/Berlin" };
+  const day = { ...DayLine.unknown(today), news };
+
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [DeviceStatus.now(accountId), Option.some(now)],
+      [
+        OverviewState.agenda(accountId),
+        Option.some({
+          day,
+          heading: undefined,
+          card: undefined,
+          stand: undefined,
+          lastCourses: undefined,
+        }),
+      ],
+      [OverviewState.celebrated(accountId), AsyncResult.success(on === undefined ? {} : { on })],
+    ],
+  });
+
+  expect(Option.isSome(registry.get(OverviewState.celebration(accountId)))).toBe(moves);
+  registry.dispose();
+});
+
 // Past the day, the banner promises one more question only where the app will ask it.
 it.effect.each([
   { name: "opened", canSave: true },
@@ -259,12 +295,7 @@ it.effect.each([
           yield* secrets.set("root-key", new Uint8Array(32).fill(7));
         }
 
-        const sql = yield* SqlClient.SqlClient;
-
-        yield* sql`
-          insert into base_row (space, tbl, id, version, data)
-          values ('demo', 'SchoolEnd', 'demo', 1, '{"endsOn":"1969-07-31"}')
-        `;
+        yield* PulledTesting.rows([["demo", "SchoolEnd", "demo", { endsOn: "1969-07-31" }]]);
       }),
     );
 

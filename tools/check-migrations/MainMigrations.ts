@@ -1,12 +1,14 @@
-// The server's and the device's migrations on main and in this tree. Main comes from Gitea, not
-// from this branch's base, because a sibling may have merged since. Calder's pull-request jobs reach the public
-// repository through the egress allowlist (infra `modules/features/calder/nixos.nix`).
+// The server's and the device's migrations on main and in this tree. Main comes from the public
+// repository, not from this branch's base, because a sibling may have merged since. Calder's
+// pull-request jobs reach any public host.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as Schema from "effect/Schema";
 import server from "../../apps/server/drizzle.config.ts";
@@ -20,55 +22,109 @@ export const serverFolder = NodePath.join("apps/server", server.out ?? "migratio
 // apps/app a CommonJS package.
 export const deviceFolder = "apps/app/src/infra/sqlite/migrations";
 
-const repository = "https://git.schnau.dev/api/v1/repos/schnau/Studienbuch";
+const repository = "https://knot.schnau.dev/schnau.dev/studienbuch";
+const repositoryDid = "did:plc:657465f6mbsntwsspjfbazwy";
 
 const SnapshotJson = Schema.Struct({ id: Schema.String, prevIds: Schema.Array(Schema.String) });
 const decodeSnapshotFile = Schema.decodeSync(Schema.fromJsonString(SnapshotJson));
 
-const decodeEntries = HttpIncomingMessage.schemaBodyJson(
-  Schema.Array(Schema.Struct({ name: Schema.String, type: Schema.String })),
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+const git = (...args: ReadonlyArray<string>) =>
+  Effect.tryPromise((signal) => execFile("git", args, { signal })).pipe(
+    Effect.map(({ stdout }) => stdout.trim()),
+  );
+
+/** A clone of main with its migration folders checked out. It goes with the process. */
+const main = Effect.runSync(
+  Effect.cached(
+    Effect.gen(function* () {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "main-migrations-"));
+      process.once("exit", () => NodeFS.rmSync(dir, { recursive: true, force: true }));
+
+      const branch = ["--no-tags", "--single-branch", "--branch", "main"];
+      yield* git("clone", "--quiet", "--no-checkout", ...branch, repository, dir);
+
+      yield* git("-C", dir, "checkout", "--quiet", "main", "--", serverFolder, deviceFolder);
+
+      return dir;
+    }).pipe(Effect.timeout("60 seconds")),
+  ),
 );
 
-const get = (path: string) =>
-  HttpClient.get(`${repository}/${path}`).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+/** The highest number from before the move to Tangled, which holds a record without commits for each. */
+const lastOnGitea = 513;
 
-const PullRequest = Schema.Struct({
-  merged: Schema.Boolean,
-  base: Schema.Struct({ ref: Schema.String }),
-  merge_commit_sha: Schema.NullOr(Schema.String),
+const Ticket = Schema.Union([
+  Schema.Struct({
+    value: Schema.Struct({ state: Schema.String, targetBranch: Schema.optionalKey(Schema.String) }),
+  }),
+  Schema.Struct({ error: Schema.Literal("RecordNotFound") }),
+]);
+
+const Commits = Schema.Union([
+  Schema.Struct({ commits: Schema.Array(Schema.Unknown) }),
+  Schema.Struct({ error: Schema.Literal("RefNotFound") }),
+]);
+
+const Rounds = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({ value: Schema.Struct({ head: Schema.Struct({ oid: Schema.String }) }) }),
+  ),
 });
 
-const Commits = Schema.Array(Schema.Struct({ sha: Schema.String }));
-const Status = Schema.Struct({ context: Schema.String, status: Schema.String });
-const CombinedStatus = Schema.Struct({ statuses: Schema.Array(Status) });
-const Comparison = Schema.Struct({ total_commits: Schema.Finite });
+const Pipelines = Schema.Struct({
+  pipelines: Schema.Array(
+    Schema.Struct({
+      commit: Schema.String,
+      workflows: Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String })),
+    }),
+  ),
+});
 
-const decoded = <S extends Schema.Top>(path: string, schema: S) =>
-  get(path).pipe(Effect.flatMap(HttpIncomingMessage.schemaBodyJson(schema)));
+const query = <S extends Schema.Top>(
+  host: string,
+  method: string,
+  urlParams: Record<string, string | ReadonlyArray<string>>,
+  schema: S,
+) =>
+  HttpClient.get(`https://${host}/xrpc/${method}`, { urlParams }).pipe(
+    Effect.flatMap(HttpIncomingMessage.schemaBodyJson(schema)),
+  );
 
-// Calder marks each commit it deployed to beta with this status. Beta itself can't be asked: from
-// srv-2's CI workers it resolves to a private address, which their egress refuses.
-const deployedToBeta = ({ statuses }: typeof CombinedStatus.Type) =>
-  statuses.some(({ context, status }) => context === "calder/deploy-beta" && status === "success");
+/**
+ * The newest of main's last 50 commits that Calder deployed to beta. Beta itself can't be asked: from
+ * srv-2's CI workers it resolves to a private address, which their egress refuses.
+ */
+const betaRevision = Effect.fn("MainMigrations.betaRevision")(function* (dir: string) {
+  const log = yield* git("-C", dir, "log", "--first-parent", "-50", "--format=%H", "main");
+  const commits = log.split("\n");
 
-/** The newest of main's last 50 commits that Calder deployed to beta. */
-const betaRevision = Effect.gen(function* () {
-  const commits = yield* decoded(`commits?sha=main&limit=50&stat=false&files=false`, Commits);
+  const { pipelines } = yield* query(
+    "calder.schnau.dev",
+    "org.tangled.ci.queryPipelines",
+    { repo: repositoryDid, triggers: "org.tangled.event.push", commits },
+    Pipelines,
+  );
 
-  for (const { sha } of commits) {
-    if (deployedToBeta(yield* decoded(`commits/${sha}/status?limit=100`, CombinedStatus))) {
-      return sha;
-    }
-  }
+  const beta = new Set(
+    pipelines.flatMap(({ commit, workflows }) =>
+      workflows.some(({ id, status }) => id === "deploy-beta" && status === "success")
+        ? [commit]
+        : [],
+    ),
+  );
+
+  const newest = commits.find((commit) => beta.has(commit));
+
+  if (newest !== undefined) return newest;
 
   return yield* Effect.die(new Error("None of main's last 50 commits is deployed to beta"));
 });
 
 /** Whether `commit` merged into `revision`, or is it. */
-const contains = (revision: string, commit: string) =>
-  decoded(`compare/${revision}...${commit}`, Comparison).pipe(
-    Effect.map(({ total_commits }) => total_commits === 0),
-  );
+const contains = (dir: string, revision: string, commit: string) =>
+  Effect.map(git("-C", dir, "rev-list", "-1", commit, `^${revision}`), (left) => left === "");
 
 /**
  * The pull requests of `numbers` that merged into main in a release beta got. Prod joins here once
@@ -76,130 +132,122 @@ const contains = (revision: string, commit: string) =>
  */
 export const deployed = Effect.fn("MainMigrations.deployed")(
   function* (numbers: ReadonlyArray<number>) {
-    if (numbers.length === 0) return new Set<number>();
-    const revision = yield* betaRevision;
-
     const shipped = yield* Effect.forEach(
       numbers,
       Effect.fnUntraced(function* (number) {
-        const response = yield* HttpClient.get(`${repository}/pulls/${number}`);
-
-        if (response.status === 404) return [];
-
-        const pull = yield* HttpClientResponse.filterStatusOk(response).pipe(
-          Effect.flatMap(HttpIncomingMessage.schemaBodyJson(PullRequest)),
+        const ticket = yield* query(
+          "knot.schnau.dev",
+          "com.atproto.repo.getRecord",
+          { repo: repositoryDid, collection: "org.tangled.track.ticket", rkey: String(number) },
+          Ticket,
         );
 
-        const commit = pull.merge_commit_sha;
+        if ("error" in ticket || ticket.value.state !== "completed") return [];
 
-        if (!pull.merged || pull.base.ref !== "main" || commit === null) return [];
+        // Beta got everything that merged before the move.
+        if (number <= lastOnGitea) return [number];
 
-        return (yield* contains(revision, commit)) ? [number] : [];
+        if (ticket.value.targetBranch !== "main") return [];
+
+        const { items } = yield* query(
+          "bobbin.schnau.dev",
+          "org.tangled.temp.review.listPatches",
+          { ticket: `at://${repositoryDid}/org.tangled.track.ticket/${number}`, limit: "1" },
+          Rounds,
+        );
+
+        const [round] = items;
+
+        if (round === undefined) return yield* Effect.die(new Error(`#${number} has no commits`));
+
+        const dir = yield* main;
+        const revision = yield* betaRevision(dir);
+
+        // Not the merge: Calder also merges in trains and by fast-forward, which name no number.
+        return (yield* contains(dir, revision, round.value.head.oid)) ? [number] : [];
       }),
-      { concurrency: "unbounded" },
+      { concurrency: 4 },
     );
 
     return new Set(shipped.flat());
   },
-  Effect.timeout("60 seconds"),
+  Effect.timeout("90 seconds"),
   Effect.provide(FetchHttpClient.layer),
 );
 
 /**
  * Of `names`, main's migrations in `folder` this tree lacks, those `head` never had: they merged
- * after this branch left main. Gitea doesn't know a local revision; then the answer is `null`.
+ * after this branch left main. The knot doesn't know a local revision; then the answer is `null`.
  */
 export const landedSince = Effect.fn("MainMigrations.landedSince")(
   function* (folder: string, head: string, names: ReadonlyArray<string>) {
     if (names.length === 0) return new Set<string>();
-    const known = yield* HttpClient.get(`${repository}/git/commits/${head}`);
+    const dir = yield* main;
 
-    if (known.status === 404) return null;
-    yield* HttpClientResponse.filterStatusOk(known);
+    const known = yield* query(
+      "knot.schnau.dev",
+      "org.tangled.git.listCommits",
+      { repo: repositoryDid, ref: head, limit: "1" },
+      Commits,
+    );
+
+    if ("error" in known) return null;
+    yield* git("-C", dir, "fetch", "--quiet", "--no-tags", "origin", head);
 
     const since = yield* Effect.forEach(
       names,
       Effect.fnUntraced(function* (name) {
-        const [added] = yield* decoded(
-          `commits?sha=main&path=${folder}/${name}/migration.sql&limit=1&stat=false&files=false`,
-          Commits,
-        );
+        const file = `${folder}/${name}/migration.sql`;
+        const added = yield* git("-C", dir, "log", "-1", "--format=%H", "main", "--", file);
 
-        return added === undefined || (yield* contains(head, added.sha)) ? [] : [name];
+        return added === "" || (yield* contains(dir, head, added)) ? [] : [name];
       }),
       { concurrency: 4 },
     );
 
     return new Set(since.flat());
   },
-  Effect.timeout("60 seconds"),
+  Effect.timeout("90 seconds"),
   Effect.provide(FetchHttpClient.layer),
 );
 
-/** The migration folders on main. */
-const mainNames = (folder: string) =>
-  get(`contents/${folder}?ref=main`).pipe(
-    Effect.flatMap(decodeEntries),
-    Effect.map((entries) => entries.flatMap(({ name, type }) => (type === "dir" ? [name] : []))),
+const readFolder = (tree: string, folder: string) =>
+  NodeFS.readdirSync(NodePath.join(tree, folder)).filter((name) =>
+    NodeFS.existsSync(NodePath.join(tree, folder, name, "migration.sql")),
   );
-
-/** The migration folders on main, and the name and snapshot id of the newest. */
-const readMain = Effect.fn("MainMigrations.readMain")(
-  function* (folder: string) {
-    const names = yield* mainNames(folder);
-    const name = names.toSorted().at(-1);
-
-    if (name === undefined) return { names, newest: null };
-
-    const { id } = yield* get(`raw/${folder}/${name}/snapshot.json?ref=main`).pipe(
-      Effect.flatMap(HttpIncomingMessage.schemaBodyJson(SnapshotJson)),
-    );
-
-    return { names, newest: { name, id } };
-  },
-  Effect.timeout("30 seconds"),
-  Effect.provide(FetchHttpClient.layer),
-);
 
 /** Each migration on main by name, with its SQL. */
 export const mainSql = (folder: string) =>
-  mainNames(folder).pipe(
-    Effect.flatMap((names) =>
-      Effect.forEach(
-        names,
-        (name) =>
-          get(`raw/${folder}/${name}/migration.sql?ref=main`).pipe(
-            Effect.flatMap((response) => response.text),
-            Effect.map((sql) => [name, sql] as const),
-          ),
-        { concurrency: 8 },
+  Effect.map(
+    main,
+    (dir) =>
+      new Map(
+        readFolder(dir, folder).map((name) => [
+          name,
+          NodeFS.readFileSync(NodePath.join(dir, folder, name, "migration.sql"), "utf8"),
+        ]),
       ),
-    ),
-    Effect.map((entries) => new Map(entries)),
-    Effect.timeout("60 seconds"),
-    Effect.provide(FetchHttpClient.layer),
   );
-
-const path = (folder: string, name: string, file: string) =>
-  NodePath.join(root, folder, name, file);
 
 /** This tree's migration folders. */
-export const readLocal = (folder: string) =>
-  NodeFS.readdirSync(NodePath.join(root, folder)).filter((name) =>
-    NodeFS.existsSync(path(folder, name, "migration.sql")),
-  );
+export const readLocal = (folder: string) => readFolder(root, folder);
 
 export const readSql = (folder: string, name: string) =>
-  NodeFS.readFileSync(path(folder, name, "migration.sql"), "utf8");
+  NodeFS.readFileSync(NodePath.join(root, folder, name, "migration.sql"), "utf8");
 
-const readSnapshot = (folder: string, name: string): MigrationOrder.Snapshot => ({
+const readSnapshot = (tree: string, folder: string, name: string): MigrationOrder.Snapshot => ({
   name,
-  ...decodeSnapshotFile(NodeFS.readFileSync(path(folder, name, "snapshot.json"), "utf8")),
+  ...decodeSnapshotFile(
+    NodeFS.readFileSync(NodePath.join(tree, folder, name, "snapshot.json"), "utf8"),
+  ),
 });
 
 /** Main's newest, this tree's migrations, those it adds to main's, and whether they follow it. */
 export const read = (folder: string) =>
-  Effect.map(readMain(folder), ({ names, newest }) => {
+  Effect.map(main, (dir) => {
+    const names = readFolder(dir, folder);
+    const last = names.toSorted().at(-1);
+    const newest = last === undefined ? null : readSnapshot(dir, folder, last);
     const onMain = new Set(names);
     const local = readLocal(folder);
     const added = local.filter((name) => !onMain.has(name)).toSorted();
@@ -209,7 +257,7 @@ export const read = (folder: string) =>
       local,
       added,
       ...MigrationOrder.follow(
-        added.map((name) => readSnapshot(folder, name)),
+        added.map((name) => readSnapshot(root, folder, name)),
         newest,
       ),
     };

@@ -341,6 +341,21 @@ describe("Projection", () => {
     assert.strictEqual(data.lessons["ma-11"]?.changed?.change?.text, shown);
   });
 
+  it("keeps the mark of a text that may not show, also when a checkpoint's lesson passes again", () => {
+    const marked = lesson("marked", "ma-11", "2026-11-03", 8, [1], {
+      kind: "Other",
+      previousTeacherIds: [],
+      previousRoomIds: [],
+      text: "Vertretung für Wiebke",
+    });
+
+    const kept = Projection.withStockPhrase(profile, { ...marked.lesson, hasOtherText: true });
+    const { data } = project({ ...withLessons(school, [marked]), lessons: [kept] });
+
+    assert.strictEqual(data.lessons["ma-11"]?.marked?.hasOtherText, true);
+    assert.isUndefined(kept.change?.text);
+  });
+
   it("refuses rows their tables refuse and publishes the rest", () => {
     const { data, rejected } = project(
       withLessons(school, [lesson("impossible", "ma-11", "2026-02-30", 8, [1])], {

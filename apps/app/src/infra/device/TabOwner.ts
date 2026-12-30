@@ -1,7 +1,7 @@
 // One tab owns a device's database in the browser (ADR 0014), holding a Web Lock that the browser
 // drops with the document, its SQLite worker and their OPFS handles. Other tabs park. "Hier
-// verwenden" asks the owner over a BroadcastChannel to reload into the parked state, then waits for
-// the lock; an owner that holds what only its memory has (`useHold`) refuses with its reason.
+// verwenden" waits in line for the lock and asks the owner over a BroadcastChannel to reload; an
+// owner that holds what only its memory has (`useHold`) refuses with its reason.
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -23,8 +23,10 @@ export class InUse extends Schema.TaggedError<InUse, { readonly brand: unique sy
 export type Ownership = "owner" | "parked" | "blocked";
 
 const lockName = (device: string) => `studienbuch:${device}`;
-const parkedKey = (device: string) => `studienbuch:${device}:parked`;
 const release = "release";
+
+/** How long a page waits for the lock before another tab counts as the owner, in milliseconds. */
+const patience = 1000;
 
 /** The owner's answer to `release` while it holds something (`useHold`). */
 const Refused = Schema.Struct({ refused: Schema.String });
@@ -50,18 +52,10 @@ const releaseWhenAsked = (device: string) => {
       return;
     }
 
-    // Parked only once the document goes: a reload the person cancels keeps this tab the owner.
-    window.addEventListener("pagehide", () => sessionStorage.setItem(parkedKey(device), "1"), {
-      once: true,
-    });
+    // The asking tab already waits for the lock, so it comes before this one's next page.
     window.location.reload();
   });
 };
-
-// A browser that blocks the site's storage throws at `sessionStorage`, where nothing was parked.
-const parked = Option.liftThrowable(
-  (device: string) => sessionStorage.getItem(parkedKey(device)) !== null,
-);
 
 const claims = new Map<string, Promise<Ownership>>();
 
@@ -71,24 +65,53 @@ export const claim = (device: string) => {
 
   if (existing !== undefined) return existing;
 
-  const claimed = Option.getOrElse(parked(device), () => false)
-    ? Promise.resolve<Ownership>("parked")
-    : new Promise<Ownership>((resolve, reject) => {
-        navigator.locks
-          .request(lockName(device), { ifAvailable: true }, (lock) => {
-            if (lock === null) {
-              resolve("parked");
+  const claimed = new Promise<Ownership>((resolve) => {
+    const waiting = new AbortController();
+    let answer: Ownership | undefined;
 
-              return undefined;
-            }
+    const say = (ownership: Ownership) => {
+      answer ??= ownership;
+      resolve(answer);
+    };
 
-            releaseWhenAsked(device);
-            resolve("owner");
+    navigator.locks
+      .request(lockName(device), { signal: waiting.signal }, () => {
+        if (waiting.signal.aborted) return undefined;
 
-            return holdUntilTheDocumentDies();
-          })
-          .catch(reject);
-      }).catch((): Ownership => "blocked");
+        releaseWhenAsked(device);
+        say("owner");
+
+        return holdUntilTheDocumentDies();
+      })
+      .catch(() => say("blocked"));
+
+    /** Unless it was granted meanwhile. A grant that comes later lets go at once. */
+    const giveUp = (ownership: Ownership) => {
+      if (answer !== undefined) return;
+
+      waiting.abort();
+      say(ownership);
+    };
+
+    // A page that was busy since it asked may own the lock without knowing. The browser brings that
+    // grant before it says who holds the lock, so a holder it names then is another tab.
+    const look = async () => {
+      if (answer !== undefined) return;
+
+      const { held = [] } = await navigator.locks.query();
+
+      if (held.some(({ name }) => name === lockName(device))) giveUp("parked");
+      else lookLater();
+    };
+
+    // After a reload the page before may still hold the lock for a moment.
+    const lookLater = () =>
+      setTimeout(() => {
+        look().catch(() => giveUp("blocked"));
+      }, patience);
+
+    lookLater();
+  }).catch((): Ownership => "blocked");
 
   claims.set(device, claimed);
 
@@ -106,12 +129,10 @@ export const own = (device: string) =>
   );
 
 /**
- * "Hier verwenden": the owner reloads into the parked state, and this tab owns the device once it
- * has gone. An owner that holds something stays and names it, and this tab stays parked.
+ * "Hier verwenden": the owner reloads, and this tab, first in line for the lock, owns the device. An
+ * owner that holds something stays and names it, and this tab stays parked.
  */
 export const takeOver = (device: string) => {
-  sessionStorage.removeItem(parkedKey(device));
-
   const channel = new BroadcastChannel(lockName(device));
   const asking = new AbortController();
 

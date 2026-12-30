@@ -23,6 +23,7 @@ import type * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as SchoolImport from "./SchoolImport.ts";
 
@@ -100,6 +101,8 @@ export const ImportedLesson = Schema.Struct({
       text: Schema.optional(Schema.String),
     }),
   ),
+  /** The school wrote words beside it that the projection drops (`Lesson.Row`). Never `false`. */
+  hasOtherText: Schema.optional(Schema.Boolean),
 });
 
 export type ImportedLesson = typeof ImportedLesson.Type;
@@ -226,6 +229,8 @@ export const ImportResult = Schema.Struct({
   /** This run's own, never carried into the next. */
   unattributed: Schema.Array(Unattributed),
   diagnostics: Schema.Array(Diagnostic),
+  /** This run's own, never carried into the next. */
+  writtenBeside: Schema.optional(WrittenBeside.Counts),
 });
 
 export type ImportResult = typeof ImportResult.Type;

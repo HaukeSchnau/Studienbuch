@@ -23,6 +23,25 @@ const standing = runtime
   )
   .pipe(Atom.keepAlive);
 
+/** The way in that stays after a removal, as the screen says it. */
+export type StaysBy = "mit deiner Notfallkarte" | "mit deinem Passkey";
+
+export interface Typed {
+  /** For the next code. */
+  readonly email: string;
+  /** Whether it replaces the address the account has. */
+  readonly replacing: boolean;
+  /** What stays after a removal here. */
+  readonly removed: Option.Option<StaysBy>;
+}
+
+export const untyped: Typed = { email: "", replacing: false, removed: Option.none() };
+
+/** What the student typed on the address's page, in memory, until the next page has it as a device folds. */
+export const typed = Atom.family((_accountId: string) =>
+  Atom.make(untyped).pipe(Atom.setIdleTTL("5 seconds")),
+);
+
 /** The account `standing` is about, which follows the one the device holds a moment later. */
 const about = Atom.make((get) =>
   Option.flatMap(AsyncResult.value(get(standing)), ({ account }) => account),

@@ -13,6 +13,11 @@ import { DraftBase } from "../../ui/DraftBase.ts";
 
 export * as GradeInput from "./GradeInput.ts";
 
+/** A grade as the student saw it when they decided to delete or replace it. */
+const Seen = Schema.Struct({ id: Schema.String, note: Schema.optional(Schema.String) });
+
+export type Seen = typeof Seen.Type;
+
 /**
  * What the student touched in the sheet, kept across a restart until "Speichern" or "Abbrechen".
  * Fields they didn't touch aren't kept, so they follow the grade as it is now (`values`).
@@ -28,8 +33,11 @@ export const Draft = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   endOfTerm: Schema.optionalKey(Schema.Boolean),
   base: DraftBase.Base,
-  /** The grades of the same day and kind the student chose to replace, by id (`replaced`). */
-  replaces: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The grades of the same day and kind the student chose to replace. Older builds kept their ids as
+   * `replaces`: under that name such a draft wouldn't decode, and the grade being entered would go.
+   */
+  replacing: Schema.optionalKey(Schema.Array(Seen)),
 });
 
 export type Draft = typeof Draft.Type;
@@ -102,7 +110,7 @@ export const values = (
     readonly end: CivilTime.PlainDate;
   },
 ): Values => {
-  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "course", "replaces"]);
+  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "course", "replacing"]);
 
   const held: Values = {
     ...(current === undefined
@@ -157,7 +165,7 @@ export const sameDay = <Entry extends Current & { readonly otherScale: Graded | 
  */
 export const change = (
   touched: Draft,
-  changes: Omit<Draft, "course" | "replaces" | "scale" | "base">,
+  changes: Omit<Draft, "course" | "replacing" | "scale" | "base">,
   shown: Values,
   current: Current | undefined,
 ): Draft => {
@@ -169,7 +177,7 @@ export const change = (
     Grade.alike({ kind, date, endOfTerm }, { kind, date, endOfTerm, ...changes });
 
   return DraftBase.touch(
-    stays ? touched : Struct.omit(touched, ["replaces"]),
+    stays ? touched : Struct.omit(touched, ["replacing"]),
     changes,
     texts(current),
   );
@@ -181,18 +189,31 @@ export const picked = <A extends { readonly id: string; readonly chosen: boolean
   courses: ReadonlyArray<A>,
 ): A | undefined => courses.find(({ id, chosen }) => chosen && id === course);
 
+/**
+ * The course that takes over what was begun in a sheet without one: the picked course, else the one whose
+ * sheet opens. None while the student doesn't take the picked one, or another course's sheet would show
+ * its grade: the draft waits for the course, or for another pick in its own sheet.
+ */
+export const heir = (
+  begun: Draft,
+  courses: ReadonlyArray<{ readonly id: string; readonly chosen: boolean }>,
+  opened: string,
+): Option.Option<string> =>
+  begun.course === undefined
+    ? Option.some(opened)
+    : Option.map(Option.fromNullishOr(picked(begun, courses)), ({ id }) => id);
+
 /** The draft with another course, whose grades of the day are others to keep or replace. */
 export const pick = (touched: Draft, course: string): Draft =>
-  touched.course === course ? touched : { ...Struct.omit(touched, ["replaces"]), course };
+  touched.course === course ? touched : { ...Struct.omit(touched, ["replacing"]), course };
 
 /**
  * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that
- * another device adds to the day asks again.
+ * another device adds to the day asks again, and so does one whose topic it changes.
  */
-export const isReplacing = (
-  { replaces = [] }: Draft,
-  found: ReadonlyArray<{ readonly id: string }>,
-) => found.length > 0 && found.every(({ id }) => replaces.includes(id));
+export const isReplacing = ({ replacing = [] }: Draft, found: ReadonlyArray<Seen>) =>
+  found.length > 0 &&
+  found.every(({ id, note }) => replacing.some((each) => each.id === id && each.note === note));
 
 /** Values that decode, ready for `grade.add` or `grade.update`. */
 export interface Valid {

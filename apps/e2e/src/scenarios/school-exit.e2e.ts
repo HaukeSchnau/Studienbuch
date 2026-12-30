@@ -94,6 +94,8 @@ RunSchool.test(
     await drawer.setOffline(false);
     await expect(lastStep(b)).toBeVisible();
     await b.getByRole("button", { name: "Weiter" }).click();
+    // This device never saved its copy.
+    await b.getByRole("button", { name: "Löschen", exact: true }).click();
     await expect(b.getByRole("heading", { name: "Moin!", exact: true })).toBeVisible();
 
     await other.close();

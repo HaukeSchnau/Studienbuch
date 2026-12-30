@@ -38,13 +38,15 @@ export const due = (
 
 /**
  * Removes the school's lessons expired on `today`, its date, drops them from its import's
- * checkpoint, and prunes its raw reads as of `now`.
+ * checkpoint with the Kurswahlen of terms that ended, and prunes its raw reads as of `now`.
  */
 export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
   school: School.Id,
   today: CivilTime.PlainDate,
   now: DateTime.Utc,
 ) {
+  yield* ImportRun.trimKurswahl(school, CivilTime.format(today));
+
   return {
     lessons: yield* Schools.removeLessons(school, Retention.expired(today)),
     checkpoint: yield* ImportRun.trimCheckpoint(

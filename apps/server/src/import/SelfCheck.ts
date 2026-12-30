@@ -64,6 +64,9 @@ export const Result = Schema.TaggedUnion({
 
 export type Result = typeof Result.Type;
 
+/** Why a night measured nothing at a school whose profile reads no student's view. */
+export const off = "NoStudentViews";
+
 export interface Input {
   /** The upper school's views of the days the run read, as `Truth.readViews` reads them. */
   readonly students: ReadonlyArray<Truth.View>;

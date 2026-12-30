@@ -51,6 +51,25 @@ describe("NoticeRoom", () => {
     assert.isTrue(NoticeRoom.isStacked("Kurz gesagt.", largest));
   });
 
+  // The signed-out notice ends at 204 on a phone 360 points wide, and at 260 at the largest text.
+  it.each([
+    {
+      name: "a phone has room to type under a notice",
+      frame: { ...small, height: 800 },
+      bottom: 204,
+      aside: false,
+    },
+    { name: "a low phone has none", frame: { ...small, height: 640 }, bottom: 204, aside: true },
+    {
+      name: "a phone at the largest text has none",
+      frame: { ...largest, height: 800 },
+      bottom: 260,
+      aside: true,
+    },
+  ])("$name", ({ frame, bottom, aside }) => {
+    assert.strictEqual(NoticeRoom.stepsAside(bottom, 24, frame), aside);
+  });
+
   it.each([
     { name: "the first notice never waits", frame: largest, waits: false },
     {
