@@ -189,6 +189,20 @@ export const picked = <A extends { readonly id: string; readonly chosen: boolean
   courses: ReadonlyArray<A>,
 ): A | undefined => courses.find(({ id, chosen }) => chosen && id === course);
 
+/**
+ * The course that takes over what was begun in a sheet without one: the picked course, else the one whose
+ * sheet opens. None while the student doesn't take the picked one, or another course's sheet would show
+ * its grade: the draft waits for the course, or for another pick in its own sheet.
+ */
+export const heir = (
+  begun: Draft,
+  courses: ReadonlyArray<{ readonly id: string; readonly chosen: boolean }>,
+  opened: string,
+): Option.Option<string> =>
+  begun.course === undefined
+    ? Option.some(opened)
+    : Option.map(Option.fromNullishOr(picked(begun, courses)), ({ id }) => id);
+
 /** The draft with another course, whose grades of the day are others to keep or replace. */
 export const pick = (touched: Draft, course: string): Draft =>
   touched.course === course ? touched : { ...Struct.omit(touched, ["replacing"]), course };

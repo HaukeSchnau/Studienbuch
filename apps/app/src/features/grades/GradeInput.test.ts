@@ -255,6 +255,21 @@ describe("GradeInput.sameDay", () => {
     expect(GradeInput.picked(draft, courses)?.id).toBe(id);
   });
 
+  it.each([
+    [{ kind: "Oral" }, Option.some("de")],
+    [{ kind: "Oral", course: "ma" }, Option.some("ma")],
+    // Deutsch would show a grade that was typed for Kunst.
+    [{ kind: "Oral", course: "ku" }, Option.none()],
+  ] as const)("what was begun as %j goes to %j as Deutsch's sheet opens", (begun, heir) => {
+    const courses = [
+      { id: "de", chosen: true },
+      { id: "ma", chosen: true },
+      { id: "ku", chosen: false },
+    ];
+
+    expect(GradeInput.heir(begun, courses, "de")).toEqual(heir);
+  });
+
   it("a correction keeps the topic it began from", () => {
     const current = { ...mark, note: "alt" };
 

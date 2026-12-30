@@ -70,9 +70,7 @@ function AccountSheet({
   readonly termId: string | undefined;
 }) {
   const router = useRouter();
-  const key = GradeInput.draftKey(id, courseId, termId ?? "");
   const status = useAtomValue(GradesState.screen(accountId));
-  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const reset = useAtomSet(GradesState.save(accountId));
   const running = useRunning(GradesState.save(accountId));
   const resetRemoved = useAtomSet(GradesState.remove(accountId));
@@ -87,15 +85,6 @@ function AccountSheet({
     Option.fromNullishOr(value.grades.find((each) => each.id === id)),
   );
 
-  const loose = useAtomValue(
-    GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, termId ?? "") }),
-  );
-
-  // Gone, as when another device deleted it. Its edit draft would never be read again.
-  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
-
-  useWhen(gone, () => discard(key));
-
   const sheetTerm = Option.match(stored, { onNone: () => termId, onSome: (each) => each.termId });
 
   const opened = useKept(
@@ -104,6 +93,20 @@ function AccountSheet({
     ),
   );
 
+  // The Halbjahr the sheet shows, which an address may leave out or name wrongly.
+  const shownTerm = Option.getOrUndefined(opened.value)?.term.id ?? termId ?? "";
+  const key = GradeInput.draftKey(id, courseId, shownTerm);
+  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
+
+  const loose = useAtomValue(
+    GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, shownTerm) }),
+  );
+
+  // Gone, as when another device deleted it. Its edit draft would never be read again.
+  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
+
+  useWhen(gone, () => discard(key));
+
   const [adopted, adopt] = useAtom(GradesState.adopt(accountId));
 
   const begun = AsyncResult.value(loose).pipe(
@@ -111,21 +114,16 @@ function AccountSheet({
   );
 
   // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
-  const adopts =
-    id === undefined &&
-    courseId !== undefined &&
-    Option.isSome(opened.value) &&
-    Option.isSome(begun);
+  const heir =
+    id !== undefined || courseId === undefined
+      ? Option.none()
+      : Option.flatMap(begun, (held) =>
+          Option.flatMap(opened.value, ({ term }) => GradeInput.heir(held, term.courses, courseId)),
+        );
 
-  useWhen(adopts, () => {
-    if (courseId === undefined || Option.isNone(opened.value) || Option.isNone(begun)) return;
+  const adopts = Option.isSome(heir);
 
-    const { term } = opened.value.value;
-    const picked = GradeInput.picked(begun.value, term.courses);
-
-    // A draft of a course the student no longer takes would have no sheet that shows it.
-    adopt({ courseId: picked?.id ?? courseId, termId: term.id });
-  });
+  useWhen(adopts, () => Option.map(heir, (to) => adopt({ courseId: to, termId: shownTerm })));
 
   // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
