@@ -59,40 +59,51 @@ const releaseWhenAsked = (device: string) => {
 
 const claims = new Map<string, Promise<Ownership>>();
 
-/** Asks for the device's lock: "owner" once it is granted, and "parked" for a `null` one. */
-const take = (device: string, options: LockOptions) =>
-  new Promise<Ownership>((resolve, reject) => {
-    navigator.locks
-      .request(lockName(device), options, (lock) => {
-        if (lock === null) {
-          resolve("parked");
-
-          return undefined;
-        }
-
-        releaseWhenAsked(device);
-        resolve("owner");
-
-        return holdUntilTheDocumentDies();
-      })
-      .catch(reject);
-  });
-
 /** Whether this tab may open the device's database. Asks once per document. */
 export const claim = (device: string) => {
   const existing = claims.get(device);
 
   if (existing !== undefined) return existing;
 
-  // After a reload the page before may still hold the lock for a moment.
-  const waiting = new AbortController();
+  const claimed = new Promise<Ownership>((resolve) => {
+    const waiting = new AbortController();
+    let answer: Ownership | undefined;
 
-  setTimeout(() => waiting.abort(), patience);
+    const say = (ownership: Ownership) => {
+      answer ??= ownership;
+      resolve(answer);
+    };
 
-  const claimed = take(device, { signal: waiting.signal })
-    // A page that was busy for as long may have missed a free lock, so it asks once more.
-    .catch(() => take(device, { ifAvailable: true }))
-    .catch((): Ownership => "blocked");
+    navigator.locks
+      .request(lockName(device), { signal: waiting.signal }, () => {
+        // It said "parked" already, so it lets go at once.
+        if (waiting.signal.aborted) return undefined;
+
+        releaseWhenAsked(device);
+        say("owner");
+
+        return holdUntilTheDocumentDies();
+      })
+      .catch(() => say("blocked"));
+
+    // A page that was busy since it asked may own the lock without knowing. The browser brings that
+    // grant before it says who holds the lock, so a holder it names then is another tab.
+    const look = async () => {
+      const { held = [] } = await navigator.locks.query();
+
+      if (answer !== undefined) return;
+
+      if (held.some(({ name }) => name === lockName(device))) {
+        waiting.abort();
+        say("parked");
+      } else lookLater();
+    };
+
+    // After a reload the page before may still hold the lock for a moment.
+    const lookLater = () => setTimeout(() => void look(), patience);
+
+    lookLater();
+  }).catch((): Ownership => "blocked");
 
   claims.set(device, claimed);
 
