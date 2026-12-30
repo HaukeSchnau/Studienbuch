@@ -78,12 +78,12 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
-  /** A later pull brings `more`, which the screens then read. */
-  const pulls = (more: ReadonlyArray<Pulled>) =>
+  /** A later pull brings `more`, which the screens then read. Changed rows need a later `version`. */
+  const pulls = (more: ReadonlyArray<Pulled>, version = 1) =>
     result(
       runtime.atom(
         Effect.andThen(
-          PulledTesting.rows(more),
+          PulledTesting.rows(more, version),
           Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
             reactivity.invalidate(more.map(([, table]) => table)),
           ),
