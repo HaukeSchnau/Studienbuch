@@ -1,3 +1,4 @@
+import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { Stack } from "expo-router";
 import { Suspense } from "react";
 
@@ -19,6 +20,8 @@ import { AppStack } from "../ui/navigation/AppStack.tsx";
 export { CrashedScreen as ErrorBoundary } from "../features/diagnostics/CrashedScreen.tsx";
 
 export default function RootLayout() {
+  const still = useReducedMotion();
+
   return (
     <GestureRoot>
       <AppTheme>
@@ -38,7 +41,11 @@ export default function RootLayout() {
                       as it is the same slip as on the page below, where one line grows. */}
                   <Stack.Screen
                     name="(sign)"
-                    options={{ presentation: "fullScreenModal", animation: "fade" }}
+                    options={{
+                      presentation: "fullScreenModal",
+                      // A screen's own animation goes before what `AppStack` says.
+                      animation: still ? "none" : "fade",
+                    }}
                   />
                   {/* The way in goes on in the tabs' gates, so nothing slides between the two. */}
                   <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
