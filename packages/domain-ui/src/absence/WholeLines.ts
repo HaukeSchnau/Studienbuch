@@ -24,3 +24,21 @@ export const fit = (rows: ReadonlyArray<Row>, room: number): number => {
 
   return fitting.length === 0 ? room : Math.max(...fitting);
 };
+
+/** How high a text is in all, and how much of that has room, each once it is laid out. */
+export interface Heights {
+  readonly all?: number;
+  readonly room?: number;
+}
+
+/** Whether all of it has room. The phones round each edge to a pixel, so what just fits can measure more. */
+export const fits = ({ all, room }: Required<Heights>) => all <= room + 1;
+
+/**
+ * The heights once the text became `all` high. Where all of it had room before, that only said how high it
+ * was, and not how much room there is. So the room is unknown until it is laid out again.
+ */
+export const became = ({ all: before, room }: Heights, all: number): Heights =>
+  room === undefined || (before !== undefined && fits({ all: before, room }))
+    ? { all }
+    : { all, room };

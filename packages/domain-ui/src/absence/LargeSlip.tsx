@@ -216,11 +216,9 @@ function ScrollingHead({
  * of it where that isn't all.
  */
 export function useWholeLines(onCrowded: () => void) {
-  const [all, setAll] = useState<number | undefined>(undefined);
-  const [room, setRoom] = useState<number | undefined>(undefined);
+  const [{ all, room }, setHeights] = useState<WholeLines.Heights>({});
   const [rows, setRows] = useState<Readonly<Record<string, WholeLines.Row>>>({});
-  // The phones round each edge to a whole pixel, so what just fits can measure a fraction more.
-  const crowded = room !== undefined && all !== undefined && all > room + 1;
+  const crowded = room !== undefined && all !== undefined && !WholeLines.fits({ all, room });
   const tell = useStableCallback(onCrowded);
 
   useEffect(() => {
@@ -232,8 +230,9 @@ export function useWholeLines(onCrowded: () => void) {
     all,
     /** `undefined` where all of it has room. */
     ends: crowded ? WholeLines.fit(Object.values(rows), room) : undefined,
-    onRoom: ({ nativeEvent }: LayoutChangeEvent) => setRoom(nativeEvent.layout.height),
-    onAll: (_width: number, height: number) => setAll(height),
+    onRoom: ({ nativeEvent }: LayoutChangeEvent) =>
+      setHeights((was) => ({ ...was, room: nativeEvent.layout.height })),
+    onAll: (_width: number, height: number) => setHeights((was) => WholeLines.became(was, height)),
     onRow: (id: string, row: WholeLines.Row) => setRows((others) => ({ ...others, [id]: row })),
   };
 }

@@ -20,3 +20,12 @@ it.each([
 ])("ends at $ends of $room points: $why", ({ room, ends }) => {
   expect(WholeLines.fit(rows, room)).toBe(ends);
 });
+
+it.each([
+  { was: {}, all: 120, is: { all: 120 }, why: "nothing is laid out yet" },
+  { was: { room: 90 }, all: 120, is: { all: 120, room: 90 }, why: "its room came first" },
+  { was: { all: 96, room: 96 }, all: 120, is: { all: 120 }, why: "a line came, and it had room" },
+  { was: { all: 140, room: 90 }, all: 120, is: { all: 120, room: 90 }, why: "it had too little" },
+])("a text that became $all high: $why", ({ was, all, is }) => {
+  expect(WholeLines.became(was, all)).toEqual(is);
+});
