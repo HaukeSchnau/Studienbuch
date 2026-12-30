@@ -283,7 +283,7 @@ it.effect.each([
     const pressed = button.element();
 
     if (pressed instanceof HTMLElement) pressed.click();
-    registry.set(EntriesState.save(accountId), undefined);
+    registry.set(EntriesState.save(accountId), "with-photos");
 
     yield* Effect.promise(() => expect.element(button).toBeDisabled());
     yield* AtomRegistry.getResult(registry, KeysState.checkSignOut(accountId));

@@ -10,20 +10,14 @@ import type { ReactNode } from "react";
 import { RefusalsState } from "./RefusalsState.ts";
 import { RefusedEntries } from "./RefusedEntries.ts";
 
-/** What an area's cards say of its refused changes. */
-export interface Area {
-  /** The change in one line. `created` is the refused change that would have made its entry. */
-  readonly change: (rejected: Outbox.Rejected, created?: Outbox.Rejected) => string;
-  /** The text the student typed that the line leaves out: "Verwerfen" drops the only copy. */
-  readonly kept: (rejected: Outbox.Rejected) => string | undefined;
-  /** The photo the change brought, which "Verwerfen" drops too. */
+/** What an area's cards say of its refused changes, and offer. */
+export interface Area extends RefusedEntries.Words {
+  /** The photo the change brought, drawn. */
   readonly picture?: (rejected: Outbox.Rejected) => ReactNode;
   /** Whether a retry can work. */
   readonly canRetry: (rejected: Outbox.Rejected) => boolean;
   /** Whether it waits until the student decided about a newer version of its entry. */
   readonly waits?: (rejected: Outbox.Rejected) => boolean;
-  /** Whether the device holds the area's entry with this id. */
-  readonly holds: (id: string) => boolean;
   /** A refusal that a retry which works leaves nothing to try for (`RefusalsState.retry`). */
   readonly settles?: (rejected: Outbox.Rejected) => RefusalsState.Key | undefined;
 }

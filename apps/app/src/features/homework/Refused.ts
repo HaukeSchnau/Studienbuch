@@ -4,6 +4,8 @@ import { SyncClient, type Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import type { RefusedEntries } from "../refusals/RefusedEntries.ts";
+
 // What a refused change was, in one line for its card, built from the command's stored arguments
 // and the titles the device still holds (sync.md, "Refusals stay visible").
 
@@ -153,4 +155,20 @@ export const settles = (rejected: Pick<Outbox.Rejected, "name" | "args">) => {
   const { id } = argsOf(rejected);
 
   return rejected.name === Homework.delete.name && id !== undefined ? tickOf(id) : undefined;
+};
+
+/** What the cards of the notebook's homework, and the PDF, say of its refused changes. */
+export const words = ({
+  homework,
+}: {
+  readonly homework: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+}): RefusedEntries.Words => {
+  const titles = new Map(homework.map((each) => [each.id, each.title]));
+
+  return {
+    change: (rejected, created) => change(rejected, withCreated(titles, created)),
+    kept,
+    photo,
+    holds: (id) => titles.has(id),
+  };
 };

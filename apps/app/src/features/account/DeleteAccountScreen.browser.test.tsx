@@ -95,7 +95,7 @@ it.effect("nothing deletes the account while the file of its entries is being ma
     yield* Deferred.await(holds);
     const button = screen.getByRole("button", { name: "Zum Löschen halten" });
     yield* Effect.promise(() => expect.element(button).toBeEnabled());
-    registry.set(EntriesState.save(accountId), undefined);
+    registry.set(EntriesState.save(accountId), "with-photos");
 
     yield* Effect.promise(() => expect.element(button).toBeDisabled());
     expect(registry.get(AccountState.deleteAccount)).toEqual(AsyncResult.initial());

@@ -12,23 +12,14 @@ export function GradeRefusals({
   readonly accountId: string;
   readonly reading: GradesState.Reading;
 }) {
-  const { courses, terms, grades } = reading;
-
   return (
     <>
       <Refusals
         accountId={accountId}
         refusals={reading.refusals}
         area={{
-          change: (rejected, created) =>
-            GradeRefused.change(rejected, {
-              courses,
-              terms,
-              grades: GradeRefused.withCreated(grades, created),
-            }),
-          kept: GradeRefused.kept,
+          ...GradeRefused.words(reading),
           canRetry: (rejected) => GradeRefused.canRetry(rejected, reading),
-          holds: (id) => grades.some((each) => each.id === id),
         }}
       />
       <ReplacedCards accountId={accountId} cards={GradeReplaced.all(reading)} />

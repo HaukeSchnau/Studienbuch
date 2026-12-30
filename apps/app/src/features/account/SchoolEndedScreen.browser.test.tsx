@@ -1,11 +1,14 @@
 import { RegistryContext } from "@effect/atom-react";
 import { expect, it } from "@effect/vitest";
+import { Course, Homework, Notebook } from "@stu/core";
 import { Ports, SyncClient } from "@stu/sync/client";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -22,9 +25,13 @@ import { Text } from "react-native";
 import RootLayout from "../../app/_layout.tsx";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
+import { HandOver } from "../../infra/device/HandOver.ts";
 import { Names } from "../../infra/device/Names.ts";
 import { DeviceSessions } from "../../infra/keychain/DeviceSessions.ts";
 import { Keychain } from "../../infra/keychain/Keychain.ts";
+import { PdfFile } from "../../infra/pdf/PdfFile.ts";
+import { JpegTesting } from "../../infra/photos/JpegTesting.ts";
+import { Photos } from "../../infra/photos/Photos.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Layers } from "../../infra/runtime/Layers.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -540,29 +547,52 @@ it.effect("the app lock stands before the step, and opens on it", () =>
   }).pipe(Effect.scoped),
 );
 
+/**
+ * Takes the account's database, which allows one user at a time, once it is this one's turn. `noted`: it
+ * held the note of a save that has begun by then.
+ */
+const holdDatabase = Effect.fn("Test.holdDatabase")(function* (
+  registry: AtomRegistry.AtomRegistry,
+  accountId: string,
+) {
+  const held = yield* Deferred.make<boolean>();
+  const release = yield* Deferred.make<void>();
+
+  registry.mount(
+    Atom.runtime(AccountEngine.app(accountId)).atom(
+      Effect.flatMap(SqlClient.SqlClient, (sql) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const notes = yield* sql`
+              select id from effect_key_value_store where id = 'entries-last-save'
+            `;
+
+            yield* Deferred.succeed(held, notes.length > 0);
+            yield* Deferred.await(release);
+          }),
+        ),
+      ),
+    ),
+  );
+
+  const noted = yield* Deferred.await(held);
+
+  return { noted, release: Deferred.succeed(release, undefined) };
+});
+
 // With many photos the file takes a moment, and "Weiter" deletes what it is made from.
 it.effect('"Weiter" waits for a file being made', () =>
   Effect.gen(function* () {
     const accountId = "last-step-saving";
     const { registry } = yield* AccountEngineTesting.offline(accountId, []);
-    const busy = yield* Deferred.make<void>();
+    const view = yield* step(registry, accountId);
+    const next = view.getByRole("button", { name: "Weiter" });
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
 
     // The file reads the account's database, which something else holds for the whole test.
-    registry.mount(
-      Atom.runtime(AccountEngine.app(accountId)).atom(
-        Effect.flatMap(SqlClient.SqlClient, (sql) =>
-          sql.withTransaction(Effect.andThen(Deferred.succeed(busy, undefined), Effect.never)),
-        ),
-      ),
-    );
-
-    yield* Deferred.await(busy);
-    registry.mount(EntriesState.save(accountId));
-    registry.set(EntriesState.save(accountId), undefined);
-    const view = yield* step(registry, accountId);
-
-    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
-    expect(registry.get(AccountState.leaveSchool)).toEqual(AsyncResult.initial());
+    yield* holdDatabase(registry, accountId);
+    registry.set(EntriesState.save(accountId), "with-photos");
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
   }).pipe(Effect.scoped),
 );
 
@@ -620,5 +650,489 @@ it.effect("what the last file lacks stands without the app's memory, until one i
     yield* save([elsewhere], false);
     yield* save([], true);
     yield* save([], false);
+  }).pipe(Effect.scoped),
+);
+
+const withPhoto = Schema.decodeSync(Homework.create.args)({
+  notebook: Notebook.Id.make("nb-lena"),
+  id: Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff"),
+  courseId: Course.Id.make("c-1"),
+  title: "Siehe Foto",
+  dueOn: "2026-11-20",
+});
+
+// An Android phone without the memory for the photos opens no print view, and "Weiter" would delete
+// entries the student takes for saved.
+it.effect('a save that failed says so, goes without the photos, and has "Weiter" ask first', () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-refused";
+    const files: Array<HandOver.File> = [];
+    let opens = true;
+
+    const print = HandOver.printed((file) => {
+      // oxlint-disable-next-line schnau/no-throwing-errors -- the print view refuses as the native module does
+      if (!opens) return Promise.reject(new Error("No memory left"));
+      files.push(file);
+
+      return Promise.resolve();
+    });
+
+    const { registry, result } = yield* AccountEngineTesting.offline(
+      accountId,
+      [],
+      [[PdfFile.handOver, Option.some(print)]],
+    );
+
+    const run = <A, E>(effect: Effect.Effect<A, E, AccountEngine.Running>) =>
+      result(Atom.runtime(AccountEngine.app(accountId)).atom(effect));
+
+    const { ref, ct } = yield* run(
+      Photos.seal({ jpeg: JpegTesting.photo(2, 3), width: 16, height: 24 }),
+    );
+
+    const { notebook, id } = withPhoto;
+
+    yield* run(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.mutateAll([
+          SyncClient.call(Homework.create, withPhoto),
+          SyncClient.call(
+            Homework.addPhoto,
+            { notebook, id, photo: ref },
+            { blobs: [{ hash: ref.blob, key: ref.key, ct }] },
+          ),
+          SyncClient.call(Homework.addPhoto, { notebook, id, photo: { ...ref, ...elsewhere } }),
+        ]),
+      ),
+    );
+
+    yield* here(
+      registry,
+      Effect.flatMap(SessionStore.Service, (store) => store.holdAtSchoolEnd(accountId)),
+    );
+
+    const view = yield* step(registry, accountId);
+
+    const press = (name: string) =>
+      Effect.promise(() => view.getByRole("button", { name, exact: true }).click());
+
+    const lacking = view.getByText(/^In der PDF fehlt ein Foto/u);
+
+    const failed = view.getByText(
+      "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal. Tipp erst auf „Weiter“, wenn du die PDF hast.",
+    );
+
+    const question = view.getByRole("heading", { name: "Einträge löschen?" });
+
+    yield* press("Einträge sichern");
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+    yield* Effect.promise(() => expect.element(failed).not.toBeInTheDocument());
+
+    // The next file would hold every photo, and it never reaches the student.
+    yield* run(
+      Effect.flatMap(SyncClient.Service, (sync) =>
+        sync.mutate(Homework.removePhoto, { notebook, id, blob: elsewhere.blob }),
+      ),
+    );
+    opens = false;
+    yield* press("Einträge sichern");
+    yield* Effect.promise(() => expect.element(failed).toBeVisible());
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+
+    yield* press("Weiter");
+    yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* press("Noch einmal sichern");
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    yield* Effect.promise(() => expect.element(failed).toBeVisible());
+    expect(registry.get(AccountState.leaveSchool)).toEqual(AsyncResult.initial());
+
+    opens = true;
+    yield* press("Ohne Fotos sichern");
+    yield* Effect.promise(() => expect.element(failed).not.toBeInTheDocument());
+    yield* Effect.promise(() => expect.element(lacking).toBeVisible());
+    const text = (file: HandOver.File) => new TextDecoder("latin1").decode(file.bytes);
+    expect(files.map((file) => text(file).includes("/DCTDecode"))).toEqual([true, false]);
+
+    yield* press("Weiter");
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
+  }).pipe(Effect.scoped),
+);
+
+const notSaved = /^Deine Einträge wurden gerade nicht gesichert/u;
+const maybeSaved = /^Dieses Gerät weiß nicht, ob deine Einträge gesichert wurden\./u;
+const maybeWorked = /^Dieses Gerät weiß nicht, ob das Sichern geklappt hat\./u;
+
+/** This tab's own device at its school's end, whose platform hands files over with `print`. */
+const heldWith = Effect.fn("Test.heldWith")(function* (
+  accountId: string,
+  print: HandOver.HandOver,
+) {
+  const registry = AtomRegistry.make({
+    initialValues: [[PdfFile.handOver, Option.some(print)]],
+  });
+
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  // The account's database stays open while no screen shows.
+  registry.mount(Atom.runtime(AccountEngine.device));
+  yield* heldHere(registry, accountId);
+
+  yield* here(
+    registry,
+    Effect.flatMap(
+      engineOf(accountId),
+      (engine) => Context.get(engine, SqlClient.SqlClient)`
+        update base_row set data = json_set(data, '$.attachments', json(${json([elsewhere])}))
+        where tbl = 'Homework'
+      `,
+    ),
+  );
+
+  return registry;
+});
+
+/** Hands files over to `files`, as a phone does or as a browser, which never says what became of them. */
+const handing = (platform: "phone" | "browser", files: Array<HandOver.File>): HandOver.HandOver => {
+  const give = (file: HandOver.File) =>
+    Effect.sync(() => {
+      files.push(file);
+    });
+
+  return platform === "phone" ? { give, tellsWithin: Duration.seconds(5) } : { give };
+};
+
+/** Once no screen shows, the app has nothing in memory. */
+const forgotten = (registry: AtomRegistry.AtomRegistry, accountId: string) =>
+  Effect.promise(() =>
+    expect
+      .poll(() =>
+        [EntriesState.save(accountId), EntriesState.failed(accountId)].some((each) =>
+          registry.getNodes().has(each),
+        ),
+      )
+      .toBe(false),
+  );
+
+// With very many photos Android ends the app rather than failing, a browser's tab may be loaded anew,
+// and nobody is left to say so.
+it.effect.each(["phone", "browser"] as const)(
+  "a save the app never finished on a %s leaves its question, and can be made up for",
+  (platform) =>
+    Effect.gen(function* () {
+      const accountId = `last-step-unfinished-${platform}`;
+      const files: Array<HandOver.File> = [];
+      const registry = yield* heldWith(accountId, handing(platform, files));
+
+      yield* Effect.gen(function* () {
+        const view = yield* step(registry, accountId);
+        const button = view.getByRole("button", { name: "Einträge sichern" });
+        yield* Effect.promise(() => expect.element(button).toBeEnabled());
+
+        // The database lets in one after the other: this, what the save notes first, and the next
+        // one, which keeps the photos from it.
+        const before = yield* holdDatabase(registry, accountId);
+        yield* Effect.promise(() => button.click());
+
+        yield* Effect.promise(() =>
+          expect.poll(() => registry.get(EntriesState.save(accountId)).waiting).toBe(true),
+        );
+
+        const photos = yield* Effect.forkScoped(holdDatabase(registry, accountId));
+        yield* before.release;
+        const held = yield* Fiber.join(photos);
+        expect([before.noted, held.noted]).toEqual([false, true]);
+        // The app ends here, with all it had in memory.
+        yield* Effect.addFinalizer(() => held.release);
+      }).pipe(Effect.scoped);
+
+      yield* forgotten(registry, accountId);
+      expect(files).toEqual([]);
+
+      const view = yield* step(registry, accountId);
+      const next = view.getByRole("button", { name: "Weiter" });
+      yield* Effect.promise(() => next.click());
+      yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
+      yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeInTheDocument());
+
+      yield* Effect.promise(() =>
+        expect
+          .element(view.getByRole("button", { name: "Ohne Fotos sichern", includeHidden: true }))
+          .toBeInTheDocument(),
+      );
+
+      yield* Effect.promise(() =>
+        view.getByRole("button", { name: "Noch einmal sichern" }).click(),
+      );
+      yield* Effect.promise(() => expect.poll(() => files.length).toBe(1));
+
+      yield* Effect.promise(() =>
+        expect.element(view.getByText(maybeSaved)).not.toBeInTheDocument(),
+      );
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a save whose screen closes before the device noted it is noted all the same", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-closed";
+    const registry = yield* heldWith(accountId, handing("phone", []));
+
+    const before = yield* Effect.gen(function* () {
+      const view = yield* step(registry, accountId);
+      const button = view.getByRole("button", { name: "Einträge sichern" });
+      yield* Effect.promise(() => expect.element(button).toBeEnabled());
+      const held = yield* holdDatabase(registry, accountId);
+      yield* Effect.promise(() => button.click());
+
+      yield* Effect.promise(() =>
+        expect.poll(() => registry.get(EntriesState.save(accountId)).waiting).toBe(true),
+      );
+
+      return held;
+    }).pipe(Effect.scoped);
+
+    yield* forgotten(registry, accountId);
+    yield* before.release;
+
+    const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
+  }).pipe(Effect.scoped),
+);
+
+// iOS says what became of the file only as its print sheet closes, and might never.
+it.effect("a print view that says nothing yet is no success and no failure", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-silent";
+    let closes = Promise.withResolvers<void>();
+    let opens = true;
+
+    const registry = yield* heldWith(
+      accountId,
+      HandOver.printed(
+        // oxlint-disable-next-line schnau/no-throwing-errors -- the print view refuses as the native module does
+        () => (opens ? closes.promise : Promise.reject(new Error("No memory left"))),
+        Duration.millis(100),
+      ),
+    );
+
+    const view = yield* step(registry, accountId);
+    const next = view.getByRole("button", { name: "Weiter" });
+    const question = view.getByRole("heading", { name: "Einträge löschen?" });
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByRole("button", { name: "Ohne Fotos sichern" })).toBeVisible(),
+    );
+
+    yield* Effect.promise(() => next.click());
+    yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Abbrechen" }).click());
+
+    // A later save fails, and the older one's word comes only then.
+    opens = false;
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+    closes.resolve();
+    yield* TestClock.withLive(Effect.sleep("200 millis"));
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+
+    const last = Promise.withResolvers<void>();
+    closes = last;
+    opens = true;
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(next).toBeDisabled());
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+    last.resolve();
+
+    yield* Effect.promise(() =>
+      expect
+        .poll(() => AsyncResult.value(registry.get(EntriesState.failed(accountId))))
+        .toEqual(Option.some(Option.none())),
+    );
+    yield* Effect.promise(() => next.click());
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
+  }).pipe(Effect.scoped),
+);
+
+it.effect('"Weiter" asks where the device can\'t read whether the last save failed', () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-unreadable";
+
+    const registry = yield* heldWith(
+      accountId,
+      HandOver.printed(() => Promise.resolve()),
+    );
+
+    yield* here(
+      registry,
+      Effect.flatMap(engineOf(accountId), (engine) => {
+        const sql = Context.get(engine, SqlClient.SqlClient);
+
+        return Effect.andThen(
+          sql`drop table if exists effect_key_value_store`,
+          sql`create table effect_key_value_store (id text primary key)`,
+        );
+      }),
+    );
+
+    const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => expect.element(view.getByText(maybeSaved)).toBeVisible());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+
+    yield* Effect.promise(() => expect.element(view.getByText(maybeWorked)).toBeVisible());
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a save that breaks before it could note anything says so too", () =>
+  Effect.gen(function* () {
+    const accountId = "last-step-broken";
+
+    const registry = yield* heldWith(accountId, {
+      get give(): HandOver.HandOver["give"] {
+        // oxlint-disable-next-line schnau/no-throwing-errors -- a fault in the app itself is the test's subject
+        throw new Error("Broken");
+      },
+    });
+
+    const view = yield* step(registry, accountId);
+    yield* Effect.promise(() => view.getByRole("button", { name: "Einträge sichern" }).click());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).toBeVisible());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Weiter" }).click());
+
+    yield* Effect.promise(() =>
+      expect.element(view.getByText(/^Das Sichern hat gerade nicht geklappt\./u)).toBeVisible(),
+    );
+  }).pipe(Effect.scoped),
+);
+
+const unsavedYet = /^Sichere sie vorher, wenn du noch keine PDF hast, in der alles steht\./u;
+
+// A PDF from Profil may lack what was entered since, and only a notebook read whole can be empty.
+it.effect.each([
+  { name: "nothing-tried", asks: true },
+  { name: "saved-on-profil", onProfil: "before", asks: true },
+  { name: "saved-across-the-end", onProfil: "across", asks: true },
+  { name: "failed-on-profil", onProfil: "fails", asks: true },
+  { name: "nothing-entered", homework: 0, asks: false },
+  { name: "still-arriving", homework: 0, arriving: true, asks: true },
+  { name: "only-begun", homework: 0, begun: true, asks: true },
+] as const)('"Weiter" asks unless a save on the last step worked: $name', (row) =>
+  Effect.gen(function* () {
+    const accountId = `last-step-${row.name}`;
+    const files: Array<HandOver.File> = [];
+    const opens = yield* Deferred.make<void, HandOver.Refused>();
+    const { give, ...phone } = handing("phone", files);
+
+    let first = true;
+
+    // The first file waits until the row lets the print view open, or not.
+    const print: HandOver.HandOver = {
+      ...phone,
+      give: (file) =>
+        Effect.suspend(() => {
+          const answer = first ? Deferred.await(opens) : Effect.void;
+          first = false;
+
+          return Effect.andThen(answer, give(file));
+        }),
+    };
+
+    const registry = AtomRegistry.make({
+      initialValues: [[PdfFile.handOver, Option.some(print)]],
+    });
+
+    yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    registry.mount(Atom.runtime(AccountEngine.device));
+    yield* Effect.addFinalizer(() =>
+      Effect.orDie(here(registry, AccountState.wipeHeld(accountId))),
+    );
+    yield* here(registry, signIn(accountId));
+    yield* here(registry, seed(accountId, { endsOn: passed, opened: true }));
+
+    if ("homework" in row) {
+      yield* here(
+        registry,
+        Effect.flatMap(engineOf(accountId), (engine) => {
+          const sql = Context.get(engine, SqlClient.SqlClient);
+
+          return Effect.andThen(
+            sql`delete from base_row where tbl = 'Homework'`,
+            "arriving" in row ? sql`update sync_space set version = null` : Effect.void,
+          );
+        }),
+      );
+    }
+
+    if ("begun" in row) {
+      yield* here(
+        registry,
+        keptIn(accountId, (store) => store.set("homework-touched-new", json({ title: "Aufsatz" }))),
+      );
+    }
+
+    const onProfil = "onProfil" in row ? row.onProfil : undefined;
+    const save = EntriesState.save(accountId);
+
+    const ended = here(
+      registry,
+      Effect.flatMap(SessionStore.Service, (store) => store.holdAtSchoolEnd(accountId)),
+    );
+
+    if (onProfil !== undefined) {
+      registry.mount(save);
+      registry.set(save, "with-photos");
+      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(true));
+    }
+
+    if (onProfil === "across") yield* ended;
+
+    yield* onProfil === "fails"
+      ? Deferred.fail(opens, HandOver.Refused.make())
+      : Deferred.succeed(opens, undefined);
+
+    if (onProfil !== undefined) {
+      yield* Effect.promise(() => expect.poll(() => registry.get(save).waiting).toBe(false));
+    }
+
+    if (onProfil !== "across") yield* ended;
+
+    const before = files.length;
+
+    const view = yield* step(registry, accountId);
+    const next = view.getByRole("button", { name: "Weiter" });
+    const question = view.getByText(unsavedYet);
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+
+    // What it holds is read, or never will be.
+    yield* Effect.promise(() =>
+      expect
+        .poll(() =>
+          [EntriesState.source(accountId), AccountState.unsent(accountId)].some((each) =>
+            AsyncResult.isInitial(registry.get<AsyncResult.AsyncResult<unknown, unknown>>(each)),
+          ),
+        )
+        .toBe(false),
+    );
+    yield* Effect.promise(() => next.click());
+
+    if (!row.asks) {
+      yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+      expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
+
+      return;
+    }
+
+    yield* Effect.promise(() => expect.element(question).toBeVisible());
+    yield* Effect.promise(() => expect.element(view.getByText(notSaved)).not.toBeInTheDocument());
+    yield* Effect.promise(() => view.getByRole("button", { name: "Jetzt sichern" }).click());
+    yield* Effect.promise(() => expect.poll(() => files.length).toBe(before + 1));
+    yield* Effect.promise(() => expect.element(next).toBeEnabled());
+    yield* Effect.promise(() => next.click());
+    yield* Effect.promise(() => expect.element(question).not.toBeInTheDocument());
+    expect(registry.get(AccountState.leaveSchool)).not.toEqual(AsyncResult.initial());
   }).pipe(Effect.scoped),
 );
