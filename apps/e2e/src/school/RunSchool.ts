@@ -69,8 +69,12 @@ export const asPersona = async <A, E>(use: (client: Client) => Effect.Effect<A, 
   return call(token, use);
 };
 
-/** A new school with an access code for any number of students. */
-export const create = () => asPersona((client) => client["Dev.createSchool"]());
+/**
+ * A new school with an access code for any number of students. With `lessons`, its courses are taught on
+ * the weekdays of this school week and the one before, as a Fehlzeit needs.
+ */
+export const create = ({ lessons = false } = {}) =>
+  asPersona((client) => client["Dev.createSchool"]({ lessons }));
 
 /** Playwright's `test` with the run's school, made once per worker. */
 export const test = base.extend<object, { readonly school: Dev.School }>({

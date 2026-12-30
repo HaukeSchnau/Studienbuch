@@ -15,14 +15,28 @@ export interface Point {
   readonly y: number;
 }
 
-/** The box every signature is drawn on, as wide for its height as the pad on a phone. */
+/** The box every signature is stored on. {@link fit} brings a drawing there from the field it was drawn on. */
 export const box = { width: 1000, height: 350 } as const;
+
+/** What someone draws on, in units of its own. */
+export interface Field {
+  readonly width: number;
+  readonly height: number;
+  /** How far down the line to sign on stands. */
+  readonly line: number;
+}
+
+/** {@link box} with the line of the pads before round nine, so old and new signatures stand level. */
+export const boxField: Field = { ...box, line: 273 };
 
 /** The most characters of {@link Strokes}. A row with many signatures gives each less room. */
 export const maxLength = 6144;
 
-/** The pad takes no stroke after this many, whose two ends each fit 720 characters. */
-export const maxStrokes = 36;
+/**
+ * The pad takes no stroke after this many, so that a drawing always fits `room` characters: a stroke's two
+ * ends take 20 at most, and {@link fromPoints} leaves out what lies between them if it must.
+ */
+export const strokesIn = (room: number) => Math.max(1, Math.min(36, Math.floor(room / 20)));
 
 /**
  * SVG path data on {@link box}: per stroke an absolute move, then relative lines in whole units,
@@ -53,6 +67,68 @@ export const Drawn = Schema.Struct({
 });
 
 export type Drawn = typeof Drawn.Type;
+
+/** How a drawing gets from one field to another: each point times `scale`, then moved. */
+export interface Place {
+  readonly scale: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** What a drawing keeps free at each edge of a field, as a share of its width: half a thick line. */
+const edge = 0.005;
+
+/** The least and the most, one by one: a scribble has more points than a call takes arguments. */
+const ends = (values: ReadonlyArray<number>) =>
+  values.reduce(
+    ([least, most], value): readonly [number, number] => [
+      Math.min(least, value),
+      Math.max(most, value),
+    ],
+    [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY] as readonly [number, number],
+  );
+
+/**
+ * Where a drawing made on `from` lies on `to`, in its own proportions. It is as large against the field's
+ * width as it was, or smaller where the field is too low for it, and stands on the line, moved only as far
+ * as it takes to lie inside.
+ */
+export const fit = (
+  strokes: ReadonlyArray<ReadonlyArray<Point>>,
+  from: Field,
+  to: Field,
+): Place => {
+  const wide = to.width / from.width;
+
+  return Arr.match(strokes.flat(), {
+    onEmpty: () => ({ scale: wide, x: 0, y: to.line - from.line * wide }),
+    onNonEmpty: (points) => {
+      const [left, right] = ends(points.map(({ x }) => x));
+      const [top, bottom] = ends(points.map(({ y }) => y));
+      const free = edge * to.width;
+
+      const scale = Math.min(
+        wide,
+        (to.width - 2 * free) / (right - left),
+        (to.height - 2 * free) / (bottom - top),
+      );
+
+      const inside = (at: number, size: number, most: number) =>
+        Math.max(free, Math.min(at, most - free - size));
+
+      const width = (right - left) * scale;
+      const x = inside(((left + right) * wide - width) / 2, width, to.width);
+      const y = inside(to.line - (from.line - top) * scale, (bottom - top) * scale, to.height);
+
+      return { scale, x: x - left * scale, y: y - top * scale };
+    },
+  });
+};
+
+/** A point of the first field on the second. */
+export const placed =
+  ({ scale, x, y }: Place) =>
+  (point: Point): Point => ({ x: point.x * scale + x, y: point.y * scale + y });
 
 const clamp = (value: number, most: number) => Math.min(Math.max(Math.round(value), 0), most);
 

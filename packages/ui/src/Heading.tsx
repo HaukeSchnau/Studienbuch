@@ -1,6 +1,7 @@
+import { use } from "react";
 import { StyleSheet } from "react-native";
 
-import { Text, type TextProps, type Variant } from "./Text.tsx";
+import { MostScale, Text, type TextProps, type Variant } from "./Text.tsx";
 import { Tokens } from "./Tokens.ts";
 import { useHeadingFit } from "./useHeadingFit.ts";
 
@@ -26,7 +27,7 @@ export function Heading({ children, variant, weight, room, style, ...props }: He
       size: fontSize,
       line: lineHeight,
       weight: weightOf(token.weight, weight),
-      maxScale: "maxScale" in token ? token.maxScale : undefined,
+      maxScale: Math.min(use(MostScale), "maxScale" in token ? token.maxScale : Infinity),
     },
     room,
   );

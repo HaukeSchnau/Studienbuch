@@ -1,5 +1,6 @@
 import { SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as MutableRef from "effect/MutableRef";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -78,12 +79,15 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  // Each pull comes at a later version, so it can change a row the device already holds.
+  const version = MutableRef.make(1);
+
   /** A later pull brings `more`, which the screens then read. */
   const pulls = (more: ReadonlyArray<Pulled>) =>
     result(
       runtime.atom(
         Effect.andThen(
-          PulledTesting.rows(more),
+          PulledTesting.rows(more, MutableRef.incrementAndGet(version)),
           Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
             reactivity.invalidate(more.map(([, table]) => table)),
           ),

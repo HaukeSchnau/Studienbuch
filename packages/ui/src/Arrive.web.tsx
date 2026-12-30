@@ -76,6 +76,11 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.3, 1.1, 0.5, 1)",
     animationFillMode: "both",
   },
+  written: {
+    animationKeyframes: [{ from: { width: "0%" }, to: { width: "100%" } }],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   hop: {
     animationKeyframes: [
       {

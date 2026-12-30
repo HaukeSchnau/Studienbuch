@@ -11,7 +11,7 @@ declare module "react-native" {
     readonly inert?: boolean;
   }
 
-  // Written as in SignatureForm, since TypeScript wants both alike.
+  // Written as in SignatureField, since TypeScript wants both alike.
   interface ViewStyle {
     touchAction?: string;
   }

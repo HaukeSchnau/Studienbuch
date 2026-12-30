@@ -129,6 +129,7 @@ const entrances = {
       transform: [{ translateX: 34 }, { translateY: 190 }, { rotate: "150deg" }],
     },
   },
+  written: { from: { width: "0%" }, to: { width: "100%" } },
   opened: {
     from: { opacity: 1, transform: [{ perspective: 900 }, { rotateY: "0deg" }] },
     "80%": { opacity: 1 },
@@ -162,9 +163,9 @@ const spine = { transformOrigin: "0% 50%" };
 export interface ArriveProps {
   /**
    * "below" for a screen's parts, "above" for an error over its button, "line" for words in another's
-   * place, "small" for joy, "side" for a step of the way in, "packed" into the backpack and "pack" out
-   * of it, "leap" for the backpack from a scene's drawing onto the wave, "hop" if just chosen, "rise"
-   * for the sun, "drop" for a cup onto the wave, and "offLeft" or "offRight" for what leaves it.
+   * place, "small" for joy, "side" for a step of the way in, "packed" into the backpack, "pack" out of it,
+   * "leap" from a scene onto the wave, "hop" if just chosen, "rise" and "drop" onto the wave, "offLeft" and
+   * "offRight" off it, "written" for a line uncovered from the left, in a parent as wide as it will be.
    */
   readonly from?:
     | "below"
@@ -182,6 +183,7 @@ export interface ArriveProps {
     | "opened"
     | "popped"
     | "hop"
+    | "written"
     | "leap"
     | "rise"
     | "drop"

@@ -95,6 +95,8 @@ export class NoMail extends Schema.TaggedError<NoMail, { readonly brand: unique 
 export const Rpcs = RpcGroup.make(
   /** A new school on each call, so runs never share one. */
   Rpc.make("Dev.createSchool", {
+    /** With `lessons`, each course is taught on every weekday of this school week and the one before. */
+    payload: { lessons: Schema.Boolean },
     success: School,
     error: Schema.Union([Unavailable, SignedOut]),
   }),

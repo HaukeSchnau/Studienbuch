@@ -7,7 +7,7 @@ import {
   type School,
   Signature,
 } from "@stu/core";
-import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
+import type { SignerLine } from "@stu/domain-ui/absence/AbsenceSlip";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";

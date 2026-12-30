@@ -80,7 +80,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
 
           const refusals = yield* Effect.all(
             [
-              Effect.flip(dev["Dev.createSchool"](undefined, options)),
+              Effect.flip(dev["Dev.createSchool"]({ lessons: false }, options)),
               Effect.flip(dev["Dev.admit"](school, options)),
               Effect.flip(dev["Dev.lock"](undefined, options)),
               Effect.flip(dev["Dev.unlock"]({ account: "lena" }, options)),
@@ -121,10 +121,10 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
       Effect.gen(function* () {
         yield* SchoolTesting.account("mia");
         const dev = yield* client("preview");
-        const school = yield* dev["Dev.createSchool"](undefined, signedIn("mia"));
+        const school = yield* dev["Dev.createSchool"]({ lessons: false }, signedIn("mia"));
         const first = yield* dev["Dev.admit"]({ school: school.id }, signedIn("mia"));
         const again = yield* dev["Dev.admit"]({ school: school.id }, signedIn("mia"));
-        const second = yield* dev["Dev.createSchool"](undefined, signedIn("mia"));
+        const second = yield* dev["Dev.createSchool"]({ lessons: false }, signedIn("mia"));
 
         const refused = yield* Effect.flip(
           dev["Dev.admit"]({ school: second.id }, signedIn("mia")),
@@ -171,7 +171,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
       Effect.gen(function* () {
         yield* SchoolTesting.account("noah");
         const dev = yield* client("development");
-        const school = yield* dev["Dev.createSchool"](undefined, signedIn("noah"));
+        const school = yield* dev["Dev.createSchool"]({ lessons: false }, signedIn("noah"));
 
         const raced = yield* SchoolTesting.pushDuringPublish(
           School.Id.make(school.id),
@@ -243,7 +243,7 @@ describe.skipIf(Postgres18.socket === null)("Dev on PostgreSQL 18", () => {
         Effect.gen(function* () {
           yield* SchoolTesting.account("pia");
           const dev = yield* client("preview");
-          const school = yield* dev["Dev.createSchool"](undefined, signedIn("pia"));
+          const school = yield* dev["Dev.createSchool"]({ lessons: false }, signedIn("pia"));
           const id = School.Id.make(school.id);
 
           const call = (
