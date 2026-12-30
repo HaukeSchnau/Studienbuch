@@ -121,9 +121,12 @@ function AccountSheet({
           Option.flatMap(opened.value, ({ term }) => GradeInput.heir(held, term.courses, courseId)),
         );
 
-  const adopts = Option.isSome(heir);
+  // What goes to another course happens beside this one's form, which stays as it is.
+  const adopts = Option.exists(heir, (to) => to === courseId);
 
-  useWhen(adopts, () => Option.map(heir, (to) => adopt({ courseId: to, termId: shownTerm })));
+  useWhen(Option.isSome(heir), () =>
+    Option.map(heir, (to) => adopt({ courseId: to, termId: shownTerm })),
+  );
 
   // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
