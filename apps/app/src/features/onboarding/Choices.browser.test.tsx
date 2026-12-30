@@ -42,6 +42,7 @@ const snapshot = (offering: CourseOffering.Row): Onboarding.Snapshot => ({
   refused: Option.none(),
   examSubjects: new Map(),
   asked: Option.none(),
+  lacking: undefined,
   ahead: Option.none(),
   refusedAhead: Option.none(),
   term: Option.some({

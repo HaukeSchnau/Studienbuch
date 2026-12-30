@@ -312,6 +312,7 @@ it("owes nothing while a pull runs, as the school's plan may come after the note
       examSubjects: new Map(),
       term: Option.none(),
       asked: Option.none(),
+      lacking: undefined,
       ahead: Option.none(),
       refusedAhead: Option.none(),
     },
