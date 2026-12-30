@@ -50,7 +50,10 @@ export function AbsenceSignScreen() {
 
   return Option.match(KeysState.useAccountId(), {
     onNone: () => null,
-    onSome: (accountId) => <AccountSign accountId={accountId} id={id} asked={wer} />,
+    // Another address is another page, so no drawing and no save goes along to it.
+    onSome: (accountId) => (
+      <AccountSign key={`${id} ${wer}`} accountId={accountId} id={id} asked={wer} />
+    ),
   });
 }
 
@@ -197,6 +200,7 @@ function Signing({
   const { low, large, signing } = useSlipLines();
   const small = low || large;
   const from = useTappedLine();
+  const follows = useSignsUnder(absence, signer.signer);
 
   const back = () => Navigate.back(router, AbsencesRoutes.signatures(absence.id));
 
@@ -217,18 +221,13 @@ function Signing({
 
   const save = async (strokes: Signature.Strokes) => {
     const drawn = { id: Signature.Id.make(crypto.randomUUID()), strokes, signedOn: today };
-    const parent = absence.parentSignature;
 
     const exit = await sign({
       notebook,
       id: absence.id,
       open: isOpen,
       signer: signer.signer,
-      // A teacher signs under the parent's signature.
-      signature:
-        signer.signer._tag !== "Parent" && parent !== undefined
-          ? { ...drawn, follows: parent.id }
-          : drawn,
+      signature: follows === undefined ? drawn : { ...drawn, follows },
     });
 
     if (Exit.isFailure(exit)) onSaving(false);
@@ -319,6 +318,16 @@ function Signing({
       {confirm.dialog}
     </FieldPage>
   );
+}
+
+/**
+ * The parent's signature that a teacher signs under: the one that was there as the field opened. So a
+ * drawing never counts under a later one, which its teacher hasn't seen.
+ */
+export function useSignsUnder(absence: AbsenceBook.Stored, signer: Absence.Signer) {
+  const [follows] = useState(signer._tag === "Parent" ? undefined : absence.parentSignature?.id);
+
+  return follows;
 }
 
 /** Where the line stood whose pencil was tapped, as this page opened. The next one starts without. */
