@@ -691,6 +691,43 @@ export const trimCheckpoint = Effect.fn("ImportRun.trimCheckpoint")(
 );
 
 /**
+ * Drops the Kurswahlen the self-check kept of terms that ended before `today`, which otherwise only
+ * the next measured night does. The privacy notice says that they go with the term, also while the
+ * import is paused or the check fails.
+ */
+export const trimKurswahl = Effect.fn("ImportRun.trimKurswahl")(function* (
+  school: School.Id,
+  today: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  // As `SelfCheck` keeps them: a term the checkpoint doesn't hold any more is over too.
+  const current = sql`
+    exists (
+      select 1 from jsonb_array_elements(previous -> 'terms') term
+      where term ->> 'id' = kept ->> 'term' and term ->> 'end' >= ${today}
+    )
+  `;
+
+  yield* sql.withTransaction(
+    Effect.andThen(
+      Database.waitLonger,
+      sql`
+        update import_school
+        set kurswahl = (
+          select coalesce(jsonb_agg(kept order by place), '[]'::jsonb)
+          from jsonb_array_elements(kurswahl) with ordinality each (kept, place)
+          where ${current}
+        )
+        where school_id = ${school} and previous is not null and exists (
+          select 1 from jsonb_array_elements(kurswahl) kept where not ${current}
+        )
+      `,
+    ),
+  );
+});
+
+/**
  * Starts the school's import over, one revision up so that no run built on the old checkpoint
  * commits. It refuses while a run holds the lease, which may still publish or keep Kurswahlen, and
  * locks the row until the caller's transaction ends. Answers whether the school had an import.
