@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Absence, CivilTime, Course, Signature } from "@stu/core";
 import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
-import { LargeSlip, SlipLines } from "@stu/domain-ui/absence/LargeSlip";
+import { HeadRow, LargeSlip, SlipLines } from "@stu/domain-ui/absence/LargeSlip";
 import { SignatureField } from "@stu/domain-ui/signature/SignatureField";
 import {
   type SignatureDrawing,
@@ -17,10 +17,11 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import { router, Stack } from "expo-router";
+import { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { Text, View } from "react-native";
 
-import { page as frame } from "vite-plus/test/browser";
+import { type Locator, page as frame } from "vite-plus/test/browser";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -67,6 +68,18 @@ const signsOn = async (screen: Screen) => {
   stroke(screen, [0.2, 0.8], [0.3, 0.1], [0.5, 0.75]);
 };
 
+/**
+ * Notes the window's width once the field hears touches by it: on the web it gets its handlers in an effect,
+ * and effects run from the inside out.
+ */
+export function useNotedWidth(widths: Array<number>) {
+  const { width } = Frame.useFrame();
+
+  useEffect(() => {
+    widths.push(width);
+  }, [widths, width]);
+}
+
 describe("a drawing", () => {
   const folded = { width: 358, height: 446 };
   const unfolded = { width: 640, height: 540 };
@@ -78,13 +91,13 @@ describe("a drawing", () => {
     const registry = AtomRegistry.make();
     const page = Atom.make(folded).pipe(Atom.keepAlive);
     const drawings: Array<SignatureDrawing> = [];
-    const pages: Array<Frame.Frame> = [];
+    const widths: Array<number> = [];
 
     function Field() {
       const drawing = useSignatureDrawing(Signature.maxLength);
 
       drawings.push(drawing);
-      pages.push(Frame.useFrame());
+      useNotedWidth(widths);
 
       return (
         <View style={useAtomValue(page)}>
@@ -121,8 +134,8 @@ describe("a drawing", () => {
       screen,
       stored: () =>
         Option.getOrUndefined(Option.flatMap(Arr.last(drawings), (last) => last.signature())),
-      /** The window's, as the last render had it. */
-      pageWidth: () => pages.at(-1)?.width,
+      /** The window's, as the field last heard of it. */
+      pageWidth: () => widths.at(-1),
       ink: () => screen.container.querySelector("path[stroke-width]")?.getBoundingClientRect(),
       field,
       fold: async (to: typeof folded) => {
@@ -194,7 +207,8 @@ describe("a drawing", () => {
     stroke(screen, [0.3, 0.75], [0.6, 0.75]);
 
     await expect.poll(() => stored()?.split("M").length).toBe(3);
-    expect(stored()?.startsWith(before ?? "")).toBe(true);
+    // A stroke that went on would have more points before the next one starts.
+    expect(stored()).toMatch(new RegExp(`^${before}M`, "u"));
   });
 });
 
@@ -295,6 +309,45 @@ describe("the large slip", () => {
   const pass = (time: number) => {
     for (let at = 0; at < time; at += 50) flushSync(() => vi.advanceTimersByTime(50));
   };
+
+  it("has whose signature it gets above the field where not all its words fit, until the page is higher", async () => {
+    const { innerWidth, innerHeight } = window;
+
+    await using _window = {
+      [Symbol.asyncDispose]: () => frame.viewport(innerWidth, innerHeight),
+    };
+
+    await frame.viewport(360, 728);
+
+    function Page() {
+      return (
+        <View style={{ height: Frame.useFrame().height - 340 }}>
+          <LargeSlip
+            slip={open}
+            fills
+            still
+            words={() => (
+              <HeadRow line={30}>
+                <Text>Gib das Gerät weiter.</Text>
+              </HeadRow>
+            )}
+          >
+            <View testID="feld" style={{ flexGrow: 1, minHeight: 300 }} />
+          </LargeSlip>
+        </View>
+      );
+    }
+
+    await using screen = await render(<Page />);
+    const at = (place: Locator) => place.element().getBoundingClientRect();
+    const [words, lessons] = [screen.getByText(/^Gib das/), screen.getByText(/^2 Stunden/)];
+
+    await expect.poll(() => at(words).bottom - at(lessons).top).toBeLessThanOrEqual(0);
+    expect(at(words).bottom).toBeLessThanOrEqual(at(screen.getByTestId("feld")).top);
+
+    await frame.viewport(360, 900);
+    await expect.poll(() => at(lessons).bottom - at(words).top).toBeLessThanOrEqual(0);
+  });
 
   it("shows what was signed on the page above once it is back, brings the next line and stamps once", async () => {
     const { screen, heard, set } = await shown(open);

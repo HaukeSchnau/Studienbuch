@@ -47,8 +47,8 @@ import { WholeLines } from "./WholeLines.ts";
 
 export interface LargeSlipProps {
   readonly slip: Pick<Slip, "days" | "lessons" | "reason" | "brief" | "waiting">;
-  /** Words under the slip's day and lessons, such as whose signature it is about to get. */
-  readonly words?: ReactNode;
+  /** Words under the slip's day and lessons, such as whose signature it is about to get, in `small` sizes too. */
+  readonly words?: (small: boolean) => ReactNode;
   /**
    * The page around it doesn't scroll, so its own words do, and what is below them never moves under a
    * finger that draws.
@@ -78,13 +78,14 @@ export function LargeSlip({
   const { color } = Theme.useTheme();
   const { line: usual, under, scale, low, large } = useSlipLines();
   const { reason, brief, lessons, waiting, days } = slip;
-  // On a low page and with large text the field needs the room more than the head, which then takes the
-  // small slip's sizes and grows less.
-  const small = fills && (low || large);
+  const { width, height } = Frame.useFrame();
+  const { crowded, onCrowded } = useCrowded(`${width} ${height} ${scale}`);
+  // Where the field needs the room more than the head, that takes the small slip's sizes and grows less.
+  const small = fills && (low || large || crowded);
   const grows = small ? Math.min(scale, signingScale) : scale;
   const line = small ? Math.round(ruledLine * grows) : usual;
-  // Of large words only the first stand above a field: the day and whose signature it is, then the rest.
-  const wordsFirst = still && large;
+  // Where not all of them stand above a field, the first do: the day and whose signature it is, then the rest.
+  const wordsFirst = still && (large || crowded);
 
   const head = (
     <View style={[styles.head, small ? styles.close : null]}>
@@ -101,7 +102,7 @@ export function LargeSlip({
           {AbsenceText.long(days)}
         </SlipText>
       </HeadRow>
-      {wordsFirst ? words : null}
+      {wordsFirst ? words?.(small) : null}
       <HeadRow line={line}>
         <SlipText size={small ? 15 : 16.5} scale={grows} line={line} color={color.paperSoft}>
           {`${AbsenceText.lessons(lessons)}${reason === undefined ? "" : `, ${reason}`}${
@@ -109,7 +110,7 @@ export function LargeSlip({
           } ${brief.join(", ")}${waiting ? " · wartet auf Verbindung" : ""}`}
         </SlipText>
       </HeadRow>
-      {wordsFirst ? null : words}
+      {wordsFirst ? null : words?.(small)}
     </View>
   );
 
@@ -123,8 +124,14 @@ export function LargeSlip({
           rules(color.paperRule, line, (small ? close : top) - under),
         ]}
       >
-        {/* Another order has other rows, so what the old ones measured goes with them. */}
-        {still ? <ScrollingHead key={String(wordsFirst)}>{head}</ScrollingHead> : head}
+        {/* Another order or size has other rows, so what the old ones measured goes with them. */}
+        {still ? (
+          <ScrollingHead key={`${wordsFirst} ${small}`} onCrowded={onCrowded}>
+            {head}
+          </ScrollingHead>
+        ) : (
+          head
+        )}
         {children}
       </Paper>
     </MostScale>
@@ -162,9 +169,26 @@ export function HeadRow({
   );
 }
 
+/**
+ * Whether the head is too high for a page of this `size` at its usual sizes (`onCrowded`). It counts as such
+ * until the page has another size, because in small sizes it fits and would only grow again.
+ */
+export function useCrowded(size: string) {
+  const [at, setAt] = useState<string | undefined>(undefined);
+
+  return { crowded: at === size, onCrowded: () => setAt(size) };
+}
+
 /** The head where it may not all fit. It scrolls, and ends with a whole line. */
-function ScrollingHead({ children }: { readonly children: ReactNode }) {
-  const { all, ends, onRoom, onAll, onRow } = useWholeLines();
+function ScrollingHead({
+  onCrowded,
+  children,
+}: {
+  /** Not all of it fits. */
+  readonly onCrowded: () => void;
+  readonly children: ReactNode;
+}) {
+  const { all, ends, onRoom, onAll, onRow } = useWholeLines(onCrowded);
 
   return (
     <View onLayout={onRoom} style={[styles.part, { flexBasis: all }]}>
@@ -175,20 +199,27 @@ function ScrollingHead({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** How much of a text that scrolls shows, so that it ends with a whole line (`WholeLines`). */
-export function useWholeLines() {
+/**
+ * How much of a text that scrolls shows, so that it ends with a whole line (`WholeLines`). `onCrowded` hears
+ * of it where that isn't all.
+ */
+export function useWholeLines(onCrowded: () => void) {
   const [all, setAll] = useState<number | undefined>(undefined);
   const [room, setRoom] = useState<number | undefined>(undefined);
   const [rows, setRows] = useState<Readonly<Record<string, WholeLines.Row>>>({});
+  // The phones round each edge to a whole pixel, so what just fits can measure a fraction more.
+  const crowded = room !== undefined && all !== undefined && all > room + 1;
+  const tell = useStableCallback(onCrowded);
+
+  useEffect(() => {
+    if (crowded) tell();
+  }, [crowded, tell]);
 
   return {
     /** How high all of it is, `undefined` until it is laid out. */
     all,
     /** `undefined` where all of it has room. */
-    ends:
-      room === undefined || all === undefined || all <= room
-        ? undefined
-        : WholeLines.fit(Object.values(rows), room),
+    ends: crowded ? WholeLines.fit(Object.values(rows), room) : undefined,
     onRoom: ({ nativeEvent }: LayoutChangeEvent) => setRoom(nativeEvent.layout.height),
     onAll: (_width: number, height: number) => setAll(height),
     onRow: (id: string, row: WholeLines.Row) => setRows((others) => ({ ...others, [id]: row })),

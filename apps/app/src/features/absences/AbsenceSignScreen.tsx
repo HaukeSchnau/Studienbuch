@@ -257,30 +257,30 @@ function Signing({
         slip={slip}
         fills
         still={!scrollsWhole}
-        words={
+        words={(tight) => (
           <>
-            <HeadRow line={(small ? 26 : 30) * signing} style={small ? styles.close : styles.who}>
+            <HeadRow line={(tight ? 26 : 30) * signing} style={tight ? styles.close : styles.who}>
               <Heading
-                variant={small ? "title3" : "title2"}
+                variant={tight ? "title3" : "title2"}
                 weight="black"
                 accessibilityRole="header"
                 aria-level={2}
-                style={[small ? null : styles.title, { color: color.paperAccent }]}
+                style={[tight ? null : styles.title, { color: color.paperAccent }]}
               >
                 {SignatureText.of(signer.whose)}
               </Heading>
             </HeadRow>
-            <HeadRow line={(small ? 20 : 26) * signing}>
+            <HeadRow line={(tight ? 20 : 26) * signing}>
               <Text
-                variant={small ? "subhead" : "headline"}
+                variant={tight ? "subhead" : "headline"}
                 weight="bold"
-                style={[small ? null : styles.hand, { color: color.paperInk }]}
+                style={[tight ? null : styles.hand, { color: color.paperInk }]}
               >
                 {SignatureText.handOver(signer.whose)}
               </Text>
             </HeadRow>
           </>
-        }
+        )}
       >
         <SignatureField
           drawing={drawing}
