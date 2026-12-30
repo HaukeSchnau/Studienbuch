@@ -39,6 +39,10 @@ export \
   DEMO_KEY_SEED_FILE="$state/demo-key-seed" \
   MAIL_URL=capture: \
   MAIL_FROM="Studienbuch <throwaway@localhost>"
+# A dev shell names its own instance's list of deletions. A server with another database would write
+# there, and the instance would take its own database for a restored backup and stay closed.
+unset DELETIONS_S3_ENDPOINT DELETIONS_S3_REGION DELETIONS_S3_BUCKET \
+  DELETIONS_S3_ACCESS_KEY_ID DELETIONS_S3_SECRET_ACCESS_KEY DELETIONS_ENCRYPTION_KEY
 server=(bun --config=/dev/null --no-env-file "$bundle/server/main.mjs")
 
 timeout 60 "${server[@]}" prepare || fail "prepare failed"
