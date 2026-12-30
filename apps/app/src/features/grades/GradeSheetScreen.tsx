@@ -268,8 +268,11 @@ function Entry({
   // A correction keeps the day's other grades anyway, so only a new grade asks.
   const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  // Several grades with their topics make a tall sentence, which would cover the dial.
-  const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
+  // Several grades with their topics make a tall sentence, which would cover the dial. One topic of
+  // up to 80 letters makes three or four lines.
+  const topic = sameDay.value[0]?.note ?? "";
+  const foot = sameDay.value.length > 1 ? "Tall" : topic.length > 80 ? "Long" : "Short";
+  const pinned = useRoomToPin(foot);
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -304,7 +307,7 @@ function Entry({
             termId: term.id,
             valid,
             scale,
-            replaces: replacing ? sameDay.value.map((each) => each.id) : [],
+            replaces: replacing ? sameDay.value : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
@@ -379,7 +382,10 @@ function Entry({
           if (busy() || done) return;
 
           haptic("tick");
-          change({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+          change({
+            ...touched,
+            replacing: replace ? sameDay.value.map(({ id, note }) => ({ id, note })) : [],
+          });
         }}
       />
     );

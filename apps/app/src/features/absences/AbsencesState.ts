@@ -486,7 +486,18 @@ export const remove = Atom.family((accountId: string) =>
       return yield* sync.mutateOrFile(
         Absence.delete,
         { notebook, id: Absence.Id.make(seen.id) },
-        { open: noForm, entry: seen.id, seen: yield* SyncClient.stored(Absence.Row, seen) },
+        {
+          open: noForm,
+          entry: seen.id,
+          seen: [
+            {
+              space: notebook,
+              table: Absence.Row.name,
+              id: seen.id,
+              row: yield* SyncClient.stored(Absence.Row, seen),
+            },
+          ],
+        },
       );
     }).pipe(AccountEngine.inEngineScope),
   ),

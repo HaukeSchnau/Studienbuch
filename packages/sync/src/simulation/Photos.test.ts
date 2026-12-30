@@ -901,7 +901,14 @@ describe("Photos", () => {
               yield* does(
                 phone,
                 run,
-                on(phone, (sync) => sync.mutate(Planner.remove, args(run), { seen })),
+                on(phone, (sync) =>
+                  sync.mutate(Planner.remove, args(run), {
+                    seen:
+                      seen === undefined
+                        ? undefined
+                        : [{ space: notebook, table: "Note", id: run.id, row: seen }],
+                  }),
+                ),
                 seen,
               );
             }
