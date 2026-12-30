@@ -9,6 +9,7 @@ import * as Data from "effect/Data";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import { CivilDate } from "../civil-time/CivilDate.ts";
 import { CivilTime } from "../civil-time/CivilTime.ts";
 import type { Closure } from "../school/Closure.ts";
 import type { Exam } from "../school/Exam.ts";
@@ -36,7 +37,7 @@ export type Timed = Pick<
 
 const minute = 60_000;
 
-const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilDate.order(a, b) === 0;
 
 /**
  * The exam written in a lesson: the first of `exams` of the lesson's course on its day whose time
@@ -65,7 +66,7 @@ export const isOff = (lesson: Pick<Timed, "status" | "change">): boolean =>
 export type Phase = "Over" | "Running" | "Later";
 
 export const phase = (lesson: Timed, now: CivilTime.Moment): Phase => {
-  const day = CivilTime.order(lesson.date, now.date);
+  const day = CivilDate.order(lesson.date, now.date);
 
   if (day < 0 || (day === 0 && lesson.end <= now.time)) return "Over";
 
@@ -132,7 +133,7 @@ export const change = (
 const blockGap = 10 * minute;
 
 const byTime: Order.Order<Timed> = Order.combineAll([
-  Order.mapInput(CivilTime.order, (lesson: Timed) => lesson.date),
+  Order.mapInput(CivilDate.order, (lesson: Timed) => lesson.date),
   Order.mapInput(Order.Number, (lesson: Timed) => lesson.start),
   Order.mapInput(Order.String, (lesson: Timed) => lesson.courseId),
 ]);
@@ -158,7 +159,7 @@ export const joined = <A extends Timed>(
   const last = new Map<string, Arr.NonEmptyArray<A>>();
 
   for (const lesson of Arr.sort(lessons, byTime)) {
-    const key = `${lesson.courseId} ${CivilTime.format(lesson.date)}`;
+    const key = `${lesson.courseId} ${CivilDate.format(lesson.date)}`;
     const before = last.get(key);
 
     if (before !== undefined && joins(Arr.lastNonEmpty(before), lesson)) {
@@ -218,7 +219,7 @@ export const day = <A extends Timed>(
 
   if (first === undefined || last === undefined) return [];
 
-  if (lacking !== undefined && CivilTime.contains(lacking, first.date)) {
+  if (lacking !== undefined && CivilDate.contains(lacking, first.date)) {
     return sorted.map((lesson) => Row.Lesson({ lesson }));
   }
 
@@ -314,7 +315,7 @@ const searchDays = 400;
 /** The closure that holds `date`, with the first and the last day of its range. */
 const closureOn = (plan: Pick<Plan<Timed>, "closures">, date: CivilTime.PlainDate) =>
   Arr.findFirst(plan.closures, (closure) =>
-    Arr.findFirst(closure.dates, (range) => CivilTime.contains(range, date)).pipe(
+    Arr.findFirst(closure.dates, (range) => CivilDate.contains(range, date)).pipe(
       Option.map((range) => ({ name: closure.name, since: range.start, until: range.end })),
     ),
   );
@@ -326,7 +327,7 @@ const entries = <A extends Timed>({ lessons, exams = [] }: Pick<Plan<A>, "lesson
 /** School takes place on `date`: outside closures, and at a weekend only with a lesson or an exam. */
 const isSchoolDay = ({ exams = [], ...plan }: Plan<Timed>, date: CivilTime.PlainDate) =>
   Option.isNone(closureOn(plan, date)) &&
-  (CivilTime.dayOfWeek(date) <= 5 ||
+  (CivilDate.dayOfWeek(date) <= 5 ||
     [...plan.lessons, ...exams].some((entry) => sameDate(entry.date, date)));
 
 /** The first `count` school days of `range`, Monday to Friday outside closures, or fewer if it ends. */
@@ -339,10 +340,10 @@ export const schoolDays = (
 
   for (
     let day = start;
-    days.length < count && CivilTime.order(day, end) <= 0;
-    day = CivilTime.addDays(day, 1)
+    days.length < count && CivilDate.order(day, end) <= 0;
+    day = CivilDate.addDays(day, 1)
   ) {
-    if (CivilTime.dayOfWeek(day) <= 5 && Option.isNone(closureOn(plan, day))) days.push(day);
+    if (CivilDate.dayOfWeek(day) <= 5 && Option.isNone(closureOn(plan, day))) days.push(day);
   }
 
   return days;
@@ -356,10 +357,10 @@ export const schoolDays = (
 const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
   /** The closure after `from`, or before it for -1, with nothing but a weekend between. */
   const beside = (from: CivilTime.PlainDate, step: 1 | -1) => {
-    let day = CivilTime.addDays(from, step);
+    let day = CivilDate.addDays(from, step);
 
     while (Option.isNone(closureOn(plan, day)) && !isSchoolDay(plan, day)) {
-      day = CivilTime.addDays(day, step);
+      day = CivilDate.addDays(day, step);
     }
 
     return closureOn(plan, day);
@@ -377,20 +378,20 @@ const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
     let after = beside(until, 1);
     let before = beside(since, -1);
 
-    while (Option.isSome(after) && CivilTime.order(after.value.until, until) > 0) {
+    while (Option.isSome(after) && CivilDate.order(after.value.until, until) > 0) {
       until = after.value.until;
       after = beside(until, 1);
     }
 
-    while (Option.isSome(before) && CivilTime.order(before.value.since, since) < 0) {
+    while (Option.isSome(before) && CivilDate.order(before.value.since, since) < 0) {
       since = before.value.since;
       before = beside(since, -1);
     }
 
     const pieces = plan.closures.flatMap(({ name, dates }) =>
       dates.flatMap(({ start, end }) =>
-        CivilTime.order(start, until) <= 0 && CivilTime.order(end, since) >= 0
-          ? [{ name, days: CivilTime.daysUntil(start, end) }]
+        CivilDate.order(start, until) <= 0 && CivilDate.order(end, since) >= 0
+          ? [{ name, days: CivilDate.daysUntil(start, end) }]
           : [],
       ),
     );
@@ -406,7 +407,7 @@ const holidaysOn = (plan: Plan<Timed>, date: CivilTime.PlainDate) => {
 
 /** The school has published `date`: on or before `coveredUntil`, or any date without a Stand. */
 const covered = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
-  plan.coveredUntil === undefined || CivilTime.order(date, plan.coveredUntil) <= 0;
+  plan.coveredUntil === undefined || CivilDate.order(date, plan.coveredUntil) <= 0;
 
 /** One range from the first of `ranges` to the last, as `Plan` names its days, or none without any. */
 export const span = (
@@ -417,8 +418,8 @@ export const span = (
       all === undefined || each === undefined
         ? (all ?? each)
         : {
-            start: CivilTime.order(each.start, all.start) < 0 ? each.start : all.start,
-            end: CivilTime.order(each.end, all.end) > 0 ? each.end : all.end,
+            start: CivilDate.order(each.start, all.start) < 0 ? each.start : all.start,
+            end: CivilDate.order(each.end, all.end) > 0 ? each.end : all.end,
           },
     undefined,
   );
@@ -457,8 +458,8 @@ export const mayMiss = (
   to: CivilTime.PlainDate,
 ): boolean =>
   unsure !== undefined &&
-  CivilTime.order(unsure.start, to) <= 0 &&
-  CivilTime.order(unsure.end, from) >= 0;
+  CivilDate.order(unsure.start, to) <= 0 &&
+  CivilDate.order(unsure.end, from) >= 0;
 
 /**
  * Whether nobody can say here when `date` starts, has a break or ends: it {@link mayMiss} a lesson, or a
@@ -468,7 +469,7 @@ export const mayMiss = (
 export const mayHide = (plan: Plan<Timed>, date: CivilTime.PlainDate): boolean =>
   isSchoolDay(plan, date) &&
   (mayMiss(plan, date, date) ||
-    (plan.lacking !== undefined && CivilTime.contains(plan.lacking, date)));
+    (plan.lacking !== undefined && CivilDate.contains(plan.lacking, date)));
 
 /** A date whose lessons count: published and outside closures. */
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
@@ -484,7 +485,7 @@ export const takingPlace = <A extends Timed>(
 ): ReadonlyArray<A> =>
   plan.lessons.filter(
     (lesson) =>
-      CivilTime.contains(range, lesson.date) && !isOff(lesson) && counts(plan, lesson.date),
+      CivilDate.contains(range, lesson.date) && !isOff(lesson) && counts(plan, lesson.date),
   );
 
 /**
@@ -495,7 +496,7 @@ export const hours = (
   plan: Plan<Timed>,
 ): Option.Option<{ readonly start: number; readonly end: number }> => {
   const taking = entries(plan).filter(
-    (lesson) => CivilTime.dayOfWeek(lesson.date) <= saturday && counts(plan, lesson.date),
+    (lesson) => CivilDate.dayOfWeek(lesson.date) <= saturday && counts(plan, lesson.date),
   );
 
   return taking.length === 0
@@ -540,22 +541,22 @@ export const teachers = (
 export const keptDays = 28;
 
 /** The oldest day whose lessons the server keeps on `today`, the school's date. */
-export const oldestKept = (today: CivilTime.PlainDate) => CivilTime.addDays(today, -keptDays);
+export const oldestKept = (today: CivilTime.PlainDate) => CivilDate.addDays(today, -keptDays);
 
 /** The Monday of the week that holds `date`. */
 const mondayOf = (date: CivilTime.PlainDate) =>
-  CivilTime.addDays(date, 1 - CivilTime.dayOfWeek(date));
+  CivilDate.addDays(date, 1 - CivilDate.dayOfWeek(date));
 
 /**
  * The lessons of the week from `monday` that take place in the school's eyes (`counts`). The halves
  * of double periods stay apart, as `day` needs them.
  */
 const published = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate) => {
-  const sunday = CivilTime.addDays(monday, 6);
+  const sunday = CivilDate.addDays(monday, 6);
 
   return plan.lessons.filter(
     (lesson) =>
-      CivilTime.contains({ start: monday, end: sunday }, lesson.date) && counts(plan, lesson.date),
+      CivilDate.contains({ start: monday, end: sunday }, lesson.date) && counts(plan, lesson.date),
   );
 };
 
@@ -572,7 +573,7 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   /** The first school day from `date` on, `date` itself included. */
   const schoolDayFrom = (date: CivilTime.PlainDate) =>
     Arr.findFirst(Arr.range(0, searchDays), (days) => {
-      const candidate = CivilTime.addDays(date, days);
+      const candidate = CivilDate.addDays(date, days);
 
       return isSchoolDay(plan, candidate) ? Option.some(candidate) : Option.none();
     }).pipe(Option.getOrElse(() => date));
@@ -583,7 +584,7 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   const closure = holidaysOn(plan, now.date);
 
   if (Option.isSome(closure)) {
-    const resumes = schoolDayFrom(CivilTime.addDays(closure.value.until, 1));
+    const resumes = schoolDayFrom(CivilDate.addDays(closure.value.until, 1));
     const taking = on(resumes).filter((lesson) => !isOff(lesson) || lesson.exam !== undefined);
 
     // Of lessons that start together, the one with an exam.
@@ -622,17 +623,17 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
 
   const next = Arr.findFirst(
     lessons,
-    (lesson) => CivilTime.order(lesson.date, now.date) > 0 && counts(plan, lesson.date),
+    (lesson) => CivilDate.order(lesson.date, now.date) > 0 && counts(plan, lesson.date),
   );
 
   // Today is still ahead when none of its lessons was published.
-  const ahead = today.length === 0 ? now.date : CivilTime.addDays(now.date, 1);
+  const ahead = today.length === 0 ? now.date : CivilDate.addDays(now.date, 1);
 
   /** A school day before `date` holds no lesson here, and may still have one. */
   const skips = (date: CivilTime.PlainDate) =>
-    Arr.unfold(now.time >= dayEnds ? CivilTime.addDays(now.date, 1) : ahead, (day) =>
-      CivilTime.order(day, date) < 0
-        ? Option.some([day, CivilTime.addDays(day, 1)])
+    Arr.unfold(now.time >= dayEnds ? CivilDate.addDays(now.date, 1) : ahead, (day) =>
+      CivilDate.order(day, date) < 0
+        ? Option.some([day, CivilDate.addDays(day, 1)])
         : Option.none(),
     ).some((day) => isSchoolDay(plan, day) && mayMiss(plan, day, day));
 
@@ -644,9 +645,9 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
 
   if (plan.coveredUntil === undefined) return Shown.None();
 
-  const afterCovered = CivilTime.addDays(plan.coveredUntil, 1);
+  const afterCovered = CivilDate.addDays(plan.coveredUntil, 1);
 
-  const date = schoolDayFrom(CivilTime.order(afterCovered, ahead) > 0 ? afterCovered : ahead);
+  const date = schoolDayFrom(CivilDate.order(afterCovered, ahead) > 0 ? afterCovered : ahead);
 
   return skips(date)
     ? Shown.Unsure({ date: now.date, next: Option.none() })
@@ -716,8 +717,8 @@ export const nextLesson = <A extends Timed>(
     Arr.sort(plan.lessons, byTime),
     (lesson) =>
       lesson.courseId === course &&
-      CivilTime.order(lesson.date, after) > 0 &&
-      CivilTime.order(lesson.date, today) >= 0 &&
+      CivilDate.order(lesson.date, after) > 0 &&
+      CivilDate.order(lesson.date, today) >= 0 &&
       !isOff(lesson) &&
       counts(plan, lesson.date),
   );
@@ -727,9 +728,9 @@ export const nextLesson = <A extends Timed>(
  * the week just over has nothing left to show.
  */
 export const schoolWeek = (date: CivilTime.PlainDate): CivilTime.PlainDate => {
-  const weekday = CivilTime.dayOfWeek(date);
+  const weekday = CivilDate.dayOfWeek(date);
 
-  return CivilTime.addDays(date, weekday <= 5 ? 1 - weekday : 8 - weekday);
+  return CivilDate.addDays(date, weekday <= 5 ? 1 - weekday : 8 - weekday);
 };
 
 /** A lesson in its day's column, sharing it with the lessons it overlaps as one of `lanes`. */
@@ -826,7 +827,7 @@ export const week = <A extends Timed>(
   const oldest = oldestKept(today);
 
   const columns = Arr.range(0, saturday - 1).map((offset): Column<A> => {
-    const date = CivilTime.addDays(monday, offset);
+    const date = CivilDate.addDays(monday, offset);
     const closed = closureOn(plan, date);
 
     if (Option.isSome(closed)) {
@@ -839,7 +840,7 @@ export const week = <A extends Timed>(
 
     // The device can't tell a day without school from one whose lessons the server removed. A
     // device offline for weeks holds an old `coveredUntil`, so this goes before `Unpublished`.
-    if (ofDay.length === 0 && CivilTime.order(date, oldest) < 0) return Column.Expired({ date });
+    if (ofDay.length === 0 && CivilDate.order(date, oldest) < 0) return Column.Expired({ date });
 
     if (!covered(plan, date)) return Column.Unpublished({ date });
 
@@ -896,7 +897,7 @@ export const Age = Data.taggedEnum<Age>();
 
 /** The night's last moment at which the import still ran: this evening's or yesterday's. */
 const evening = (now: CivilTime.Moment): CivilTime.Moment => ({
-  date: now.time >= awake.until ? now.date : CivilTime.addDays(now.date, -1),
+  date: now.time >= awake.until ? now.date : CivilDate.addDays(now.date, -1),
   time: awake.until,
 });
 
@@ -911,7 +912,7 @@ export const age = (observedAt: number, now: School.Now): Option.Option<Age> => 
   const read = CivilTime.momentIn(observedAt, now.timeZone);
   const isDay = now.time >= awake.from && now.time < awake.until;
   const { date, time } = evening(now);
-  const days = CivilTime.order(read.date, date);
+  const days = CivilDate.order(read.date, date);
 
   const isOld = isDay
     ? now.at - observedAt > staleAfter

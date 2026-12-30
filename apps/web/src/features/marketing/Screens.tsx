@@ -5,8 +5,10 @@ import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
 import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
 import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
+import { LessonSticker } from "@stu/domain-ui/subject/LessonSticker";
 import type { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
+import { LessonSheet } from "@stu/domain-ui/timetable/LessonSheet";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
@@ -29,19 +31,24 @@ import { Demo } from "./Demo.ts";
 /** How wide the phones are, in points. */
 export const phone = 390;
 
-export const phoneFrame = { width: phone, height: 844 };
+const phoneFrame = { width: phone, height: 844 };
 
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
   return (
-    <Frame.Provider value={phoneFrame}>
-      <Frame.Pictured value>
-        <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
-      </Frame.Pictured>
-    </Frame.Provider>
+    <Pictured>
+      <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
+    </Pictured>
   );
 }
+
+/** Tells what is inside that it is drawn on a phone, not in the window. */
+export const Pictured = ({ children }: { children: ReactNode }) => (
+  <Frame.Provider value={phoneFrame}>
+    <Frame.Pictured value>{children}</Frame.Pictured>
+  </Frame.Provider>
+);
 
 const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
   <PhoneScreen>
@@ -51,7 +58,7 @@ const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
 
 /**
  * The Übersicht: the day on its wave, the open absence and the homework, as far as the phone reaches.
- * The wave can be dragged and a lesson opens its course; the rest is for looking only.
+ * The wave can be dragged and a lesson opens its sheet; the rest is for looking only.
  */
 export function TodayScreen({ signed, onOpen }: { signed: number; onOpen: (id: string) => void }) {
   const { color } = Theme.useTheme();
@@ -130,8 +137,58 @@ const nothing = () => undefined;
 /** A visitor with no screen reader in front of the phone: the page hides its phones from one. */
 const seen = { visible: true, reader: false };
 
-/** A course's page in Noten. With `onBack`, it was opened from the Übersicht and leads back. */
-export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
+/**
+ * A lesson's sheet over the Übersicht, as `HeadedSheet` lays it in the app. Its cross and the day
+ * beside it close it; the rest is for looking only.
+ */
+export function LessonOver({
+  sheet: { lesson, homework },
+  open,
+  onClose,
+}: {
+  sheet: Demo.Sheet;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Pictured>
+      <div className="phone-sheet" data-open={open}>
+        <button
+          aria-label="Schließen"
+          className="phone-sheet-beside"
+          type="button"
+          onClick={onClose}
+        />
+        <div className="phone-sheet-paper">
+          <View style={[styles.sheet, { backgroundColor: color.sheet }]}>
+            <View style={[styles.grabber, { backgroundColor: color.hairline }]} />
+            <LessonSheet
+              lesson={lesson}
+              homework={homework}
+              onTick={nothing}
+              onOpenHomework={nothing}
+              onAdd={nothing}
+              report={{ onPress: nothing }}
+              onClose={onClose}
+            />
+          </View>
+          <View style={styles.sheetHead}>
+            <LessonSticker
+              mark={lesson.mark}
+              off={lesson.off !== undefined}
+              size={Tokens.layout.sheetHead.size}
+            />
+          </View>
+        </div>
+      </div>
+    </Pictured>
+  );
+}
+
+/** A course's page in Noten. */
+export function CourseScreen({ course }: { course: Demo.CourseId }) {
   const { color } = Theme.useTheme();
   const { name, mark, standing, parts, grades } = Demo.courses[course];
 
@@ -140,7 +197,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       back={
         <PageBar
           color={color.accent}
-          onBack={onBack ?? nothing}
+          onBack={nothing}
           action={{ label: "Note eintragen", icon: "plus", onPress: nothing }}
         />
       }
@@ -250,6 +307,22 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   grades: { gap: Tokens.space.xl },
   still: { pointerEvents: "none" },
+  sheet: {
+    marginTop: Tokens.layout.sheetHead.over,
+    padding: Tokens.layout.margin,
+    paddingTop: Tokens.space.xl,
+    borderTopLeftRadius: Tokens.radius.panel,
+    borderTopRightRadius: Tokens.radius.panel,
+  },
+  grabber: {
+    position: "absolute",
+    top: Tokens.space.sm,
+    alignSelf: "center",
+    width: 40,
+    height: 5,
+    borderRadius: 3,
+  },
+  sheetHead: { position: "absolute", top: 0, left: Tokens.layout.sheetHead.left },
   // Down to the phone's end, whose tab bar floats over it.
   panel: { flexGrow: 1, marginTop: Tokens.space.lg },
   grow: { flexGrow: 1 },

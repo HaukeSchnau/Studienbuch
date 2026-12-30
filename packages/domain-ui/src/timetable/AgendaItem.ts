@@ -4,7 +4,8 @@
  * shows it. All of it comes from rows through `Timetable`, the landing page's demo day too.
  */
 import {
-  CivilTime,
+  CivilDate,
+  type CivilTime,
   DateText,
   HomeworkDates,
   type School,
@@ -323,7 +324,7 @@ export const agenda = (
     }),
     Closed: ({ name, until, resumes, first, opens }) => {
       const title =
-        CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
+        CivilDate.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
@@ -384,7 +385,7 @@ export const lastCourses = (
   dates: ReadonlyArray<CivilTime.PlainDate>,
   notes: ReadonlyArray<CourseNote>,
 ): CourseLine | undefined =>
-  notes.find((note) => dates.some((date) => CivilTime.contains(note.dates, date)));
+  notes.find((note) => dates.some((date) => CivilDate.contains(note.dates, date)));
 
 /**
  * {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. Where it names

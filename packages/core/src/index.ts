@@ -2,6 +2,8 @@ export { Absence } from "./absences/Absence.ts";
 
 export { Inactivity } from "./account/Inactivity.ts";
 
+export { CivilDate } from "./civil-time/CivilDate.ts";
+
 export { CivilTime } from "./civil-time/CivilTime.ts";
 
 export { DateText } from "./civil-time/DateText.ts";
@@ -69,6 +71,8 @@ export { ExportFormat } from "./registry/ExportFormat.ts";
 export { Studienbuch } from "./registry/Studienbuch.ts";
 
 export { Signature } from "./signatures/Signature.ts";
+
+export { SignatureBox } from "./signatures/SignatureBox.ts";
 
 export { Text } from "./text/Text.ts";
 

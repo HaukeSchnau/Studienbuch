@@ -1,4 +1,4 @@
-import { CivilTime, DateText } from "@stu/core";
+import { CivilDate, type CivilTime, DateText } from "@stu/core";
 
 import { SignatureText } from "../signature/SignatureText.ts";
 
@@ -8,13 +8,13 @@ export * as AbsenceText from "./AbsenceText.ts";
 
 /** "Mo, 7.12.", or "Mo, 7.12. bis Mi, 9.12." for several days. */
 export const days = (range: CivilTime.DateRange, today: CivilTime.PlainDate) =>
-  CivilTime.order(range.start, range.end) === 0
+  CivilDate.order(range.start, range.end) === 0
     ? DateText.short(range.start, today)
     : `${DateText.short(range.start, today)} bis ${DateText.short(range.end, today)}`;
 
 /** "Mi, 2. Dezember", "Do, 10. bis Fr, 11. Dezember", as a slip is dated. */
 export const long = ({ start, end }: CivilTime.DateRange) => {
-  if (CivilTime.order(start, end) === 0) return DateText.medium(start);
+  if (CivilDate.order(start, end) === 0) return DateText.medium(start);
 
   const first =
     start.month === end.month
@@ -26,7 +26,7 @@ export const long = ({ start, end }: CivilTime.DateRange) => {
 
 /** "Mittwoch, 2. Dezember", or "Donnerstag, 10. Dezember bis Freitag, 11. Dezember", for a screen reader. */
 export const spoken = ({ start, end }: CivilTime.DateRange, today: CivilTime.PlainDate) =>
-  CivilTime.order(start, end) === 0
+  CivilDate.order(start, end) === 0
     ? DateText.full(start, today)
     : `${DateText.full(start, today)} bis ${DateText.full(end, today)}`;
 
@@ -42,15 +42,15 @@ export const sum = (
   const count = (each: typeof missable) => each.reduce((all, { lessons: more }) => all + more, 0);
   const all = count(missable);
   const missed = count(missable.filter(({ picked }) => picked));
-  const monday = CivilTime.addDays(today, 1 - CivilTime.dayOfWeek(today));
+  const monday = CivilDate.addDays(today, 1 - CivilDate.dayOfWeek(today));
 
   const thisWeek = [start, end].every((day) =>
-    CivilTime.contains({ start: monday, end: CivilTime.addDays(monday, 6) }, day),
+    CivilDate.contains({ start: monday, end: CivilDate.addDays(monday, 6) }, day),
   );
 
   const name = thisWeek ? DateText.weekday : DateText.long;
 
-  return CivilTime.order(start, end) !== 0
+  return CivilDate.order(start, end) !== 0
     ? `${name(start)} bis ${name(end)}, ${lessons(missed)}`
     : missed === all
       ? `Den ganzen ${name(start)}, ${lessons(all)}`

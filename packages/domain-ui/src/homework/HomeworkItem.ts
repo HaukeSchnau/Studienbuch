@@ -3,7 +3,7 @@
  * in words and the state. The app builds items from its rows, and a page with demo rows can build
  * the same.
  */
-import { CivilTime, HomeworkDates, type Subject } from "@stu/core";
+import { CivilDate, type CivilTime, HomeworkDates, type Subject } from "@stu/core";
 import * as Option from "effect/Option";
 
 import { SubjectMark } from "../subject/SubjectMark.ts";
@@ -115,14 +115,14 @@ export const groups = (
   homework: ReadonlyArray<Source>,
   today: CivilTime.PlainDate,
 ): ReadonlyArray<Grouped> => {
-  const sunday = CivilTime.addDays(today, 7 - CivilTime.dayOfWeek(today));
+  const sunday = CivilDate.addDays(today, 7 - CivilDate.dayOfWeek(today));
 
   const groupOf = ({ dueOn }: Source): Group =>
-    CivilTime.order(dueOn, today) < 0
+    CivilDate.order(dueOn, today) < 0
       ? "Überfällig"
-      : CivilTime.order(dueOn, today) === 0
+      : CivilDate.order(dueOn, today) === 0
         ? "Heute"
-        : CivilTime.order(dueOn, sunday) <= 0
+        : CivilDate.order(dueOn, sunday) <= 0
           ? "Diese Woche"
           : "Später";
 
@@ -133,7 +133,7 @@ export const groups = (
 
   const done = sortedBy(
     homework.flatMap((each) => (each.doneOn === undefined ? [] : [{ each, doneOn: each.doneOn }])),
-    ({ each, doneOn }) => `${CivilTime.format(doneOn)}${CivilTime.format(each.dueOn)}${each.id}`,
+    ({ each, doneOn }) => `${CivilDate.format(doneOn)}${CivilDate.format(each.dueOn)}${each.id}`,
   )
     .map(({ each }) => each)
     .reverse();

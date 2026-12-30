@@ -1,6 +1,7 @@
 import {
   type Absence,
-  CivilTime,
+  CivilDate,
+  type CivilTime,
   type Course,
   DateText,
   type Room,
@@ -12,10 +13,10 @@ import {
 import type { Board } from "@stu/domain-ui/absence/AbsenceBoard";
 import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import type { GradeLine } from "@stu/domain-ui/grade/CourseGrades";
-import type { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
+import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import type { SubjectArt } from "@stu/domain-ui/subject/SubjectArt";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
-import type { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
+import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import type { WeekItem } from "@stu/domain-ui/timetable/WeekItem";
 import type { Tokens } from "@stu/ui/Tokens";
@@ -23,7 +24,6 @@ import * as Brand from "effect/Brand";
 import * as Data from "effect/Data";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { useReducer } from "react";
 
 import { Signatures } from "./Signatures.ts";
@@ -36,10 +36,7 @@ export const student = "Lena";
 export const clock = "10:31";
 export const morningClock = "7:32";
 
-/** A day, as rows write it. `School.now` would make the page load the cryptography, 22 kB of it. */
-const day = Schema.decodeSync(CivilTime.PlainDate);
-
-export const date = day("2026-10-28");
+export const date = CivilDate.on(2026, 10, 28);
 
 // `Course.Id.make`, `Absence.Parent` and their like would load the rows of those modules too.
 const courseId = Brand.nominal<Course.Id>();
@@ -52,7 +49,7 @@ const Signer = Data.taggedEnum<Absence.Signer>();
 /** The Halbjahr whose grades the page shows. */
 export const term = {
   name: "1. Halbjahr 2026/27",
-  dates: { start: day("2026-08-13"), end: day("2027-01-31") },
+  dates: { start: CivilDate.on(2026, 8, 13), end: CivilDate.on(2027, 1, 31) },
 };
 
 const written = (id: string, value: number, note: string, date: CivilTime.PlainDate) =>
@@ -91,39 +88,24 @@ const course = (name: string, shortName: string, grades: ReadonlyArray<Grade>) =
   };
 };
 
-const essay = written("de-1", 13, "Erörterung", day("2026-10-08"));
+const essay = written("de-1", 13, "Erörterung", CivilDate.on(2026, 10, 8));
 
 export const courses = {
   de: course("Deutsch", "DE", [
-    oral("de-4", 12, day("2026-10-26")),
+    oral("de-4", 12, CivilDate.on(2026, 10, 26)),
     essay,
-    written("de-2", 10, "Lyrik", day("2026-09-24")),
-    oral("de-3", 11, day("2026-09-03")),
+    written("de-2", 10, "Lyrik", CivilDate.on(2026, 9, 24)),
+    oral("de-3", 11, CivilDate.on(2026, 9, 3)),
   ]),
   ma: course("Mathematik", "MA", [
-    oral("ma-4", 10, day("2026-10-09")),
-    written("ma-1", 9, "Funktionen", day("2026-10-02")),
-    written("ma-2", 12, "Stochastik", day("2026-09-18")),
-    oral("ma-3", 11, day("2026-09-04")),
-  ]),
-  en: course("Englisch", "EN", [
-    oral("en-4", 13, day("2026-10-09")),
-    written("en-1", 12, "Short Story", day("2026-10-07")),
-    written("en-2", 14, "Mediation", day("2026-09-14")),
-    oral("en-3", 12, day("2026-09-02")),
-  ]),
-  bi: course("Biologie", "BI", [
-    oral("bi-4", 11, day("2026-10-08")),
-    written("bi-1", 10, "Genetik", day("2026-10-06")),
-    written("bi-2", 8, "Zellbiologie", day("2026-09-17")),
-    oral("bi-3", 10, day("2026-09-03")),
+    oral("ma-4", 10, CivilDate.on(2026, 10, 9)),
+    written("ma-1", 9, "Funktionen", CivilDate.on(2026, 10, 2)),
+    written("ma-2", 12, "Stochastik", CivilDate.on(2026, 9, 18)),
+    oral("ma-3", 11, CivilDate.on(2026, 9, 4)),
   ]),
 };
 
 export type CourseId = keyof typeof courses;
-
-/** Whether a lesson's id is that of a course the page has. */
-export const isCourse = (id: string): id is CourseId => id in courses;
 
 const exercises = { subject: "Mathe", title: "S. 84, Nr. 3 bis 7" } as const;
 
@@ -137,13 +119,13 @@ const task = (
   title,
   course: shortName,
   subject: Option.some({ name, shortName }),
-  dueOn: CivilTime.addDays(date, days),
+  dueOn: CivilDate.addDays(date, days),
   doneOn: undefined,
   waiting: false,
 });
 
 export const homework: ReadonlyArray<HomeworkItem.Source> = [
-  task("hw-ma", ["Mathematik", "MA"], exercises.title, 1),
+  task("hw-ma", ["Mathematik", "MA"], exercises.title, 2),
   task("hw-en", ["Englisch", "EN"], "Vokabeln Unit 6", 2),
   task("hw-de", ["Deutsch", "DE"], "Erörterung überarbeiten", 5),
 ];
@@ -200,7 +182,7 @@ interface Missed {
 
 /** An absence as the app's slip, which the first `signed` of its hands have signed. */
 const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed: number): Slip => ({
-  id: CivilTime.format(on),
+  id: CivilDate.format(on),
   days: { start: on, end: on },
   reason,
   lessons,
@@ -213,7 +195,7 @@ const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed:
           status: "Signed",
           due: false,
           drawn: {
-            id: signatureId(`${CivilTime.format(on)}-${hand.name}`),
+            id: signatureId(`${CivilDate.format(on)}-${hand.name}`),
             strokes: strokesOf(strokes),
             signedOn,
           },
@@ -226,10 +208,10 @@ const slip = ({ on, reason, lessons, courses, hands, signedOn }: Missed, signed:
 });
 
 /** The day it was all signed. */
-const signedOn = day("2026-10-02");
+const signedOn = CivilDate.on(2026, 10, 2);
 
 const doctor: Missed = {
-  on: day("2026-09-28"),
+  on: CivilDate.on(2026, 9, 28),
   reason: "Arzttermin",
   lessons: 1,
   courses: ["Mathe"],
@@ -238,7 +220,7 @@ const doctor: Missed = {
 };
 
 const sick: Missed = {
-  on: day("2026-09-30"),
+  on: CivilDate.on(2026, 9, 30),
   reason: "krank",
   lessons: 2,
   courses: ["Deutsch"],
@@ -247,7 +229,7 @@ const sick: Missed = {
 };
 
 const stillSick: Missed = {
-  on: day("2026-10-01"),
+  on: CivilDate.on(2026, 10, 1),
   reason: "krank",
   lessons: 4,
   courses: ["Deutsch", "Spanisch"],
@@ -265,7 +247,7 @@ const signedByAll = (missed: Missed) => slip(missed, missed.hands.length);
 export const absences = [signedByAll(doctor), signedByAll(sick), signedByAll(stillSick)] as const;
 
 const yesterday: Missed = {
-  on: day("2026-10-27"),
+  on: CivilDate.on(2026, 10, 27),
   reason: "krank",
   lessons: 2,
   courses: ["Bio"],
@@ -388,9 +370,11 @@ const names: AgendaItem.Names = {
   rooms: new Map(Object.values(subjects).map(([, , , room]) => named(room))),
 };
 
-/** A lesson of today, whose id is its course's, so it opens that. */
+type LessonId = "ma" | "de" | "en" | "bi";
+
+/** A lesson of today, whose id is its course's. */
 const lesson = (
-  id: CourseId,
+  id: LessonId,
   subject: Subject,
   period: number,
   change: Partial<AgendaItem.Source> = {},
@@ -413,8 +397,12 @@ const lesson = (
   };
 };
 
+const later = (id: LessonId, subject: Subject, period: number, days: number) =>
+  lesson(id, subject, period, { id: `${id}-next`, date: CivilDate.addDays(date, days) });
+
 // The week's other lessons would give Wednesday a free period after Englisch, which the wave leaves
-// out for room. Thursday's first is what the evening looks ahead to.
+// out for room. The later ones are what the evening and the sheets look
+// ahead to.
 const plan: Timetable.Plan<AgendaItem.Source> = {
   lessons: [
     lesson("ma", "Mathe", 0),
@@ -428,7 +416,9 @@ const plan: Timetable.Plan<AgendaItem.Source> = {
       status: "Cancelled",
       change: { kind: "Cancelled", previousTeacherIds: [], previousRoomIds: [] },
     }),
-    lesson("de", "Deutsch", 0, { id: "tomorrow", date: CivilTime.addDays(date, 1) }),
+    later("de", "Deutsch", 0, 1),
+    later("en", "Englisch", 0, 2),
+    later("ma", "Mathe", 1, 2),
   ],
   closures: [],
   coveredUntil: term.dates.end,
@@ -443,6 +433,29 @@ const dayAt = (time: number) => {
 /** Today on the Übersicht's wave: at {@link clock}, and before school at {@link morningClock}. */
 export const today = dayAt(now.time);
 export const morning = dayAt(at(7, 32));
+
+/** With Biologie's next lesson, at a time that would give today's wave a free period. */
+const ahead: typeof plan = {
+  ...plan,
+  lessons: [...plan.lessons, later("bi", "Bio", 3, 1)],
+};
+
+/** What the sheet of today's lesson `id` shows, as the app's `LessonState` puts it together. */
+export const sheet = (id: string) =>
+  Option.map(Option.fromNullishOr(plan.lessons.find((each) => each.id === id)), (source) => ({
+    lesson: AgendaItem.detail(
+      source,
+      names,
+      Timetable.nextLesson(ahead, source.courseId, source.date, date),
+      date,
+    ),
+    homework: HomeworkItem.panel(
+      homework.filter((each) => each.course === source.course),
+      date,
+    ),
+  }));
+
+export type Sheet = Option.Option.Value<ReturnType<typeof sheet>>;
 
 const hours = { start: at(8, 0), end: at(16, 45), labels: periods.map(([start]) => start) };
 
@@ -541,8 +554,9 @@ export const signalDelays = { back: 2400, settle: 3200 } as const;
 
 /** What the visitor changed on the page. Sections showing the same record read the same state. */
 export interface State {
-  /** What the Übersicht phone shows: the day, or a course opened from it. */
-  readonly todayScreen: "today" | CourseId;
+  /** The lesson whose sheet lies over the Übersicht. It keeps it while the sheet leaves. */
+  readonly lesson: string | undefined;
+  readonly sheetOpen: boolean;
   /** The offline card's homework. Its phone sits in a dead spot until a tick has waited a moment. */
   readonly homework: ReadonlyArray<HomeworkItem.Source>;
   /** One homework id per tick still waiting for the network, as a device's outbox holds commands. */
@@ -558,8 +572,8 @@ export interface State {
 }
 
 export type Action =
-  | { readonly kind: "open"; readonly course: CourseId }
-  | { readonly kind: "back" }
+  | { readonly kind: "open"; readonly lesson: string }
+  | { readonly kind: "close" }
   | { readonly kind: "tick"; readonly homework: string }
   | { readonly kind: "synced"; readonly homework: string }
   | { readonly kind: "settled" }
@@ -568,7 +582,8 @@ export type Action =
   | { readonly kind: "week"; readonly week: number };
 
 export const initial: State = {
-  todayScreen: "today",
+  lesson: undefined,
+  sheetOpen: false,
   homework,
   outbox: [],
   unsettled: 0,
@@ -581,9 +596,9 @@ export const initial: State = {
 export const reduce = (state: State, action: Action): State => {
   switch (action.kind) {
     case "open":
-      return { ...state, todayScreen: action.course };
-    case "back":
-      return { ...state, todayScreen: "today" };
+      return { ...state, lesson: action.lesson, sheetOpen: true };
+    case "close":
+      return { ...state, sheetOpen: false };
     case "tick":
       return {
         ...state,
