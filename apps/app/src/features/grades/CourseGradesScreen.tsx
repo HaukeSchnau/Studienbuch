@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Subject } from "@stu/domain-ui/grade/SubjectScale";
-import { Theme } from "@stu/ui/Theme";
 import * as Option from "effect/Option";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useLeadsBeside } from "../../ui/useSecond.ts";
@@ -23,7 +22,7 @@ export function CourseGradesScreen() {
   const { courseId, halbjahr } = useLocalSearchParams<{ courseId: string; halbjahr?: string }>();
 
   return Option.match(KeysState.useAccountId(), {
-    onNone: () => <HeroScreen title="Noten" back={GradesRoutes.tab} bar={{}} />,
+    onNone: () => <HeroScreen title="" back={GradesRoutes.tab} bar={{}} />,
     onSome: (accountId) => (
       <AccountCourse accountId={accountId} courseId={courseId} termId={halbjahr} />
     ),
@@ -37,11 +36,12 @@ interface CourseProps {
 }
 
 function AccountCourse(props: CourseProps) {
-  const { color } = Theme.useTheme();
   const status = useAtomValue(GradesState.screen(props.accountId));
+  const refresh = DeviceStatus.useRefresh(props.accountId);
 
   return Option.match(status, {
-    onNone: () => <View style={[styles.blank, { backgroundColor: color.canvas }]} />,
+    // Its name stands in the notebook.
+    onNone: () => <HeroScreen title="" back={GradesRoutes.tab} bar={{}} refresh={refresh} />,
     onSome: (screen) => <Course {...props} screen={screen} />,
   });
 }
@@ -86,5 +86,3 @@ function Course({
     </HeroScreen>
   );
 }
-
-const styles = StyleSheet.create({ blank: { flex: 1 } });

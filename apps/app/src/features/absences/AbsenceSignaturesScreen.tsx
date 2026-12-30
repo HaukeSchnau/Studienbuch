@@ -42,11 +42,10 @@ export function AbsenceSignaturesScreen() {
 }
 
 function AccountSignatures({ accountId, id }: { readonly accountId: string; readonly id: string }) {
-  const { color } = Theme.useTheme();
   const status = useAtomValue(AbsencesState.screen(accountId));
 
   if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
+    return <HeroScreen title="Unterschriften" back={AbsencesRoutes.list} bar={{}} />;
   }
 
   const { today, offline, reading, readable } = status.value;
@@ -219,7 +218,6 @@ const around = 254;
 const tallest = 640;
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   below: { paddingTop: Tokens.space.md, paddingHorizontal: Tokens.space.xs, gap: Tokens.space.xs },
   delete: { flexDirection: "row" },
 });

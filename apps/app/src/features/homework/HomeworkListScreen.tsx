@@ -80,8 +80,10 @@ function Homework({
   const homework = HomeworkState.known(screen);
   const chosen = useChosen(homework, screen.today);
   const pages = usePages();
-  const arrangement = homework === undefined ? "One" : pages;
-  const both = arrangement !== "One" && chosen.chosen !== undefined;
+  const isFirst = homework?.length === 0 && !HomeworkState.ever(screen);
+  // The list keeps its half while no sheet lies beside it, so its title never moves. Only before the
+  // first homework the page is whole, for the backpack.
+  const arrangement = isFirst ? "One" : pages;
   const router = useRouter();
 
   const add: PageAction | undefined = screen.readable
@@ -94,7 +96,7 @@ function Homework({
 
   return (
     <TwoPages
-      arrangement={both ? arrangement : "One"}
+      arrangement={arrangement}
       ground={color.panel}
       onTouch={chosen.touch}
       corner={add === undefined ? undefined : <Glyph {...add} color={white} />}
@@ -104,13 +106,13 @@ function Homework({
             accountId={accountId}
             screen={screen}
             add={add}
-            beside={both ? { ...chosen, low: arrangement === "Below" } : undefined}
+            beside={arrangement === "One" ? undefined : { ...chosen, low: arrangement === "Below" }}
           />
-          <HomeworkUndo accountId={accountId} arrangement={both ? arrangement : "One"} />
+          <HomeworkUndo accountId={accountId} arrangement={arrangement} />
         </View>
       }
       second={
-        chosen.chosen === undefined ? null : (
+        homework === undefined || chosen.chosen === undefined ? null : (
           <Beside
             key={chosen.chosen}
             accountId={accountId}

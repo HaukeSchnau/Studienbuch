@@ -11,6 +11,7 @@ import { Tokens } from "./Tokens.ts";
 import { useLargeFont } from "./useLargeText.ts";
 
 export interface PageHeaderProps {
+  /** Empty only until the page has read what it is called. */
   readonly title: string;
   /** The title stands on the line of the way back or of iPadOS's menu, so it isn't here as well. */
   readonly titled?: boolean | undefined;
@@ -75,7 +76,7 @@ export function PageHeader({
   return (
     <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      {titled ? (
+      {titled || title === "" ? (
         <>
           {aside === undefined ? null : <View style={styles.back}>{aside}</View>}
           {status}

@@ -65,11 +65,20 @@ export function GradesScreen() {
 }
 
 function AccountGrades({ accountId }: { readonly accountId: string }) {
-  const { color } = Theme.useTheme();
   const status = useAtomValue(GradesState.screen(accountId));
+  const refresh = DeviceStatus.useRefresh(accountId);
+  const arrangement = usePages();
 
   return Option.match(status, {
-    onNone: () => <View style={[styles.blank, { backgroundColor: color.canvas }]} />,
+    // On the half it has beside a course. Only a Halbjahr without any grade takes the whole page.
+    onNone: () => (
+      <TwoPages
+        arrangement={arrangement}
+        onTouch={() => {}}
+        first={<HeroScreen title="Noten" refresh={refresh} />}
+        second={null}
+      />
+    ),
     onSome: (screen) => <Grades accountId={accountId} screen={screen} />,
   });
 }
@@ -561,7 +570,6 @@ function Unscaled({ term }: { readonly term: Gradebook.TermBook }) {
 }
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   content: { gap: Tokens.space.xl },
   // A phone's column, in the middle of a page that is wider.
   second: {
