@@ -13,7 +13,11 @@ import type { SchoolImport } from "./SchoolImport.ts";
 
 export * as Plan from "./Plan.ts";
 
-/** Days a run reads of its school year: four weeks. */
+/**
+ * Days a run reads of its school year: four weeks. With the seven days of the weekly export they make up
+ * the store's 35 (`SourceStore.keptDays`), which the privacy notice names. `CourseFiling` splits a course
+ * once two groups met at once in two of these weeks (ADR 0057), so in more weeks two odd slots would do.
+ */
 export const windowDays = 28;
 
 /**
