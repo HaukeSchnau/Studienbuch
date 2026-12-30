@@ -69,11 +69,12 @@ RunSchool.test("a past Halbjahr's courses go in, take grades and come out", asyn
   await expect(courseRow(page, "Mathematik")).toBeVisible();
 
   // A Klausur in Mathematik, on the Halbjahr's last day, which the sheet starts from.
+  // Before the Halbjahr's first grade the course opens the sheet at once.
   await courseRow(page, "Mathematik").click();
-  await page.getByRole("button", { name: "Note eintragen" }).click();
   await pick(page, "Art der Note", "Klausur");
   await page.getByRole("slider", { name: "Note" }).press("2");
   await page.getByRole("button", { name: "Eintragen", exact: true }).click();
+  // The window has room for the course beside the list, which stays in reach.
   await expect(page.getByRole("button", { name: /^Klausur: 2,/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Kurse ändern" }).click();

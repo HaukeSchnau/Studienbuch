@@ -23,6 +23,8 @@ import { type Feel, useHomeworkList } from "./useHomeworkList.tsx";
 export interface HomeworkPanelProps {
   /** The notebook's homework, `undefined` while the device still reads it. */
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
+  /** The student has entered homework before, also one that is deleted by now. */
+  readonly ever?: boolean | undefined;
   readonly today: CivilTime.PlainDate;
   /** Whether it is evening at the school (`HomeworkItem.isEvening`). */
   readonly evening: boolean;
@@ -51,6 +53,7 @@ export interface HomeworkPanelProps {
  */
 export function HomeworkPanel({
   homework,
+  ever,
   today,
   evening,
   locked = false,
@@ -69,6 +72,7 @@ export function HomeworkPanel({
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
+    ever,
     today,
     scope: "open",
     onToggle,

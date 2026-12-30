@@ -16,6 +16,8 @@ export type Feel = (haptic: "tick" | "light" | "firm" | "success") => void;
 export interface HomeworkListInput {
   /** The notebook's homework, `undefined` while the device still reads it. */
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
+  /** The student has entered homework before, also one that is deleted by now. */
+  readonly ever?: boolean | undefined;
   readonly today: CivilTime.PlainDate;
   readonly scope: Lines.Scope;
   /** Marks a homework done, or opens it again. */
@@ -58,6 +60,7 @@ export const lingers = { done: 1150, reopened: 200 } as const;
  */
 export function useHomeworkList({
   homework,
+  ever,
   today,
   scope,
   onToggle,
@@ -68,7 +71,7 @@ export function useHomeworkList({
   const { tick, burst, layer } = useTicks({ onToggle, onFeel });
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  const next = Lines.follow(state, homework, today, seen);
+  const next = Lines.follow(state, homework, today, seen, ever);
 
   if (next !== state) setState(next);
 

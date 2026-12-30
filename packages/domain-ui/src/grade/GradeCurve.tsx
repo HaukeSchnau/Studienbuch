@@ -13,7 +13,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { GradeLine } from "./CourseGrades.tsx";
 import { GradeArt } from "./GradeArt.ts";
-import type { Graded } from "./GradeOverview.tsx";
+import { closes, type Graded } from "./GradeOverview.tsx";
 import { GradeText } from "./GradeText.ts";
 import { Spread } from "./Spread.ts";
 
@@ -179,9 +179,6 @@ export function useFirstGrades(grades: ReadonlyArray<Pick<GradeLine, "id">>): Re
 
   return first;
 }
-
-/** The sheet over the line needs so long to clear it, in ms. */
-const closes = 220;
 
 /** Through each point with level tangents, so the line never rises above a grade it didn't reach. */
 const smooth = (points: ReadonlyArray<Spread.Point>) =>

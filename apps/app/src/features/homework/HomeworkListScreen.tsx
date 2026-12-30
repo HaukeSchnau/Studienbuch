@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { BlueNote } from "@stu/domain-ui/homework/BlueNote";
+import { FirstHomework } from "@stu/domain-ui/homework/FirstHomework";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
@@ -8,9 +9,11 @@ import { useHomeworkList } from "@stu/domain-ui/homework/useHomeworkList";
 import { Frame } from "@stu/ui/Frame";
 import { Glyph, type PageAction, PageBar } from "@stu/ui/PageBar";
 import type { Pages } from "@stu/ui/Pages";
+import { Springs } from "@stu/ui/Springs";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useKeptRows } from "@stu/ui/useKeptFocus";
+import { useSettled } from "@stu/ui/useSettled";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Option from "effect/Option";
 import { useRouter } from "expo-router";
@@ -197,12 +200,18 @@ function Page({
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: HomeworkState.known(screen),
+    ever: HomeworkState.ever(screen),
     today,
     scope: "all",
     onToggle,
     onFeel,
     seen,
   });
+
+  const isFirst = lines.some(({ line }) => line._tag === "NothingOpen" && !line.ever);
+
+  // It stays while it fades out, as the first row fades in.
+  const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
 
   const rows = useKeptRows(lines, ({ line }, key) => line._tag === "Row" && line.source.id === key);
 
@@ -234,8 +243,9 @@ function Page({
         onScroll={kept.onScroll}
         scrollEventThrottle={16}
         contentContainerStyle={[styles.content, { paddingTop: above === undefined ? top : 0 }]}
+        ListHeaderComponentStyle={isFirst ? styles.grow : undefined}
         ListHeaderComponent={
-          <View style={styles.column}>
+          <View style={[styles.column, isFirst ? styles.grow : null]}>
             {line === undefined ? (
               <View style={styles.bar}>
                 <PageBar
@@ -267,9 +277,23 @@ function Page({
             {locked ? (
               <BlueNote title={HomeworkItem.locked.title} text={HomeworkItem.locked.text} />
             ) : null}
+            {isFirst || stood ? (
+              <FirstHomework
+                leaves={!isFirst}
+                points={
+                  add !== undefined &&
+                  // On the menu's line the plus is outside this page.
+                  line === undefined &&
+                  Option.exists(
+                    reading,
+                    ({ refusals, replaced }) => refusals.length + replaced.length === 0,
+                  )
+                }
+              />
+            ) : null}
           </View>
         }
-        data={lines}
+        data={isFirst ? [] : lines}
         keyExtractor={({ key }) => key}
         renderItem={({ item: { key, line, motion } }) => (
           <View style={styles.column}>
@@ -320,6 +344,7 @@ const white = "#FFFFFF";
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { flexGrow: 1, paddingBottom: Tokens.space.xxxl + Tokens.space.xxxl },
+  grow: { flexGrow: 1 },
   column: { width: "100%", maxWidth: Tokens.layout.contentMaxWidth, alignSelf: "center" },
   bar: { paddingHorizontal: Tokens.layout.margin },
   strip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },

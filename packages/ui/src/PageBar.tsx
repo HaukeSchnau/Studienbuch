@@ -71,6 +71,12 @@ export function Glyph({
   );
 }
 
+/** Where the action's glyph stands: its middle from the bar's right edge, and its foot below the top. */
+export const actionAt = {
+  right: Tokens.layout.margin - Tokens.space.md + Tokens.layout.minTarget / 2,
+  bottom: Tokens.layout.minTarget,
+};
+
 const styles = StyleSheet.create({
   // The glyphs' drawn edges stand on the margin.
   bar: {

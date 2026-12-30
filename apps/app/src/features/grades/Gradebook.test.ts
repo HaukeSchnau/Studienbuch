@@ -37,6 +37,7 @@ const course = (
   subjectId: shortName.toLowerCase(),
   kind: Option.fromUndefinedOr(kind),
   ...SubjectMark.named(id, Option.some({ name, shortName })),
+  short: name,
 });
 
 const grade = (

@@ -151,7 +151,18 @@ describe("Lines", () => {
   it.each([
     ["nothing was ever entered", list("open"), false],
     ["all was done before", list("open", done(bio)), true],
-    ["the last one was deleted", read(list("open", bio)), false],
+    ["the last one was deleted", read(list("open", bio)), true],
+    [
+      "all were deleted before",
+      Lines.read(
+        Lines.initial("open", { visible: true, reader: false }),
+        [],
+        today,
+        undefined,
+        true,
+      ),
+      true,
+    ],
   ])("says that nothing is open when %s", (_, state, ever) => {
     expect(state.shown.map(({ line }) => line)).toEqual([Lines.Line.NothingOpen({ ever })]);
   });

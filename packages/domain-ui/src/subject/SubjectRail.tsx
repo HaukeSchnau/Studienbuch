@@ -7,10 +7,19 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 
-import { SubjectMarker } from "../subject/SubjectMarker.tsx";
-import { SubjectSticker } from "../subject/SubjectSticker.tsx";
-import type { CourseChoice } from "./HomeworkForm.tsx";
+import type { SubjectMark } from "./SubjectMark.ts";
+import { SubjectMarker } from "./SubjectMarker.tsx";
+import { SubjectSticker } from "./SubjectSticker.tsx";
 import { useRail } from "./useRail.ts";
+
+/** A course to pick by its subject. */
+export interface CourseChoice {
+  readonly id: string;
+  readonly subject: string;
+  /** The subject as a week's cell names it, such as "Mathe". */
+  readonly short: string;
+  readonly mark: SubjectMark.Mark;
+}
 
 export interface SubjectRailProps {
   readonly choices: ReadonlyArray<CourseChoice>;

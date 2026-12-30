@@ -10,7 +10,7 @@ import {
   Term,
   Timetable,
 } from "@stu/core";
-import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import type { Attachments, Tx } from "@stu/sync";
@@ -74,6 +74,8 @@ export interface Stored extends HomeworkItem.Source {
 export interface Reading {
   readonly notebook: Notebook.Id;
   readonly homework: ReadonlyArray<Stored>;
+  /** The notebook held homework on this device before, also if it is all deleted by now. */
+  readonly ever: boolean;
   /** The notebook's refused changes, oldest first, apart from the course choice. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
   /** The versions this device replaced unseen, oldest first. */
@@ -96,7 +98,7 @@ export interface Mark {
 }
 
 /** A reading as it came from the database, before what was asked since (`withAsked`). */
-interface Held extends Reading {
+interface Held extends Omit<Reading, "ever"> {
   readonly holds: Mark;
 }
 
@@ -274,11 +276,31 @@ const read = Effect.gen(function* () {
   });
 });
 
+const everKey = "homework-ever";
+
+/** Whether the device noted (`noted`) that it held homework, for when there is none. */
+const remembered = Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+  KeyValueStore.toSchemaStore(store, Schema.Boolean).get(everKey),
+).pipe(
+  Effect.map(Option.isSome),
+  Effect.provide(KeyValueStore.layerSql()),
+  Effect.catchCause(() => Effect.succeed(false)),
+);
+
+/**
+ * `held`, and whether the device ever held homework. A deleted one leaves no row, so the device looks up
+ * its own note then. One that signs in after all of it was deleted can't know.
+ */
+const withEver = (held: Held) =>
+  held.homework.length > 0
+    ? Effect.succeed({ ...held, ever: true })
+    : Effect.map(remembered, (ever) => ({ ...held, ever }));
+
 /**
  * The notebook's homework, which `reading` keeps current. The engine invalidates a table whenever
  * its rows in `pending_row` change, so `Homework` covers which of them wait.
  */
-export const query = SyncQuery.read({
+const rows = SyncQuery.read({
   tables: [
     Notebook.Row,
     Course.Row,
@@ -292,9 +314,49 @@ export const query = SyncQuery.read({
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
 
+export const query: SyncQuery.SyncQuery<
+  void,
+  Option.Option<Reading & { readonly holds: Mark }>,
+  Effect.Error<ReturnType<typeof rows.run>>
+> = {
+  keys: rows.keys,
+  run: (param) =>
+    Effect.flatMap(
+      rows.run(param),
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (held) => Effect.asSome(withEver(held)),
+      }),
+    ),
+};
+
 /** The notebook's homework, again whenever a table it reads changes. `None` without a notebook. */
 export const reading = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), query)(),
+);
+
+const holdsAny = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(reading(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists(({ homework }) => homework.length > 0),
+    ),
+  ),
+);
+
+/**
+ * Notes once that the device holds homework. No list waits for it, and a full storage, which refuses it,
+ * takes nothing else down.
+ */
+const noted = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(holdsAny(accountId))
+      ? Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+          Effect.ignore(KeyValueStore.toSchemaStore(store, Schema.Boolean).set(everKey, true)),
+        )
+      : Effect.void,
+  ),
 );
 
 /** A homework to tick done on `doneOn`, or to open again without it. */
@@ -723,6 +785,9 @@ export interface Screen extends DeviceStatus.Status {
 export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
   readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
 
+/** Whether the student has entered homework before, also one that is deleted by now. */
+export const ever = ({ reading }: Screen): boolean => Option.exists(reading, (held) => held.ever);
+
 /**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused
  * changes: the device may hold them decrypted from before it locked. The waiting marker shows only
@@ -769,6 +834,8 @@ export const withTimes = (
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
+    get.mount(noted(accountId));
+
     // Read before today, so the notebook's read runs beside the school's rather than after it.
     const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
     const today = get(DeviceStatus.today(accountId));

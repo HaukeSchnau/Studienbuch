@@ -3,6 +3,7 @@ import { CivilTime, Course, ExamSubjects, Grade, Notebook, Subject, Term } from 
 import { Sync } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -469,6 +470,52 @@ it.effect("a replaced grade with a note the sheet didn't show stays for a card",
       seen: {},
       mine: { note: "Referat November" },
     });
+  }).pipe(Effect.scoped),
+);
+
+// The sheet without a course is only in reach until the Halbjahr's first grade.
+it.effect.each([
+  ["and leaves its own sheet", false],
+  ["and stays in its own where the device is full", true],
+] as const)("what was begun without a course shows in a course's sheet, %s", ([, full]) =>
+  Effect.gen(function* () {
+    const accountId = `grades-adopt-${String(full)}`;
+    const { registry, result } = yield* AccountEngineTesting.offline(accountId, pulled);
+
+    const at = (of: string | undefined) =>
+      GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, of, "2026-1") });
+
+    const [loose, own] = [at(undefined), at("ma")];
+    const adopt = GradesState.adopt(accountId);
+    const begun = { kind: "Oral", note: "Referat", course: "ma" } as const;
+
+    for (const each of [loose, own]) registry.mount(each);
+    registry.mount(own.unkept);
+    registry.mount(adopt);
+
+    yield* result(loose);
+    yield* result(own);
+
+    if (full) {
+      yield* result(
+        Atom.runtime(AccountEngine.app(accountId)).atom(
+          Effect.flatMap(
+            SqlClient.SqlClient,
+            (sql) =>
+              sql`create trigger full before insert on effect_key_value_store when new.id like '%-ma' begin select raise(abort, 'full'); end`,
+          ),
+        ),
+      );
+    }
+
+    registry.set(own, { value: 9, note: "alt" });
+    registry.set(loose, begun);
+    registry.set(adopt, { courseId: "ma", termId: "2026-1" });
+
+    expect(Exit.isFailure(yield* Effect.exit(result(adopt)))).toBe(full);
+    expect(yield* result(own)).toEqual({ kind: "Oral", value: 9, note: "Referat" });
+    expect(Option.isSome(registry.get(own.unkept))).toBe(full);
+    expect(yield* result(loose)).toEqual(full ? begun : {});
   }).pipe(Effect.scoped),
 );
 

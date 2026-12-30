@@ -35,6 +35,12 @@ export function AllDone({
   );
 }
 
+/** What homework says before the first entry, on its page beside the backpack (`FirstHomework`). */
+export const never = {
+  title: "Noch keine Hausaufgaben",
+  text: "Mit dem Plus trägst du die erste ein.",
+};
+
 /** What the blue says on a visit where nothing is open. */
 export function NothingOpen({
   ever,
@@ -52,7 +58,7 @@ export function NothingOpen({
       </Text>
     </SunLine>
   ) : (
-    <BlueNote title="Noch keine Hausaufgaben" text="Mit dem Plus trägst du die erste ein." />
+    <BlueNote {...never} />
   );
 }
 

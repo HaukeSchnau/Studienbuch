@@ -45,6 +45,7 @@ const subject = (id: string, name: string, shortName: string): Gradebook.Course 
   subjectId: shortName.toLowerCase(),
   kind: Option.none(),
   ...SubjectMark.named(id, Option.some({ name, shortName })),
+  short: name,
 });
 
 const grade = (id: string, courseId: string, termId: string, value: number, on: string) => ({
