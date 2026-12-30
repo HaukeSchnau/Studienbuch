@@ -1,6 +1,7 @@
 import { Tokens } from "@stu/ui/Tokens";
-import { useWindowDimensions } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 
+import { SheetRoom } from "./navigation/SheetRoom.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useWindowHeight } from "./useWindowHeight.ts";
 
@@ -21,10 +22,13 @@ export function useRoomToPin(foot: keyof typeof least = "Short") {
   const { fontScale } = useWindowDimensions();
   const height = useWindowHeight();
   const keyboard = useKeyboardHeight();
+  const banner = SheetRoom.useTakenByBanner();
+  // Only Android's sheets stand below it.
+  const above = Platform.OS === "android" ? banner.height : 0;
 
   return (
     height >= least[foot] &&
-    (keyboard === 0 || height - keyboard >= leastAbove[foot]) &&
+    (keyboard === 0 || height - keyboard - above >= leastAbove[foot]) &&
     fontScale < Tokens.layout.largeTextAtFontScale
   );
 }

@@ -3,7 +3,7 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
 import type { ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetRoom } from "./navigation/SheetRoom.ts";
@@ -24,7 +24,7 @@ export interface Notice {
  * A notice above the app's screens, `children`, with its way out. It takes the top inset, so the
  * screens start right under it. All of them together leave the screens about two thirds of the window:
  * a long text scrolls above its way out, and a banner inside `children` stacks below this one, or waits
- * until this one is gone (`NoticeRoom`).
+ * until this one is gone (`NoticeRoom`). On Android it steps aside for a sheet that needs its room.
  */
 export function Banner({
   notice: given,
@@ -40,7 +40,20 @@ export function Banner({
   const { color } = Theme.useTheme();
   const wayOut = useLayout();
   const room = useNoticeFrame();
-  const notice = given === undefined || NoticeRoom.waits(given.text, room) ? undefined : given;
+  const inset = Math.max(taken.inset, top);
+  const sheet = SheetRoom.useSheetInFront();
+
+  // Until it is laid out it counts as full, so that none inside shows for a moment.
+  const bottom =
+    frame.layout === undefined ? NoticeRoom.all(room.height) : taken.height + frame.layout.height;
+
+  // Only Android's sheets stand below the notice. The others lie over it. It goes as the sheet opens,
+  // because the system lifts the sheet by the room it finds when the keyboard comes.
+  const aside = Platform.OS === "android" && sheet && NoticeRoom.stepsAside(bottom, inset, room);
+
+  const notice =
+    given === undefined || aside || NoticeRoom.waits(given.text, room) ? undefined : given;
+
   const stacked = notice !== undefined && NoticeRoom.isStacked(notice.text, room);
 
   // One tree either way, so the screens keep their state when the notice comes or goes.
@@ -96,12 +109,8 @@ export function Banner({
             notice === undefined
               ? taken
               : {
-                  inset: Math.max(taken.inset, top),
-                  // Until it is laid out it counts as full, so that none inside shows for a moment.
-                  height:
-                    frame.layout === undefined
-                      ? NoticeRoom.all(room.height)
-                      : taken.height + frame.layout.height,
+                  inset,
+                  height: bottom,
                 }
           }
         >
