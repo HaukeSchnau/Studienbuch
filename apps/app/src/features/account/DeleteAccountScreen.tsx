@@ -20,6 +20,7 @@ import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import { LackingPhotos } from "../export/LackingPhotos.tsx";
 import { EntriesState } from "../export/EntriesState.ts";
 import { ConfirmSignInHere } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -112,7 +113,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 
   return (
     <HeroScreen title="Konto löschen" back="/profil" bar={{}} field>
-      {isGone ? null : <What accountId={accountId} />}
+      {isGone ? <LackingPhotos accountId={accountId} last /> : <What accountId={accountId} />}
       {waiting ? (
         <ConfirmSignInHere
           accountId={accountId}

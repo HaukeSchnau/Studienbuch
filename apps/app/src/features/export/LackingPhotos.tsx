@@ -12,8 +12,8 @@ import { EntriesState } from "./EntriesState.ts";
 
 /**
  * Says which photos the PDF saved last lacks, on the screen that offered it: many open the file only
- * once the account is gone, and the photo with it. `last` is the last step at a school's end, where
- * no other try helps.
+ * once the account is gone, and the photo with it. `last` is where no other try helps: the last step at
+ * a school's end, and once the server deleted the account.
  */
 export function LackingPhotos({
   accountId,

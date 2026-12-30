@@ -1,17 +1,20 @@
 import { RegistryContext } from "@effect/atom-react";
-import { expect, it } from "@effect/vitest";
+import { expect, it, vi } from "@effect/vitest";
+import { Ports } from "@stu/sync/client";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { render } from "../../infra/testing/render.tsx";
+import { EntriesRow } from "../export/EntriesRow.tsx";
 import { EntriesState } from "../export/EntriesState.ts";
 import { AccountState } from "./AccountState.ts";
 import { DeleteAccountScreen } from "./DeleteAccountScreen.tsx";
@@ -26,10 +29,19 @@ it.effect.each([
   { reason: "forget-failed", button: 0, entries: 0 },
 ] as const)("after $reason it offers only what still helps", ({ reason, button, entries }) =>
   Effect.gen(function* () {
-    const { registry } = yield* AccountEngineTesting.offline(`delete-${reason}`, []);
+    const accountId = `delete-${reason}`;
+    // A public computer gets no file.
+    const { registry, result } = yield* AccountEngineTesting.offline(accountId, [], [], false);
 
     yield* AtomRegistry.getResult(registry, AccountState.current);
     registry.set(AccountState.deletionProblem, Option.some(reason));
+    yield* result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        EntriesState.lacking(accountId)
+          .put(registry, { missing: 1, again: true })
+          .pipe(Effect.provide(KeyValueStore.layerSql())),
+      ),
+    );
 
     const screen = yield* Effect.acquireDisposable(
       Effect.promise(() =>
@@ -43,6 +55,11 @@ it.effect.each([
 
     yield* Effect.promise(() =>
       expect.element(screen.getByText(Deletion.sentence[reason])).toBeVisible(),
+    );
+
+    // Many open the file only once the account is gone.
+    yield* Effect.promise(() =>
+      expect.element(screen.getByText(/^In der PDF fehlt ein Foto/u)).toBeVisible(),
     );
 
     expect({
@@ -99,5 +116,52 @@ it.effect("nothing deletes the account while the file of its entries is being ma
 
     yield* Effect.promise(() => expect.element(button).toBeDisabled());
     expect(registry.get(AccountState.deleteAccount)).toEqual(AsyncResult.initial());
+  }).pipe(Effect.scoped),
+);
+
+// On a wide window Profil's list, with "Einträge sichern", stands beside "Konto löschen".
+it.effect("no file begins in Profil's list while the account beside it is being deleted", () =>
+  Effect.gen(function* () {
+    const accountId = "delete-beside";
+
+    const { registry, result, arrived } = yield* AccountEngineTesting.offline(
+      accountId,
+      [["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }]],
+      [],
+      // A public computer gets no file.
+      false,
+    );
+
+    // The device holds the notebook's key and all of its rows.
+    yield* result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+          secrets.set("root-key", new Uint8Array(32).fill(7)),
+        ),
+      ),
+    );
+    yield* arrived;
+    yield* AtomRegistry.getResult(registry, AccountState.current);
+
+    const screen = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(
+          <RegistryContext.Provider value={registry}>
+            <EntriesRow accountId={accountId} />
+          </RegistryContext.Provider>,
+        ),
+      ),
+    );
+
+    const row = screen.getByRole("button", { name: /^Einträge sichern/u });
+    yield* Effect.promise(() => expect.element(row).toBeEnabled());
+
+    // The server never answers.
+    const server = vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+    yield* Effect.addFinalizer(() => Effect.sync(() => server.mockRestore()));
+    registry.set(AccountState.deleteAccount, undefined);
+
+    yield* Effect.promise(() => expect.element(row).toBeDisabled());
+    expect(registry.get(AccountState.deleteAccount).waiting).toBe(true);
   }).pipe(Effect.scoped),
 );
