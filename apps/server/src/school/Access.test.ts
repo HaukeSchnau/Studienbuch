@@ -52,18 +52,6 @@ const notebooks = Effect.flatMap(
   `,
 );
 
-/**
- * Waits until a transaction in this database waits for another's lock, such as the second admission
- * for the first. It asks again at once, because nothing else could tell.
- */
-const someoneWaits = Effect.flatMap(
-  SqlClient.SqlClient,
-  (sql) => sql`
-    select 1 from pg_stat_activity
-    where datname = current_database() and wait_event_type = 'Lock'
-  `,
-).pipe(Effect.repeat({ until: (rows) => rows.length > 0 }));
-
 describe.skipIf(Postgres18.socket === null)("Access on PostgreSQL 18", () => {
   layer(SchoolTesting.database)((it) => {
     // The demo seed and the dev shortcuts admit so, with nothing held before.
@@ -106,7 +94,7 @@ describe.skipIf(Postgres18.socket === null)("Access on PostgreSQL 18", () => {
 
         yield* Deferred.await(firstAdmitted);
         const second = yield* Effect.forkChild(Access.admit("lena", school, choose("ma-1")));
-        yield* someoneWaits;
+        yield* DatabaseTesting.someoneWaits;
         yield* Deferred.succeed(commitFirst, undefined);
         const one = yield* Fiber.join(first);
         const other = yield* Fiber.join(second);

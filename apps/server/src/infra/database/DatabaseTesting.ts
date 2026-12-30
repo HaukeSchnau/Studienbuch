@@ -17,6 +17,10 @@ import { Migrations } from "./Migrations.ts";
 
 export * as DatabaseTesting from "./DatabaseTesting.ts";
 
+// Every commit with a `NOTIFY` takes one lock (`object`) for the whole PostgreSQL, which all test files
+// share. A commit may wait for it for a moment, and that isn't the wait a test looks for.
+const forLock = "wait_event_type = 'Lock' and wait_event <> 'object'";
+
 /**
  * Waits until `count` transactions in this database wait for another's lock. It asks again at
  * once, because nothing else could tell.
@@ -25,7 +29,7 @@ export const waiting = (count: number) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql<{ readonly waiting: number }>`
       select count(*)::int as waiting from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
+      where datname = current_database() and ${sql.literal(forLock)}
     `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) >= count })),
   );
 
@@ -40,7 +44,7 @@ export const waitedFor = (count: number, millis: number) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
     sql<{ readonly waited: number }>`
       select count(*)::int as waited from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
+      where datname = current_database() and ${sql.literal(forLock)}
         and clock_timestamp() - query_start > ${millis} * interval '1 millisecond'
     `.pipe(Effect.repeat({ until: ([row]) => (row?.waited ?? 0) >= count })),
   );
