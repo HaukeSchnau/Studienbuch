@@ -115,7 +115,7 @@ function SignedSlip({
   const slip = AbsenceBook.largeSlip(absence, { ...reading, teachers });
 
   // The school's sentence comes once the page is back, as what was signed does.
-  const excused = useUncovered(slip.excused, visible);
+  const excused = useUncovered(slip.excused, visible).value;
 
   const askToRemove = async ({ signer, whose, drawn }: SignerLine) => {
     if (drawn === undefined) return;
@@ -150,6 +150,7 @@ function SignedSlip({
           slip={slip}
           today={today}
           visible={visible}
+          landed={landed}
           onSign={(signer, from) => {
             setTapped(from);
             router.push(AbsencesRoutes.sign(absence.id, signer));

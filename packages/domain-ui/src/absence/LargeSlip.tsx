@@ -252,6 +252,8 @@ export interface SlipLinesProps {
   readonly today: CivilTime.PlainDate;
   /** No other page covers this one. What changed under it shows once it is back (`useUncovered`). */
   readonly visible: boolean;
+  /** How many stamps landed on any screen (`useStamped`). */
+  readonly landed: number;
   /** A pencil was tapped. `from` is where its line is in the window. */
   readonly onSign: (signer: Absence.Signer, from: number) => void;
   /** "Entfernen", which asks first. */
@@ -270,12 +272,13 @@ export function SlipLines({
   slip: now,
   today,
   visible,
+  landed,
   onSign,
   onRemove,
   onStamp,
   onReveal,
 }: SlipLinesProps) {
-  const slip = useUncovered(now, visible);
+  const { value: slip, back } = useUncovered(now, visible);
   const { line, scale } = useSlipLines();
   const { burst, layer } = useConfetti();
   const [open, setOpen] = useOpenLine();
@@ -288,7 +291,7 @@ export function SlipLines({
   const next = useNextLine(signed.length, onReveal);
   const stampPlace = useRef<ComponentRef<typeof View>>(null);
 
-  const stamp = useStampFall(slip.excused, () => {
+  const stamp = useStampFall({ excused: slip.excused, back, landed }, () => {
     if (stampPlace.current !== null) onReveal(stampPlace.current);
   });
 
@@ -300,7 +303,7 @@ export function SlipLines({
   return (
     <View style={[styles.lines, { paddingTop: line }]}>
       {lines.map((signer) => {
-        const key = signer.signer._tag === "Teacher" ? signer.signer.courseId : signer.signer._tag;
+        const key = lineOf(signer);
 
         return (
           <SlipLine
@@ -317,7 +320,11 @@ export function SlipLines({
             arrives={signer.drawn !== undefined && joined(signer.drawn.id)}
             open={signer.drawn !== undefined && open === signer.drawn.id}
             onOpen={() => setOpen(open === signer.drawn?.id ? undefined : signer.drawn?.id)}
-            onSign={(from) => onSign(signer.signer, from)}
+            onSign={(from) => {
+              // As the page comes back, a line shows its pencil a moment longer than it is due.
+              if (visible && now.signers.some((each) => each.due && lineOf(each) === key))
+                onSign(signer.signer, from);
+            }}
             onRemove={() => onRemove(signer)}
             onReveal={onReveal}
           />
@@ -352,6 +359,10 @@ export function SlipLines({
     </View>
   );
 }
+
+/** One line per signer. */
+const lineOf = ({ signer }: NamedSigner) =>
+  signer._tag === "Teacher" ? signer.courseId : signer._tag;
 
 const stamped = "entschuldigt";
 
@@ -532,16 +543,16 @@ function Written({
 }
 
 /**
- * `value` as it was before another page covered this one, until that page has gone. So what was signed
- * there changes in sight.
+ * `value` as it was before another page covered this one, until this one is `back` (`useBack`). So what was
+ * signed there changes in sight.
  */
-export function useUncovered<A>(value: A, visible: boolean): A {
+export function useUncovered<A>(value: A, visible: boolean) {
   const back = useBack(visible);
   const [held, setHeld] = useState(value);
 
   if (back && held !== value) setHeld(value);
 
-  return back ? value : held;
+  return { value: back ? value : held, back };
 }
 
 /** The signature that offers "Entfernen", by its id. A new one on the same line offers nothing yet. */
@@ -551,17 +562,32 @@ export function useOpenLine() {
 
 /**
  * The slip's stamp: it "Lies" there if the page opened with it, and "Falls" on a slip that is excused now,
- * once the last signature has written itself. `onComing` hears of it a moment before.
+ * once the last signature has written itself. `onComing` hears of it a moment before. It waits until the
+ * page is `back` (`useUncovered`), and lies there if one `landed` on another screen meanwhile.
  */
-export function useStampFall(excused: boolean, onComing: () => void) {
+export function useStampFall(
+  {
+    excused,
+    back,
+    landed,
+  }: { readonly excused: boolean; readonly back: boolean; readonly landed: number },
+  onComing: () => void,
+) {
   const still = useReducedMotion();
   const come = useStableCallback(onComing);
   const [stamp, setStamp] = useState<"None" | "Lies" | "Falls">(excused ? "Lies" : "None");
+  const [known, setKnown] = useState(landed);
 
   // A signature was removed, so its next stamp falls.
   if (!excused && stamp !== "None") setStamp("None");
 
-  const waits = excused && stamp === "None";
+  if (back && known !== landed) {
+    setKnown(landed);
+
+    if (excused && stamp === "None") setStamp("Lies");
+  }
+
+  const waits = back && excused && stamp === "None";
 
   useEffect(() => {
     if (!waits) return;

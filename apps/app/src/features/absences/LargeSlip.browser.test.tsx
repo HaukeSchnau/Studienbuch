@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { Absence, CivilTime, Course, Signature } from "@stu/core";
 import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import { LargeSlip, SlipLines } from "@stu/domain-ui/absence/LargeSlip";
@@ -8,17 +8,29 @@ import {
   type SignatureDrawing,
   useSignatureDrawing,
 } from "@stu/domain-ui/signature/useSignatureDrawing";
+import { Ports } from "@stu/sync/client";
 import { Frame } from "@stu/ui/Frame";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
-import { View } from "react-native";
+import { router, Stack } from "expo-router";
+import { flushSync } from "react-dom";
+import { Text, View } from "react-native";
 
 import { page as frame } from "vite-plus/test/browser";
 
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
+import { fakeTimers, press } from "../../infra/testing/fake-timers.ts";
 import { render, type Screen } from "../../infra/testing/render.tsx";
+import { AbsenceSignaturesScreen } from "./AbsenceSignaturesScreen.tsx";
+import { AbsenceSignScreen } from "./AbsenceSignScreen.tsx";
+import { AbsencesRoutes } from "./AbsencesRoutes.ts";
+import { AbsencesScreen } from "./AbsencesScreen.tsx";
+import { AbsencesState } from "./AbsencesState.ts";
 
 const pad = (screen: Screen) => screen.getByRole("img", { name: /^Feld zum Unterschreiben/ });
 
@@ -46,6 +58,13 @@ const stroke = (screen: Screen, first: Spot, ...rest: ReadonlyArray<Spot>) => {
   for (const spot of rest) mouse(screen, "mousemove", spot);
 
   mouse(screen, "mouseup", rest.at(-1) ?? first);
+};
+
+/** Draws once the field knows its size, as no finger is as quick as a test. */
+const signsOn = async (screen: Screen) => {
+  await expect.poll(() => pad(screen).element().querySelector('svg[viewBox="0 0 1 1"]')).toBeNull();
+
+  stroke(screen, [0.2, 0.8], [0.3, 0.1], [0.5, 0.75]);
 };
 
 describe("a drawing", () => {
@@ -179,16 +198,16 @@ describe("a drawing", () => {
   });
 });
 
+const day = Schema.decodeSync(CivilTime.PlainDate);
+const today = day("2026-12-08");
+
+const signature = (number: number): Signature.Drawn => ({
+  id: Signature.Id.make(`00000000-0000-4000-8000-${String(number).padStart(12, "0")}`),
+  strokes: Signature.Strokes.make("M120 210l300 -90 200 60"),
+  signedOn: today,
+});
+
 describe("the large slip", () => {
-  const day = Schema.decodeSync(CivilTime.PlainDate);
-  const today = day("2026-12-08");
-
-  const signature = (number: number): Signature.Drawn => ({
-    id: Signature.Id.make(`00000000-0000-4000-8000-${String(number).padStart(12, "0")}`),
-    strokes: Signature.Strokes.make("M120 210l300 -90 200 60"),
-    signedOn: today,
-  });
-
   const signer = (
     who: "parent" | "Deutsch" | "Mathematik",
     status: NamedSigner["status"],
@@ -238,11 +257,11 @@ describe("the large slip", () => {
 
   const shown = async (first: Slip) => {
     const registry = AtomRegistry.make();
-    const state = Atom.make({ slip: first, visible: true }).pipe(Atom.keepAlive);
+    const state = Atom.make({ slip: first, visible: true, landed: 0 }).pipe(Atom.keepAlive);
     const heard: Array<string> = [];
 
     function Page() {
-      const { slip: now, visible } = useAtomValue(state);
+      const { slip: now, visible, landed } = useAtomValue(state);
 
       return (
         <LargeSlip slip={now}>
@@ -250,6 +269,7 @@ describe("the large slip", () => {
             slip={now}
             today={today}
             visible={visible}
+            landed={landed}
             onSign={(who) => heard.push(`signs ${who._tag}`)}
             onRemove={({ name }) => heard.push(`removes ${name}`)}
             onStamp={() => heard.push("stamp")}
@@ -261,13 +281,19 @@ describe("the large slip", () => {
 
     return {
       heard,
-      set: (next: { readonly slip: Slip; readonly visible: boolean }) => registry.set(state, next),
+      set: (next: { readonly slip: Slip; readonly visible: boolean; readonly landed?: number }) =>
+        flushSync(() => registry.set(state, { landed: 0, ...next })),
       screen: await render(
         <RegistryContext.Provider value={registry}>
           <Page />
         </RegistryContext.Provider>,
       ),
     };
+  };
+
+  /** The held clock moves on, and all it brings is drawn. */
+  const pass = (time: number) => {
+    for (let at = 0; at < time; at += 50) flushSync(() => vi.advanceTimersByTime(50));
   };
 
   it("shows what was signed on the page above once it is back, brings the next line and stamps once", async () => {
@@ -311,6 +337,55 @@ describe("the large slip", () => {
     expect(heard).toEqual([]);
     set({ slip: all, visible: true });
     await expect.poll(() => heard, { timeout: 5000 }).toEqual(["reveals ", "stamp"]);
+  });
+
+  it.each([
+    { where: "falls once the page shows again", landed: 0, hears: ["reveals ", "stamp"] },
+    { where: "lies there after it landed on that tab", landed: 1, hears: [] },
+  ])(
+    "never lands unseen: a stamp that a change of tabs came before $where",
+    async ({ landed, hears }) => {
+      const { screen, heard, set } = await shown(one);
+      await using _ = screen;
+      await expect.element(screen.getByText("Mathematik")).toBeVisible();
+      using _clock = fakeTimers();
+
+      set({ slip: all, visible: true });
+      set({ slip: all, visible: false });
+      pass(5000);
+      expect(heard).toEqual([]);
+
+      set({ slip: all, visible: false, landed });
+      set({ slip: all, visible: true, landed });
+      pass(5000);
+      expect(screen.getByText("entschuldigt").elements()).toHaveLength(1);
+      expect(heard).toEqual(hears);
+    },
+  );
+
+  it("takes nobody to a signature that is in, nor twice to the next, while pages change", async () => {
+    const { screen, heard, set } = await shown(open);
+    await using _ = screen;
+
+    const pencil = (course: string) =>
+      screen.getByRole("button", { name: `Unterschreiben lassen: Lehrkraft für ${course}` });
+
+    await expect.element(pencil("Deutsch")).toBeVisible();
+    using _clock = fakeTimers();
+
+    // Back from the page Deutsch was signed on. For a moment the slip looks as it did before.
+    set({ slip: one, visible: false });
+    pass(5000);
+    set({ slip: one, visible: true });
+    press(pencil("Deutsch"));
+    expect(heard).toEqual([]);
+
+    press(pencil("Mathematik"));
+    expect(heard).toEqual(["signs Teacher"]);
+
+    set({ slip: one, visible: false });
+    press(pencil("Mathematik"));
+    expect(heard).toEqual(["signs Teacher"]);
   });
 
   it("offers nothing on a signature given again after the last one was removed", async () => {
@@ -369,4 +444,116 @@ describe("the large slip", () => {
     // Nobody needs it any more, so it stands last.
     await expect.element(screen.getByText("Diese Unterschrift zählt nicht mehr.")).toBeVisible();
   });
+});
+
+describe("the pages of an absence", () => {
+  const id = "3f0c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5b";
+
+  /** The absence as a pull brings it, with the parent's signature of `number`. Only Mathe has to follow. */
+  const signedBy = (number: number): AccountEngineTesting.Pulled => {
+    const { signedOn, ...drawn } = signature(number);
+
+    return [
+      "nb-lena",
+      "Absence",
+      id,
+      {
+        termId: "open",
+        days: { start: "2026-12-07", end: "2026-12-07" },
+        reason: "krank",
+        courses: [{ courseId: "ma", lessons: ["2026-12-07"] }],
+        parentSignature: { ...drawn, signedOn: CivilTime.format(signedOn) },
+      },
+    ];
+  };
+
+  /** Fehlzeiten with its pages, on a device that holds the absence. */
+  const opened = Effect.fnUntraced(function* (accountId: string) {
+    const engine = yield* AccountEngineTesting.offline(accountId, [
+      ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+      [
+        "demo",
+        "Term",
+        "open",
+        { schoolYearId: "y", name: "Winter", dates: { start: "2021-02-01", end: "2999-07-31" } },
+      ],
+      ["demo", "Course", "ma", { name: "MA1", subjectId: "ma" }],
+      ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
+      signedBy(1),
+    ]);
+
+    yield* engine.result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(
+        Effect.flatMap(Ports.DeviceSecrets, (secrets) =>
+          secrets.set("root-key", new Uint8Array(32).fill(7)),
+        ),
+      ),
+    );
+
+    yield* engine.arrived;
+
+    const screen = yield* Effect.acquireDisposable(
+      Effect.promise(() =>
+        render(<Text>Übersicht</Text>, {
+          routes: {
+            _layout: () => (
+              <RegistryContext.Provider value={engine.registry}>
+                <View style={{ height: window.innerHeight }}>
+                  <Stack screenOptions={{ headerShown: false }} />
+                </View>
+              </RegistryContext.Provider>
+            ),
+            "fehlzeiten/index": AbsencesScreen,
+            "fehlzeiten/[id]/unterschriften": AbsenceSignaturesScreen,
+            "fehlzeiten/[id]/unterschreiben": AbsenceSignScreen,
+          },
+        }),
+      ),
+    );
+
+    yield* Effect.promise(() => expect.element(screen.getByText("Übersicht")).toBeVisible());
+
+    return { ...engine, screen, save: screen.getByRole("button", { name: "Speichern" }) };
+  });
+
+  const teacher = Absence.Teacher.make({ courseId: Course.Id.make("ma") });
+
+  it.effect("empties a teacher's drawing once the parent it was given under signed anew", () =>
+    Effect.gen(function* () {
+      const { screen, save, pulls } = yield* opened("slip-parent-anew");
+
+      yield* Effect.promise(async () => {
+        router.push(AbsencesRoutes.sign(id, teacher));
+        await expect.element(save).toBeDisabled();
+        await signsOn(screen);
+        await expect.element(save).toBeEnabled();
+      });
+
+      yield* pulls([signedBy(2)]);
+      yield* Effect.promise(() => expect.element(save).toBeDisabled());
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stamps the slip after its last signature, and not the list behind it as well", () =>
+    Effect.gen(function* () {
+      const { registry, screen, save } = yield* opened("slip-stamped-once");
+      const landed = () => registry.get(AbsencesState.landed);
+
+      yield* Effect.promise(async () => {
+        router.push(AbsencesRoutes.list);
+        await expect.element(screen.getByRole("heading", { name: "Fehlzeiten" })).toBeVisible();
+        router.push(AbsencesRoutes.signatures(id));
+        await screen.getByRole("button", { name: /^Unterschreiben lassen: / }).click();
+        await expect.element(save).toBeDisabled();
+        await signsOn(screen);
+        await save.click();
+        await expect.poll(landed, { timeout: 5000 }).toBe(1);
+
+        await screen.getByRole("button", { name: "Zurück" }).click();
+        // A slip the list stamps goes there only after its stamp has landed.
+        await expect.element(screen.getByRole("heading", { name: "Erledigt" })).toBeVisible();
+        expect(landed()).toBe(1);
+      });
+    }).pipe(Effect.scoped),
+  );
 });

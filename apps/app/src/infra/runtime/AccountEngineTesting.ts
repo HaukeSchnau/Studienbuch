@@ -28,7 +28,7 @@ const insert = Effect.fnUntraced(function* (rows: ReadonlyArray<Pulled>) {
 
   for (const [space, table, id, data] of rows) {
     yield* sql`
-      insert into base_row (space, tbl, id, version, data)
+      insert or replace into base_row (space, tbl, id, version, data)
       values (${space}, ${table}, ${id}, 1, ${json(data)})
     `;
   }
