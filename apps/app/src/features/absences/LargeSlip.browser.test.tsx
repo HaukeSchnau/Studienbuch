@@ -475,7 +475,7 @@ describe("the pages of an absence", () => {
         "demo",
         "Term",
         "open",
-        { schoolYearId: "y", name: "Winter", dates: { start: "2021-02-01", end: "2999-07-31" } },
+        { schoolYearId: "y", name: "Winter", dates: { start: "2026-08-01", end: "2027-01-31" } },
       ],
       ["demo", "Course", "ma", { name: "MA1", subjectId: "ma" }],
       ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
