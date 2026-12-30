@@ -202,18 +202,18 @@ export const shower = Atom.make<Shower.Shower>({ ...Shower.initial });
 export const overview = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Overview> => {
     const name = Onboarding.greeting(get(OnboardingState.reading(accountId)));
-    // Before the homework, as the device answers one read after the other: the page waits for its day.
+    // Both before the homework, as the device answers one read after the other: the page waits for its
+    // day, and for whether its good news moved already, or their last picture would stand there first.
     const lessons = get(timetable(accountId));
+    const shown = get(celebrated(accountId));
+
+    if (Option.isNone(name) || Option.isNone(lessons)) return Option.none();
+
+    if (AsyncResult.isInitial(lessons.value) || AsyncResult.isInitial(shown)) return Option.none();
+
     const current = get(HomeworkState.screen(accountId));
 
-    if (Option.isNone(name) || Option.isNone(current) || Option.isNone(lessons)) {
-      return Option.none();
-    }
-
-    if (AsyncResult.isInitial(lessons.value)) return Option.none();
-
-    // Or the picture good news ends with would stand there before it moves.
-    if (AsyncResult.isInitial(get(celebrated(accountId)))) return Option.none();
+    if (Option.isNone(current)) return Option.none();
 
     return Option.some({
       ...current.value,
