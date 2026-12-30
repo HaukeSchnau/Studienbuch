@@ -3,6 +3,19 @@ import * as Effect from "effect/Effect";
 
 import { TabOwner } from "./TabOwner.ts";
 
+// The browser grants the lock while the page is busy, and the page hears of it only after its wait. This
+// test comes first: in Chromium, one that has just waited for the browser would hear of it in time.
+it.effect("a page that is busy for longer than it waits still owns a free device", () =>
+  Effect.gen(function* () {
+    const claimed = TabOwner.claim("busy");
+
+    // oxlint-disable-next-line schnau/no-wall-clock-in-tests -- only a page that is really busy misses the grant
+    for (const end = performance.now() + 1500; performance.now() < end;) continue;
+
+    assert.strictEqual(yield* Effect.promise(() => claimed), "owner");
+  }),
+);
+
 // A browser that blocks the site's storage refuses Web Locks. Such a tab must not count as the
 // owner: another tab may hold the device's lock and its OPFS database.
 it.effect("a tab whose lock the browser refuses owns nothing", () =>
@@ -45,18 +58,6 @@ it.effect("a tab reloaded twice in a moment owns its device again", () =>
     // The browser answers it after the claim's request, which then waits or was refused.
     yield* Effect.promise(() => navigator.locks.query());
     letGo();
-
-    assert.strictEqual(yield* Effect.promise(() => claimed), "owner");
-  }),
-);
-
-// The browser grants the lock while the page is busy, and the page hears of it only after its wait.
-it.effect("a page that is busy for longer than it waits still owns a free device", () =>
-  Effect.gen(function* () {
-    const claimed = TabOwner.claim("busy");
-
-    // oxlint-disable-next-line schnau/no-wall-clock-in-tests -- only a page that is really busy misses the grant
-    for (const end = performance.now() + 1500; performance.now() < end;) continue;
 
     assert.strictEqual(yield* Effect.promise(() => claimed), "owner");
   }),
