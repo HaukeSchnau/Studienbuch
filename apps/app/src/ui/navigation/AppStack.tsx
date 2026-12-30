@@ -47,7 +47,7 @@ function Screen({
   sheets,
   children,
 }: Parameters<Layout>[0] & { readonly sheets: ReadonlySet<string> }) {
-  const builds = useUnderneath(() => {
+  const builds = useUnderneath(navigation, () => {
     const { routes, index }: Shown = navigation.getState();
     const above = routes.slice(routes.findIndex((each) => each.key === route.key) + 1, index + 1);
 

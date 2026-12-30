@@ -55,25 +55,31 @@ export interface Owed {
   readonly ended: ReadonlyArray<Enrollment.Row>;
 }
 
-/** {@link Owed} by what the device holds. None while a pull runs. */
+/** How old a pull may be for the app to act on it, in milliseconds. */
+const fresh = 60_000;
+
+/** {@link Owed} by what the device holds. None until a pull is over, so a start reads nothing for it. */
 export const owed = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Owed> =>
     Option.gen(function* () {
-      const { timeZone } = yield* get(DeviceStatus.now(accountId));
-      const reading = yield* AsyncResult.value(get(OnboardingState.reading(accountId)));
-      const { plan } = yield* AsyncResult.value(get(NextTermPlan.reading(accountId)));
-      const seen = yield* AsyncResult.value(get(shown(accountId)));
+      const { at, timeZone } = yield* get(DeviceStatus.now(accountId));
       const spaces = yield* AsyncResult.value(get(DeviceStatus.spaces(accountId)));
       const space = spaces.find(({ kind }) => kind === Notebook.Space.name);
 
       // The notebook counts as synced from a pull's first page on, and the school's plan may come later.
       const pulling = AsyncResult.getOrElse(get(DeviceStatus.pulling(accountId)), () => true);
 
-      if (pulling || reading._tag !== "Ready" || space === undefined || space.syncedAt === null) {
-        return yield* Option.none();
-      }
+      if (pulling || space === undefined || space.syncedAt === null) return yield* Option.none();
 
       const syncedAt = DateTime.toEpochMillis(space.syncedAt);
+
+      if (at - syncedAt > fresh) return yield* Option.none();
+
+      const reading = yield* AsyncResult.value(get(OnboardingState.reading(accountId)));
+      const { plan } = yield* AsyncResult.value(get(NextTermPlan.reading(accountId)));
+      const seen = yield* AsyncResult.value(get(shown(accountId)));
+
+      if (reading._tag !== "Ready") return yield* Option.none();
 
       return {
         notebook: reading.snapshot.id,
@@ -89,9 +95,6 @@ export const owed = Atom.family((accountId: string) =>
     }),
   ).pipe(Atom.withEquality(Equal.equals)),
 );
-
-/** How old a pull may be for the app to act on it, in milliseconds. */
-const fresh = 60_000;
 
 // As the outbox stores a command's arguments. `courseHistory.note` takes the same.
 const decodeArgs = Schema.decodeUnknownOption(Schema.toCodecJson(Enrollment.carry.args));

@@ -300,7 +300,7 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it("owes nothing while a pull runs, as the school's plan may come after the notebook", () => {
+it("owes nothing until a pull is over, as the school's plan may come after the notebook", () => {
   const syncedAt = DateTime.makeUnsafe("2027-08-02T05:00:00.000Z");
 
   const reading = Onboarding.Reading.Ready({
@@ -317,12 +317,12 @@ it("owes nothing while a pull runs, as the school's plan may come after the note
     },
   });
 
-  const owes = (pulling: boolean) => {
+  const owes = (pulling: boolean, ago = 0) => {
     const registry = AtomRegistry.make({
       initialValues: [
         [
           DeviceStatus.now(accountId),
-          Option.some(School.now(undefined, DateTime.toEpochMillis(syncedAt))),
+          Option.some(School.now(undefined, DateTime.toEpochMillis(syncedAt) + ago)),
         ],
         [DeviceStatus.pulling(accountId), AsyncResult.success(pulling)],
         [
@@ -345,4 +345,6 @@ it("owes nothing while a pull runs, as the school's plan may come after the note
 
   assert.deepStrictEqual(owes(true), Option.none());
   assert.deepStrictEqual(owes(false), Option.some([summer]));
+  // A start before its own pull.
+  assert.deepStrictEqual(owes(false, 120_000), Option.none());
 });

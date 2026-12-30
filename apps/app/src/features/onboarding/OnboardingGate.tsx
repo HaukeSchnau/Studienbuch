@@ -118,7 +118,10 @@ function Gate({
 }
 
 /** What the app does by itself for the notebook, whichever screen is open. No page waits for it. */
-function Upkeep({ accountId }: { readonly accountId: string }) {
+export function Upkeep({ accountId }: { readonly accountId: string }) {
+  // Not after the start: a student who only glances at the app each time would never be settled.
+  useAtomMount(TermChangeState.settle(accountId));
+
   return useAfterStart() ? <Runs accountId={accountId} /> : null;
 }
 
@@ -126,7 +129,6 @@ function Runs({ accountId }: { readonly accountId: string }) {
   useAtomMount(OnboardingState.dropOutlived(accountId));
   // Every Kurswahl the device holds gets its copy in the notebook.
   useAtomMount(CourseHistoryState.keep(accountId));
-  useAtomMount(TermChangeState.settle(accountId));
 
   return null;
 }
