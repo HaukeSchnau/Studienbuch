@@ -205,6 +205,10 @@ it.effect("what was changed in Profil's edit stays there, and Verwerfen drops it
         await using screen = await open();
         await expect.element(screen.getByRole("textbox", name)).toHaveValue("Mia");
         expect(screen.getByRole("button", { name: "Verwerfen" }).query()).toBeNull();
+        const before = AsyncResult.getOrThrow(registry.get(draft));
+        // The answer that stands already is none, or signing out would ask about it.
+        await screen.getByRole("radio", { name: "Nein" }).click();
+        expect(registry.get(draft)).toMatchObject({ value: before });
         await screen.getByRole("textbox", name).fill("Ida");
         await expect.element(screen.getByRole("button", { name: "Verwerfen" })).toBeVisible();
       }
@@ -257,6 +261,52 @@ it.effect("Verwerfen can't pretend to drop what Fertig is saving", () =>
     });
 
     expect(yield* waiting).toEqual([NotebookProfile.update.name]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("Verwerfen can't pretend to drop a Halbjahr's removal either", () =>
+  Effect.gen(function* () {
+    const account = "drops-removal";
+    const { registry } = yield* AccountEngineTesting.offline(account, []);
+    const removal = OnboardingState.removePast(account);
+    registry.mount(removal);
+    let left = 0;
+
+    yield* Effect.promise(async () => {
+      await using screen = await render(
+        <RegistryContext.Provider value={registry}>
+          <Choices
+            flow={{
+              ...route,
+              kind: "past",
+              termId: "winter",
+              name: "1. Halbjahr",
+              removable: true,
+              leave: () => (left += 1),
+            }}
+            accountId={account}
+            snapshot={newHalbjahr(elective)}
+            start="courses"
+            draft={{ ...OnboardingState.emptyDraft, gradeLevel: 12 }}
+          />
+        </RegistryContext.Provider>,
+      );
+
+      const drop = screen.getByRole("button", { name: "Verwerfen" });
+      await expect.element(drop).toBeVisible();
+
+      // In one moment, before the removal can end.
+      registry.set(removal, {
+        notebook: Notebook.Id.make("nb-lena"),
+        termId: term,
+        open: () => true,
+      });
+      const button = drop.element();
+
+      if (button instanceof HTMLElement) button.click();
+
+      expect(left).toBe(0);
+    });
   }).pipe(Effect.scoped),
 );
 

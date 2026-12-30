@@ -1,5 +1,5 @@
 import { Frame } from "@stu/ui/Frame";
-import { Glyph, PageBar, type PageBarProps } from "@stu/ui/PageBar";
+import { Glyph, Leave, PageBar, type PageBarProps } from "@stu/ui/PageBar";
 import { type HeaderAction, HeaderPill } from "@stu/ui/HeaderPill";
 import { PageHeader } from "@stu/ui/PageHeader";
 import { Pages } from "@stu/ui/Pages";
@@ -399,6 +399,8 @@ function OwnPage({
                 {action === undefined ? null : <HeaderPill action={action} style={styles.pill} />}
                 {aside}
               </View>
+            ) : bar?.leave !== undefined ? (
+              <Leave {...bar.leave} />
             ) : bar?.action === undefined || cornerTaken ? null : (
               <Glyph {...bar.action} color={color.accent} />
             )

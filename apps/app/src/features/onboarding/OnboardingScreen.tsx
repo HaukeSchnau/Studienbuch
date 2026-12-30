@@ -125,6 +125,7 @@ function StepFrame({
 }: StepFrameProps) {
   const drop = useAtomSet(draftOf(flow, accountId));
   const saving = useRunning(savingOf(flow, accountId));
+  const removing = useRunning(OnboardingState.removePast(accountId));
 
   const problems = (
     <>
@@ -156,7 +157,7 @@ function StepFrame({
               label: "Verwerfen",
               onPress: () => {
                 // What the student pressed for is on its way.
-                if (saving()) return;
+                if (saving() || removing()) return;
 
                 drop(OnboardingState.emptyDraft);
                 flow.leave();
@@ -531,7 +532,10 @@ function WhoQuestions({
         label="Bist du volljährig?"
         options={adultAnswers}
         value={Option.some(answers.adult)}
-        onChange={(adult) => save({ ...draft, adult })}
+        // The pills tell the chosen one again as well, which is no answer to ask about at sign-out.
+        onChange={(adult) => {
+          if (adult !== answers.adult) save({ ...draft, adult });
+        }}
       />
     </>
   );

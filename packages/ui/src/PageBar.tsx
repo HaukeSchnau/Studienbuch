@@ -18,7 +18,12 @@ export interface PageBarProps {
   /** The page's one thing to do, at the right, such as "Note eintragen". */
   readonly action?: PageAction | undefined;
   /** The word at the right that drops what was entered, once there is something to drop. */
-  readonly leave?: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly leave?: PageLeave | undefined;
+}
+
+export interface PageLeave {
+  readonly label: string;
+  readonly onPress: () => void;
 }
 
 /** One thing to do on a page, as a glyph beside its title or its way back. */
@@ -34,8 +39,6 @@ export interface PageAction {
  * It stands on the content's margin, which the glyphs' targets reach past.
  */
 export function PageBar({ color, onBack, title, titleColor, action, leave }: PageBarProps) {
-  const { color: ink } = Theme.useTheme();
-
   return (
     <View style={styles.bar}>
       <Glyph label="Zurück" icon="back" color={color} onPress={onBack} />
@@ -52,14 +55,21 @@ export function PageBar({ color, onBack, title, titleColor, action, leave }: Pag
         </View>
       )}
       {action === undefined ? null : <Glyph {...action} color={color} />}
-      {leave === undefined ? null : (
-        <Press accessibilityRole="button" onPress={leave.onPress} style={styles.leave}>
-          <Text variant="subhead" weight="heavy" style={{ color: ink.inkSoft }}>
-            {leave.label}
-          </Text>
-        </Press>
-      )}
+      {leave === undefined ? null : <Leave {...leave} />}
     </View>
+  );
+}
+
+/** A page's word that drops what was entered, at the right of its bar or of iPadOS's menu. */
+export function Leave({ label, onPress }: PageLeave) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Press accessibilityRole="button" onPress={onPress} style={styles.leave}>
+      <Text variant="subhead" weight="heavy" style={{ color: color.inkSoft }}>
+        {label}
+      </Text>
+    </Press>
   );
 }
 

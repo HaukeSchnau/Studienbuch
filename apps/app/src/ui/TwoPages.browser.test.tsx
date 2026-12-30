@@ -116,6 +116,31 @@ it("folding keeps the text, each view's place and the page touched last", async 
   await expect.element(note).toHaveValue("Seite 42");
 });
 
+it("beside iPadOS's menu a step's page keeps the word that drops what was changed", async () => {
+  await using _window = resizable();
+  const pressed: Array<string> = [];
+  await page.viewport(1210, 834);
+
+  await using view = await render(
+    <SafeAreaInsetsContext value={{ top: 96, right: 0, bottom: 20, left: 0 }}>
+      <UnderMenu value={{ dots: 0 }}>
+        <View style={{ position: "absolute", inset: 0 }}>
+          <HeroScreen
+            title="Kurse"
+            back="/"
+            bar={{ leave: { label: "Verwerfen", onPress: () => pressed.push("leave") } }}
+          />
+        </View>
+      </UnderMenu>
+    </SafeAreaInsetsContext>,
+  );
+
+  const leave = view.getByRole("button", { name: "Verwerfen" });
+  await expect.element(leave).toBeVisible();
+  leave.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  await expect.poll(() => pressed).toStrictEqual(["leave"]);
+});
+
 // As iPadOS insets a page below its menu. In a browser nothing else says that there is one.
 it("beside iPadOS's menu the title and the one button stand once, on its line", async () => {
   await using _window = resizable();
