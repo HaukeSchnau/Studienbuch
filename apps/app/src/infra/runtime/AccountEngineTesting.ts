@@ -6,33 +6,20 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Reactivity from "effect/reactivity/Reactivity";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { SessionStore } from "../auth/SessionStore.ts";
 import { AccountEngine } from "./AccountEngine.ts";
+import { PulledTesting } from "./PulledTesting.ts";
 
 // A signed-in account's engine for the state tests of the features, offline and in memory.
 
 export * as AccountEngineTesting from "./AccountEngineTesting.ts";
 
-const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-
-/** One row as a pull leaves it: its space, table, id and data. */
-export type Pulled = readonly [space: string, table: string, id: string, data: object];
-
-const insert = Effect.fnUntraced(function* (rows: ReadonlyArray<Pulled>) {
-  const sql = yield* SqlClient.SqlClient;
-
-  for (const [space, table, id, data] of rows) {
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `;
-  }
-});
+/** One row as a pull leaves it, which `PulledTesting` checks. */
+export type Pulled = PulledTesting.Row;
 
 /**
  * `accountId` signed in, offline, with the notebook `nb-lena` and `rows` pulled. It is on a public
@@ -81,14 +68,12 @@ export const offline = Effect.fnUntraced(function* (
     runtime.atom(
       Effect.gen(function* () {
         yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-        const sql = yield* SqlClient.SqlClient;
+        yield* PulledTesting.spaces({ "nb-lena": "notebook", demo: "school" });
 
-        yield* sql`
-          insert into sync_space (id, kind, role, version) values
-            ('nb-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-        `;
-
-        yield* insert([["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }], ...rows]);
+        yield* PulledTesting.rows([
+          ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+          ...rows,
+        ]);
       }),
     ),
   );
@@ -98,7 +83,7 @@ export const offline = Effect.fnUntraced(function* (
     result(
       runtime.atom(
         Effect.andThen(
-          insert(more),
+          PulledTesting.rows(more),
           Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
             reactivity.invalidate(more.map(([, table]) => table)),
           ),

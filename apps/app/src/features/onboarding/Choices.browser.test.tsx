@@ -50,8 +50,8 @@ const snapshot = (offering: CourseOffering.Row): Onboarding.Snapshot => ({
     name: "1. Halbjahr",
     classes: [],
     offerings: [offering],
-    courses: new Map([["ma", { name: "MA1", subjectId: Subject.Id.make("ma") }]]),
-    subjects: new Map([["ma", { name: "Mathematik", shortName: "MA" }]]),
+    courses: new Map([["ma", { name: "MA1", subjectId: Subject.Id.make("s-ma") }]]),
+    subjects: new Map([["s-ma", { name: "Mathematik", shortName: "MA" }]]),
     teachers: new Map(),
     settings: {},
     published: true,
@@ -222,7 +222,7 @@ const offers = (
 ): AccountEngineTesting.Pulled => [
   "demo",
   "CourseOffering",
-  id,
+  `${id}@open`,
   { courseId: id, termId: "open", gradeLevels: [gradeLevel], classIds: [], ...group },
 ];
 
@@ -271,8 +271,8 @@ it.effect.each([
 ])("Deine Fächer at a school $name says: $lead", ({ account, rows, lead }) =>
   Effect.gen(function* () {
     const { screen } = yield* firstStart(account, [
-      ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
-      ["demo", "Course", "ma", { name: "MA1", subjectId: "ma" }],
+      ["demo", "Subject", "s-ma", { name: "Mathematik", shortName: "MA" }],
+      ["demo", "Course", "ma", { name: "MA1", subjectId: "s-ma" }],
       offers("ma", 11),
       offers("ku", 11, { groupKey: "ku" }),
       ...rows,

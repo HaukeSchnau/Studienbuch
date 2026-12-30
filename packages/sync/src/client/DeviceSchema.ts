@@ -25,6 +25,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 import type { Sync } from "../definition/Sync.ts";
+import { Ids } from "../protocol/Ids.ts";
 import { SqliteTx } from "./SqliteTx.ts";
 
 export * as DeviceSchema from "./DeviceSchema.ts";
@@ -116,7 +117,7 @@ export const view = <T extends Sync.Any>(table: T) => {
   const fields = Object.entries(table.fields);
 
   const columns = {
-    space: text("space").notNull(),
+    space: text("space").$type<Ids.SpaceId>().notNull(),
     id: text("id").notNull(),
     // Object.fromEntries loses the per-field column types that `column` computed.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
@@ -142,7 +143,7 @@ const viewQuery = (table: Sync.Any) => {
 };
 
 const decodeIdentity = Schema.decodeUnknownEffect(
-  Schema.Struct({ space: Schema.String, id: Schema.String }),
+  Schema.Struct({ space: Ids.HeldSpaceId, id: Schema.String }),
 );
 
 /** A row's values in its columns' order, which a later read of the same columns compares. */

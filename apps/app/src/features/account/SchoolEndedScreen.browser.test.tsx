@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Text } from "react-native";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import RootLayout from "../../app/_layout.tsx";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -73,24 +74,18 @@ const seed = Effect.fn("Test.seed")(function* (
 ) {
   const engine = yield* engineOf(accountId);
   yield* Context.get(engine, SyncClient.Service).setOffline(true);
-  const sql = Context.get(engine, SqlClient.SqlClient);
   const notebook = `nb-${accountId}`;
 
   if (opened) {
     yield* Context.get(engine, Ports.DeviceSecrets).set("root-key", new Uint8Array(32).fill(7));
   }
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version, synced_at, first_synced_at) values
-      (${notebook}, 'notebook', 'owner', 1, 0, 0), ('demo', 'school', 'reader', 1, 0, 0)
-  `;
-
   const rows = [
     [notebook, "Notebook", notebook, { schoolId: "demo" }],
     [
       notebook,
       "Homework",
-      "hw-1",
+      PulledTesting.entryId(1),
       {
         courseId: "ma",
         title: "Vokabeln Kapitel 3",
@@ -102,12 +97,10 @@ const seed = Effect.fn("Test.seed")(function* (
     ...(endsOn === undefined ? [] : [["demo", "SchoolEnd", "demo", { endsOn }] as const]),
   ] as const;
 
-  for (const [space, table, id, data] of rows) {
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `;
-  }
+  yield* PulledTesting.spaces({ [notebook]: "notebook", demo: "school" }, "whole").pipe(
+    Effect.andThen(PulledTesting.rows(rows)),
+    Effect.provide(engine),
+  );
 });
 
 const device = (name: string) =>

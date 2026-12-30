@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -220,10 +221,8 @@ const notebookAccount = (accountId: string) =>
     yield* account.result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
-          yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+          yield* PulledTesting.spaces({ [notebook]: "notebook" });
+          yield* PulledTesting.rows([[notebook, "Notebook", notebook, { schoolId: "demo" }]]);
         }),
       ),
     );
@@ -371,18 +370,12 @@ it.effect("today is the school's day from its first value, in the zone of its ro
     yield* result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+          yield* PulledTesting.spaces({ "nb-lena": "notebook", ny: "school" });
 
-          yield* sql`
-            insert into sync_space (id, kind, role, version) values
-              ('nb-lena', 'notebook', 'owner', 1), ('ny', 'school', 'reader', 1)
-          `;
-
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data) values
-              ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"ny"}'),
-              ('ny', 'School', 'ny', 1, '{"name":"Demo","timeZone":"America/New_York"}')
-          `;
+          yield* PulledTesting.rows([
+            ["nb-lena", "Notebook", "nb-lena", { schoolId: "ny" }],
+            ["ny", "School", "ny", { name: "Demo", timeZone: "America/New_York" }],
+          ]);
         }),
       ),
     );

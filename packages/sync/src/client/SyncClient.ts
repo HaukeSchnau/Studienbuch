@@ -461,7 +461,7 @@ export const outbox: SyncQuery.SyncQuery<
 
 /** A space the account reads, and when the device last pulled ("zuletzt synchronisiert"). */
 export const SyncedSpace = Schema.Struct({
-  id: Schema.String,
+  id: Ids.HeldSpaceId,
   kind: Schema.String,
   role: Schema.String,
   /** The device's cursor in the space, `null` until its first patch. */

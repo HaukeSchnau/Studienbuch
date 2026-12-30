@@ -14,6 +14,7 @@ import * as Reactivity from "effect/reactivity/Reactivity";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { TabOwner } from "../../infra/device/TabOwner.ts";
 import { VirtualDevice } from "../../infra/device/VirtualDevice.ts";
@@ -65,11 +66,10 @@ const signIn = (registry: AtomRegistry.AtomRegistry, accountId: string, publicCo
         Atom.runtime(AccountEngine.app(accountId)).atom(
           Effect.gen(function* () {
             const sync = yield* SyncClient.Service;
-            const sql = yield* SqlClient.SqlClient;
 
             yield* sync.setOffline(true);
-            yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
-            yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+            yield* PulledTesting.spaces({ [notebook]: "notebook" });
+            yield* PulledTesting.rows([[notebook, "Notebook", notebook, { schoolId: "demo" }]]);
             yield* sync.mutate(NotebookProfile.set, { notebook, displayName: lena, adult: false });
           }),
         ),

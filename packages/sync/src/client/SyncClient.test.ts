@@ -37,6 +37,7 @@ import { Supervisor } from "./Supervisor.ts";
 import { SyncClient } from "./SyncClient.ts";
 import { SyncQuery } from "./SyncQuery.ts";
 import { WebSocketTransport } from "./WebSocketTransport.ts";
+import { Ids } from "../protocol/Ids.ts";
 
 const engine = SyncClient.layer(Notes.schema).pipe(
   Layer.provideMerge(
@@ -404,7 +405,10 @@ const NoteRow = Schema.Struct({
 const notesIn = SyncQuery.make({
   tables: [Notes.Note],
   query: (db, notebook: string) =>
-    db.select().from(NotesDevice.Note).where(eq(NotesDevice.Note.space, notebook)),
+    db
+      .select()
+      .from(NotesDevice.Note)
+      .where(eq(NotesDevice.Note.space, Ids.SpaceId.make(notebook))),
   result: NoteRow,
 });
 
