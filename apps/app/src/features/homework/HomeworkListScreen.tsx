@@ -82,7 +82,11 @@ function Homework({
   // The list keeps its half while no sheet lies beside it, so its title never moves.
   const arrangement = usePages();
   const router = useRouter();
-  const isFirst = homework?.length === 0 && !HomeworkState.ever(screen);
+
+  // An old link still has a sheet there, which says that its homework is gone.
+  const isFirst =
+    homework?.length === 0 && !HomeworkState.ever(screen) && chosen.chosen === undefined;
+
   // The backpack stays while it fades out, as the first sheet comes.
   const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
 
