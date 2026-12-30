@@ -20,6 +20,8 @@ import { CoursesLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayListProps {
   readonly items: ReadonlyArray<AgendaItem.Item>;
+  /** Good news of this day, whose lessons that are off aren't red. */
+  readonly news?: DayLine.News | undefined;
   /** In place of the lessons, such as when school resumes after the holidays. */
   readonly notice?: AgendaItem.Notice | undefined;
   /** What the app has to say under the list, before the Stand. */
@@ -39,6 +41,7 @@ export interface DayListProps {
  */
 export function DayList({
   items,
+  news,
   notice,
   note,
   stand,
@@ -63,7 +66,12 @@ export function DayList({
             </View>
           </View>
         ) : (
-          <Lesson key={item.id} lesson={item} onOpen={onOpen} />
+          <Lesson
+            key={item.id}
+            lesson={item}
+            missed={news === "off" || news?.missed.includes(item.id) === true}
+            onOpen={onOpen}
+          />
         ),
       )}
       {notice === undefined ? null : (
@@ -92,9 +100,12 @@ const useStacked = () => useWindowDimensions().fontScale >= 2;
 
 function Lesson({
   lesson,
+  missed,
   onOpen,
 }: {
   readonly lesson: AgendaItem.Lesson;
+  /** That it is off is good news. */
+  readonly missed: boolean;
   readonly onOpen: (id: string) => void;
 }) {
   const { color, subject } = Theme.useTheme();
@@ -139,17 +150,16 @@ function Lesson({
           text={remaining === undefined ? lesson.time : remaining.replace("Noch", "noch")}
           color={ink}
         />
-        {off === undefined ? null : <Line text={off} color={color.danger} />}
+        {off === undefined ? null : (
+          <Line text={off} color={missed ? color.inkSoft : color.danger} />
+        )}
         {off !== undefined || room === undefined || room.now === "" ? null : moved ? (
           <Note text={DayLine.roomName(room.now)} />
         ) : (
           <Line text={DayLine.roomName(room.now)} color={ink} />
         )}
         {off === undefined && taught ? <Note text={teacher.now} /> : null}
-        {off !== undefined ||
-        note === undefined ||
-        taught ||
-        (moved && !CellWords.isUntaught(lesson)) ? null : (
+        {note === undefined || taught || (moved && !CellWords.isUntaught(lesson)) ? null : (
           <Note text={note} />
         )}
         {exam === undefined ? null : (

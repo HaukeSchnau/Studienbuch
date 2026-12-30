@@ -34,6 +34,9 @@ export function DayOverview({
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const openCourses = useOpenCourses(accountId);
   const setShower = useAtomSet(OverviewState.shower);
+  const celebration = useAtomValue(OverviewState.celebration(accountId));
+  const setCelebrated = useAtomSet(OverviewState.celebrated(accountId));
+  const inFront = useInFront();
   const touched = () => setShower((last) => Shower.more(last, performance.now()));
 
   return Option.match(agenda, {
@@ -49,6 +52,8 @@ export function DayOverview({
             lastCourses={lastCourses}
             onAnswer={openCourses}
             wide={wide}
+            celebrates={inFront && Option.isSome(celebration)}
+            onCelebrated={() => Option.map(celebration, (on) => setCelebrated({ on }))}
             onOpen={(id) => {
               const stop = day.stops.find((each) => each.id === id);
 
@@ -116,7 +121,7 @@ export function DayListOverview({
 }) {
   const agenda = useAtomValue(OverviewState.agenda(accountId));
   const openCourses = useOpenCourses(accountId);
-  const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
+  const { card, day, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
   const note = <BrowserWarning accountId={accountId} />;
 
@@ -126,6 +131,7 @@ export function DayListOverview({
     <PerchesContext value={perches}>
       <DayList
         items={card.items}
+        news={day?.news}
         notice={card.notice}
         note={note}
         stand={stand}

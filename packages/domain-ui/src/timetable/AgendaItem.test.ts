@@ -151,6 +151,21 @@ describe("AgendaItem", () => {
     ]);
   });
 
+  it("says in the sheet that the school wrote more than the import may show", () => {
+    const told = (source: Partial<AgendaItem.Source>) =>
+      AgendaItem.detail(lesson(source), names, Option.none(), date(wednesday)).elsewhere;
+
+    expect([
+      told({ ...changed("Cancelled", {}), hasOtherText: true }),
+      told({ ...changed("RoomChange", {}), hasOtherText: true }),
+      told(changed("Cancelled", {})),
+    ]).toEqual([
+      "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis.",
+      "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis.",
+      undefined,
+    ]);
+  });
+
   it("names the exam written in a lesson on its row, and on its sheet with its time where that isn't the lesson's", () => {
     const unnamed: Timetable.Written = {
       courseId: Course.Id.make("ma"),
@@ -195,6 +210,10 @@ describe("AgendaItem", () => {
       word({}),
       word(changed("Cancelled", {})),
       word({ status: "Cancelled" }),
+      word(changed("Cancelled", {}, "Aufgaben")),
+      word(changed("Cancelled", {}, "Entfall")),
+      // Its pill says "Klausur" already.
+      word({ ...changed("Cancelled", {}, "Klausur"), exam: { ...lesson({}), kind: "Klausur" } }),
       word(changed("Released", {})),
       word(changed("Substitution", { teachers: ["bra"] })),
       word(changed("Supervised", {})),
@@ -207,6 +226,9 @@ describe("AgendaItem", () => {
       word({ teacherIds: [], ...changed("Other", { teachers: ["bra"] }, "EVA") }),
     ]).toEqual([
       "- / -",
+      "- / Entfall",
+      "- / Entfall",
+      "Aufgaben / Entfall",
       "- / Entfall",
       "- / Entfall",
       "- / Freisetzung",
@@ -302,6 +324,7 @@ describe("AgendaItem", () => {
       until: string,
       resumes: string,
       first: Option.Option<AgendaItem.Source>,
+      opens = true,
     ) =>
       AgendaItem.agenda(
         Timetable.Shown.Closed({
@@ -310,6 +333,7 @@ describe("AgendaItem", () => {
           until: date(until),
           resumes: date(resumes),
           first,
+          opens,
         }),
         names,
         moment(today, "09:00"),
@@ -353,6 +377,12 @@ describe("AgendaItem", () => {
         },
       },
     });
+
+    // A missing course may meet before it, so the day isn't said to begin with it.
+    expect(
+      closed(wednesday, "Buß- und Bettag", wednesday, "2026-11-19", Option.some(lesson({})), false)
+        .card?.notice?.lines,
+    ).toEqual(["Weiter geht’s morgen.", "Um 9:50 Mathematik, Raum\u00A0A101."]);
 
     // Not yet published: when, but not with what.
     expect(
@@ -457,6 +487,7 @@ describe("AgendaItem.lastCoursesOf", () => {
       until: date("2027-02-02"),
       resumes: date("2027-02-03"),
       first,
+      opens: true,
     });
 
   it.each([

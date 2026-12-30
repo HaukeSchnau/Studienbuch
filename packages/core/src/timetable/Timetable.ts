@@ -23,7 +23,15 @@ export type Written = Pick<Exam.Row, "courseId" | "date" | "start" | "end" | "ki
 /** What the rules read of a lesson row, with the exam written in it (`examOf`). */
 export type Timed = Pick<
   Lesson.Row,
-  "courseId" | "date" | "start" | "end" | "teacherIds" | "roomIds" | "status" | "change"
+  | "courseId"
+  | "date"
+  | "start"
+  | "end"
+  | "teacherIds"
+  | "roomIds"
+  | "status"
+  | "change"
+  | "hasOtherText"
 > & { readonly exam?: Written | undefined };
 
 const minute = 60_000;
@@ -166,10 +174,19 @@ export const joined = <A extends Timed>(
   return groups;
 };
 
-/** The {@link joined} lessons as one each: the first half with the last half's end. */
+/**
+ * The {@link joined} lessons as one each: the first half with the last half's end, and with
+ * `hasOtherText` when either has it.
+ */
 export const blocks = <A extends Timed>(lessons: ReadonlyArray<A>): ReadonlyArray<A> =>
   joined(lessons).map((halves) =>
-    halves.length === 1 ? halves[0] : { ...halves[0], end: Arr.lastNonEmpty(halves).end },
+    halves.length === 1
+      ? halves[0]
+      : {
+          ...halves[0],
+          end: Arr.lastNonEmpty(halves).end,
+          hasOtherText: halves.some((half) => half.hasOtherText === true),
+        },
   );
 
 /** A row of a day: a lesson, or a free period between two. */
@@ -250,6 +267,8 @@ export type Shown<A> = Data.TaggedEnum<{
     readonly until: CivilTime.PlainDate;
     readonly resumes: CivilTime.PlainDate;
     readonly first: Option.Option<A>;
+    /** The day begins with `first`: no missing course may meet before it ({@link mayHide}). */
+    readonly opens: boolean;
   };
   /** No timetable: no lesson ahead and no Stand. */
   None: {};
@@ -416,14 +435,19 @@ export const examsOn = (
 // What a school writes beside a lesson that is off and means only that. "Aufgaben" or "Klausur" don't.
 const plain: ReadonlySet<string> = new Set(["Entfall", "Ausfall", "Freisetzung"]);
 
-/** A lesson of `date` is off with a word that may still need the student, such as "Aufgaben". */
+/** The school's word beside a lesson that is off, where it may still need the student: "Aufgaben". */
+export const asks = (lesson: Pick<Timed, "status" | "change">): string | undefined => {
+  const text = lesson.change?.text;
+
+  return isOff(lesson) && text !== undefined && !plain.has(text) ? text : undefined;
+};
+
+/** Whether a lesson of `date` {@link asks}, or may: the school wrote a text the import dropped. */
 export const asksOn = ({ lessons }: Pick<Plan<Timed>, "lessons">, date: CivilTime.PlainDate) =>
   lessons.some(
-    ({ change, ...lesson }) =>
+    (lesson) =>
       sameDate(lesson.date, date) &&
-      isOff({ ...lesson, change }) &&
-      change?.text !== undefined &&
-      !plain.has(change.text),
+      (asks(lesson) !== undefined || (isOff(lesson) && lesson.hasOtherText === true)),
   );
 
 /** Whether a lesson may be missing on this device from `from` to `to` (`Plan.unsure`). */
@@ -437,15 +461,14 @@ export const mayMiss = (
   CivilTime.order(unsure.end, from) >= 0;
 
 /**
- * Whether nobody can say here when `date` starts or has a break: it {@link mayMiss} a lesson, or a
+ * Whether nobody can say here when `date` starts, has a break or ends: it {@link mayMiss} a lesson, or a
  * course is missing (`Plan.lacking`), whose times the device doesn't know. Beside a missing course the
- * lessons it holds may still be named with their times.
+ * lessons it holds may still be named with their times. A free weekend hides nothing.
  */
-export const mayHide = (
-  { unsure, lacking }: Pick<Plan<Timed>, "unsure" | "lacking">,
-  date: CivilTime.PlainDate,
-): boolean =>
-  mayMiss({ unsure }, date, date) || (lacking !== undefined && CivilTime.contains(lacking, date));
+export const mayHide = (plan: Plan<Timed>, date: CivilTime.PlainDate): boolean =>
+  isSchoolDay(plan, date) &&
+  (mayMiss(plan, date, date) ||
+    (plan.lacking !== undefined && CivilTime.contains(plan.lacking, date)));
 
 /** A date whose lessons count: published and outside closures. */
 const counts = (plan: Plan<Timed>, date: CivilTime.PlainDate) =>
@@ -537,9 +560,10 @@ const published = <A extends Timed>(plan: Plan<A>, monday: CivilTime.PlainDate) 
 };
 
 /**
- * The day the Übersicht shows at `now`: its closure, else today while one of its lessons that takes place
- * hasn't ended or before its first one, else the next date with a lesson up to `coveredUntil`, or the
- * first school day after it. `Unsure` where a day before that may only miss its lessons (`Plan.unsure`).
+ * The day the Übersicht shows at `now`: its closure, else today before its first lesson and until the last
+ * one that takes place has ended, or the last of all where every one is off. Else the next date with a
+ * lesson up to `coveredUntil`, or the first school day after it. `Unsure` where a day before that may only
+ * miss its lessons (`Plan.unsure`).
  */
 export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Shown<A> => {
   const lessons = entries(plan);
@@ -572,16 +596,19 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
               ),
             )
           : Option.none(),
+      opens: !mayHide(plan, resumes),
     });
   }
 
   const today = covered(plan, now.date) ? on(now.date) : [];
   const firstStart = Math.min(...today.map((lesson) => lesson.start));
 
+  const needed = today.filter((lesson) => !isOff(lesson) || lesson.exam !== undefined);
+  // A day that needs the student for nothing stays until school would have ended.
+  const lasting = needed.length === 0 ? today : needed;
+
   if (
-    today.some(
-      (lesson) => lesson.end > now.time && (!isOff(lesson) || lesson.exam !== undefined),
-    ) ||
+    lasting.some((lesson) => lesson.end > now.time) ||
     (today.length > 0 && now.time < firstStart)
   ) {
     return dayOf(now.date);
@@ -618,6 +645,53 @@ export const shown = <A extends Timed>(plan: Plan<A>, now: CivilTime.Moment): Sh
   return skips(date)
     ? Shown.Unsure({ date: now.date, next: Option.none() })
     : Shown.Unpublished({ date });
+};
+
+/** What is good about a day's changes: every lesson is off, or those `missed` before the first are. */
+export type News<A> = Data.TaggedEnum<{
+  Off: {};
+  Late: { readonly missed: ReadonlyArray<A> };
+}>;
+
+interface NewsDefinition extends Data.TaggedEnum.WithGenerics<1> {
+  readonly taggedEnum: News<this["A"]>;
+}
+
+export const News = Data.taggedEnum<NewsDefinition>();
+
+/**
+ * The good news of `date`, a day {@link shown} picked, only where nothing may still need the student: the device holds the whole day,
+ * nobody else teaches at the time of a lesson that is off, the school wrote no word of its own beside it,
+ * and no exam takes its place. Whoever believes it stays at home.
+ */
+export const goodNews = <A extends Timed>(
+  plan: Plan<A>,
+  date: CivilTime.PlainDate,
+): Option.Option<News<A>> => {
+  const lessons = entries(plan).filter((lesson) => sameDate(lesson.date, date));
+
+  const [first] = Arr.sort(
+    lessons.filter((lesson) => !isOff(lesson)),
+    byTime,
+  );
+
+  const start = first?.start ?? Infinity;
+
+  const missed = Arr.sort(
+    lessons.filter((lesson) => isOff(lesson) && lesson.start < start),
+    byTime,
+  );
+
+  const isSure =
+    missed.length > 0 &&
+    !mayHide(plan, date) &&
+    missed.every((lesson) => lesson.end <= start) &&
+    !asksOn({ lessons: missed }, date) &&
+    !examsOn(plan, date).some((exam) => exam.start < start);
+
+  if (!isSure) return Option.none();
+
+  return Option.some(first === undefined ? News.Off() : News.Late({ missed }));
 };
 
 /**

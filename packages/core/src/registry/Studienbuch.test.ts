@@ -40,6 +40,7 @@ import v21 from "./schema.v21.json" with { type: "json" };
 import v22 from "./schema.v22.json" with { type: "json" };
 import v23 from "./schema.v23.json" with { type: "json" };
 import v24 from "./schema.v24.json" with { type: "json" };
+import v25 from "./schema.v25.json" with { type: "json" };
 
 const Document = Schema.Struct({
   dialect: Schema.Literal("draft-2020-12"),
@@ -88,6 +89,7 @@ const committed = Effect.forEach(
     v22,
     v23,
     v24,
+    v25,
   ],
   (snapshot) => decodeSnapshot(snapshot),
   {
