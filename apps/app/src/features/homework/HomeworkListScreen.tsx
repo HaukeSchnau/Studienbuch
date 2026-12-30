@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { BlueNote } from "@stu/domain-ui/homework/BlueNote";
-import { FirstHomework } from "@stu/domain-ui/homework/FirstHomework";
+import { FirstBeside, FirstHomework } from "@stu/domain-ui/homework/FirstHomework";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { HomeworkLine } from "@stu/domain-ui/homework/HomeworkLine";
 import { sheetWidth } from "@stu/domain-ui/homework/HomeworkSheet";
@@ -79,12 +79,12 @@ function Homework({
   const { color } = Theme.useTheme();
   const homework = HomeworkState.known(screen);
   const chosen = useChosen(homework, screen.today);
-  const pages = usePages();
-  const isFirst = homework?.length === 0 && !HomeworkState.ever(screen);
-  // The list keeps its half while no sheet lies beside it, so its title never moves. Only before the
-  // first homework the page is whole, for the backpack.
-  const arrangement = isFirst ? "One" : pages;
+  // The list keeps its half while no sheet lies beside it, so its title never moves.
+  const arrangement = usePages();
   const router = useRouter();
+  const isFirst = homework?.length === 0 && !HomeworkState.ever(screen);
+  // The backpack stays while it fades out, as the first sheet comes.
+  const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
 
   const add: PageAction | undefined = screen.readable
     ? {
@@ -112,16 +112,19 @@ function Homework({
         </View>
       }
       second={
-        homework === undefined || chosen.chosen === undefined ? null : (
-          <Beside
-            key={chosen.chosen}
-            accountId={accountId}
-            id={chosen.chosen}
-            screen={screen}
-            chosen={chosen}
-            arrangement={arrangement}
-          />
-        )
+        <>
+          {homework === undefined || chosen.chosen === undefined ? null : (
+            <Beside
+              key={chosen.chosen}
+              accountId={accountId}
+              id={chosen.chosen}
+              screen={screen}
+              chosen={chosen}
+              arrangement={arrangement}
+            />
+          )}
+          {isFirst || stood ? <FirstBeside leaves={!isFirst} /> : null}
+        </>
       }
     />
   );
@@ -210,7 +213,9 @@ function Page({
     seen,
   });
 
-  const isFirst = lines.some(({ line }) => line._tag === "NothingOpen" && !line.ever);
+  // On two pages the list says it in a line, and the backpack stands on the second one.
+  const isFirst =
+    beside === undefined && lines.some(({ line }) => line._tag === "NothingOpen" && !line.ever);
 
   // It stays while it fades out, as the first row fades in.
   const [stood] = useSettled(isFirst, Springs.takes("rowClose"));
