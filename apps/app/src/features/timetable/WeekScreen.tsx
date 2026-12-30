@@ -73,7 +73,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { heading, name, offline, card } = current;
+  const { heading, short, name, offline, card } = current;
   const wide = width >= Tokens.layout.wideWeek;
   // It stays while an older week is still read, so the finger can go on.
   const grid = card._tag !== "NoTimetable" && !list;
@@ -115,6 +115,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
       <HeroScreen
         title={day?.date ?? heading}
         dates
+        short={day === undefined ? short : undefined}
         fill={grid}
         subtitle={name}
         maxWidth={Tokens.layout.weekMaxWidth}

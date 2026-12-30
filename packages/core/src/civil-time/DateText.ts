@@ -110,6 +110,12 @@ export const span = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
     ? `${String(first.day)}. bis ${longDayMonth(last)}`
     : `${String(first.day)}. ${shortMonth(first)} bis ${String(last.day)}. ${shortMonth(last)}`;
 
+/** `span` for a line shared with others: "16.–20. Nov.", or "30. Nov.–4. Dez." across months. */
+export const shortSpan = (first: CivilTime.PlainDate, last: CivilTime.PlainDate) =>
+  first.month === last.month && first.year === last.year
+    ? `${String(first.day)}.–${String(last.day)}. ${shortMonth(last)}`
+    : `${String(first.day)}. ${shortMonth(first)}–${String(last.day)}. ${shortMonth(last)}`;
+
 /** "3. Dezember 2025", as a notice dates a day. Mails and exports are plain text, so its spaces are too. */
 export const formal = (date: CivilTime.PlainDate) =>
   `${String(date.day)}. ${month(date)} ${String(date.year)}`;

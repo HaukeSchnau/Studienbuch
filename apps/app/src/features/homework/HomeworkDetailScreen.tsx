@@ -8,7 +8,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useHeroTop } from "../../ui/HeroScreen.tsx";
+import { useHeroTop } from "../../ui/useHeroTop.ts";
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { TopStatusBar } from "../../ui/TopStatusBar.tsx";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";

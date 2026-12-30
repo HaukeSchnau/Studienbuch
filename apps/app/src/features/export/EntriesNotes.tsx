@@ -36,9 +36,7 @@ export function EntriesNotes({
   // The button may stand at the screen's foot, and the note below it.
   const shown = useShown(Option.isSome(failed), arrives);
 
-  const lacking = AsyncResult.value(useAtomValue(EntriesState.lacking(accountId))).pipe(
-    Option.filter(({ missing }) => missing > 0),
-  );
+  const lacking = useLacking(accountId);
 
   if (saving.waiting || (Option.isNone(failed) && Option.isNone(lacking))) return null;
 
@@ -59,13 +57,33 @@ export function EntriesNotes({
           ) : null}
         </Said>
       ) : null}
-      {Option.match(lacking, {
-        onNone: () => null,
-        onSome: ({ missing, again }) => <Said text={Entries.lacking(missing, again && !last)} />,
-      })}
+      <LackingPhotos accountId={accountId} last={last} />
     </View>
   );
 }
+
+/**
+ * Only which photos the last file lacks, as once the server deleted the account: no other save helps
+ * then. `last` is where no other try brings them.
+ */
+export function LackingPhotos({
+  accountId,
+  last = false,
+}: {
+  readonly accountId: string;
+  readonly last?: boolean;
+}) {
+  return Option.match(useLacking(accountId), {
+    onNone: () => null,
+    onSome: ({ missing, again }) => <Said text={Entries.lacking(missing, again && !last)} />,
+  });
+}
+
+/** What the last file of `accountId` lacks, if any photo. */
+const useLacking = (accountId: string) =>
+  AsyncResult.value(useAtomValue(EntriesState.lacking(accountId))).pipe(
+    Option.filter(({ missing }) => missing > 0),
+  );
 
 /** How long a note takes to come in. */
 const arrives = 320;
