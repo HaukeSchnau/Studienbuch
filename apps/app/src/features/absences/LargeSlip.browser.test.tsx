@@ -19,7 +19,7 @@ import * as Schema from "effect/Schema";
 import { router, Stack } from "expo-router";
 import { useEffect } from "react";
 import { flushSync } from "react-dom";
-import { Text, View } from "react-native";
+import { Dimensions, Text, View } from "react-native";
 
 import { type Locator, page as frame } from "vite-plus/test/browser";
 
@@ -348,6 +348,74 @@ describe("the large slip", () => {
     await frame.viewport(360, 900);
     await expect.poll(() => at(lessons).bottom - at(words).top).toBeLessThanOrEqual(0);
   });
+
+  const two = ["Bio", "Gesch.", "Kunst", "Mathe"];
+  const three = [...two, "Deutsch", "Englisch", "Erdkunde", "Französisch"];
+  const five = [...three, "Informatik", "Musik", "Physik", "Religion", "Seminarfach", "Spanisch"];
+
+  // The paper of the smallest phone, 360 x 592 points without its bars, and at each step the least of the field
+  // with "Zeichnung löschen" below, both as the signing page has them.
+  const usual = { text: 1, paper: 398, field: [245, 204, 204, 158] };
+  const largest = { text: 2, paper: 348, field: [176, 176, 176, 158] };
+
+  it.each([
+    { list: "two lines", brief: two, ...usual, whole: true },
+    { list: "three lines", brief: three, ...usual, whole: true },
+    { list: "five lines", brief: five, ...usual, whole: false },
+    { list: "two lines", brief: two, ...largest, whole: true },
+    { list: "three lines", brief: three, ...largest, whole: false },
+  ])(
+    "never shows half a list of courses: $list, text times $text",
+    async ({ brief, text, paper, field, whole }) => {
+      // A browser has no text size of its own, and forgets this one as soon as it hears of another window size.
+      // So the slip gets its page by hand, once the window of the test before has gone.
+      await expect.poll(() => Dimensions.get("window").width).toBe(window.innerWidth);
+      const own = Dimensions.get("window");
+
+      Object.assign(own, { fontScale: text });
+
+      using _own = { [Symbol.dispose]: () => Object.assign(own, { fontScale: 1 }) };
+      const grown: Array<number> = [];
+
+      await using screen = await render(
+        <Frame.Provider value={{ width: 360, height: 592 }}>
+          <View style={{ width: 328, height: paper }}>
+            <LargeSlip
+              slip={{ ...open, lessons: 4, brief }}
+              fills
+              still
+              // Whose signature it is, which gets higher and breaks into more lines as it grows.
+              words={(_, grows) => {
+                grown.push(grows);
+
+                return <View testID="wessen" style={{ height: 76 * grows ** 2 }} />;
+              }}
+              field={(step) => (
+                <View testID="feld" style={{ flexGrow: 1, minHeight: field[step] }} />
+              )}
+            />
+          </View>
+        </Frame.Provider>,
+      );
+
+      const at = (place: Locator) => place.element().getBoundingClientRect();
+      const lessons = screen.getByText(/^4 Stunden/);
+
+      // All the head says is in view, and it says all of the list or nothing of it.
+      await expect
+        .poll(
+          () =>
+            Math.max(at(lessons).bottom, at(screen.getByTestId("wessen")).bottom) -
+            at(screen.getByTestId("feld")).top,
+        )
+        .toBeLessThanOrEqual(1);
+      expect(grown[0]).toBe(Math.min(text, 1.5));
+      expect(Dimensions.get("window").fontScale).toBe(text);
+      expect(lessons.element().textContent).toBe(
+        `4 Stunden, krank.${whole ? ` ${brief.join(", ")}` : ""}`,
+      );
+    },
+  );
 
   it("shows what was signed on the page above once it is back, brings the next line and stamps once", async () => {
     const { screen, heard, set } = await shown(open);

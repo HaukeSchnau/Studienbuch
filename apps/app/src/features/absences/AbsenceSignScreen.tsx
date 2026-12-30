@@ -4,7 +4,9 @@ import type { NamedSigner, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import {
   HeadRow,
   LargeSlip,
+  lastStep,
   signingScale,
+  SlipText,
   slipWidth,
   useSlipLines,
 } from "@stu/domain-ui/absence/LargeSlip";
@@ -15,7 +17,6 @@ import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import { useSignatureDrawing } from "@stu/domain-ui/signature/useSignatureDrawing";
 import { Button } from "@stu/ui/Button";
 import { Frame } from "@stu/ui/Frame";
-import { Heading } from "@stu/ui/Heading";
 import { MostScale, Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -197,7 +198,7 @@ function Signing({
   const confirm = useConfirm();
   const haptic = useHaptics();
   const { height } = Frame.useFrame();
-  const { low, large, signing } = useSlipLines();
+  const { low, large } = useSlipLines();
   const small = low || large;
   const from = useTappedLine();
   const follows = useSignsUnder(absence, signer.signer);
@@ -257,38 +258,47 @@ function Signing({
         slip={slip}
         fills
         still={!scrollsWhole}
-        words={(tight) => (
+        words={(tight, grows) => (
           <>
-            <HeadRow line={(tight ? 26 : 30) * signing} style={tight ? styles.close : styles.who}>
-              <Heading
-                variant={tight ? "title3" : "title2"}
-                weight="black"
-                accessibilityRole="header"
-                aria-level={2}
-                style={[tight ? null : styles.title, { color: color.paperAccent }]}
+            <HeadRow line={(tight ? 26 : 30) * grows} style={tight ? styles.close : styles.who}>
+              <SlipText
+                header={2}
+                heavy
+                size={tight ? Tokens.type.title3.size : 24}
+                scale={grows}
+                line={(tight ? 26 : 30) * grows}
+                color={color.paperAccent}
               >
                 {SignatureText.of(signer.whose)}
-              </Heading>
+              </SlipText>
             </HeadRow>
-            <HeadRow line={(tight ? 20 : 26) * signing}>
-              <Text
-                variant={tight ? "subhead" : "headline"}
-                weight="bold"
-                style={[tight ? null : styles.hand, { color: color.paperInk }]}
+            <HeadRow line={(tight ? 20 : 26) * grows}>
+              <SlipText
+                size={(tight ? Tokens.type.subhead : Tokens.type.headline).size}
+                scale={grows}
+                line={(tight ? 20 : 26) * grows}
+                color={color.paperInk}
               >
                 {SignatureText.handOver(signer.whose)}
-              </Text>
+              </SlipText>
             </HeadRow>
           </>
         )}
-      >
-        <SignatureField
-          drawing={drawing}
-          name={signer.name}
-          least={Math.max(leastField, Math.min(mostField, height * (large ? 0.2 : 1 / 3)))}
-          from={from}
-        />
-      </LargeSlip>
+        field={(step) => (
+          <SignatureField
+            drawing={drawing}
+            name={signer.name}
+            least={Math.max(
+              leastField,
+              Math.min(
+                height * (large ? 0.2 : 1 / 3),
+                step === 0 ? mostField : step < lastStep ? tightField : leastField,
+              ),
+            )}
+            from={from}
+          />
+        )}
+      />
       <View style={[styles.below, small ? styles.closeBelow : null]}>
         {Option.match(problem, {
           onNone: () => null,
@@ -346,9 +356,13 @@ const discardQuestion: Question = {
   proceed: "Verwerfen",
 };
 
-/** Points the field is high at least on a small window, and from where on it gives way to the words. */
-const leastField = 110;
+/**
+ * Points of a page's height that the field takes for sure, a third of it at most. It gives way to the words
+ * above only where they need the room: first down to a signature as wide as the paper, over its line.
+ */
 const mostField = 240;
+const tightField = 156;
+const leastField = 110;
 
 /** Points the slip is high while nobody can sign on it. */
 const closedSlip = 180;
@@ -357,8 +371,6 @@ const styles = StyleSheet.create({
   closed: { gap: Tokens.space.lg },
   leave: { flexDirection: "row" },
   who: { marginTop: Tokens.space.sm },
-  title: { fontSize: 24, lineHeight: 30 },
-  hand: { lineHeight: 26 },
   below: { paddingTop: Tokens.space.lg, gap: Tokens.space.md },
   close: { marginTop: Tokens.space.xs },
   closeBelow: { paddingTop: Tokens.space.md, gap: Tokens.space.sm },

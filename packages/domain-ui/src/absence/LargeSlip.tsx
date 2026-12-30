@@ -47,8 +47,11 @@ import { WholeLines } from "./WholeLines.ts";
 
 export interface LargeSlipProps {
   readonly slip: Pick<Slip, "days" | "lessons" | "reason" | "brief" | "waiting">;
-  /** Words under the slip's day and lessons, such as whose signature it is about to get, in `small` sizes too. */
-  readonly words?: (small: boolean) => ReactNode;
+  /**
+   * Words under the slip's day and lessons, such as whose signature it is about to get, in `small` sizes too.
+   * They are `grows` times as large as usual.
+   */
+  readonly words?: (small: boolean, grows: number) => ReactNode;
   /**
    * The page around it doesn't scroll, so its own words do, and what is below them never moves under a
    * finger that draws.
@@ -58,6 +61,8 @@ export interface LargeSlipProps {
   readonly fills?: boolean;
   /** Points it is high at least. */
   readonly least?: number;
+  /** What one of its lines grew into. It spares the head more room with each `step` (`useCrowded`). */
+  readonly field?: (step: number) => ReactNode;
   /** The rest of the sheet. */
   readonly children?: ReactNode;
 }
@@ -73,25 +78,28 @@ export function LargeSlip({
   still = false,
   fills = false,
   least,
+  field,
   children,
 }: LargeSlipProps) {
   const { color } = Theme.useTheme();
   const { line: usual, under, scale, low, large } = useSlipLines();
   const { reason, brief, lessons, waiting, days } = slip;
   const { width, height } = Frame.useFrame();
-  const { crowded, onCrowded } = useCrowded(`${width} ${height} ${scale}`);
+  const { step, onCrowded } = useCrowded(`${width} ${height} ${scale}`);
+  const tight = step > 0;
   // Where the field needs the room more than the head, that takes the small slip's sizes and grows less.
-  const small = fills && (low || large || crowded);
-  const grows = small ? Math.min(scale, signingScale) : scale;
+  const small = fills && (low || large || tight);
+  const most = Math.max(1, signingScale - 0.25 * step);
+  const grows = small ? Math.min(scale, most) : scale;
   const line = small ? Math.round(ruledLine * grows) : usual;
   // Where not all of them stand above a field, the first do: the day and whose signature it is, then the rest.
-  const wordsFirst = still && (large || crowded);
+  const wordsFirst = still && (large || tight);
 
   const head = (
     <View style={[styles.head, small ? styles.close : null]}>
       <HeadRow line={line}>
         <SlipText
-          header
+          header={1}
           size={small ? 17 : 27}
           scale={grows}
           least={17}
@@ -102,20 +110,20 @@ export function LargeSlip({
           {AbsenceText.long(days)}
         </SlipText>
       </HeadRow>
-      {wordsFirst ? words?.(small) : null}
+      {wordsFirst ? words?.(small, grows) : null}
       <HeadRow line={line}>
         <SlipText size={small ? 15 : 16.5} scale={grows} line={line} color={color.paperSoft}>
           {`${AbsenceText.lessons(lessons)}${reason === undefined ? "" : `, ${reason}`}${
             reason !== undefined && /[.!?…]$/u.test(reason) ? "" : "."
-          } ${brief.join(", ")}${waiting ? " · wartet auf Verbindung" : ""}`}
+          }${step === lastStep ? "" : ` ${brief.join(", ")}`}${waiting ? " · wartet auf Verbindung" : ""}`}
         </SlipText>
       </HeadRow>
-      {wordsFirst ? null : words?.(small)}
+      {wordsFirst ? null : words?.(small, grows)}
     </View>
   );
 
   return (
-    <MostScale value={small ? signingScale : most}>
+    <MostScale value={small ? most : mostScale}>
       <Paper
         style={[
           styles.sheet,
@@ -126,12 +134,13 @@ export function LargeSlip({
       >
         {/* Another order or size has other rows, so what the old ones measured goes with them. */}
         {still ? (
-          <ScrollingHead key={`${wordsFirst} ${small}`} onCrowded={onCrowded}>
+          <ScrollingHead key={`${wordsFirst} ${small} ${step}`} onCrowded={onCrowded}>
             {head}
           </ScrollingHead>
         ) : (
           head
         )}
+        {field?.(step)}
         {children}
       </Paper>
     </MostScale>
@@ -170,13 +179,16 @@ export function HeadRow({
 }
 
 /**
- * Whether the head is too high for a page of this `size` at its usual sizes (`onCrowded`). It counts as such
- * until the page has another size, because in small sizes it fits and would only grow again.
+ * How far a head that is too high for a page of this `size` gives way (`onCrowded`). First it takes small sizes
+ * and the field's spare room, then its words grow less, at last not at all. Only then it leaves out the
+ * courses, all of them, as whoever signs would take half a list for the whole. It stays so until the page has
+ * another size, because it fits then and would only grow again.
  */
 export function useCrowded(size: string) {
-  const [at, setAt] = useState<string | undefined>(undefined);
+  const [at, setAt] = useState({ size, step: 0 });
+  const step = at.size === size ? at.step : 0;
 
-  return { crowded: at === size, onCrowded: () => setAt(size) };
+  return { step, onCrowded: () => setAt({ size, step: Math.min(step + 1, lastStep) }) };
 }
 
 /** The head where it may not all fit. It scrolls, and ends with a whole line. */
@@ -226,12 +238,15 @@ export function useWholeLines(onCrowded: () => void) {
   };
 }
 
-/** Words on the slip's lines, a whole number of them high. */
+/**
+ * Words on the slip's lines, a whole number of them high. They work out their size themselves, because Android
+ * limits how far letters grow (`MostScale`) and not the room between their lines.
+ */
 export function SlipText({
   size,
   least = 13,
   heavy = false,
-  header = false,
+  header,
   color,
   beside = 0,
   line,
@@ -242,8 +257,8 @@ export function SlipText({
   /** A long word makes the text smaller, down to this. */
   readonly least?: number;
   readonly heavy?: boolean;
-  /** The page's heading. */
-  readonly header?: boolean;
+  /** It is a heading, of this level. */
+  readonly header?: 1 | 2;
   readonly color: string;
   /** Points beside it that something else takes. */
   readonly beside?: number;
@@ -257,7 +272,8 @@ export function SlipText({
 
   return (
     <Text
-      accessibilityRole={header ? "header" : undefined}
+      accessibilityRole={header === undefined ? undefined : "header"}
+      aria-level={header}
       weight={heavy ? "black" : "bold"}
       allowFontScaling={false}
       // `whole` makes each word fit a line, so none needs to break.
@@ -676,15 +692,13 @@ export function useSlipLines() {
   const { fontScale } = useWindowDimensions();
   const { width, height } = Frame.useFrame();
   const large = useLargeFont();
-  const scale = Math.min(fontScale, most);
+  const scale = Math.min(fontScale, mostScale);
   const low = height < lowPage;
 
   return {
     line: Math.round((large || low ? 30 : 36) * scale),
     /** A page as low as a small phone's. */
     low,
-    /** How far words on a page with a field grow. */
-    signing: Math.min(fontScale, signingScale),
     /** The rule lies closer under the letters than their line's own end. */
     under: Math.round(4 * scale),
     scale,
@@ -694,10 +708,13 @@ export function useSlipLines() {
 }
 
 /** Text on the slip grows to this. Beyond, "Klassenlehrkraft" would no longer fit a phone. */
-const most = 2;
+const mostScale = 2;
 
-/** On a page with a field, words grow to this, so that whoever signs sees the first of them beside it. */
+/** On a page with a field, words grow to this, or less where they don't all fit (`useCrowded`). */
 export const signingScale = 1.5;
+
+/** The step at which the slip's head leaves out the courses (`useCrowded`). */
+export const lastStep = 3;
 
 /** Below this height a page's lines stand closer, so somebody who signs still sees the button. */
 const lowPage = 700;
