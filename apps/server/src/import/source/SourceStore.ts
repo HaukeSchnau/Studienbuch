@@ -242,13 +242,12 @@ export const write = Effect.fn("SourceStore.write")(function* (
 /**
  * Deletes versions observed more than `keptDays` before `now`, except the newest of each read
  * without a range. A directory is written only when it changes, so its newest version can be
- * older and still be what WebUntis answers. That of the exams isn't once the school's runs no longer read them
- * (`readsExams`), so it goes too.
+ * older and still be what WebUntis answers. An exam list no run reads (`readsExams`) goes by age.
  */
 export const prune = Effect.fn("SourceStore.prune")(function* (
   school: School.Id,
   now: DateTime.Utc,
-  readsExams = true,
+  readsExams: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const before = DateTime.subtract(now, { days: keptDays });

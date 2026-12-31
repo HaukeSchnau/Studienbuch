@@ -146,12 +146,50 @@ describe.skipIf(Postgres18.socket === null)("SourceStore on PostgreSQL 18", () =
           read("view", "2026-09-29", 1),
         ]);
 
-        const pruned = yield* SourceStore.prune(school, at("2026-11-02T05:00:00Z"));
+        const pruned = yield* SourceStore.prune(school, at("2026-11-02T05:00:00Z"), true);
 
         expect({ pruned, kept: yield* versions(school) }).toEqual({
           // The newest version of a past day goes too.
           pruned: 4,
           kept: ["directory - 2026-09-02", "view 2026-09-29 2026-09-28"],
+        });
+      }),
+    );
+
+    // Older versions go as ever, and the newest list after its 35 days.
+    it.effect("lets an exam list no run reads go by age, and no other read without a day", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("store-unread");
+
+        const lists = (value: number) =>
+          ["9/exams", "10/exams", "10/filter-CLASS"].map((path) => ({ path, body: { value } }));
+
+        yield* SourceStore.write(school, at("2026-12-26T05:00:00Z"), lists(1));
+        yield* SourceStore.write(school, at("2026-12-31T05:00:00Z"), lists(2));
+
+        const keptOn = (day: string, readsExams: boolean) =>
+          Effect.andThen(
+            SourceStore.prune(school, at(`${day}T06:00:00Z`), readsExams),
+            versions(school),
+          );
+
+        const newest = [
+          "10/exams - 2026-12-31",
+          "10/filter-CLASS - 2026-12-31",
+          "9/exams - 2026-12-31",
+        ];
+
+        expect({
+          // The day before, all of them are left.
+          before: (yield* keptOn("2027-01-29", false)).length,
+          january: yield* keptOn("2027-01-31", false),
+          read: yield* keptOn("2027-02-05", true),
+          unread: yield* keptOn("2027-02-05", false),
+        }).toEqual({
+          before: 6,
+          january: newest,
+          read: newest,
+          unread: ["10/filter-CLASS - 2026-12-31"],
         });
       }),
     );
