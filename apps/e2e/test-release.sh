@@ -11,6 +11,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 state=$(mktemp -d /dev/shm/studienbuch-e2e.XXXXXX)
 finish() {
   status=$?
+  [ -z "${bucket_pid:-}" ] || kill -KILL "$bucket_pid" 2>/dev/null || true
   stop_release
   if [ "$status" -ne 0 ]; then
     # Beside the failed scenarios' traces, which CI keeps.
@@ -27,6 +28,8 @@ finish() {
 trap finish EXIT
 # A failed start exits while its output still goes to the log, so `finish` prints to the real stderr.
 exec 3>&2
+export PHOTO_ACCOUNTS='*'
+source ../../nix/start-bucket.sh "$state/garage"
 source ../../nix/start-release.sh "$bundle" "$state" >"$state/server.log" 2>&1
 
 E2E_ORIGIN=$origin node_modules/.bin/playwright test "$@"

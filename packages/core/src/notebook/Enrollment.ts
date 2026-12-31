@@ -1,7 +1,8 @@
 /**
  * Kurswahl: the courses a student takes in one term, with every required course of their class,
  * which the server keeps current as offerings change. It stays readable, because the server
- * derives course memberships from it, so `enrollment.set` is the one mutator it runs again.
+ * derives course memberships from it, so `enrollment.set` and `enrollment.carry` are the mutators it runs
+ * again.
  */
 import { Sync, Tx } from "@stu/sync";
 import * as Arr from "effect/Array";
@@ -358,6 +359,45 @@ export const set = Sync.mutator("enrollment.set", {
 });
 
 /**
+ * Saves the courses the app went on with in a term nobody answered for, as {@link set}, but writes only
+ * while the term has no choice. The app sends it by itself, and it may wait on a device for days: an
+ * answer the student gave elsewhere meanwhile stays.
+ */
+export const carry = Sync.mutator("enrollment.carry", {
+  version: 1,
+  args: Args,
+  error: Refusal,
+  writes: [Row],
+  spaces: (args) => (isMadeId(args.notebook) ? [args.notebook] : []),
+  run: Effect.fn("Enrollment.carry")(function* (args) {
+    const tx = yield* Tx.Service;
+
+    // `choose` refuses an id of another form.
+    const answered =
+      idsOf(args).every(isMadeId) && Option.isSome(yield* tx.get(Row, args.notebook, args.termId));
+
+    if (!answered) yield* choose(args, open);
+  }),
+});
+
+const choiceIn = (enrollments: ReadonlyArray<Row>, term: Tx.Entry<Term.Row>) =>
+  Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
+
+/** The last choice made before `term` in its school year. */
+export const before = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+  term: Tx.Entry<Term.Row>,
+): Option.Option<Row> =>
+  Option.flatMap(
+    Term.previous(
+      terms.filter((each) => Option.isSome(choiceIn(enrollments, each))),
+      term,
+    ),
+    (last) => choiceIn(enrollments, last),
+  );
+
+/**
  * The terms without a course choice that follow one in their school year, each with the last choice
  * made before it. A new school year follows none: old choices end with the year they were made for,
  * and the student may have left.
@@ -365,22 +405,12 @@ export const set = Sync.mutator("enrollment.set", {
 export const following = (
   enrollments: ReadonlyArray<Row>,
   terms: ReadonlyArray<Tx.Entry<Term.Row>>,
-): ReadonlyArray<{ readonly term: Tx.Entry<Term.Row>; readonly last: Row }> => {
-  const choiceIn = (term: Tx.Entry<Term.Row>) =>
-    Arr.findFirst(enrollments, ({ termId }) => termId === term.id);
-
-  const chosen = terms.filter((term) => Option.isSome(choiceIn(term)));
-
-  return terms.flatMap((term) =>
-    Option.isSome(choiceIn(term))
+): ReadonlyArray<{ readonly term: Tx.Entry<Term.Row>; readonly last: Row }> =>
+  terms.flatMap((term) =>
+    Option.isSome(choiceIn(enrollments, term))
       ? []
-      : Term.previous(chosen, term).pipe(
-          Option.flatMap(choiceIn),
-          Option.map((last) => ({ term, last })),
-          Option.toArray,
-        ),
+      : Option.toArray(Option.map(before(enrollments, terms, term), (last) => ({ term, last }))),
   );
-};
 
 /**
  * The rows to read {@link following} terms with beside the chosen ones, so a new Halbjahr shows its
@@ -398,6 +428,30 @@ export const carried = (
 
     return row.courseIds.some((id) => last.courseIds.includes(id)) ? [row] : [];
   });
+
+/**
+ * Whether a {@link carried} row holds a course that isn't among the `last` ones, such as project days of
+ * the whole Jahrgang. The device gets its lessons only once the student has answered (`courseMembership`).
+ */
+export const hasMore = (
+  { courseIds }: Pick<Row, "courseIds">,
+  last: ReadonlyArray<Course.Id>,
+): boolean => courseIds.some((id) => !last.includes(id));
+
+/**
+ * The rows of the Halbjahre that were over by the import's `lastRead` without an answer, as the app showed
+ * them ({@link carried}), for `courseHistory.record`: their grades would leave the Schnitt once the year's
+ * Kurswahlen are deleted. By then no lesson tells a course that ended from one that went on, so all stay.
+ */
+export const carriedToEnd = (
+  enrollments: ReadonlyArray<Row>,
+  terms: ReadonlyArray<Tx.Entry<Term.Row>>,
+  offerings: ReadonlyArray<CourseOffering.Row>,
+  lastRead: Option.Option<CivilTime.PlainDate>,
+): ReadonlyArray<Row> =>
+  carried(enrollments, terms, offerings).filter(({ termId }) =>
+    terms.some((term) => term.id === termId && endedBy(term.row, lastRead)),
+  );
 
 /**
  * The courses a student takes on a date: those chosen for the term it falls in, or none while that

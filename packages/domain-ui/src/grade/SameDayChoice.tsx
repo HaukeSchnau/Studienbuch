@@ -11,7 +11,8 @@ import { GradeText } from "./GradeText.ts";
 export interface SameDayChoiceProps {
   readonly scale: Graded;
   readonly date: CivilTime.PlainDate;
-  readonly today: CivilTime.PlainDate;
+  /** The school year the grade belongs to, whose dates go without it. */
+  readonly year: CivilTime.DateRange;
   /** The course's grades of the new one's kind on `date`, at least one. */
   readonly grades: ReadonlyArray<{ readonly value: number; readonly note: string | undefined }>;
   /** Whether the new grade replaces them. */
@@ -26,12 +27,12 @@ export interface SameDayChoiceProps {
 export function SameDayChoice({
   scale,
   date,
-  today,
+  year,
   grades,
   replacing,
   onChange,
 }: SameDayChoiceProps) {
-  const sentence = GradeText.sameDay(scale, date, today, grades);
+  const sentence = GradeText.sameDay(scale, date, year, grades);
   const one = grades.length === 1;
 
   useAnnounceStatus(sentence);

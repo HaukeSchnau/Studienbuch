@@ -18,6 +18,11 @@ export interface WayProps {
   readonly children: ReactNode;
 }
 
+export interface SkyFadeProps {
+  readonly edge: "top" | "bottom";
+  readonly into?: string;
+}
+
 /**
  * The wave as a way: someone walks along its line to where this step stands, and the line behind it
  * turns blue. Decoration for a screen reader. In a column it is the first to give way: it flattens to
@@ -43,15 +48,16 @@ export function Way({ width, from, to, children }: WayProps) {
   );
 }
 
-/** An edge of the sky, where what scrolls fades into it instead of being cut. */
-export function SkyFade({ edge }: { readonly edge: "top" | "bottom" }) {
+/** An edge of the sky, or of the ground in `into`, where what scrolls fades into it instead of being cut. */
+export function SkyFade({ edge, into }: SkyFadeProps) {
   const { color } = Theme.useTheme();
+  const ground = into ?? color.hero;
 
   return (
     <View
       style={[
         edge === "top" ? wayStyles.fadeIn : wayStyles.fade,
-        { backgroundImage: `linear-gradient(to ${edge}, ${color.hero}00, ${color.hero})` },
+        { backgroundImage: `linear-gradient(to ${edge}, ${ground}00, ${ground})` },
       ]}
     />
   );

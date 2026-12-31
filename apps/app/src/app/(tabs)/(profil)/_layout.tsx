@@ -17,8 +17,26 @@ export default function ProfileLayout() {
       {/* Pages that draw their own way back. */}
       <Stack.Screen name="diagnose" options={{ title: "Diagnose", headerShown: false }} />
       <Stack.Screen name="geraete" options={{ title: "Geräte", ...overHero }} />
-      <Stack.Screen name="e-mail-adresse" options={{ title: "E-Mail-Adresse", ...overHero }} />
-      <Stack.Screen name="konto-loeschen" options={{ title: "Konto löschen", ...overHero }} />
+      <Stack.Screen
+        name="e-mail-adresse"
+        options={{ title: "E-Mail-Adresse", headerShown: false }}
+      />
+      <Stack.Screen
+        name="konto-loeschen"
+        options={{ title: "Konto löschen", headerShown: false }}
+      />
+      <Stack.Screen
+        name="neues-halbjahr"
+        options={{ title: "Neues Halbjahr", headerShown: false }}
+      />
+      <Stack.Screen
+        name="profil-bearbeiten/index"
+        options={{ title: "Profil bearbeiten", headerShown: false }}
+      />
+      <Stack.Screen
+        name="profil-bearbeiten/kurse"
+        options={{ title: "Kurse", headerShown: false }}
+      />
       <Stack.Screen name="ueber" options={{ title: "Über die App", headerShown: false }} />
       <Stack.Screen
         name="lizenzen"

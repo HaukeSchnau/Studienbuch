@@ -83,7 +83,9 @@ export function Datenschutz() {
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;b DSGVO bei
         vertragsbezogenen Anfragen, sonst Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Wir
         löschen die Nachrichten, sobald sie nicht mehr benötigt werden und keine gesetzlichen
-        Aufbewahrungspflichten entgegenstehen.
+        Aufbewahrungspflichten entgegenstehen. An Adressen unter studienbuch.app können Sie uns
+        nicht schreiben. Solche Nachrichten verwirft unser E-Mail-Dienstleister Scaleway, ohne dass
+        wir sie erhalten.
       </p>
 
       <h2>3. Nutzung der App</h2>
@@ -105,9 +107,14 @@ export function Datenschutz() {
       <p>
         Was Sie selbst in Ihr Studienbuch eintragen, wird auf Ihrem Gerät verschlüsselt, bevor es
         das Gerät verlässt: Noten, Unterschriften, Fehlzeiten mit ihren Gründen, Hausaufgaben, Fotos
-        und Ihr Profil mit Ihrem Namen. Auf unseren Servern liegen diese Inhalte nur verschlüsselt.
-        Öffnen können sie nur Ihre Geräte, Ihr Passkey und Ihre Notfallkarte. Wir können diese
-        Inhalte weder lesen noch herausgeben oder wiederherstellen.
+        und Ihr Profil mit Ihrem Namen. Auf unseren Servern und bei unseren Dienstleistern liegen
+        diese Inhalte nur verschlüsselt. Öffnen können sie nur Ihre Geräte, Ihr Passkey und Ihre
+        Notfallkarte. Wir können diese Inhalte weder lesen noch herausgeben oder wiederherstellen.
+      </p>
+      <p>
+        Fotos verkleinert die App vor dem Verschlüsseln und entfernt Zusatzdaten wie den
+        Aufnahmeort. Manche Kamera-Apps speichern zusätzlich eine eigene Kopie in der Galerie Ihres
+        Geräts. Darauf hat Studienbuch keinen Einfluss.
       </p>
       <p>
         Den Grund einer Fehlzeit können Sie angeben, müssen es aber nicht. Ein Wort wie „krank“ ist
@@ -200,6 +207,10 @@ export function Datenschutz() {
           speichern
         </li>
         <li>
+          zu Ihren Fotos: wie viele zu einem Eintrag gehören, ihre auf feste Stufen aufgefüllte
+          Größe und wann Ihr Konto sie hochgeladen hat
+        </li>
+        <li>
           verschlüsselte Sicherungen Ihrer Schlüssel, die sich nur mit Ihrem Passkey, einem Ihrer
           Geräte oder Ihrer Notfallkarte öffnen lassen, mit Angaben dazu, wann und wodurch sie
           erneuert wurden
@@ -207,8 +218,8 @@ export function Datenschutz() {
       </ul>
       <p>
         Nur verschlüsselt erreichen uns: Noten und Unterschriften, Fehlzeiten mit Gründen,
-        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse, die Sie für vergangene
-        Halbjahre nachtragen.
+        Hausaufgaben, Fotos, Ihr Profil im Studienbuch und die Kurse vergangener Halbjahre, die Sie
+        nachtragen oder die die App für Sie festhält.
       </p>
       <p>
         Einige weitere Angaben, etwa den Tag der letzten Nutzung oder Zeitpunkt und Grund einer
@@ -345,17 +356,20 @@ export function Datenschutz() {
         ))}
       </ul>
       <p>
-        Unsere Server stehen bei einem deutschen Anbieter in Deutschland. Datensicherungen speichern
-        wir bei Backblaze in einem Rechenzentrum in Amsterdam, und zwar nur verschlüsselt, mit einem
-        Schlüssel, der nur bei uns liegt. Cloudflare beantwortet nur die DNS-Anfragen für unsere
-        Domain; Ihre Anfragen an die App und Ihre Einträge laufen nicht über Cloudflare. Backblaze,
-        Inc. und Cloudflare, Inc. haben ihren Sitz in den USA; ein Zugriff von dort ist rechtlich
-        nicht auszuschließen. Die Übermittlung an diese beiden Unternehmen in den USA stützen wir
-        auf den Angemessenheitsbeschluss der EU-Kommission zum EU-US Data Privacy Framework
-        (Artikel&nbsp;45 DSGVO), unter dem beide zertifiziert sind. Soweit Cloudflare DNS-Anfragen
-        in Rechenzentren in Ländern ohne Angemessenheitsbeschluss beantwortet, gelten die
-        Standardvertragsklauseln der EU-Kommission (Artikel&nbsp;46 Absatz&nbsp;2 Buchstabe&nbsp;c
-        DSGVO) aus Cloudflares Auftragsverarbeitungsvertrag.
+        Unsere Server stehen bei einem deutschen Anbieter in Deutschland. Fotos, die Sie an
+        Hausaufgaben anhängen, speichern wir verschlüsselt bei Scaleway in Paris. Sie laufen immer
+        über unseren Server; Scaleway erhält dabei weder den Schlüssel noch Angaben zu Ihrem Konto
+        oder Ihre IP-Adresse. Datensicherungen speichern wir bei Backblaze in einem Rechenzentrum in
+        Amsterdam, und zwar nur verschlüsselt, mit einem Schlüssel, der nur bei uns liegt.
+        Cloudflare beantwortet nur die DNS-Anfragen für unsere Domain; Ihre Anfragen an die App und
+        Ihre Einträge laufen nicht über Cloudflare. Backblaze, Inc. und Cloudflare, Inc. haben ihren
+        Sitz in den USA; ein Zugriff von dort ist rechtlich nicht auszuschließen. Die Übermittlung
+        an diese beiden Unternehmen in den USA stützen wir auf den Angemessenheitsbeschluss der
+        EU-Kommission zum EU-US Data Privacy Framework (Artikel&nbsp;45 DSGVO), unter dem beide
+        zertifiziert sind. Soweit Cloudflare DNS-Anfragen in Rechenzentren in Ländern ohne
+        Angemessenheitsbeschluss beantwortet, gelten die Standardvertragsklauseln der EU-Kommission
+        (Artikel&nbsp;46 Absatz&nbsp;2 Buchstabe&nbsp;c DSGVO) aus Cloudflares
+        Auftragsverarbeitungsvertrag.
       </p>
 
       <h2>5. Speicherdauer</h2>
@@ -407,7 +421,11 @@ export function Datenschutz() {
           Die Antworten des Stundenplansystems auf unsere Abrufe löschen wir täglich, sobald sie
           mehr als 35&nbsp;Tage alt sind. Länger behalten wir nur die jeweils neueste Antwort auf
           Abrufe, die nicht nach Tagen gegliedert sind, etwa die Angaben zur Schule mit ihren Ferien
-          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren.
+          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren sowie,
+          ohne Namen, der Schülerinnen und Schüler. Um unseren Abgleich zu prüfen, lesen wir nachts
+          die Stundenpläne der Oberstufe. Daraus behalten wir bis zum Ende des Halbjahres, welche
+          Kurse eine Schülerin oder ein Schüler belegt, ohne Namen und nur unter der Nummer aus dem
+          Stundenplansystem.
         </li>
       </ul>
 
@@ -476,6 +494,10 @@ export function Datenschutz() {
           so lange nicht abgeglichen haben.
         </li>
       </ul>
+      <p>
+        Löschen Sie ein Foto, den Eintrag mit dem Foto oder Ihr Konto, löschen wir die
+        verschlüsselte Bilddatei spätestens 35&nbsp;Tage danach.
+      </p>
       <p>
         Löschen Sie etwas ohne Internetverbindung, erreicht uns die Löschung erst, wenn sich Ihr
         Gerät wieder verbindet. Erst dann beginnen die in diesem Abschnitt genannten Fristen.
@@ -568,8 +590,9 @@ export function Datenschutz() {
       <p>
         Verschlüsselte Inhalte können wir nicht lesen. Sie sehen sie vollständig in der App auf
         Ihren Geräten; über alle übrigen Daten geben wir Auskunft. In der App können Sie Ihre
-        Einträge jederzeit als PDF sichern, außer im Modus „Öffentlicher Computer“. Die Datei
-        entsteht auf Ihrem Gerät; dabei wird nichts an uns gesendet.
+        Einträge mit den Fotos als PDF sichern, außer im Modus „Öffentlicher Computer“. Die Datei
+        entsteht auf Ihrem Gerät, und wir erhalten sie nicht. Fehlt ein Foto auf dem Gerät, lädt die
+        App es dafür verschlüsselt von unserem Server.
       </p>
       <p>
         Soweit eine Verarbeitung auf einer Einwilligung beruht, können Sie diese jederzeit mit
@@ -580,9 +603,14 @@ export function Datenschutz() {
         verknüpft. Weder Ihre Schule noch wir erheben zusätzliche Daten, nur um es einer Person
         zuzuordnen (Artikel&nbsp;11 Absatz&nbsp;1 DSGVO). Ihre Rechte üben Sie deshalb am
         einfachsten in der App aus: Dort sehen Sie Ihre Einträge vollständig und können Ihr Konto
-        löschen. Wenden Sie sich auf anderem Weg an uns, brauchen wir einen Nachweis, dass das Konto
-        Ihnen gehört, etwa eine Anmeldung mit Ihrer Notfallkarte oder Ihrem Passkey (Artikel&nbsp;12
-        Absatz&nbsp;6 DSGVO).
+        löschen. Können Sie sich nicht mehr anmelden und hat Ihr Konto eine E-Mail-Adresse, kommen
+        Sie über „Passwort vergessen“ wieder hinein. Sonst wenden Sie sich an Ihre Schule. Sie
+        prüft, ob das Konto Ihnen gehört (Artikel&nbsp;12 Absatz&nbsp;6 DSGVO), und weist uns an.
+        Dafür braucht sie die Konto-ID. Die App zeigt sie unter Profil, Diagnose auf jedem Gerät,
+        das Ihr Konto noch kennt, auch wenn Ihre Anmeldung dort abgelaufen ist, aber nicht mehr,
+        wenn Sie sich abgemeldet haben. Kennt kein Gerät mehr Ihr Konto, können wir es Ihnen nicht
+        sicher zuordnen (Artikel&nbsp;11 DSGVO). Wir löschen es dann 13&nbsp;Monate nach der letzten
+        Nutzung (Abschnitt&nbsp;5).
       </p>
 
       <h2>7. Beschwerderecht</h2>

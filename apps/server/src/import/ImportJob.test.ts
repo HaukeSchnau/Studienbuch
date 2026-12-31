@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { Deployment } from "../infra/config/Deployment.ts";
+import { TelemetryTesting } from "../infra/telemetry/TelemetryTesting.ts";
 import { RecordedWebUntis } from "../infra/webuntis/RecordedWebUntis.ts";
 import { WebUntisTesting } from "../infra/webuntis/WebUntisTesting.ts";
 import { SchoolTesting } from "../school/SchoolTesting.ts";
@@ -29,8 +30,10 @@ import { ImportCommand } from "./ImportCommand.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { ImportJob } from "./ImportJob.ts";
 import { ImportTesting } from "./ImportTesting.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 const { morning } = ImportTesting;
+const encodeCounts = Schema.encodeEffect(Schema.fromJsonString(WrittenBeside.Counts));
 const encodeSelfCheck = Schema.encodeEffect(Schema.fromJsonString(SelfCheck.Result));
 const minutesAfter = (minutes: number) => DateTime.add(morning, { minutes });
 
@@ -192,6 +195,53 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           checked: { tag: "Measured", sent: 24 },
         });
       }),
+    );
+
+    // The error of an answer webuntis-api can't read quotes the value it stumbled over.
+    it.effect("a students' directory in another form names no pupil in logs, traces or rows", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const ran = yield* runWith("job-directory", {
+          answer: ({ name }) =>
+            Effect.succeed(
+              name === "timetable/filter STUDENT"
+                ? Option.some({
+                    status: 200,
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      resourceType: "STUDENT",
+                      students: "Frieda Musterkind",
+                    }),
+                  })
+                : Option.none(),
+            ),
+        });
+
+        const rows = yield* sql<{ readonly row: string }>`
+          select row from (
+            select path || body::text as row from source_version where school_id = 'job-directory'
+            union all select r::text from import_run r where school_id = 'job-directory'
+          ) as rows
+        `;
+
+        const { lines } = yield* TelemetryTesting.Captured;
+
+        expect({
+          outcome: ran.outcome,
+          failures: Option.map(ran.report, ({ failures }) => failures),
+          captured: lines.length > 0,
+          leaks: TelemetryTesting.holding(
+            [...lines, ...rows.map(({ row }) => row)],
+            ["Frieda", "Musterkind"],
+          ),
+        }).toEqual({
+          outcome: Option.some("Published"),
+          failures: Option.some({ DecodeError: 1 }),
+          captured: true,
+          leaks: [],
+        });
+      }).pipe(Effect.provide(TelemetryTesting.layer)),
     );
 
     it.effect("a run whose window crosses into the next school year sends no more", () =>
@@ -587,6 +637,19 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           `;
         }
 
+        const counts = yield* encodeCounts({
+          rows: { changed: 40, planned: 1200 },
+          classWeeks: 56,
+          fields: { notesAll: { changed: 2, planned: 9, fullWeeks: 0 } },
+        });
+
+        // The later run's report lacks the counts, as one of an older server does.
+        yield* sql`
+          update import_run
+          set report = jsonb_build_object('otherTexts', 3, 'writtenBeside', ${counts}::jsonb)
+          where school_id = ${school} and started_at = '2026-11-02T04:30:00Z'::timestamptz
+        `;
+
         const lines = yield* ImportCommand.status.pipe(
           Effect.provide(Deployment.layer),
           Effect.provideService(
@@ -597,17 +660,21 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
 
         const start = lines.findIndex((line) => line.startsWith("self-check"));
 
-        expect(lines.slice(start, start + 9).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual([
-          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
-          " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
-          " Student lesson recall 99.0% (9900 of 10000), at least 98%",
-          " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",
-          " Kurswahl exactly right 93.9% (170 of 181), at least 90%",
-          " Real courses split 0, at most 0",
-          " Our courses merging real ones 2, at most 0, below",
-          " Courses no student chose 0, at most 0",
-          " course identity: 0 of 120 real courses split, 2 of our 118 merge real ones",
-        ]);
+        expect(lines.slice(start, start + 11).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual(
+          [
+            "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
+            " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
+            " Student lesson recall 99.0% (9900 of 10000), at least 98%",
+            " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",
+            " Kurswahl exactly right 93.9% (170 of 181), at least 90%",
+            " Real courses split 0, at most 0",
+            " Our courses merging real ones 2, at most 0, below",
+            " Courses no student chose 0, at most 0",
+            " course identity: 0 of 120 real courses split, 2 of our 118 merge real ones",
+            "written in the run at 2026-11-02T04:30:00.000Z: 40 changed rows, 1200 planned, 56 whole class weeks; 3 lessons marked",
+            " notesAll beside 2 changed rows, 9 planned, every row in 0 class weeks",
+          ],
+        );
       }),
     );
 

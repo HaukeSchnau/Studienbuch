@@ -41,6 +41,17 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.2, 1.5, 0.4, 1)",
     animationFillMode: "both",
   },
+  print: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(-170px) scale(2.2) rotate(-15deg)" },
+        "62%": { opacity: 1, transform: "translateY(6px) scale(1.03) rotate(4deg)" },
+        to: { opacity: 1, transform: "none" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   sheet: {
     animationKeyframes: [
       {
@@ -65,6 +76,11 @@ const entrances = StyleSheet.create({
     animationTimingFunction: "cubic-bezier(0.3, 1.1, 0.5, 1)",
     animationFillMode: "both",
   },
+  written: {
+    animationKeyframes: [{ from: { width: "0%" }, to: { width: "100%" } }],
+    animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.3, 1)",
+    animationFillMode: "both",
+  },
   hop: {
     animationKeyframes: [
       {
@@ -74,6 +90,52 @@ const entrances = StyleSheet.create({
       },
     ],
     animationTimingFunction: "cubic-bezier(0.3, 1.3, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  rise: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(70px) scale(0.5) rotate(0deg)" },
+        "30%": { opacity: 1, transform: "translateY(-9px) scale(1.06) rotate(0deg)" },
+        "50%": { transform: "translateY(0px) scale(1) rotate(-6deg)" },
+        "75%": { transform: "translateY(0px) scale(1) rotate(5deg)" },
+        to: { opacity: 1, transform: "translateY(0px) scale(1) rotate(0deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 0, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  drop: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translateY(-44px) rotate(-14deg)" },
+        "70%": { opacity: 1, transform: "translateY(3px) rotate(4deg)" },
+        to: { opacity: 1, transform: "translateY(0px) rotate(0deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.3, 0, 0.5, 1)",
+    animationFillMode: "both",
+  },
+  offLeft: {
+    animationKeyframes: [
+      {
+        from: { opacity: 1, transform: "translate(0px, 0px) rotate(0deg)" },
+        "35%": { opacity: 1, transform: "translate(-8px, -62px) rotate(-16deg)" },
+        to: { opacity: 0, transform: "translate(-34px, 190px) rotate(-150deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.4, 0.2, 0.7, 0.8)",
+    animationFillMode: "both",
+  },
+  offRight: {
+    animationKeyframes: [
+      {
+        from: { opacity: 1, transform: "translate(0px, 0px) rotate(0deg)" },
+        "35%": { opacity: 1, transform: "translate(8px, -62px) rotate(16deg)" },
+        to: { opacity: 0, transform: "translate(34px, 190px) rotate(150deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.4, 0.2, 0.7, 0.8)",
     animationFillMode: "both",
   },
   opened: {
@@ -110,6 +172,19 @@ const entrances = StyleSheet.create({
       },
     ],
     animationTimingFunction: "cubic-bezier(0.3, 0.9, 0.4, 1)",
+    animationFillMode: "both",
+  },
+  leap: {
+    animationKeyframes: [
+      {
+        from: { opacity: 0, transform: "translate(105px, -470px) scale(0.85) rotate(0deg)" },
+        "12%": { opacity: 1 },
+        "28%": { transform: "translate(84px, -530px) scale(0.95) rotate(-12deg)" },
+        "82%": { transform: "translate(0px, 5px) scale(1) rotate(4deg)" },
+        to: { opacity: 1, transform: "translate(0px, 0px) scale(1) rotate(0deg)" },
+      },
+    ],
+    animationTimingFunction: "cubic-bezier(0.4, 0, 0.7, 1)",
     animationFillMode: "both",
   },
   side: {

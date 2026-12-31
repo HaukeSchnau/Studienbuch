@@ -16,12 +16,21 @@ export const add = "/hausaufgaben/neu";
 export const addFor = (courseId: string, givenOn: CivilTime.PlainDate) =>
   ({ pathname: add, params: { courseId, givenOn: CivilTime.format(givenOn) } }) as const;
 
-/** The course choice, from the sheet that has no course to offer, and back to it afterwards. */
-export const chooseCourses = {
-  pathname: "/profil-bearbeiten",
-  params: { danach: "hausaufgabe" },
-} as const;
-
 export const detail = (id: string) => `/hausaufgaben/${id}` as const;
 
 export const edit = (id: string) => `/hausaufgaben/${id}/bearbeiten` as const;
+
+/** The list's param for the homework whose sheet lies beside it (`useSecond`). */
+export const param = "aufgabe";
+
+/** The list with a homework's sheet beside it, where two pages fit. */
+export const beside = (id: string) =>
+  ({ pathname: list, params: { [param]: id, ansicht: param } }) as const;
+
+/** The edit sheet from the list with the homework beside it, which it closes to. */
+export const editBeside = (id: string) =>
+  ({ pathname: edit(id), params: { aus: "liste" } }) as const;
+
+/** Where the edit sheet closes to, by its `aus` param: a homework's own page unless the list opened it. */
+export const afterEdit = (id: string, aus: string | undefined) =>
+  aus === "liste" ? beside(id) : detail(id);

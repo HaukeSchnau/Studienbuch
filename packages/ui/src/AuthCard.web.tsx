@@ -1,5 +1,6 @@
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { Arrive } from "./Arrive.tsx";
 import type { AuthCardProps } from "./AuthCard.tsx";
 import { Theme } from "./Theme.ts";
@@ -14,7 +15,7 @@ import { useReducedMotion } from "./useReducedMotion.ts";
  */
 export function AuthCard({ above, below, children }: AuthCardProps) {
   const { color, elevation } = Theme.useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const still = useReducedMotion();
   const top = useHeight();
   const content = useHeight();

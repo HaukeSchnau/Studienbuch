@@ -1,3 +1,4 @@
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Paper, rules } from "@stu/ui/Paper";
 import { StruckText, type StruckTextProps } from "@stu/ui/StruckText";
@@ -100,7 +101,7 @@ export function SheetTitle({
       style={[
         styles.title,
         {
-          fontSize: wordsWhole(children, "900", { size, least, room }),
+          fontSize: TextWidth.whole(children, "900", { size, least, room }),
           lineHeight: line,
           color: struck ? color.paperSoft : color.paperInk,
         },
@@ -137,7 +138,7 @@ export function SheetText({
       allowFontScaling={false}
       android_hyphenationFrequency="none"
       style={{
-        fontSize: wordsWhole(children, heavy ? "900" : "700", {
+        fontSize: TextWidth.whole(children, heavy ? "900" : "700", {
           size: size * scale,
           least: height === undefined ? least : 13,
           room: room - beside,
@@ -152,33 +153,14 @@ export function SheetText({
 }
 
 /**
- * The size at which a text keeps its words whole, because the phones break one that is too wide at any
- * letter: `size`, or down to `least` where a word needs it. A word too wide even then, such as an
- * address, breaks and shrinks nothing.
- */
-const wordsWhole = (
-  text: string,
-  weight: TextWidth.Weight,
-  { size, least, room }: { readonly size: number; readonly least: number; readonly room: number },
-) => {
-  const smallest = Math.min(size, Math.max(size * 0.6, least));
-
-  const widths = text
-    .split(/\s+|(?<=-)/u)
-    .map((word) => TextWidth.width(word, weight))
-    .filter((width) => width > 0 && width * smallest <= room);
-
-  return Math.min(size, ...widths.map((width) => room / width));
-};
-
-/**
  * The sheet's measure at the reader's text size: from one line to the next, the text's scale and the
  * title's size, which grows until the text has caught up. Texts scale themselves, because the phones
  * scale a font and its line by different curves, and the words would leave their lines. They split no
- * word either, which only Android would do: `wordsWhole` makes it fit.
+ * word either, which only Android would do: `TextWidth.whole` makes it fit.
  */
 export function useSheetLines() {
-  const { fontScale: scale, width } = useWindowDimensions();
+  const { fontScale: scale } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const large = useLargeFont();
   const line = Math.round((large ? 26 : 32) * scale);
 

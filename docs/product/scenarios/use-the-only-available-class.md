@@ -8,24 +8,27 @@ Confidence: established
 
 When a Jahrgang has only one class, setup selects it automatically and shows no "Klasse" choice, in
 the first start and in "Profil und Kurse". The step then asks for the courses
-alone, as at a Jahrgang without classes: "Deine Fächer" says "Der Rest steht schon im Plan.", after
-"Tipp an, was du hast." where there is something to choose, and the edit is headed "Kurse". Its
-required courses come with it.
+alone, as at a Jahrgang without classes: "Deine Fächer" says "Tipp an, was du hast. Der Rest steht
+schon im Plan.", and the edit is headed "Kurse". Its required courses come with it.
+
+Where such a Jahrgang has no course to choose either, the first start leaves "Deine Fächer" out: the
+name step ends it with "Fertig", also after a restart. The same holds where a new Halbjahr asks for its
+courses ([the new Halbjahr goes on](new-halbjahr-keeps-the-courses.md)) and has none to choose.
 
 ## Example
 
 Given profile setup is complete and the selected year has one class with no optional courses
-When class and course setup finishes loading
-Then no class selector is shown
-And the student can complete setup with the class's required courses
+When the student is on the first start's name step
+Then its button says "Fertig", and no step for classes or courses follows
+And setup is complete with the class's required courses
 
 ## Evidence contract
 
-| Outcome                                 | Executable evidence                                                    |
-| --------------------------------------- | ---------------------------------------------------------------------- |
-| The sole class needs no manual choice   | No "Klasse" choice shows, and the saved choice names the seeded class  |
-| Optional courses are genuinely optional | `optional-course-list` is empty and `setup-continue-button` is enabled |
-| Required courses are retained           | After completion, Noten's "Kurse" lists the seeded required course     |
+| Outcome                               | Executable evidence                                                   |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| The sole class needs no manual choice | No "Klasse" choice shows, and the saved choice names the seeded class |
+| No step without a question            | "Fertig" on the name step leads to "Fertig, <name>!"                  |
+| Required courses are retained         | After completion, Noten's "Kurse" lists the seeded required course    |
 
 ## State
 

@@ -4,6 +4,7 @@ import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import type { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { Gradebook } from "./Gradebook.ts";
 
 // What a refused grade change was, in one line for its card, built from the command's stored
@@ -29,6 +30,7 @@ const decodeArgs = Schema.decodeUnknownOption(
 );
 
 const verbs: ReadonlyMap<string, string> = new Map([
+  [Grade.enter.name, "Neue Note"],
   [Grade.add.name, "Neue Note"],
   [Grade.record.name, "Neue Note"],
   [Grade.update.name, "Geändert"],
@@ -128,12 +130,25 @@ export const change = (
   const value = args.value ?? grade?.value;
   const subject = courseId === undefined ? undefined : held.courses.get(courseId)?.subject;
 
+  // Of a grade deleted elsewhere only the value typed here is left, without its course.
   const what =
-    subject === undefined
-      ? "eine Note"
-      : value === undefined
-        ? `eine Note in ${subject}`
-        : `${subject}, ${GradeText.value(value)}`;
+    value === undefined
+      ? subject === undefined
+        ? "eine Note"
+        : `eine Note in ${subject}`
+      : `${subject ?? "eine Note"}, ${GradeText.value(value)}`;
 
   return `${verb}: ${what}`;
 };
+
+/** What the cards of the grades, and the PDF, say of their refused changes. */
+export const words = ({
+  courses,
+  terms: halves,
+  grades,
+}: Pick<Gradebook.Source, "courses" | "terms" | "grades">): RefusedEntries.Words => ({
+  change: (rejected, created) =>
+    change(rejected, { courses, terms: halves, grades: withCreated(grades, created) }),
+  kept,
+  holds: (id) => grades.some((each) => each.id === id),
+});

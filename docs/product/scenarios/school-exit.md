@@ -14,7 +14,8 @@ opens Profil. From the deletion day on, the banner says "Studienbuch ist an dein
 Sichere deine Einträge jetzt. Beim nächsten Abgleich fragt die App noch einmal; erst mit „Weiter“
 werden sie von diesem Gerät gelöscht." On a device that can't save them (below), it says "Beim
 nächsten Abgleich werden deine Einträge von diesem Gerät gelöscht. Sichere sie vorher auf einem
-Gerät, auf dem dein Notizbuch geöffnet ist.", without the link. A student
+Gerät, auf dem dein Notizbuch geöffnet ist.", without the link. Where another notice above the tabs
+leaves the banner no room, a yellow note on the Übersicht says the same. A student
 who confirms their address after the record gets an account at no school, which the deletion removes,
 and the operator's `access admit` refuses the school. Until the deletion day, the school's students
 keep using the app as before, and each can save their entries as a PDF in Profil under "Einträge
@@ -28,6 +29,11 @@ Each keeps its copy for one last step: "Studienbuch ist an deiner
 Schule beendet. Dein Konto wurde gelöscht. Sichere jetzt deine Einträge. Mit „Weiter“ werden sie von
 diesem Gerät gelöscht." The step stands in place of the whole app and comes back
 after a restart, a crash or in flight mode. "Einträge sichern" makes the PDF without the server.
+"Weiter" asks "Einträge löschen?" first, unless a save on this step worked or the notebook holds
+nothing. A PDF from Profil doesn't count, as it may lack what was entered since. Where the phone's print
+view doesn't open, as without the memory for many photos, the step says that nothing was saved and
+offers "Ohne Fotos sichern". After a restart in the middle, or while the print view hasn't answered,
+it says instead that the device doesn't know whether the entries were saved.
 Nothing syncs, writes or signs in there, and only "Weiter" wipes the copy. The app lock stands before
 the step, without its "Abmelden", which would delete the last copy for someone who can't unlock. A
 device learns from the server that the school's end was the reason, also one that was off since before
@@ -84,6 +90,7 @@ gelöscht."
 | Only the school's end gets the last step         | `SchoolEndedScreen.browser.test.tsx`: "the entries wait for the last step only at the school's end", one row per case                                                                                                                                                                                                                                                                                                          |
 | Only "Weiter" leads past the step                | `SchoolEndedScreen.browser.test.tsx`: "the step comes back after a restart with everything, and its wipe leaves nothing", "a keychain that refuses for a while neither wipes the entries nor opens the app"; `Deletion.test.ts` (app): "an account held at its school's end is never asked about, nor left"; `Account.test.ts`: "refuses another account while the device holds one whose session ended"; `school-exit.e2e.ts` |
 | The step saves the entries without a session     | `SchoolEndedScreen.browser.test.tsx`: "the step stands in for the app, saves the entries without a session, then wipes"; `school-exit.e2e.ts`                                                                                                                                                                                                                                                                                  |
+| A failed save never passes for a saved one       | `SchoolEndedScreen.browser.test.tsx`: "a save that failed says so, goes without the photos, and has \"Weiter\" ask first", "a save the app never finished counts as failed once it runs again"                                                                                                                                                                                                                                 |
 | The app lock stands before the step              | `SchoolEndedScreen.browser.test.tsx`: "the app lock stands before the step, and opens on it"                                                                                                                                                                                                                                                                                                                                   |
 
 `school-exit.e2e.ts` records, cancels and deletes through the `Dev` RPCs, which call the console's

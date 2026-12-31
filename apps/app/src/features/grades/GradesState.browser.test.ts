@@ -3,6 +3,7 @@ import { CivilTime, Course, ExamSubjects, Grade, Notebook, Subject, Term } from 
 import { Sync } from "@stu/sync";
 import { SyncClient } from "@stu/sync/client";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -15,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -25,8 +27,19 @@ import { GradesState } from "./GradesState.ts";
 
 const accountId = "grades-confirmed-lena";
 
-const grade = (date: string) =>
-  JSON.stringify({ courseId: "ma", termId: "2026-1", kind: "Written", value: 2, date });
+const earlier = PulledTesting.entryId(1);
+
+const saving = PulledTesting.entryId(2);
+
+const later = PulledTesting.entryId(3);
+
+const grade = (date: string) => ({
+  courseId: "ma",
+  termId: "2026-1",
+  kind: "Written",
+  value: 2,
+  date,
+});
 
 // The view lists waiting rows first. Lena saves a grade, and the server confirms it: the grade
 // keeps its place, so the list doesn't move under her or draw again.
@@ -53,16 +66,14 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
       runtime.atom(
         Effect.gen(function* () {
           yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-          const sql = yield* SqlClient.SqlClient;
 
-          yield* sql`insert into sync_space (id, kind, role, version) values ('nb-lena', 'notebook', 'owner', 1)`;
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data) values
-              ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-              ('nb-lena', 'Grade', 'g-a', 1, ${grade("2026-09-10")}),
-              ('nb-lena', 'Grade', 'g-c', 1, ${grade("2026-10-01")})
-          `;
-          yield* sql`insert into pending_row (space, tbl, id, data) values ('nb-lena', 'Grade', 'g-b', ${grade("2026-11-05")})`;
+          yield* PulledTesting.spaces({ "nb-lena": "notebook" });
+          yield* PulledTesting.rows([
+            ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+            ["nb-lena", "Grade", earlier, grade("2026-09-10")],
+            ["nb-lena", "Grade", later, grade("2026-10-01")],
+          ]);
+          yield* PulledTesting.waiting([["nb-lena", "Grade", saving, grade("2026-11-05")]]);
         }),
       ),
       { suspendOnWaiting: true },
@@ -81,7 +92,7 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
     const reading = GradesState.reading(accountId);
     registry.mount(reading);
 
-    /** The grades' ids once the device reads `g-b` as waiting or not. */
+    /** The grades' ids once the device reads `saving` as waiting or not. */
     const ids = (waiting: boolean) =>
       AtomRegistry.toStream(registry, reading).pipe(
         Stream.map((result) =>
@@ -89,7 +100,7 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
         ),
         Stream.filter(
           (held) =>
-            held?.grades.some((each) => each.id === "g-b" && each.waiting === waiting) === true,
+            held?.grades.some((each) => each.id === saving && each.waiting === waiting) === true,
         ),
         Stream.map((held) => held?.grades.map((each) => each.id)),
         Stream.runHead,
@@ -104,8 +115,8 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          yield* sql`delete from pending_row where id = 'g-b'`;
-          yield* sql`insert into base_row (space, tbl, id, version, data) values ('nb-lena', 'Grade', 'g-b', 2, ${grade("2026-11-05")})`;
+          yield* sql`delete from pending_row where id = ${saving}`;
+          yield* PulledTesting.rows([["nb-lena", "Grade", saving, grade("2026-11-05")]], 2);
           yield* Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
             reactivity.invalidate(["Grade"]),
           );
@@ -114,7 +125,7 @@ it.effect("a confirmed grade keeps its place in what the device reads", () =>
       { suspendOnWaiting: true },
     );
 
-    expect(saved).toEqual(Option.some(["g-a", "g-b", "g-c"]));
+    expect(saved).toEqual(Option.some([earlier, saving, later]));
     expect(yield* ids(false)).toEqual(saved);
   }).pipe(Effect.scoped),
 );
@@ -154,7 +165,7 @@ const closing: ReadonlyArray<
   ]
 > = [
   [
-    Grade.add.name,
+    Grade.enter.name,
     (accountId, { pressAndClose }) =>
       pressAndClose(GradesState.save(accountId), {
         open: gone,
@@ -165,6 +176,7 @@ const closing: ReadonlyArray<
           courseId: Course.Id.make("ma"),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched: { kind: "Written", value: 12 },
         }),
@@ -188,7 +200,11 @@ const closing: ReadonlyArray<
   [
     Grade.delete.name,
     (accountId, { pressAndClose }) =>
-      pressAndClose(GradesState.remove(accountId), { notebook, id: stored, open: gone }),
+      pressAndClose(GradesState.remove(accountId), {
+        notebook,
+        seen: { id: stored, note: undefined },
+        open: gone,
+      }),
   ],
   [
     ExamSubjects.enterResult.name,
@@ -338,6 +354,7 @@ it.effect.each([
         scale: "Points",
         days: { range },
         firstDay: date,
+        end: date,
       });
 
       const shown = orals(yield* AtomRegistry.getResult(engine.registry, reading));
@@ -359,7 +376,8 @@ it.effect.each([
           courseId: Course.Id.make("ma"),
           termId: Term.Id.make("2026-1"),
           valid: Option.getOrThrow(GradeInput.decode(values, "Points", { range })),
-          replaces: replace ? sameDay.map((grade) => grade.id) : [],
+          scale: "Points",
+          replaces: replace ? sameDay : [],
           touched,
         }),
       });
@@ -390,6 +408,111 @@ it.effect.each([
   }).pipe(Effect.scoped),
 );
 
+// Another device's note arrived between the press and the save.
+it.effect("a replaced grade with a note the sheet didn't show stays for a card", () =>
+  Effect.gen(function* () {
+    const accountId = "grades-replaced-unseen";
+    const known = "3c4e28ba-2fa1-41d2-883f-0016d3cca427";
+    const entered = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+
+    const oral = (id: string, note: string): AccountEngineTesting.Pulled => [
+      notebook,
+      "Grade",
+      id,
+      {
+        courseId: "ma",
+        termId: "2026-1",
+        kind: "Oral",
+        value: 7,
+        date: "2026-11-05",
+        scale: "Points",
+        note,
+      },
+    ];
+
+    const engine = yield* AccountEngineTesting.offline(accountId, [
+      ...pulled.filter(([, , id]) => id !== stored),
+      oral(stored, "Vom iPad"),
+      oral(known, "Referat Oktober"),
+    ]);
+
+    const save = GradesState.save(accountId);
+
+    engine.registry.mount(save);
+    engine.registry.set(save, {
+      open: () => true,
+      draft: "new-2026-1-ma",
+      save: GradesState.Save.Create({
+        notebook,
+        id: entered,
+        courseId: Course.Id.make("ma"),
+        termId: Term.Id.make("2026-1"),
+        valid: { ...valid, kind: "Oral", note: Grade.Note.make("Referat November") },
+        scale: "Points",
+        replaces: [
+          { id: stored, note: undefined },
+          { id: known, note: "Referat Oktober" },
+        ],
+        touched: {},
+      }),
+    });
+    yield* engine.result(save);
+
+    const [command] = yield* engine.result(
+      Atom.runtime(AccountEngine.app(accountId)).atom(SyncClient.pending.run()),
+    );
+
+    expect(command?.lost?.map(({ id, part, row }) => [id, part, row["note"]])).toEqual([
+      [stored, [], "Vom iPad"],
+    ]);
+    // What was seen of the old ones is no part of the new one.
+    expect(command?.saw?.find(({ id }) => id === entered)).toMatchObject({
+      seen: {},
+      mine: { note: "Referat November" },
+    });
+  }).pipe(Effect.scoped),
+);
+
+// The sheet without a course is only in reach until the Halbjahr's first grade.
+it.effect.each([
+  ["shows in a course's sheet and leaves its own", {}, false],
+  ["shows in a course's sheet and stays in its own where the device is full", {}, true],
+  ["waits where the course's sheet holds a topic", { value: 9, note: "alt" }, false],
+] as const)("what was begun without a course %s", ([, held, full]) =>
+  Effect.gen(function* () {
+    const accountId = `grades-adopt-${String(full)}-${String(Object.keys(held).length)}`;
+    const { registry, result, fill } = yield* AccountEngineTesting.offline(accountId, pulled);
+
+    const at = (of: string | undefined) =>
+      GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, of, "2026-1") });
+
+    const [loose, own] = [at(undefined), at("ma")];
+    const adopt = GradesState.adopt(accountId);
+    const begun = { kind: "Oral", note: "Referat", course: "ma" } as const;
+
+    for (const each of [loose, own]) registry.mount(each);
+    registry.mount(own.unkept);
+    registry.mount(adopt);
+
+    yield* result(loose);
+    yield* result(own);
+
+    if (full) yield* fill("-ma");
+
+    registry.set(own, held);
+    registry.set(loose, begun);
+    registry.set(adopt, { courseId: "ma", termId: "2026-1" });
+
+    expect(Exit.isFailure(yield* Effect.exit(result(adopt)))).toBe(full);
+
+    const waits = "note" in held;
+
+    expect(yield* result(own)).toEqual(waits ? held : { kind: "Oral", note: "Referat" });
+    expect(Option.isSome(registry.get(own.unkept))).toBe(full);
+    expect(yield* result(loose)).toEqual(full || waits ? begun : {});
+  }).pipe(Effect.scoped),
+);
+
 const refusing: ReadonlyArray<
   readonly [
     change: string,
@@ -398,7 +521,7 @@ const refusing: ReadonlyArray<
   ]
 > = [
   [
-    Grade.add.name,
+    Grade.enter.name,
     "Grade.CourseNotChosen",
     (accountId, { pressAndClose }) =>
       pressAndClose(GradesState.save(accountId), {
@@ -410,6 +533,7 @@ const refusing: ReadonlyArray<
           courseId: Course.Id.make("kunst"),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched: { kind: "Written", value: 12 },
         }),
@@ -450,13 +574,13 @@ it.effect.each(refusing)(
 // The device or a card holds the grade that was sent. Only what was picked after the press stays, so
 // the next sheet doesn't offer the same grade a second time.
 it.effect.each([
-  ["saved", "ma", true, [Grade.add.name], []],
+  ["saved", "ma", true, [Grade.enter.name], []],
   [
     "refused after its sheet closed",
     "kunst",
     false,
     [],
-    [[Grade.add.name, "Grade.CourseNotChosen"]],
+    [[Grade.enter.name, "Grade.CourseNotChosen"]],
   ],
 ] as const)(
   "a grade %s leaves only what was picked since",
@@ -481,6 +605,7 @@ it.effect.each([
           courseId: Course.Id.make(course),
           termId: Term.Id.make("2026-1"),
           valid,
+          scale: "Points",
           replaces: [],
           touched,
         }),

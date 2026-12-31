@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import { CivilTime, Course, type Lesson, type Timetable } from "@stu/core";
-import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -202,6 +202,30 @@ describe("HomeworkInput.values", () => {
     expect(HomeworkInput.dueNext({}, date("2026-11-20"), false)).toEqual({
       dueOn: date("2026-11-20"),
     });
+  });
+});
+
+describe("a new homework with a photo", () => {
+  const shown = (touched: HomeworkInput.Draft, photos: number) =>
+    HomeworkInput.values(undefined, touched, offer(12), photos).title;
+
+  it("needs no typed line: the photo fills an empty one, and takes that along again", () => {
+    expect([shown({}, 0), shown({}, 1), shown({}, 0)]).toEqual(["", "Siehe Foto", ""]);
+    expect([shown({ title: "S. 84" }, 1), shown({ title: "" }, 1)]).toEqual(["S. 84", ""]);
+  });
+
+  it("fills a line that was typed and cleared before the photo, and keeps the course shown", () => {
+    const before = { title: " ", description: "Nr. 5" };
+    const values = HomeworkInput.values(undefined, before, offer(12));
+
+    expect(HomeworkInput.withPhoto(before, values)).toEqual({
+      courseId: "course-ma",
+      description: "Nr. 5",
+    });
+  });
+
+  it("is worth keeping and dropping without a word", () => {
+    expect([HomeworkInput.isWritten({}, 1), HomeworkInput.isWritten({}, 0)]).toEqual([true, false]);
   });
 });
 

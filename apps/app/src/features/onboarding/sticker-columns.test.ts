@@ -17,12 +17,20 @@ it.each([
     expected: 2,
   },
   {
+    name: "one for a teacher's name that is longer than the subjects",
+    names: ["Kunst", "Musik", "Deutsch"],
+    notes: ["KU1 · Ostermann"],
+    room: 334,
+    fontScale: 2.5,
+    expected: 1,
+  },
+  {
     name: "no more than there are",
     names: ["Kunst", "Musik"],
     room: 334,
     fontScale: 1,
     expected: 2,
   },
-])("$name", ({ names, room, fontScale, expected }) => {
-  assert.strictEqual(columns(names, room, fontScale), expected);
+])("$name", ({ names, notes = [], room, fontScale, expected }) => {
+  assert.strictEqual(columns({ names, notes }, room, fontScale), expected);
 });

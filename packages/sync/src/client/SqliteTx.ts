@@ -45,14 +45,57 @@ export const make = Effect.fnUntraced(function* (runner: Tx.Runner) {
 
 export const layer = (runner: Tx.Runner) => Layer.effect(Tx.Service, make(runner));
 
+/** A row a transaction wrote, with its JSON from before and after, `null` for no row. */
+export interface Written extends Tx.Written {
+  readonly before: string | null;
+  readonly after: string | null;
+}
+
 /**
- * The device's `Tx` and the rows it wrote so far (`Tx.tracked`). The engine checks the roles of
- * the spaces written and invalidates their tables.
+ * The device's `Tx`, the rows it wrote so far (`Tx.tracked`) and a row's JSON as it is now. The
+ * engine checks the roles of the spaces written, invalidates their tables and compares what a
+ * replay took away (`Replaced`).
  */
 export const tracked = Effect.fnUntraced(function* (runner: Tx.Runner) {
-  const { tx, written } = Tx.tracked(store(yield* SqlClient.SqlClient, runner));
+  const own = store(yield* SqlClient.SqlClient, runner);
+  /** Each row's JSON as this transaction first met it: `Tx` reads most rows before it writes them. */
+  const met = new Map<string, string | null>();
+  const left = new Map<string, string | null>();
+  const key = (space: string, table: string, id: string) => JSON.stringify([space, table, id]);
 
-  return { tx: readableOnly(tx, runner), written };
+  const read: Tx.Store["read"] = (space, table, id) =>
+    Effect.tap(own.read(space, table, id), (found) =>
+      Effect.sync(() => {
+        const at = key(space, table, id);
+
+        if (!met.has(at)) met.set(at, Option.getOrNull(found));
+      }),
+    );
+
+  const { tx, written } = Tx.tracked({
+    ...own,
+    read,
+    write: (space, table, id, data) =>
+      Effect.suspend(() => {
+        const at = key(space, table, id);
+        const write = own.write(space, table, id, data);
+        left.set(at, data);
+
+        return met.has(at) ? write : Effect.andThen(read(space, table, id), write);
+      }),
+  });
+
+  return {
+    tx: readableOnly(tx, runner),
+    written: (): ReadonlyArray<Written> =>
+      written().map((row) => {
+        const at = key(row.space, row.table, row.id);
+
+        return { ...row, before: met.get(at) ?? null, after: left.get(at) ?? null };
+      }),
+    now: ({ space, table, id }: Tx.Written) =>
+      Effect.map(own.read(space, table, id), Option.getOrNull),
+  };
 });
 
 const store = (sql: SqlClient.SqlClient, runner: Tx.Runner): Tx.Store => ({

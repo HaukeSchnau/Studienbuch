@@ -1,8 +1,9 @@
+import { Frame } from "@stu/ui/Frame";
 import { Checkable } from "@stu/ui/Checkable";
 import { Drawing } from "@stu/ui/Drawing";
 import { Text } from "@stu/ui/Text";
 import { Tokens } from "@stu/ui/Tokens";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 export interface StickerChoiceProps<A extends string> {
   /** The question it answers, for a screen reader. */
@@ -27,7 +28,7 @@ export function StickerChoice<A extends string>({
   onChange,
   disabled = false,
 }: StickerChoiceProps<A>) {
-  const narrow = useWindowDimensions().width < 360;
+  const narrow = Frame.useFrame().width < 360;
 
   return (
     <View

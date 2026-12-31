@@ -33,6 +33,7 @@ export function useHeadedMotion(
     onClose,
   }: Pick<HeadedSheetProps, "onOpening" | "onLaidOut" | "onClosing" | "onClose">,
   dialog: boolean,
+  { closing, arrived }: { readonly closing?: boolean; readonly arrived?: boolean } = {},
 ) {
   const head = useRef<ComponentRef<typeof View>>(null);
   const scrolled = useRef(0);
@@ -40,6 +41,8 @@ export function useHeadedMotion(
 
   const motion = useSheetMotion({
     dialog,
+    ...(closing === undefined ? null : { closing }),
+    ...(arrived === undefined ? null : { arrived }),
     takes: (by) => by > 0 && scrolled.current <= 0,
     onLeave: (speed) => onClosing(spotOf(head.current), speed),
     onClose,

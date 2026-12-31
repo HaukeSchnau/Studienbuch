@@ -342,13 +342,19 @@ const halvesOf = Effect.fn("Truth.halvesOf")(function* (
 }, Effect.orDie);
 
 /**
- * The kinds of views the corpus holds. An export of the source store has no teacher or room
- * views, so their measures say they measured nothing instead of the truth failing.
+ * The kinds of views the corpus holds with their directory. An export of the source store has no teacher
+ * or room views and no students' directory, so their measures say they measured nothing instead of the
+ * truth failing.
  */
-export const typesIn = (corpus: Corpus.Corpus): ReadonlyArray<ViewType> =>
-  viewTypes.filter((type) =>
-    [...corpus.reads.keys()].some((path) => path.includes(`/entries/${type}/`)),
+export const typesIn = (corpus: Corpus.Corpus): ReadonlyArray<ViewType> => {
+  const paths = [...corpus.reads.keys()];
+
+  return viewTypes.filter(
+    (type) =>
+      paths.some((path) => path.includes(`/entries/${type}/`)) &&
+      paths.some((path) => path.endsWith(`/filter-${type}`)),
   );
+};
 
 /** What WebUntis showed at the capture's end. */
 export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) {

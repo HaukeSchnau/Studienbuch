@@ -1,6 +1,5 @@
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { Paperwork } from "@stu/domain-ui/absence/Paperwork";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
 import { Tokens } from "@stu/ui/Tokens";
 import { useRefocus } from "@stu/ui/useRefocus";
 import type { ReactNode } from "react";
@@ -12,7 +11,7 @@ import { Blob } from "#/ui/Blob.tsx";
 
 import { Demo } from "./Demo.ts";
 import { PhoneWindow } from "./PhoneFrame.tsx";
-import { CourseScreen, MorningScreen, phone, SignedSlip } from "./Screens.tsx";
+import { CourseScreen, MorningScreen, phone, Pictured, SignedSlip } from "./Screens.tsx";
 
 function Feature({
   area,
@@ -123,7 +122,7 @@ function Slips({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }
   const missing = slip.signers.filter((signer) => signer.status === "Missing");
 
   return (
-    <ScreenWidth.Pictured value={phone}>
+    <Pictured>
       <View style={styles.desk}>
         <View ref={desk.ref} tabIndex={-1}>
           <Paperwork
@@ -149,7 +148,7 @@ function Slips({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }
           <SignedSlip slip={Demo.absences[2]} />
         </div>
       </View>
-    </ScreenWidth.Pictured>
+    </Pictured>
   );
 }
 

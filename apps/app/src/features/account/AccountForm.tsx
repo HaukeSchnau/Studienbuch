@@ -1,5 +1,6 @@
 import { Alert } from "@stu/ui/Alert";
 import { Arrive } from "@stu/ui/Arrive";
+import { EmailAddress } from "@stu/ui/EmailAddress";
 import { Link, type LinkProps } from "@stu/ui/Link";
 import { Paper } from "@stu/ui/Paper";
 import { Text } from "@stu/ui/Text";
@@ -15,39 +16,38 @@ import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 
 import { RouteLink } from "../../ui/navigation/RouteLink.tsx";
-import { SkyText } from "../../ui/Scene.tsx";
+import { skyColumn, SkyText } from "../../ui/Scene.tsx";
 import { Account } from "./Account.ts";
 import { AccountState } from "./AccountState.ts";
 
-// What the account screens share inside the sign-in card, after the old web's auth-shell.tsx: the
-// sentence under a title, the one error box, the way to the other screen, the "oder" between two
-// ways in, the passkey sentence, the reason behind a failed run, whether it runs and the credentials
-// being typed.
+// What the account screens share, after the old web's auth-shell.tsx: the one error box, the way to
+// the other screen, the "oder" between two ways in, the passkey sentence, the reason behind a failed
+// run, whether it runs and the credentials being typed.
 
-/** The sentence under a step's title, centred in the softer ink. */
-export function Lead({ children }: { readonly children: ReactNode }) {
-  const { color } = Theme.useTheme();
-
+/** The address a code went to, in a lead. Everything on the green is white, so a line under it marks it. */
+export function SkyAddress({
+  children,
+  after,
+}: {
+  readonly children: string;
+  /** The sign that follows it. */
+  readonly after?: string;
+}) {
   return (
-    <Arrive delay={220}>
-      <Text style={[styles.lead, { color: color.inkSoft }]}>{children}</Text>
-    </Arrive>
+    <EmailAddress
+      address={children}
+      variant="sky"
+      weight="heavy"
+      after={after}
+      column={skyColumn}
+      style={styles.skyAddress}
+    />
   );
-}
-
-/** A word in a lead that matters, such as the address a code went to. Everything on the green is white, so a line under it marks it. */
-export function SkyStrong({ children }: { readonly children: string }) {
-  return <SkyText style={styles.skyStrong}>{children}</SkyText>;
 }
 
 /** What a step asks for or explains in small text, on a sheet of paper on the green. */
 export function Sheet({ children }: { readonly children: ReactNode }) {
   return <Paper style={styles.sheet}>{children}</Paper>;
-}
-
-/** The fields and buttons of a step, under its title and lead. */
-export function Form({ children }: { readonly children: ReactNode }) {
-  return <View style={styles.form}>{children}</View>;
 }
 
 /**
@@ -182,9 +182,6 @@ export function useCredentials(initialEmail = "") {
 }
 
 const styles = StyleSheet.create({
-  // mt-4, text-base, centred
-  lead: { marginTop: Tokens.space.lg, fontSize: 16, lineHeight: 24, textAlign: "center" },
-  form: { marginTop: Tokens.space.xl, gap: Tokens.space.lg },
   // rounded-2xl, px-4, py-3, text-sm
   problem: {
     borderRadius: Tokens.radius.field,
@@ -194,7 +191,7 @@ const styles = StyleSheet.create({
   problemText: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
   withLink: { gap: Tokens.space.sm },
   centred: { alignItems: "center" },
-  skyStrong: { textDecorationLine: "underline" },
+  skyAddress: { color: "#FFFFFF", textDecorationLine: "underline" },
   sheet: { gap: Tokens.space.lg },
   skyWay: {
     flexDirection: "row",

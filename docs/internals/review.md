@@ -2,7 +2,7 @@
 
 What a reviewer agent checks in a Studienbuch PR, beyond what `vp check` and CI already prove. AGENTS.md holds the rules for writing the code. This file lists what lint and CI can't check. When a rule moves, change both.
 
-CI (`.calder/ci.ts`) runs format, lint, knip, the atlas's path check, a typecheck of every project, every test (the app's browser tests in headless Chromium and Firefox, those that need PostgreSQL against a real PostgreSQL 18) and the flake checks, over the whole repository. A PR's preview deploys before they finish, so a preview that works says nothing about the checks; read their status in Calder's comment.
+CI (`.calder/ci.ts`) runs format, lint, knip, the atlas's path check, a typecheck of every project, every test (the app's browser tests in headless Chromium and Firefox, those that need PostgreSQL against a real PostgreSQL 18) and the flake checks, over the whole repository. A pull request that changes what goes into the app also bundles it for iOS and Android. A PR's preview deploys before they finish, so a preview that works says nothing about the checks; read their status in Calder's comment.
 
 ## Reporting
 
@@ -75,7 +75,7 @@ AGENTS.md's "Architecture" and "Effect" sections hold the rules. `studienbuch/im
 
 - drizzle-kit generates the server's migrations from the Drizzle declarations (`vp run db:generate` in `apps/server`). A hand-written or hand-edited statement is a finding; a comment, such as a backfill's reason or a contract marker, is not.
 - An applied migration never changes. The runner checks hashes and stops `prepare` on a mismatch (`apps/server/src/infra/database/Migrations.ts`). A preview starts over instead, because it holds only the demo school.
-- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Gitea (its `migrations` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
+- A new migration sorts after main's newest and was generated on top of it. CI's `quick-checks` task checks both against main on Tangled (its `migrations` part). `vp run migrations:rebase` regenerates a branch's migrations after a rebase; a renamed folder keeps a forked snapshot chain.
 - Migrations expand, then contract ([migrations.md](migrations.md)), because a rollback runs the previous release on the new schema. The same check flags a statement that drops or tightens a table main already has, unless a `-- contract: #<n>` comment names a pull request deployed to beta. Check that pull request really stopped reading and writing what the statement removes.
 - Effect's `cluster_*` tables migrate themselves and stay out of drizzle-kit.
 - Device migrations come from drizzle-kit too. A phone may skip releases and sit offline for weeks, so its migrations run from any older schema and keep the outbox. They only expand, with no contract marker, because a rollback opens the database with an older build that runs none of them, and they hold no view or row-table index: each build makes those at open ([migrations.md](migrations.md), "Device migrations").

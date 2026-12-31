@@ -50,6 +50,8 @@ export const sync_space = sqliteTable("sync_space", {
   key_epoch: integer(),
   synced_at: integer(),
   first_synced_at: integer(),
+  /** 1 from a restore of the server until the space is whole again: older rows may come. */
+  restored: integer().notNull().default(0),
 });
 
 /**
@@ -77,6 +79,13 @@ export const sync_outbox = sqliteTable("sync_outbox", {
    * run keeps, unlike `failure`: the rows would run fine, and only the upload can't.
    */
   refused: text(),
+  /**
+   * What the student saw and left in the rows a `Seal` command wrote (`Replaced.Saw`), `null` from a
+   * build before it or once a restore of the server took back what they saw.
+   */
+  saw: text(),
+  /** What the command's last run took away unseen (`Replaced.Lost`), filed once it settles. */
+  lost: text(),
 });
 
 /**
@@ -89,6 +98,24 @@ export const sync_blob = sqliteTable("sync_blob", {
   uploaded: integer().notNull(),
   ct: blob({ mode: "buffer" }).notNull(),
 });
+
+/**
+ * Values of encrypted rows that a replay on this device took away unseen (`Replaced`), until the
+ * student restores one or lets it go: `data` is the row with the value, `part` where in it that
+ * stands (`Restore.pathOf`), and `at` when it was filed. The newest of an entry and part stays.
+ */
+export const sync_replaced = sqliteTable(
+  "sync_replaced",
+  {
+    space: text().notNull(),
+    tbl: text().notNull(),
+    id: text().notNull(),
+    part: text().notNull(),
+    data: text().notNull(),
+    at: integer().notNull(),
+  },
+  (row) => [primaryKey({ columns: [row.space, row.tbl, row.id, row.part] })],
+);
 
 /**
  * The keys of encrypted spaces this device opened, one per space and key epoch. `made_here` is 1

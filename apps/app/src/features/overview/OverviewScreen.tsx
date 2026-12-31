@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { DateText } from "@stu/core";
 import { Arrive } from "@stu/ui/Arrive";
-import { Link } from "@stu/ui/Link";
+import { Link, type LinkProps } from "@stu/ui/Link";
+import { Note } from "@stu/ui/Note";
 import { ProfileButton } from "@stu/ui/ProfileButton";
+import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLargeText } from "@stu/ui/useLargeText";
@@ -14,6 +16,8 @@ import { Banner } from "../../ui/Banner.tsx";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { FirstScreen } from "../../ui/navigation/FirstScreen.ts";
 import { useArrangement } from "../../ui/navigation/useArrangement.ts";
+import { NoticeRoom } from "../../ui/NoticeRoom.ts";
+import { useNoticeFrame } from "../../ui/useNoticeFrame.ts";
 import { AbsenceOverview } from "../absences/AbsenceOverview.tsx";
 import { HomeworkOverview } from "../homework/HomeworkOverview.tsx";
 import { HomeworkRefusals } from "../homework/HomeworkRefusals.tsx";
@@ -30,6 +34,9 @@ import {
   useWidePage,
 } from "./DayOverview.tsx";
 import { Profile } from "../profile/Profile.ts";
+import { TermChangeOverview } from "../term-change/TermChangeOverview.tsx";
+import { LessonBeside } from "../timetable/LessonBeside.tsx";
+import { useLessonBeside } from "../timetable/useLessonBeside.ts";
 import { OverviewState } from "./OverviewState.ts";
 
 /**
@@ -44,7 +51,10 @@ export function OverviewScreen() {
   });
 }
 
-/** Once the school has given notice, a banner above names the day Studienbuch ends there. */
+/**
+ * Once the school has given notice, a banner above names the day Studienbuch ends there. Nothing else
+ * tells it, so where a notice above the tabs leaves the banner no room, a note on the page does.
+ */
 function AccountOverview({ accountId }: { readonly accountId: string }) {
   const router = useRouter();
   const refresh = DeviceStatus.useRefresh(accountId);
@@ -55,25 +65,27 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
   const railed = useArrangement() !== "bar";
   const heading = useDayHeading(accountId);
   const snows = useSnow(accountId);
+  const refused = useAtomValue(OverviewState.refused(accountId));
+  const lessons = useLessonBeside();
+  const ending = Option.getOrUndefined(Option.flatMap(overview, (now) => now.ending));
+  const text = ending === undefined ? "" : endingText(ending);
+  const waits = NoticeRoom.waits(text, useNoticeFrame());
 
   // Until the notebook is read, the canvas alone: a greeting without the name would flash first.
   if (Option.isNone(overview)) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { name, offline, reading, ending } = overview.value;
+  const { name, offline, reading } = overview.value;
 
-  const notice = Option.map(ending, (end) => ({
-    text: endingText(end),
-    // Nothing to save here: the text sends the student to a device that can.
-    action:
-      end.passed && !end.canSave ? undefined : (
-        <Link label="Einträge sichern" onPress={() => router.navigate("/profil")} />
-      ),
-  }));
+  // Nothing to save here: the text sends the student to a device that can.
+  const save = (tone?: LinkProps["tone"]) =>
+    ending === undefined || (ending.passed && !ending.canSave) ? null : (
+      <Link label="Einträge sichern" tone={tone} onPress={() => router.navigate("/profil")} />
+    );
 
   return (
-    <Banner notice={Option.getOrUndefined(notice)}>
+    <Banner notice={ending === undefined ? undefined : { text, action: save() }}>
       <FirstScreen.Shown />
       <HeroScreen
         title={Option.match(name, { onNone: () => "Moin!", onSome: (first) => `Moin, ${first}!` })}
@@ -81,7 +93,7 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         columns={wide}
         unseen={railed}
         sky={snows ? <DaySnow /> : undefined}
-        day={listed ? undefined : <DayOverview accountId={accountId} />}
+        day={listed ? undefined : <DayOverview accountId={accountId} lessons={lessons} />}
         status={<OfflineChip offline={offline} onWave={!listed} />}
         refresh={refresh}
         aside={
@@ -101,15 +113,25 @@ function AccountOverview({ accountId }: { readonly accountId: string }) {
         }}
       >
         <Arrive delay={110} style={styles.band}>
-          {listed ? <DayListOverview accountId={accountId} /> : null}
+          {ending === undefined || !waits ? null : (
+            <Note>
+              <Text variant="callout" style={{ color: color.noteInk }}>
+                {text}
+              </Text>
+              {save("noteInk")}
+            </Note>
+          )}
+          {listed ? <DayListOverview accountId={accountId} lessons={lessons} /> : null}
           {Option.match(reading, {
             onNone: () => null,
             onSome: (reading) => <HomeworkRefusals accountId={accountId} reading={reading} />,
           })}
-          <AbsenceOverview accountId={accountId} />
+          <TermChangeOverview accountId={accountId} white={refused} />
+          <AbsenceOverview accountId={accountId} column={wide} />
         </Arrive>
       </HeroScreen>
-      <HomeworkUndo accountId={accountId} />
+      <HomeworkUndo accountId={accountId} covered={lessons.covered} />
+      <LessonBeside accountId={accountId} pageUndoes {...lessons.beside} />
     </Banner>
   );
 }

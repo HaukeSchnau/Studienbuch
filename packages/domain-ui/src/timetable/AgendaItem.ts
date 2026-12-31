@@ -4,7 +4,8 @@
  * shows it. All of it comes from rows through `Timetable`, the landing page's demo day too.
  */
 import {
-  CivilTime,
+  CivilDate,
+  type CivilTime,
   DateText,
   HomeworkDates,
   type School,
@@ -18,9 +19,6 @@ import { ExamLine } from "../exam/ExamLine.ts";
 import { SubjectMark } from "../subject/SubjectMark.ts";
 
 export * as AgendaItem from "./AgendaItem.ts";
-
-/** "8:00", as a time reads in a sentence. */
-export const clock = (time: number) => DateText.time(time).replace(/^0/u, "");
 
 /** "Raum A101", never broken between the two, but "Sporthalle", which says itself what it is. */
 export const roomName = (name: string) => (/\d/u.test(name) ? `Raum\u00A0${name}` : name);
@@ -40,7 +38,7 @@ export type Item = Lesson | { readonly kind: "free"; readonly id: string; readon
 export interface Lesson {
   readonly kind: "lesson";
   readonly id: string;
-  /** "08:00–09:30" */
+  /** "8:00 bis 9:30" */
   readonly time: string;
   readonly subject: string;
   readonly mark: SubjectMark.Mark;
@@ -49,7 +47,7 @@ export interface Lesson {
   readonly phase: Phase;
   /** On the lesson running now: "Noch 50 Minuten". */
   readonly remaining?: string | undefined;
-  /** The yellow note of a change: "Vertretung", "Raumänderung". */
+  /** The yellow note of a change: "Vertretung", "Raumänderung", or "Aufgaben" for a lesson that is off. */
   readonly note?: string | undefined;
   /** The name is struck through, with this beside it: "Entfall", "Freisetzung". */
   readonly off?: string | undefined;
@@ -180,7 +178,10 @@ export const lesson = (
     time: DateText.range(source.start, source.end),
     phase: phases[phase],
     remaining: phase === "Running" ? remaining(Timetable.minutesLeft(source, now)) : undefined,
-    note: Option.getOrUndefined(Option.map(shared.note, changeText)),
+    // Its exam's pill says the same as a school's "Klausur".
+    note:
+      Option.getOrUndefined(Option.map(shared.note, changeText)) ??
+      (source.exam === undefined ? Timetable.asks(source) : undefined),
     homework: phase !== "Over" && HomeworkDates.isOpenFor(homework, source.courseId, source.date),
   };
 };
@@ -202,14 +203,13 @@ export interface Detail {
   readonly off?: string | undefined;
   /** The school's stock phrase about the change, where the note doesn't say it already. */
   readonly phrase?: string | undefined;
+  /** Where to read what the school wrote beside it and the import may not show (`hasOtherText`). */
+  readonly elsewhere?: string | undefined;
   /** The exam written in it, with its time where that isn't the lesson's: "Klausur Sek2, 9:50 bis 10:35". */
   readonly exam?: string | undefined;
   /** Under "Hausaufgabe eintragen": "Fällig zur nächsten Stunde: Fr, 20.11., 8:00". */
   readonly due: string;
 }
-
-/** "9:50 bis 11:20" */
-const hours = (start: number, end: number) => `${clock(start)} bis ${clock(end)}`;
 
 /** One lesson's sheet, with the course's `next` lesson (`Timetable.nextLesson`), today being `today`. */
 export const detail = (
@@ -227,20 +227,24 @@ export const detail = (
   return {
     ...shared,
     day: DateText.full(source.date, today),
-    hours: hours(source.start, source.end),
+    hours: DateText.range(source.start, source.end),
     note,
     exam:
       source.exam === undefined
         ? undefined
         : source.exam.start === source.start && source.exam.end === source.end
           ? ExamLine.name(source.exam)
-          : `${ExamLine.name(source.exam)}, ${hours(source.exam.start, source.exam.end)}`,
+          : `${ExamLine.name(source.exam)}, ${DateText.range(source.exam.start, source.exam.end)}`,
     // Not where the change's own word says it already, as `Other` does.
     phrase: phrase === (off ?? note) ? undefined : phrase,
+    elsewhere:
+      source.hasOtherText === true
+        ? "Deine Schule hat etwas dazugeschrieben. Du findest es in WebUntis."
+        : undefined,
     due: Option.match(next, {
       onNone: () => "Die nächste Stunde steht noch nicht im Plan.",
       onSome: (lesson) =>
-        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${clock(lesson.start)}`,
+        `Fällig zur nächsten Stunde: ${DateText.short(lesson.date, today)}, ${DateText.time(lesson.start)}`,
     }),
   };
 };
@@ -281,6 +285,19 @@ const onDay = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   return word === "heute" || word === "morgen" ? word : `am ${word}`;
 };
 
+/** Where a lesson is, which nobody says of the exam in one that is off. */
+export const held = ({ off, room }: Pick<Lesson, "off" | "room">) =>
+  off === undefined ? (room?.now ?? "") : "";
+
+/** A lesson ahead in a sentence: "Biologie, Raum NW3", or "Mathematik, Klausur", so nobody misses it. */
+export const toCome = (ahead: Pick<Lesson, "subject" | "exam" | "off" | "room">) => {
+  if (ahead.exam !== undefined) return `${ahead.subject}, ${ExamLine.short(ahead.exam)}`;
+
+  const room = held(ahead);
+
+  return room === "" ? ahead.subject : `${ahead.subject}, ${roomName(room)}`;
+};
+
 /**
  * "Für Montag steht hier noch nichts." The import reads four weeks ahead, so a later day says nothing
  * about what the school has published.
@@ -305,19 +322,18 @@ export const agenda = (
       heading: `Das steht ${onDay(date, now.date)} an:`,
       card: { items: [], notice: unpublished(dayWord(date, now.date)) },
     }),
-    Closed: ({ name, until, resumes, first }) => {
+    Closed: ({ name, until, resumes, first, opens }) => {
       const title =
-        CivilTime.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
+        CivilDate.order(until, now.date) > 0 ? `${name} bis ${DateText.long(until)}` : name;
 
       const back =
         PlainDateFns.diffDays(now.date, resumes) === 1 ? "morgen" : `am ${DateText.long(resumes)}`;
 
-      const firstLesson = Option.map(first, (each) => {
-        const { subject } = SubjectMark.named(each.course, each.subject);
-        const room = named(each.roomIds, [], names.rooms)?.now ?? "";
-
-        return `Um ${clock(each.start)} mit ${subject}${room === "" ? "" : `, ${roomName(room)}`}.`;
-      });
+      const firstLesson = Option.map(
+        first,
+        (each) =>
+          `Um ${DateText.time(each.start)} ${opens ? "mit " : ""}${toCome(lesson(each, names, now, []))}.`,
+      );
 
       return {
         heading: undefined,
@@ -328,40 +344,77 @@ export const agenda = (
       };
     },
     None: () => ({ heading: DateText.long(now.date), card: undefined }),
+    Unsure: ({ date }) => ({ heading: DateText.long(date), card: { items: [] } }),
   });
 
 export const lastCoursesLine = "Noch mit deinen bisherigen Kursen.";
 
-/**
- * {@link lastCoursesLine} under lessons on `dates` when one of them is in a term read with the last
- * Kurswahl (`Enrollment.carried`), whose dates `carried` holds.
- */
+/** For a Halbjahr that offers none of the last courses. */
+export const noCoursesLine = "Fürs neue Halbjahr hast du noch keine Kurse gewählt.";
+
+/** For courses chosen offline, whose lessons the server hasn't granted yet. */
+export const awaited = (subjects: ReadonlyArray<string>) =>
+  `Die Stunden von ${[subjects.slice(0, -1).join(", "), ...subjects.slice(-1)]
+    .filter((part) => part !== "")
+    .join(" und ")} fehlen hier noch. Dafür muss dein Gerät einmal online sein.`;
+
+/** What a Halbjahr's days say about the courses they are shown with, such as {@link lastCoursesLine}. */
+export interface CourseNote {
+  readonly dates: CivilTime.DateRange;
+  readonly text: string;
+  /** It says why a day has no lesson, so it stands under one not in the plan too. */
+  readonly explains?: boolean;
+  /** It names lessons on their way, so it stands where a day or the next one is withheld for them. */
+  readonly awaits?: boolean;
+  /** The Halbjahr an answer is missing for: the line is the way to its courses. */
+  readonly answers?: string;
+}
+
+/** The line a day or a week shows of them. */
+export type CourseLine = Pick<CourseNote, "text" | "answers">;
+
+/** What a press on the line does, or nothing where it only informs. */
+export const opens = (
+  { answers }: CourseLine,
+  onAnswer: ((termId: string) => void) | undefined,
+): (() => void) | undefined =>
+  answers === undefined || onAnswer === undefined ? undefined : () => onAnswer(answers);
+
+/** The first of `notes` that holds for one of `dates`. */
 export const lastCourses = (
   dates: ReadonlyArray<CivilTime.PlainDate>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
-): string | undefined =>
-  dates.some((date) => carried.some((term) => CivilTime.contains(term, date)))
-    ? lastCoursesLine
-    : undefined;
+  notes: ReadonlyArray<CourseNote>,
+): CourseLine | undefined =>
+  notes.find((note) => dates.some((date) => CivilDate.contains(note.dates, date)));
 
-/** {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. */
+/**
+ * {@link lastCourses} for the day whose lessons the Übersicht names, after the holidays too. Where it names
+ * none, only a note that says why holds: with lessons on their way while others are here.
+ */
 export const lastCoursesOf = (
   shown: Timetable.Shown<Source>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
-): string | undefined =>
-  lastCourses(
-    Timetable.Shown.$match(shown, {
-      Day: ({ date }) => [date],
-      Closed: ({ resumes, first }) => (Option.isSome(first) ? [resumes] : []),
-      Unpublished: () => [],
-      None: () => [],
-    }),
-    carried,
-  );
+  notes: ReadonlyArray<CourseNote>,
+): CourseLine | undefined =>
+  Timetable.Shown.$match(shown, {
+    Day: ({ date }) => lastCourses([date], notes),
+    Closed: ({ resumes, first }) =>
+      lastCourses([resumes], Option.isSome(first) ? notes : notes.filter(({ awaits }) => awaits)),
+    Unpublished: ({ date }) =>
+      lastCourses(
+        [date],
+        notes.filter(({ explains }) => explains),
+      ),
+    None: () => undefined,
+    Unsure: ({ date, next }) =>
+      lastCourses(
+        [date, ...Option.toArray(next)],
+        notes.filter(({ explains, awaits }) => explains || (awaits && Option.isSome(next))),
+      ),
+  });
 
 /** How old the plan is, in the card's foot, once there is a reason to say it (`Timetable.age`). */
 export interface Stand {
-  /** "Stand: heute, 07:40" */
+  /** "Stand: heute, 7:40" */
   readonly title: string;
   readonly hint: string;
 }

@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -45,9 +46,11 @@ const held: HomeworkState.Reading = {
       course: "MA23",
       courseId: "c-1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
+  ever: true,
   refusals: [
     {
       clientId: "client-old",
@@ -65,18 +68,47 @@ const held: HomeworkState.Reading = {
       reason: encodeNotMember(Refusal.NotMember.make({ space: notebook })),
     },
   ],
+  replaced: [
+    {
+      key: {
+        space: notebook,
+        table: Homework.Row.name,
+        id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+        part: ["description"],
+        at: 0,
+      },
+      row: {
+        courseId: Course.Id.make("c-1"),
+        title: Schema.decodeSync(Homework.Title)("Vokabeln lernen"),
+        description: Schema.decodeSync(Homework.Description)("Unit 5, vom Laptop"),
+        dueOn,
+      },
+    },
+  ],
+  replacedAnywhere: [
+    {
+      space: notebook,
+      table: Homework.Row.name,
+      id: "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+      part: ["description"],
+      at: 0,
+      row: { description: "Unit 5, vom Laptop" },
+    },
+  ],
   terms: [],
   enrollments: [],
+  carried: [],
   courses: new Map(),
 };
 
-it("a locked notebook shows no homework title, and its refusals return with the key", () => {
-  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten"];
+it("a locked notebook shows no homework text, and its cards return with the key", () => {
+  const titles = ["Vokabeln lernen", "Unit 4", "Referat vorbereiten", "Unit 5"];
   const locked = JSON.stringify(HomeworkState.shown(held, { readable: false, disconnected: true }));
   const unlocked = HomeworkState.shown(held, { readable: true, disconnected: true });
 
   for (const title of titles) assert.notInclude(locked, title);
   assert.deepStrictEqual(unlocked.refusals, held.refusals);
+  assert.deepStrictEqual(unlocked.replaced, held.replaced);
   assert.deepStrictEqual(unlocked.homework, held.homework);
 });
 
@@ -190,10 +222,8 @@ const notebookAccount = (accountId: string) =>
     yield* account.result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
-          yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+          yield* PulledTesting.spaces({ [notebook]: "notebook" });
+          yield* PulledTesting.rows([[notebook, "Notebook", notebook, { schoolId: "demo" }]]);
         }),
       ),
     );
@@ -206,6 +236,9 @@ const gone = () => false;
 
 const homeworkA = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
 const homeworkB = "1b4e28ba-2fa1-41d2-883f-0016d3cca427";
+
+/** What the page showed of a homework when it asked whether to delete it. */
+const seen = { title: "Gedicht lernen", description: undefined, photos: [] };
 const deletedElsewhere = "0b5c1f5e-52f0-4d3b-9a55-7c1d0f7f3c11";
 
 /** The refused commands the engine keeps, as each card's name and arguments. */
@@ -228,7 +261,7 @@ it.effect(
       const remove = HomeworkState.remove(accountId);
 
       registry.set(setDone, { notebook, id: homeworkA, doneOn: dueOn });
-      registry.set(remove, { notebook, id: homeworkB });
+      registry.set(remove, { notebook, id: homeworkB, seen });
       yield* Effect.all([result(setDone), result(remove)], { concurrency: "unbounded" });
       registry.set(setDone, { notebook, id: homeworkA, doneOn: undefined });
       yield* result(setDone);
@@ -338,18 +371,12 @@ it.effect("today is the school's day from its first value, in the zone of its ro
     yield* result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+          yield* PulledTesting.spaces({ "nb-lena": "notebook", ny: "school" });
 
-          yield* sql`
-            insert into sync_space (id, kind, role, version) values
-              ('nb-lena', 'notebook', 'owner', 1), ('ny', 'school', 'reader', 1)
-          `;
-
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data) values
-              ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"ny"}'),
-              ('ny', 'School', 'ny', 1, '{"name":"Demo","timeZone":"America/New_York"}')
-          `;
+          yield* PulledTesting.rows([
+            ["nb-lena", "Notebook", "nb-lena", { schoolId: "ny" }],
+            ["ny", "School", "ny", { name: "Demo", timeZone: "America/New_York" }],
+          ]);
         }),
       ),
     );
@@ -387,10 +414,48 @@ it.effect("a delete that works lets the homework's refused tick go too", () =>
 
     assert.lengthOf(yield* result(refusedBy(accountId)), 1);
 
-    registry.set(remove, { notebook, id: homeworkA });
+    registry.set(remove, { notebook, id: homeworkA, seen });
     yield* result(remove);
 
     assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);
+  }),
+);
+
+// A deleted homework leaves no row to read, and the page would greet the student as on the first day.
+it.effect("the device remembers that there was homework once all of it is deleted", () =>
+  Effect.gen(function* () {
+    const accountId = "remembers-homework";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const reading = HomeworkState.reading(accountId);
+    const save = HomeworkState.save(accountId);
+    const remove = HomeworkState.remove(accountId);
+
+    // The screen, which writes the note.
+    registry.mount(HomeworkState.screen(accountId));
+    registry.mount(reading);
+
+    /** Whether there ever was homework, once the device holds `count`. */
+    const ever = (count: number) =>
+      AtomRegistry.toStream(registry, reading).pipe(
+        Stream.map((now) => AsyncResult.value(now).pipe(Option.flatten)),
+        Stream.filter(Option.exists(({ homework }) => homework.length === count)),
+        Stream.map(Option.exists((held) => held.ever)),
+        Stream.runHead,
+      );
+
+    assert.deepStrictEqual(yield* ever(0), Option.some(false));
+
+    registry.set(save, {
+      open: () => true,
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched: {} }),
+    });
+    yield* result(save);
+    assert.deepStrictEqual(yield* ever(1), Option.some(true));
+
+    registry.set(remove, { notebook, id: homeworkA, seen });
+    yield* result(remove);
+    assert.deepStrictEqual(yield* ever(0), Option.some(true));
   }),
 );
 

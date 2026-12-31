@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import type { ReactNode } from "react";
 
@@ -225,6 +224,12 @@ function TermForm({
   return (
     <Sheet
       label={label}
+      heading={{
+        heading: "Wann hast du gefehlt?",
+        about: CivilTime.contains(term.dates, today) ? undefined : term.name,
+        leave:
+          Object.keys(touched).length === 0 ? undefined : { label: "Verwerfen", onPress: drop },
+      }}
       onClose={onClosed}
       closing={closing}
       steady
@@ -252,16 +257,9 @@ function TermForm({
     >
       <AbsenceForm
         values={values}
-        // Other days held other lessons, so all of them start as missed again.
-        onChange={(changes) =>
-          change(
-            changes.reason === undefined
-              ? { ...Struct.omit(edited, ["skipped", "notWritten"]), ...changes }
-              : { ...edited, ...changes },
-          )
-        }
-        term={CivilTime.contains(term.dates, today) ? undefined : term.name}
+        onChange={(changes) => change(AbsenceInput.change(touched, values, changes))}
         week={AbsenceInput.weekOf(values.start)}
+        home={AbsenceInput.weekOf(AbsenceInput.values({}, today, days).start)}
         // A draft's day outside them still shows, so the student sees what to change.
         startDays={{ ...days, kept: values.start }}
         endDays={AbsenceInput.endDays(values.start, days)}
@@ -275,7 +273,6 @@ function TermForm({
         onPickExam={(id, picked) =>
           change({ ...edited, notWritten: AbsenceInput.toggled(edited.notWritten, id, picked) })
         }
-        onDrop={Object.keys(touched).length === 0 ? undefined : drop}
         onFeel={haptic}
       />
     </Sheet>

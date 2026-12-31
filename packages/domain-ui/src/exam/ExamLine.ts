@@ -22,6 +22,15 @@ export const next = <E extends Pick<Exam.Row, "date">>(
   today: CivilTime.PlainDate,
 ) => Arr.findFirst(exams, (exam) => PlainDateFns.compare(exam.date, today) >= 0);
 
+/** Those today or later, and those over. */
+export const split = <E extends Pick<Exam.Row, "date">>(
+  exams: ReadonlyArray<E>,
+  today: CivilTime.PlainDate,
+) => ({
+  ahead: exams.filter((exam) => PlainDateFns.compare(exam.date, today) >= 0),
+  past: exams.filter((exam) => PlainDateFns.compare(exam.date, today) < 0),
+});
+
 /** "heute", "morgen", "in 9 Tagen" */
 export const until = (date: CivilTime.PlainDate, today: CivilTime.PlainDate) => {
   const days = PlainDateFns.diffDays(today, date);

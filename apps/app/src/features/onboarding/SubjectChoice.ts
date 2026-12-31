@@ -87,7 +87,16 @@ export interface Progress {
 export const progress = (
   choices: Choices,
   chosen: ReadonlySet<string>,
-  { before, rest }: { readonly before: ReadonlyArray<string>; readonly rest: boolean },
+  {
+    before,
+    rest,
+    instead = [],
+  }: {
+    readonly before: ReadonlyArray<string>;
+    readonly rest: boolean;
+    /** Subjects to name until a new course is chosen. The student may leave one, so nothing waits. */
+    readonly instead?: ReadonlyArray<Onboarding.Instead>;
+  },
 ): Progress => {
   const lacks = [...before, ...open(choices, chosen)];
 
@@ -100,6 +109,11 @@ export const progress = (
 
   const many = count(choices, chosen);
   const none = "Noch kein Fach";
+  const gone = instead.find(({ courseIds }) => !courseIds.some((id) => chosen.has(id)));
+
+  if (many > 0 && gone !== undefined) {
+    return { waitsFor: undefined, beside: `Noch zu wählen: ${gone.subject}` };
+  }
 
   if (many > 0) {
     return { waitsFor: undefined, beside: many === 1 ? "1 Fach" : `${String(many)} Fächer` };

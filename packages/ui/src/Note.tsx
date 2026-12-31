@@ -1,5 +1,6 @@
 import { StyleSheet, View, type ViewProps } from "react-native";
 
+import { OnPaper, type OnPaperProps } from "./OnPaper.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 
@@ -17,6 +18,24 @@ export function Note({ style, ...props }: ViewProps) {
     />
   );
 }
+
+/** The same paper in white: something to look at, which asks nothing of the student. */
+export function PlainNote({ style, children }: OnPaperProps) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <OnPaper style={[notePaper, styles.plain, { backgroundColor: color.paper }, style]}>
+      {children}
+    </OnPaper>
+  );
+}
+
+const styles = StyleSheet.create({
+  plain: {
+    paddingVertical: Tokens.space.md,
+    boxShadow: "0 1px 0 rgba(32, 55, 85, 0.08), 0 8px 18px -8px rgba(32, 55, 85, 0.28)",
+  },
+});
 
 /**
  * The note's outline, for one that is pressed as a whole. It reaches past the margin on both sides,

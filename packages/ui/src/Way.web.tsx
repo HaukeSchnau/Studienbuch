@@ -4,7 +4,7 @@ import { Theme } from "./Theme.ts";
 import { useLayout } from "./useLayout.ts";
 import { useWalk } from "./useWalk.web.ts";
 import { hasRoom, stride } from "./way.ts";
-import type { WayProps } from "./Way.tsx";
+import type { SkyFadeProps, WayProps } from "./Way.tsx";
 import { WayGround, WayLine, wayStyles } from "./WayGround.tsx";
 
 /** Way.tsx on the web, with frames of its own, so the web loads no Reanimated. */
@@ -37,15 +37,16 @@ export function Way({ width, from, to, children }: WayProps) {
   );
 }
 
-/** An edge of the sky, where what scrolls fades into it instead of being cut. */
-export function SkyFade({ edge }: { readonly edge: "top" | "bottom" }) {
+/** An edge of the sky, or of the ground in `into`, where what scrolls fades into it instead of being cut. */
+export function SkyFade({ edge, into }: SkyFadeProps) {
   const { color } = Theme.useTheme();
+  const ground = into ?? color.hero;
 
   return (
     <View
       style={[
         edge === "top" ? wayStyles.fadeIn : wayStyles.fade,
-        { backgroundImage: `linear-gradient(to ${edge}, transparent, ${color.hero})` },
+        { backgroundImage: `linear-gradient(to ${edge}, transparent, ${ground})` },
       ]}
     />
   );

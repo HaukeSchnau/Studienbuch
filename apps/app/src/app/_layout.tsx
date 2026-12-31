@@ -1,3 +1,4 @@
+import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import { Stack } from "expo-router";
 import { Suspense } from "react";
 
@@ -6,6 +7,7 @@ import { PublicComputerGuard } from "../features/account/PublicComputerGuard.tsx
 import { StorageFailedScreen } from "../features/account/StorageFailedScreen.tsx";
 import { AppLockGate } from "../features/app-lock/AppLockGate.tsx";
 import { HeldCrashReports } from "../features/diagnostics/HeldCrashReports.tsx";
+import { PhotoUpkeep } from "../features/homework/PhotoUpkeep.tsx";
 import { KeyUpkeep } from "../features/keys/KeyUpkeep.tsx";
 import { LessonFlightLayer } from "../features/timetable/LessonFlightLayer.tsx";
 import { CrashRoute } from "../infra/crashes/CrashRoute.tsx";
@@ -18,6 +20,8 @@ import { AppStack } from "../ui/navigation/AppStack.tsx";
 export { CrashedScreen as ErrorBoundary } from "../features/diagnostics/CrashedScreen.tsx";
 
 export default function RootLayout() {
+  const still = useReducedMotion();
+
   return (
     <GestureRoot>
       <AppTheme>
@@ -31,9 +35,18 @@ export default function RootLayout() {
             <AppLockGate>
               <SchoolEndedGate>
                 <KeyUpkeep />
+                <PhotoUpkeep />
                 <AppStack screenOptions={{ headerShown: false }}>
-                  {/* Not swiped away: a stroke across the field would be a swipe back on iOS. */}
-                  <Stack.Screen name="(sign)" options={{ presentation: "fullScreenModal" }} />
+                  {/* Not swiped away: a stroke across the field would be a swipe back on iOS. It fades,
+                      as it is the same slip as on the page below, where one line grows. */}
+                  <Stack.Screen
+                    name="(sign)"
+                    options={{
+                      presentation: "fullScreenModal",
+                      // A screen's own animation goes before what `AppStack` says.
+                      animation: still ? "none" : "fade",
+                    }}
+                  />
                   {/* The way in goes on in the tabs' gates, so nothing slides between the two. */}
                   <Stack.Screen name="(tabs)" options={{ animation: "none" }} />
                 </AppStack>

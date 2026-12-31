@@ -18,8 +18,7 @@ export const key = Sticker.svg([
 /** The ring a key hangs on. */
 export const ring = Sticker.svg([stroke("#7D8DA3", 1.3, circle(12, 12, 9.6))]);
 
-/** The email address: a closed letter. */
-export const mail = Sticker.svg([
+const letter = [
   fill(
     color.blueLight,
     "M2.4 5.4h19.2a1.4 1.4 0 0 1 1.4 1.4v10.8a1.4 1.4 0 0 1-1.4 1.4H2.4A1.4 1.4 0 0 1 1 17.6V6.8a1.4 1.4 0 0 1 1.4-1.4Z",
@@ -27,6 +26,17 @@ export const mail = Sticker.svg([
   fill(color.glass, "M1.6 6L12 14.2 22.4 6a1.4 1.4 0 0 0-.8-.6H2.4a1.4 1.4 0 0 0-.8.6Z"),
   stroke(color.blue, 1.2, "M1.6 6.2L12 14.4 22.4 6.2"),
   fill(color.red, circle(12, 13.4, 2)),
+];
+
+/** The email address: a closed letter. */
+export const mail = Sticker.svg(letter);
+
+/** The email address goes. */
+export const mailOff = Sticker.svg([
+  ...letter,
+  fill(color.white, circle(19, 17.4, 5)),
+  fill(color.red, circle(19, 17.4, 4.1)),
+  stroke(color.white, 1.7, "M17 17.4h4"),
 ]);
 
 /** Writing the code down. */

@@ -1,95 +1,112 @@
 import { Signature } from "@stu/core";
+import { Frame } from "@stu/ui/Frame";
 import { type Corner, touchCorner, touchPoint } from "@stu/ui/touch-point";
 import * as Arr from "effect/Array";
-import { useRef, useState } from "react";
+import * as Option from "effect/Option";
+import { useReducer, useRef } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
 
-/** The finger, pen or mouse that draws, and where the pad's corner lay as it came down. */
-interface Pen {
-  readonly identifier: string | number;
-  readonly corner: Corner;
-  /** Whether it draws a line now. Off the pad it lifts, and coming back starts a new one. */
-  readonly down: boolean;
-}
+import { SignatureSteps } from "./SignatureSteps.ts";
 
-const onPad = ({ x, y }: Signature.Point) =>
-  x >= 0 && y >= 0 && x <= Signature.box.width && y <= Signature.box.height;
+const { Step } = SignatureSteps;
 
 export type SignatureDrawing = ReturnType<typeof useSignatureDrawing>;
 
 /**
- * What someone draws on a signature pad, in `Signature.box`'s units. It lives as long as the pad
- * shows, so a drawing nobody saved is kept nowhere. Spread `pad` onto the view that is drawn on,
- * whose children take no touches. One finger draws at a time, and a palm beside it draws nothing.
- * `room` is the most characters the stored strokes may take.
+ * What someone draws on a field of any size. It lives as long as the component that calls this, so call it
+ * above everything that changes with the page's width. A drawing nobody saved is kept nowhere. Spread `pad`
+ * onto the view that is drawn on, whose children take no touches. One finger draws at a time, and a palm
+ * beside it draws nothing. `room` is the most characters the stored strokes may take.
  */
 export function useSignatureDrawing(room: number) {
-  const [strokes, setStrokes] = useState<ReadonlyArray<ReadonlyArray<Signature.Point>>>([]);
-  const [width, setWidth] = useState(0);
-  const pen = useRef<Pen | undefined>(undefined);
+  const most = Signature.strokesIn(room);
 
-  /** Draws to where the pen is now. */
-  const draw = (event: GestureResponderEvent) => {
-    const held = pen.current;
+  const [drawn, step] = useReducer(SignatureSteps.next, SignatureSteps.nothing);
 
-    const touch = event.nativeEvent.changedTouches.find(
-      (each) => each.identifier === held?.identifier,
+  const { strokes, on, field, place, pen } = drawn;
+  const { width, height } = Frame.useFrame();
+
+  // The finger, pen or mouse that draws, and where the field's corner lay as it came down.
+  const finger = useRef<
+    { readonly identifier: string | number; readonly corner: Corner } | undefined
+  >(undefined);
+
+  /** Where the finger is, if this event is about it. */
+  const touched = ({ nativeEvent }: GestureResponderEvent) => {
+    const { current } = finger;
+
+    const touch = nativeEvent.changedTouches.find(
+      ({ identifier }) => identifier === current?.identifier,
     );
 
-    if (held === undefined || touch === undefined || width === 0) return;
-
-    const scale = Signature.box.width / width;
-    const { x, y } = touchPoint(touch, held.corner);
-    const point = { x: x * scale, y: y * scale };
-    const down = onPad(point) && (held.down || strokes.length < Signature.maxStrokes);
-
-    pen.current = { ...held, down };
-
-    if (!down) return;
-
-    setStrokes((drawn) =>
-      Arr.match(held.down ? drawn : [], {
-        onEmpty: () => [...drawn, [point]],
-        onNonEmpty: (some) => [...Arr.initNonEmpty(some), [...Arr.lastNonEmpty(some), point]],
-      }),
-    );
+    return current === undefined || touch === undefined
+      ? undefined
+      : { at: touchPoint(touch, current.corner), page: { width, height }, most };
   };
 
   return {
-    /** The drawing as path data, for `SignatureView`. */
+    /** The drawing as path data, on the part of its first field that `viewBox` shows. */
     path: strokes.map(Signature.path).join(""),
+    viewBox:
+      field === undefined
+        ? "0 0 1 1"
+        : [-place.x, -place.y, field.width, field.height]
+            .map((value) => String(value / place.scale))
+            .join(" "),
+    /** How many of the path's units a point on the screen is. */
+    unit: 1 / place.scale,
+    /** Where the pen last was, in points of the field. */
+    tip: Arr.last(strokes).pipe(
+      Option.flatMap(Arr.last),
+      Option.map(Signature.placed(place)),
+      Option.getOrUndefined,
+    ),
+    /** The field has little height, as on a small phone. */
+    low: field !== undefined && field.height < 200,
+    /** A finger is on the field. */
+    held: pen !== undefined,
     /** The drawing as it is stored. `None` until there is a stroke. */
-    signature: () => Signature.fromPoints(strokes, room),
+    signature: () =>
+      on === undefined
+        ? Option.none()
+        : Signature.fromPoints(
+            strokes.map((stroke) =>
+              stroke.map(Signature.placed(Signature.fit(strokes, on, Signature.boxField))),
+            ),
+            room,
+          ),
     empty: strokes.length === 0,
-    clear: () => {
-      pen.current = undefined;
-      setStrokes([]);
-    },
+    clear: () => step(Step.Cleared()),
     pad: {
-      onLayout: (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width),
+      onLayout: ({ nativeEvent }: LayoutChangeEvent) => step(Step.Laid(nativeEvent.layout)),
       onStartShouldSetResponder: () => true,
       onMoveShouldSetResponder: () => true,
       onResponderTerminationRequest: () => false,
       onResponderStart: (event: GestureResponderEvent) => {
-        if (pen.current !== undefined) return;
+        if (finger.current !== undefined) return;
 
-        const { identifier } = event.nativeEvent;
+        finger.current = { identifier: event.nativeEvent.identifier, corner: touchCorner(event) };
 
-        pen.current = { identifier, corner: touchCorner(event), down: false };
-        draw(event);
+        const touch = touched(event);
+
+        if (touch !== undefined) step(Step.Touched(touch));
       },
-      onResponderMove: draw,
+      onResponderMove: (event: GestureResponderEvent) => {
+        const touch = touched(event);
+
+        if (touch !== undefined) step(Step.Moved(touch));
+      },
       onResponderEnd: (event: GestureResponderEvent) => {
-        const { changedTouches } = event.nativeEvent;
+        const touch = touched(event);
 
-        draw(event);
+        if (touch === undefined) return;
 
-        if (changedTouches.some(({ identifier }) => identifier === pen.current?.identifier)) {
-          pen.current = undefined;
-        }
+        finger.current = undefined;
+        step(Step.Lifted(touch));
       },
       onResponderTerminate: () => {
-        pen.current = undefined;
+        finger.current = undefined;
+        step(Step.Stopped());
       },
     },
   };

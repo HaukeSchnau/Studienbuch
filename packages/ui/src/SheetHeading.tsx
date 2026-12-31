@@ -1,3 +1,4 @@
+import type { ComponentRef, RefObject } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { Heading } from "./Heading.tsx";
@@ -5,7 +6,6 @@ import { Press } from "./Press.tsx";
 import { Text } from "./Text.tsx";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
-import { useFocusOnMount } from "./useFocusOnMount.ts";
 import { useLargeFont } from "./useLargeText.ts";
 
 export interface SheetHeadingProps {
@@ -13,13 +13,20 @@ export interface SheetHeadingProps {
   /** A line below it, such as the Halbjahr a grade goes into. */
   readonly about?: string | undefined;
   /** The word beside the heading that drops what was entered, once there is something to drop. */
-  readonly leave: { readonly label: string; readonly onPress: () => void } | undefined;
+  readonly leave?: { readonly label: string; readonly onPress: () => void } | undefined;
 }
 
 /** What a sheet with a form is called, and the way out that drops the draft. */
-export function SheetHeading({ heading, about, leave }: SheetHeadingProps) {
+export function SheetHeading({
+  heading,
+  about,
+  leave,
+  title,
+}: SheetHeadingProps & {
+  /** The sheet's `useFocusOnMount`: a heading that moves within its sheet takes the focus only once. */
+  readonly title: RefObject<ComponentRef<typeof View> | null>;
+}) {
   const { color } = Theme.useTheme();
-  const title = useFocusOnMount();
   // At large text the word would leave the heading a column one letter wide.
   const large = useLargeFont();
 
@@ -60,9 +67,16 @@ const styles = StyleSheet.create({
     gap: Tokens.space.md,
     minHeight: Tokens.layout.minTarget,
   },
-  stacked: { alignItems: "flex-start" },
+  // Its ring stays clear of what scrolls below it.
+  stacked: { alignItems: "flex-start", paddingBottom: Tokens.space.sm },
   // As wide as its line, so the heading knows its room.
-  heading: { borderRadius: Tokens.radius.cell },
+  // The browser rings what it holds too, and the words' own box is taller than their line. With room for
+  // it the ring is one shape.
+  heading: {
+    borderRadius: Tokens.radius.cell,
+    paddingVertical: Tokens.space.xs,
+    marginVertical: -Tokens.space.xs,
+  },
   rest: { flex: 1 },
   wide: { alignSelf: "stretch" },
   leave: {

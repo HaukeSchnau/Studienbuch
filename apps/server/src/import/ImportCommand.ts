@@ -18,6 +18,7 @@ import { ImportJob } from "./ImportJob.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { Lease } from "./Lease.ts";
 import { SelfCheck } from "./SelfCheck.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as ImportCommand from "./ImportCommand.ts";
 
@@ -63,10 +64,30 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
   ];
 };
 
+const Written = Schema.Struct({ otherTexts: Schema.Int, writtenBeside: WrittenBeside.Counts });
+const decodeWritten = Schema.decodeUnknownEffect(Written);
+
+/** How much the school writes beside its lessons that no row shows, by WebUntis's text field. */
+const writtenLines = (
+  startedAt: string,
+  { otherTexts, writtenBeside: { rows, classWeeks, fields } }: typeof Written.Type,
+) => {
+  const width = Math.max(...Object.keys(fields).map(({ length }) => length));
+
+  return [
+    `written     in the run at ${startedAt}: ${rows.changed} changed rows, ${rows.planned} planned, ${classWeeks} whole class weeks; ${otherTexts} lessons marked`,
+    ...Object.entries(fields).map(
+      ([field, { changed, planned, fullWeeks }]) =>
+        `  ${field.padEnd(width)}  beside ${changed} changed rows, ${planned} planned, every row in ${fullWeeks} class weeks`,
+    ),
+  ];
+};
+
 /**
- * This Halbjahr's chosen courses, in counts: those with no lesson from `today` on, which a student
- * sees as a subject that is gone, and those that show several groups' lessons because the import
- * can't tell which group a student is in (`CourseFiling`), with the notebooks that chose them.
+ * The courses students take this Halbjahr, in counts: those with no lesson from `today` on, which a
+ * student sees as a subject that is gone, and those that show several groups' lessons because the
+ * import can't tell which group a student is in (`CourseFiling`), with the notebooks that chose them.
+ * A notebook without this Halbjahr's Kurswahl counts with its last one, whose ended courses are gone.
  */
 export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* (
   school: School.Id,
@@ -85,13 +106,20 @@ export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* 
       select r.space_id, r.tbl, r.id, r.data from sync_row r join space s on s.id = r.space_id
       where (s.id = ${school} or s.parent_id = ${school}) and r.data is not null
     ), term as (
-      select id from held where tbl = 'Term'
+      select id, data->>'schoolYearId' as year from held where tbl = 'Term'
         and ${today} between data->'dates'->>'start' and data->'dates'->>'end'
+    ), taken as (
+      select distinct on (e.space_id) e.space_id as notebook, e.data->'courseIds' as courses
+      from held e
+      join held t on t.tbl = 'Term' and t.id = e.data->>'termId'
+        and t.data->>'schoolYearId' in (select year from term)
+        and t.data->'dates'->>'start' <= ${today}
+      where e.tbl = 'Enrollment'
+      order by e.space_id, t.data->'dates'->>'start' desc
     ), chosen as (
-      select e.space_id as notebook, c.id as course from held e
-      cross join lateral jsonb_array_elements_text(e.data->'courseIds') as named(id)
+      select t.notebook, c.id as course from taken t
+      cross join lateral jsonb_array_elements_text(t.courses) as named(id)
       join held c on c.tbl = 'Course' and c.id = named.id and c.data ? 'subjectId'
-      where e.tbl = 'Enrollment' and e.data->>'termId' in (select id from term)
     ), empty as (
       select * from chosen where course not in (
         select data->>'courseId' from held where tbl = 'Lesson' and data->>'date' >= ${today}
@@ -116,7 +144,8 @@ export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* 
 
 /**
  * What `import status` prints: where the job runs, the pause and lease, the last retention sweep,
- * the chosen courses, today's budget, the last self-check and the last runs.
+ * the chosen courses, today's budget, the last self-check, what the school writes beside its lessons
+ * and the last runs.
  */
 export const status = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -159,6 +188,12 @@ export const status = Effect.gen(function* () {
     order by started_at desc limit 1
   `;
 
+  const [counted] = yield* sql<{ readonly startedAt: Date; readonly report: unknown }>`
+    select started_at as "startedAt", report
+    from import_run where school_id = ${profile.id} and report ? 'writtenBeside'
+    order by started_at desc limit 1
+  `;
+
   const [swept] = yield* sql<{
     readonly sweptAt: Date;
     readonly lessons: number | null;
@@ -180,9 +215,16 @@ export const status = Effect.gen(function* () {
         : `swept       ${iso(swept.sweptAt)} failed: ${swept.failure}`;
 
   const selfCheck =
-    checked === undefined
-      ? ["self-check  none yet"]
-      : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
+    profile.studentViewLevels.length === 0
+      ? ["self-check  off: the profile reads no student's view"]
+      : checked === undefined
+        ? ["self-check  none yet"]
+        : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
+
+  const written =
+    counted === undefined
+      ? ["written     not counted yet"]
+      : writtenLines(iso(counted.startedAt), yield* decodeWritten(counted.report));
 
   const exported = yield* latestExport;
 
@@ -206,6 +248,7 @@ export const status = Effect.gen(function* () {
     `courses     ${courses.chosen} chosen this Halbjahr: ${courses.empty} with no lesson ahead, in ${courses.emptyIn} notebooks; ${courses.shared} showing several groups, in ${courses.sharedIn} notebooks`,
     `today       ${today}: ${budget?.reserved ?? 0} of ${ImportRun.dailyCap} requests reserved by ${budget?.runs ?? 0} runs`,
     ...selfCheck,
+    ...written,
     ...(runs.length === 0
       ? ["last runs   none"]
       : [

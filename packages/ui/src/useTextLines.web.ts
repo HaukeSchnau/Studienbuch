@@ -2,7 +2,7 @@
 import { use, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import type { View } from "react-native";
 
-import { ScreenWidth } from "./ScreenWidth.ts";
+import { Frame } from "./Frame.ts";
 import { useStableCallback } from "./useStableCallback.ts";
 import type { Line, TextLines } from "./useTextLines.ts";
 
@@ -52,7 +52,7 @@ function uprightIn(element: HTMLElement) {
 export function useTextLines(words?: ReactNode): TextLines {
   const [lines, setLines] = useState<ReadonlyArray<Line> | undefined>(undefined);
   const node = useRef<unknown>(null);
-  const pictured = use(ScreenWidth.Pictured) !== undefined;
+  const pictured = use(Frame.Pictured);
 
   const measure = useStableCallback(() => {
     const element = node.current;

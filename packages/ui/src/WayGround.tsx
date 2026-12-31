@@ -60,7 +60,8 @@ export const wayStyles = StyleSheet.create({
     width: walker.size,
     height: walker.size,
   },
-  away: { opacity: 0 },
+  // Out of the layout, or it would stick out of the page at the end of the way.
+  away: { display: "none" },
   // What scrolls above the wave fades into the sky there instead of being cut.
   fade: { position: "absolute", left: 0, right: 0, top: -fade, height: fade },
   // Over what scrolls away at the top. A step leaves at least this much room above its content.

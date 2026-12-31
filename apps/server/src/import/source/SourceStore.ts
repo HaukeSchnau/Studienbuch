@@ -81,6 +81,17 @@ const byDay = (path: string, range: NonNullable<Read["range"]>, body: Policy.Jso
   }));
 };
 
+/** Whether a day of a timetable is of the pupil whose view was asked for, or of no pupil in another view. */
+const isDayOf =
+  ({ type, resource }: NonNullable<Policy.Read["view"]>) =>
+  (day: Schema.Json) =>
+    Policy.isObject(day) &&
+    (type === "STUDENT"
+      ? day.resourceType === "STUDENT" &&
+        Policy.isObject(day.resource) &&
+        day.resource.id === resource
+      : day.resourceType !== "STUDENT");
+
 /**
  * A read as the store keeps it, split by day, and the paths of the fields it dropped because no
  * rule names them. WebUntis leaves out days without school, so such a day is a version without
@@ -103,17 +114,27 @@ export const sanitize = (
     );
   }
 
-  // The store keeps no text of a student's own view, which it knows by its days' kind.
   const days = Policy.isObject(read.body) && Array.isArray(read.body.days) ? read.body.days : [];
 
-  if (
-    rules.view?.type === "STUDENT" &&
-    days.some((day) => !Policy.isObject(day) || day.resourceType !== "STUDENT")
-  ) {
+  // The store files an answer under what was asked for, and keeps no text of a student's own view, which
+  // it knows by its days' kind. So a pupil's day is kept as the view of that pupil or not at all.
+  if (rules.view !== undefined && !days.every(isDayOf(rules.view))) {
     return Result.fail(
       Unstorable.make({
         read: Policy.readKind(read.path),
         problems: [{ path: "days[].resourceType", problem: "a day of another kind of view" }],
+      }),
+    );
+  }
+
+  const kind = Policy.isObject(read.body) ? read.body.resourceType : undefined;
+
+  // Only pupils matter: another directory's kind may have a name nobody has seen yet.
+  if (rules.directory !== undefined && (kind === "STUDENT") !== (rules.directory === "STUDENT")) {
+    return Result.fail(
+      Unstorable.make({
+        read: Policy.readKind(read.path),
+        problems: [{ path: "resourceType", problem: "a directory of another kind" }],
       }),
     );
   }
@@ -170,8 +191,14 @@ const encodeRows = Schema.encodeEffect(
 );
 
 /**
- * Writes each version whose body differs from the latest of its path and day, and returns how many
- * it wrote. PostgreSQL prints a jsonb with its keys sorted, so equal bodies hash alike whatever
+ * Whether the store keeps a read. A students' directory lists every pupil of the school, and the night
+ * that asks for one needs it for itself only.
+ */
+const isKept = ({ path }: Version) => !path.endsWith("/filter-STUDENT");
+
+/**
+ * Writes each version it keeps whose body differs from the latest of its path and day, and returns how
+ * many it wrote. PostgreSQL prints a jsonb with its keys sorted, so equal bodies hash alike whatever
  * order WebUntis sent their fields in.
  */
 export const write = Effect.fn("SourceStore.write")(function* (
@@ -179,12 +206,14 @@ export const write = Effect.fn("SourceStore.write")(function* (
   observedAt: DateTime.Utc,
   versions: ReadonlyArray<Version>,
 ) {
-  if (versions.length === 0) return 0;
+  const kept = versions.filter(isKept);
+
+  if (kept.length === 0) return 0;
 
   const sql = yield* SqlClient.SqlClient;
 
   const rows = yield* encodeRows(
-    versions.map(({ path, day, body }) => ({ path, day: day ?? null, body })),
+    kept.map(({ path, day, body }) => ({ path, day: day ?? null, body })),
   );
 
   const [row] = yield* sql<{ readonly written: number }>`

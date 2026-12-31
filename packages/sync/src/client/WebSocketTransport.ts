@@ -107,6 +107,8 @@ export const blobs = (
         ),
       );
 
+      if (status === 423) return yield* Ports.TransferFailed.make({ reason: "not-allowed" });
+
       if (status === 507) return yield* Ports.TransferFailed.make({ reason: "quota-full" });
 
       if (status === 403) return yield* Ports.TransferFailed.make({ reason: "not-member" });

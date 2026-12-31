@@ -13,11 +13,18 @@ import { DraftBase } from "../../ui/DraftBase.ts";
 
 export * as GradeInput from "./GradeInput.ts";
 
+/** A grade as the student saw it when they decided to delete or replace it. */
+const Seen = Schema.Struct({ id: Schema.String, note: Schema.optional(Schema.String) });
+
+export type Seen = typeof Seen.Type;
+
 /**
  * What the student touched in the sheet, kept across a restart until "Speichern" or "Abbrechen".
  * Fields they didn't touch aren't kept, so they follow the grade as it is now (`values`).
  */
 export const Draft = Schema.Struct({
+  /** The course picked in the sheet, where it opened without one. */
+  course: Schema.optionalKey(Schema.String),
   kind: Schema.optionalKey(GradeRules.Kind),
   value: Schema.optionalKey(Schema.Finite),
   /** The scale `value` was picked on. 5 points aren't the mark 5 once the Jahrgang is corrected. */
@@ -26,27 +33,39 @@ export const Draft = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   endOfTerm: Schema.optionalKey(Schema.Boolean),
   base: DraftBase.Base,
-  /** The grades of the same day and kind the student chose to replace, by id (`replaced`). */
-  replaces: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * The grades of the same day and kind the student chose to replace. Older builds kept their ids as
+   * `replaces`: under that name such a draft wouldn't decode, and the grade being entered would go.
+   */
+  replacing: Schema.optionalKey(Schema.Array(Seen)),
 });
 
 export type Draft = typeof Draft.Type;
 
+/** Whether nothing was begun, or what was is entered or discarded. */
+export const isEmpty = (draft: Draft) => Object.keys(draft).length === 0;
+
 /**
  * What the student picked after a save's press (`DraftBase.typedSince`). A value keeps the scale it was
- * picked on.
+ * picked on, and all of it the course picked in the sheet, or the next course's sheet would take it
+ * (`heir`). Without anything typed, a course or a choice to replace is nothing to keep.
  */
 export const typedSince = (submitted: Draft, now: Draft, saved: boolean): Draft => {
   const typed = DraftBase.typedSince(submitted, now, saved);
 
-  return typed.value === undefined || now.scale === undefined
-    ? Struct.omit(typed, ["scale"])
-    : { ...typed, scale: now.scale };
+  if (Object.keys(Struct.omit(typed, ["course", "scale", "replacing"])).length === 0) return {};
+
+  const kept =
+    typed.value === undefined || now.scale === undefined
+      ? Struct.omit(typed, ["scale"])
+      : { ...typed, scale: now.scale };
+
+  return now.course === undefined ? kept : { ...kept, course: now.course };
 };
 
-/** The draft of a grade's edit, or of a new grade of the course in the term. */
-export const draftKey = (id: string | undefined, courseId: string, termId: string) =>
-  id ?? `new-${termId}-${courseId}`;
+/** The draft of a grade's edit, or of a new grade in the term, of the course or of one still to pick. */
+export const draftKey = (id: string | undefined, courseId: string | undefined, termId: string) =>
+  id ?? `new-${termId}-${courseId ?? ""}`;
 
 /** A grade as the device holds it, which an edit starts from. */
 export interface Current {
@@ -76,10 +95,13 @@ const fitted = (
   return takes(value) ? value : takes(whole) ? whole : null;
 };
 
+/** How long before the term's end a teacher announces what will stand in the Zeugnis. */
+const zeugnisDays = 28;
+
 /**
- * The sheet's values: the grade as it is now, or a new one dated `firstDay`, with what the student
- * touched over it, as far as that still fits: a draft can be older than a corrected Jahrgang or
- * another device's change. A new grade's kind stays unpicked, so a Mitarbeit isn't saved as a Klausur.
+ * The sheet's values: the grade as it is now, or a new one dated `firstDay` with no kind yet, and over
+ * it what the student touched, as far as that still fits a corrected Jahrgang or another device's
+ * change. An `Overall` they haven't placed is a Zwischenstand with a half or `zeugnisDays` before `end`.
  */
 export const values = (
   current: Current | undefined,
@@ -88,13 +110,16 @@ export const values = (
     scale,
     days,
     firstDay,
+    end,
   }: {
     readonly scale: Graded;
     readonly days: Pickable.Days;
     readonly firstDay: CivilTime.PlainDate;
+    /** The term's last school day (`Gradebook.TermBook.lastSchoolDay`). */
+    readonly end: CivilTime.PlainDate;
   },
 ): Values => {
-  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "replaces"]);
+  const { scale: picked, value, ...fields } = Struct.omit(touched, ["base", "course", "replacing"]);
 
   const held: Values = {
     ...(current === undefined
@@ -105,14 +130,21 @@ export const values = (
 
   const picks = value !== undefined && (picked === undefined || picked === scale);
 
-  return {
-    ...held,
-    value: fitted(scale, picks ? { ...held, value } : held),
-    date:
-      held.date !== null && Pickable.contains(days, held.date)
-        ? held.date
-        : (current?.date ?? firstDay),
-  };
+  const date =
+    held.date !== null && Pickable.contains(days, held.date)
+      ? held.date
+      : (current?.date ?? firstDay);
+
+  const entered = picks ? value : held.value;
+  const isWhole = entered === null || Number.isInteger(entered);
+
+  const placed =
+    current?.kind === "Overall" ? current.endOfTerm : CivilTime.daysUntil(date, end) <= zeugnisDays;
+
+  // A half the student picks wins over their own mark, which comes back once the half goes.
+  const endOfTerm = picks && !isWhole ? false : (touched.endOfTerm ?? (isWhole && placed));
+
+  return { ...held, date, endOfTerm, value: fitted(scale, { ...held, endOfTerm, value: entered }) };
 };
 
 /** The grade's text, which another device may have changed since the draft began. */
@@ -142,7 +174,7 @@ export const sameDay = <Entry extends Current & { readonly otherScale: Graded | 
  */
 export const change = (
   touched: Draft,
-  changes: Omit<Draft, "replaces" | "scale" | "base">,
+  changes: Omit<Draft, "course" | "replacing" | "scale" | "base">,
   shown: Values,
   current: Current | undefined,
 ): Draft => {
@@ -154,20 +186,43 @@ export const change = (
     Grade.alike({ kind, date, endOfTerm }, { kind, date, endOfTerm, ...changes });
 
   return DraftBase.touch(
-    stays ? touched : Struct.omit(touched, ["replaces"]),
+    stays ? touched : Struct.omit(touched, ["replacing"]),
     changes,
     texts(current),
   );
 };
 
+/** The course picked in a sheet that opened without one, while the student still takes it. */
+export const picked = <A extends { readonly id: string; readonly chosen: boolean }>(
+  { course }: Pick<Draft, "course">,
+  courses: ReadonlyArray<A>,
+): A | undefined => courses.find(({ id, chosen }) => chosen && id === course);
+
+/**
+ * The course that takes over what was begun in a sheet without one: the picked course, else the one whose
+ * sheet opens. None while the student doesn't take the picked one, or another course's sheet would show
+ * its grade: the draft waits for the course, or for another pick in its own sheet.
+ */
+export const heir = (
+  begun: Draft,
+  courses: ReadonlyArray<{ readonly id: string; readonly chosen: boolean }>,
+  opened: string,
+): Option.Option<string> =>
+  begun.course === undefined
+    ? Option.some(opened)
+    : Option.map(Option.fromNullishOr(picked(begun, courses)), ({ id }) => id);
+
+/** The draft with another course, whose grades of the day are others to keep or replace. */
+export const pick = (touched: Draft, course: string): Draft =>
+  touched.course === course ? touched : { ...Struct.omit(touched, ["replacing"]), course };
+
 /**
  * Whether the student chose to replace `found`. The choice holds for the grades they saw, so one that
- * another device adds to the day asks again.
+ * another device adds to the day asks again, and so does one whose topic it changes.
  */
-export const isReplacing = (
-  { replaces = [] }: Draft,
-  found: ReadonlyArray<{ readonly id: string }>,
-) => found.length > 0 && found.every(({ id }) => replaces.includes(id));
+export const isReplacing = ({ replacing = [] }: Draft, found: ReadonlyArray<Seen>) =>
+  found.length > 0 &&
+  found.every(({ id, note }) => replacing.some((each) => each.id === id && each.note === note));
 
 /** Values that decode, ready for `grade.add` or `grade.update`. */
 export interface Valid {
@@ -175,7 +230,7 @@ export interface Valid {
   readonly value: number;
   readonly date: CivilTime.PlainDate;
   readonly note: Grade.Note | undefined;
-  /** Only a Gesamtnote is a Zeugnisnote, and only one that is gets the mark. */
+  /** Only an `Overall` stands in the Zeugnis, and only one that does gets the mark. */
   readonly endOfTerm: true | undefined;
 }
 
@@ -229,7 +284,7 @@ export const changes = (valid: Valid, current: Current, touched: Draft) => {
     changed.note = valid.note ?? null;
   }
 
-  // A kind other than Gesamtnote drops the mark, so it may change without being touched.
+  // A kind other than `Overall` drops the mark, and a half too, so it may change without being touched.
   if ((valid.endOfTerm ?? false) !== current.endOfTerm)
     changed.endOfTerm = valid.endOfTerm ?? false;
 

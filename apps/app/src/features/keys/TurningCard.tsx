@@ -1,4 +1,5 @@
 import { DayArt } from "@stu/domain-ui/timetable/DayArt";
+import { Frame } from "@stu/ui/Frame";
 import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Heading } from "@stu/ui/Heading";
@@ -9,7 +10,7 @@ import { Turn } from "@stu/ui/Turn";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Redacted from "effect/Redacted";
 import { useEffect, useState } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { Walk } from "../../ui/Walk.ts";
@@ -94,7 +95,7 @@ export function useCardTurn(seen: boolean, wait: number) {
 
 /** Between two groups: four stand in a row on screens from 320 points on. */
 export function useGroupGap() {
-  const { width } = useWindowDimensions();
+  const { width } = Frame.useFrame();
 
   return {
     columnGap: width < 360 ? Tokens.space.sm : width < 390 ? Tokens.space.lg : Tokens.space.xl,

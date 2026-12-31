@@ -1910,8 +1910,15 @@ describe("Account", () => {
     const lost = AsyncResult.success("lost" as const);
     const failed = AsyncResult.fail("AccountDatabase.Unavailable");
 
-    const changes = (count: number, refused = 0) =>
-      AsyncResult.success({ count, refusals: Array.from({ length: refused }, String) });
+    const some = (length: number) => Array.from({ length }, String);
+
+    const changes = (count: number, refused = 0, replaced = 0, drafts = 0) =>
+      AsyncResult.success({
+        count,
+        refusals: some(refused),
+        replaced: some(replaced),
+        drafts: some(drafts),
+      });
 
     const asks = (
       [
@@ -1919,6 +1926,10 @@ describe("Account", () => {
         [changes(1), kept],
         [changes(0, 1), kept],
         [changes(2, 1), kept],
+        [changes(0, 0, 1), kept],
+        [changes(2, 1, 1), kept],
+        [changes(0, 0, 0, 1), kept],
+        [changes(2, 1, 1, 2), kept],
         [AsyncResult.initial(), kept],
         [failed, kept],
         [changes(0), lost],
@@ -1926,6 +1937,7 @@ describe("Account", () => {
         [changes(2, 1), lost],
         [changes(0), AsyncResult.success("devices" as const)],
         [changes(0), AsyncResult.success("unknown" as const)],
+        [changes(1, 0, 0, 1), AsyncResult.success("unknown" as const)],
         [changes(2), AsyncResult.success("code" as const)],
         [changes(0), AsyncResult.success("card-waits" as const)],
         [changes(0), AsyncResult.success("login-waits" as const)],
@@ -1946,26 +1958,84 @@ describe("Account", () => {
       "1",
       "2",
       "1",
+      "3",
+      "1",
+      "4",
+      "1",
       "1",
       "1 with card",
       "2 with card",
       "3 with card",
       "1 with card",
-      "1",
+      "1 with entries",
+      "3 with entries",
       "2 with code",
       "1",
       "1",
-      "1",
-      "1",
+      "1 with entries",
+      "1 with entries",
     ]);
+  });
+
+  it("names the heaviest loss first: the notebook or its card, a draft, then the changes", () => {
+    const here = AsyncResult.success({ count: 1, refusals: ["1"], replaced: ["1"], drafts: ["1"] });
+
+    const firsts = (["lost", "unknown", "code", "card-waits", "login-waits"] as const).map(
+      (notebook) =>
+        Option.match(Account.signOutWarning(here, AsyncResult.success(notebook)), {
+          onNone: () => [],
+          onSome: ({ paragraphs }) =>
+            paragraphs.map((each) => each.split(" ").slice(0, 3).join(" ")),
+        }),
+    );
+
+    const rest = ["Du hast etwas", "1 Änderung ist", "1 Änderung wurde", "1 ersetzte Fassung"];
+    assert.deepStrictEqual(firsts, [
+      ["Dein Notizbuch hängt", ...rest],
+      ["Dieses Gerät kann", ...rest],
+      ["Der Code deiner", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+      ["Deine neue Notfallkarte", ...rest],
+    ]);
+  });
+
+  // Words approved by the legal thread on 26.12.2026. They name no Notfallkarte: after a restore of the
+  // server, the card of an account it lost opens nothing, and whoever has one signed out reassured.
+  it("a device that can't check says so to everybody, and names a way to keep the entries it has", () => {
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [], drafts: [] });
+    const unknown = AsyncResult.success("unknown" as const);
+
+    const check =
+      "Dieses Gerät kann gerade nicht prüfen, ob du nach dem Abmelden wieder an deine Einträge kommst.";
+
+    const pdf = `${check} Bleib am besten angemeldet, oder sichere sie vorher als PDF. Sonst können sie weg sein.`;
+    const byHand = `${check} Bleib am besten angemeldet, oder schreib sie dir vorher ab. Sonst können sie weg sein.`;
+
+    assert.deepStrictEqual(
+      [
+        Account.signOutWarning(nothing, unknown),
+        // No page opens there, so the question offers none.
+        Account.signOutWarning(nothing, unknown, { behindLock: true }),
+        // It gets no file.
+        Account.signOutWarning(nothing, unknown, { savesFiles: false }),
+        // A check that failed or still runs is no answer either.
+        Account.signOutWarning(nothing, AsyncResult.initial()),
+      ].map(Option.getOrThrow),
+      [
+        { paragraphs: [pdf], offer: "entries" },
+        { paragraphs: [pdf], offer: "nothing" },
+        { paragraphs: [byHand], offer: "nothing" },
+        { paragraphs: [pdf], offer: "entries" },
+      ],
+    );
   });
 
   // Words approved by the legal thread. Behind the app lock no page opens, so they say what comes first.
   it("a card that waits on a locked device says what signing out takes", () => {
-    const nothing = AsyncResult.success({ count: 0, refusals: [] });
+    const nothing = AsyncResult.success({ count: 0, refusals: [], replaced: [], drafts: [] });
 
     const says = (notebook: NotebookKeys.AtSignOut, behindLock: boolean) =>
-      Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), behindLock), {
+      Option.match(Account.signOutWarning(nothing, AsyncResult.success(notebook), { behindLock }), {
         onNone: () => "",
         onSome: ({ paragraphs }) => paragraphs.join(" / "),
       });

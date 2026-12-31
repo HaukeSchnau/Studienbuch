@@ -181,6 +181,58 @@ describe("CourseHistory.taken", () => {
   });
 });
 
+describe("CourseHistory.takenBy", () => {
+  const inYear = (id: Term.Id, start: string, end: string) => ({
+    id,
+    row: {
+      schoolYearId: Fixture.schoolYear,
+      name: id,
+      dates: { start: Fixture.date(start), end: Fixture.date(end) },
+    },
+  });
+
+  const held = {
+    terms: [inYear(term, "2026-08-01", "2027-01-31"), inYear(nextTerm, "2027-02-01", "2027-07-31")],
+    enrollments: [winter],
+    kept: [],
+    carried: [{ ...winter, termId: nextTerm }],
+  };
+
+  it.each([
+    { name: "leaves the next Halbjahr out before it begins", today: "2027-01-31", taken: [winter] },
+    {
+      name: "reads it with the last Kurswahl from its first day",
+      today: "2027-02-01",
+      taken: [winter, { ...winter, termId: nextTerm }],
+    },
+    {
+      name: "prefers what the student recorded for it once it was over",
+      today: "2027-08-02",
+      kept: [summer],
+      taken: [winter, summer],
+    },
+    {
+      name: "keeps it by the winter's copy once the Kurswahlen are deleted, if something is filed in it",
+      today: "2027-09-01",
+      enrollments: [],
+      kept: [winter],
+      filed: [{ termId: nextTerm }],
+      taken: [winter, { ...winter, termId: nextTerm }],
+    },
+    {
+      name: "leaves out one that follows a copy and holds nothing, for Noten to ask about",
+      today: "2027-09-01",
+      enrollments: [],
+      kept: [winter],
+      taken: [winter],
+    },
+  ])("$name", ({ today, enrollments = held.enrollments, kept = [], filed = [], taken }) => {
+    expect(
+      CourseHistory.takenBy({ ...held, enrollments, kept }, Fixture.date(today), filed),
+    ).toEqual(taken);
+  });
+});
+
 /** The import's Stand after it last read WebUntis at the UTC instant `observedAt`. */
 const stand = (observedAt: string) => (db: MemoryTx.Database) =>
   Fixture.write(db, ImportStatus.Row, Fixture.school, [
@@ -351,6 +403,54 @@ describe("courseHistory.record", () => {
       expect(stored(db)).toEqual({
         enrollments: [{ ...winterRecorded, courseIds: ["demo-de-11.2", "demo-ma-g"] }],
       });
+    }),
+  );
+});
+
+// What the app notes by itself once a Halbjahr nobody answered for is over (`Enrollment.carriedToEnd`).
+describe("courseHistory.note", () => {
+  const chosen = { termId: nextTerm, gradeLevel: 11, classId: Fixture.class111 };
+  const noted = { notebook, ...chosen, courseIds: [Fixture.mathE] };
+  const note = (db: MemoryTx.Database) => counted(db, CourseHistory.note, noted);
+
+  const over = Effect.gen(function* () {
+    const db = yield* Fixture.make;
+
+    yield* Fixture.offerSummer(db);
+    yield* yearOver(db);
+
+    return db;
+  });
+
+  it.effect("notes a Halbjahr once, and an answer that comes late replaces the note", () =>
+    Effect.gen(function* () {
+      const db = yield* over;
+      const answer = { ...chosen, courseIds: [Fixture.mathG] };
+
+      // The second is another device's.
+      expect([yield* note(db), yield* note(db)]).toEqual([1, 0]);
+      expect(stored(db)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-e"] }] });
+
+      // The answer arrives with a pull, and the device copies it as any Kurswahl.
+      yield* enrolled(db, answer);
+      yield* keep(db, answer);
+
+      expect(yield* note(db)).toBe(0);
+      expect(stored(db)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-g"] }] });
+    }),
+  );
+
+  it.effect("leaves what the student entered or took back in Noten meanwhile", () =>
+    Effect.gen(function* () {
+      const [entered, removed] = [yield* over, yield* over];
+
+      yield* record(entered, { ...noted, courseIds: [Fixture.mathG] });
+      yield* note(removed);
+      yield* remove(removed, nextTerm);
+
+      expect([yield* note(entered), yield* note(removed)]).toEqual([0, 0]);
+      expect(stored(entered)).toMatchObject({ enrollments: [{ courseIds: ["demo-ma-g"] }] });
+      expect(stored(removed)).toMatchObject({ enrollments: [{ courseIds: [] }] });
     }),
   );
 });

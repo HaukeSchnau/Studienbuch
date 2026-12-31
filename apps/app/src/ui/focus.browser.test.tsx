@@ -3,10 +3,11 @@ import { expect, it } from "@effect/vitest";
 import { CivilTime } from "@stu/core";
 import { HomeworkDue, HomeworkForm } from "@stu/domain-ui/homework/HomeworkForm";
 import { useHomeworkForm } from "@stu/domain-ui/homework/useHomeworkForm";
-import { AuthHeading } from "@stu/ui/AuthHeading";
 import { Button } from "@stu/ui/Button";
 import { Link } from "@stu/ui/Link";
+import { SheetHeading } from "@stu/ui/SheetHeading";
 import { Text } from "@stu/ui/Text";
+import { useFocusOnMount } from "@stu/ui/useFocusOnMount";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { useRef, type ComponentRef, type ReactNode } from "react";
@@ -23,7 +24,7 @@ import { useConfirm } from "./useConfirm.tsx";
 
 const step = Atom.make("");
 
-/** What takes the focus by script: a dialog's question and a new step's title. */
+/** What takes the focus by script: a dialog's question and a sheet's title. */
 function Openers() {
   const confirm = useConfirm();
   const [heading, setHeading] = useAtom(step);
@@ -33,10 +34,14 @@ function Openers() {
     <>
       <Button label="Hausaufgabe" onPress={() => void confirm.ask(question)} />
       <Button label="Konto" onPress={() => setHeading("Konto erstellen")} />
-      {heading === "" ? null : <AuthHeading>{heading}</AuthHeading>}
+      {heading === "" ? null : <Titled heading={heading} />}
       {confirm.dialog}
     </>
   );
+}
+
+function Titled({ heading }: { readonly heading: string }) {
+  return <SheetHeading heading={heading} title={useFocusOnMount()} />;
 }
 
 /** Whether the browser draws its ring on what has the focus. */
@@ -82,18 +87,26 @@ const nothing = () => undefined;
 function Entering() {
   const values = { courseId: null, title: "", description: "", dueOn: null };
   const { form } = useHomeworkForm({ values, onSave: nothing, onFeel: nothing });
-  const shared = { values, onChange: nothing, today: day("2026-12-24"), form, onFeel: nothing };
+  const shared = { values, onChange: nothing, form, onFeel: nothing };
+
+  // As in the sheet: above the button, and with its calendar in what scrolls.
+  const due = (
+    <HomeworkDue
+      next={undefined}
+      onNext={nothing}
+      days={{ range: { start: day("2026-12-24"), end: day("2027-01-31") } }}
+      today={day("2026-12-24")}
+      {...shared}
+    />
+  );
 
   return (
-    <HomeworkForm
-      heading="Hausaufgabe"
-      leave={undefined}
-      choices={[]}
-      days={{ range: { start: day("2026-12-24"), end: day("2027-01-31") } }}
-      {...shared}
-    >
-      <HomeworkDue next={undefined} onNext={nothing} {...shared} />
-    </HomeworkForm>
+    <>
+      <HomeworkForm choices={[]} {...shared}>
+        {form.calendar.open === undefined ? null : due}
+      </HomeworkForm>
+      {form.calendar.open === undefined ? due : null}
+    </>
   );
 }
 
@@ -109,6 +122,34 @@ it("the month's name takes the focus from the arrow that reaches the last month"
   await expect.element(view.getByText("Januar 2027")).toBeVisible();
   await expect.poll(() => document.activeElement?.textContent).toBe("Januar 2027");
   expect(ringed()).toBe(true);
+
+  // The picked day goes with the calendar.
+  await userEvent.click(view.getByRole("button", { name: /^Freitag, 15\. Januar/ }));
+  await expect.element(view.getByText("Januar 2027")).not.toBeInTheDocument();
+  await expect.element(view.getByRole("button", { name: "Datum wählen" })).toHaveFocus();
+});
+
+it("a chip that closes the calendar keeps the focus", async () => {
+  await using view = await render(<Entering />);
+
+  await userEvent.click(view.getByRole("button", { name: "Datum wählen" }));
+  await expect.element(view.getByText("Dezember 2026")).toBeVisible();
+  await expect.element(view.getByRole("button", { name: "Datum wählen" })).toHaveFocus();
+  await userEvent.click(view.getByRole("radio", { name: "Morgen" }));
+
+  await expect.element(view.getByText("Dezember 2026")).not.toBeInTheDocument();
+  await expect.element(view.getByRole("radio", { name: "Morgen" })).toHaveFocus();
+});
+
+it("a field that is typed into takes the calendar's room and keeps the focus", async () => {
+  await using view = await render(<Entering />);
+
+  await userEvent.click(view.getByRole("button", { name: "Datum wählen" }));
+  await expect.element(view.getByText("Dezember 2026")).toBeVisible();
+  await userEvent.click(view.getByRole("textbox", { name: "Was ist zu tun?" }));
+
+  await expect.element(view.getByText("Dezember 2026")).not.toBeInTheDocument();
+  await expect.element(view.getByRole("textbox", { name: "Was ist zu tun?" })).toHaveFocus();
 });
 
 const waiting = Atom.make(false);

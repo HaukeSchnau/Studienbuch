@@ -5,12 +5,11 @@ import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import type { Held, Perches } from "@stu/ui/usePerch";
 import { useStableCallback } from "@stu/ui/useStableCallback";
 import * as Atom from "effect/reactivity/Atom";
-import { useNavigation, useRouter } from "expo-router";
+import { useNavigation } from "expo-router";
 import { type ComponentRef, useContext, useEffect, useId, useState } from "react";
 import { Dimensions, type View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
-import { TimetableRoutes } from "./TimetableRoutes.ts";
 
 // A lesson's sticker flies from its place in the week or on the Übersicht into the lesson's sheet and
 // back. The two are screens of their own, so what both know about the flight is here.
@@ -57,21 +56,32 @@ export function useTell() {
  * The places a screen's lessons fly from, for `PerchesContext`, and how a tap opens one's sheet. A
  * lesson without a place on the screen, and any with reduced motion, opens without a flight.
  */
-export function useLessonPlaces() {
+export function useLessonPlaces({
+  onPlaced,
+  down,
+}: {
+  /** A lesson got its place, as once the plan is read. */
+  readonly onPlaced: (id: string) => void;
+  /** How far the page is about to come down, and the places with it. */
+  readonly down: () => number;
+}) {
   const registry = useContext(RegistryContext);
-  const router = useRouter();
   const navigation = useNavigation();
   const haptic = useHaptics();
   const still = useReducedMotion();
   // The same lesson may stand in both tabs.
   const screen = useId();
   const key = (id: string) => `${screen}/${id}`;
+  const placed = useStableCallback(onPlaced);
+  const settling = useStableCallback(down);
   const [views] = useState(() => new Map<string, Held>());
 
   const [perches] = useState((): Perches => ({
     hold: (id, held) => {
       if (held === undefined) views.delete(id);
       else views.set(id, held);
+
+      if (held !== undefined) placed(id);
     },
     isAway: (id) => Flight.isAway(registry.get(flying).state, key(id)),
     subscribe: (onChange) => registry.subscribe(flying, onChange),
@@ -79,12 +89,22 @@ export function useLessonPlaces() {
 
   return {
     perches,
-    open: useStableCallback((lesson: Lesson) => {
+    /** Where a lesson is in the window, `undefined` when it has gone. */
+    placeOf: useStableCallback((id: string) => {
+      const held = views.get(id);
+      const at = (held?.around?.current ?? held?.view)?.getBoundingClientRect();
+
+      // In a tab that isn't shown nothing has a size.
+      return at === undefined || at.width === 0 ? undefined : at;
+    }),
+    /** `show` brings the sheet the sticker flies to. */
+    open: useStableCallback((lesson: Lesson, show: () => void) => {
       // Two quick taps would open two sheets.
       if (!navigation.isFocused()) return;
 
-      const place = () => spotOf(views.get(lesson.id)?.view);
-      const from = still ? undefined : place();
+      const view = () => views.get(lesson.id)?.view;
+      const place = () => spotOf(view(), settling());
+      const from = still ? undefined : spotOf(view(), 0);
 
       registry.set(
         flying,
@@ -99,16 +119,22 @@ export function useLessonPlaces() {
       );
 
       haptic("light");
-      router.push(TimetableRoutes.lesson(lesson.id));
+      show();
     }),
   };
 }
 
-/** Where a view is in the window, `undefined` when it has gone or lies outside. */
-const spotOf = (view: ComponentRef<typeof View> | undefined): Flight.Spot | undefined => {
+/** Where a view is in the window once it came `down`, `undefined` when it has gone or lies outside. */
+const spotOf = (
+  view: ComponentRef<typeof View> | undefined,
+  down: number,
+): Flight.Spot | undefined => {
   if (view === undefined) return undefined;
 
-  const { x, y, width, height } = view.getBoundingClientRect();
+  const at = view.getBoundingClientRect();
+  const { x, width, height } = at;
+  const y = at.y + down;
+  // oxlint-disable-next-line studienbuch/no-window-width -- the sticker flies over the whole window.
   const window = Dimensions.get("window");
   const seen = x + width > 0 && x < window.width && y + height > 0 && y < window.height;
 

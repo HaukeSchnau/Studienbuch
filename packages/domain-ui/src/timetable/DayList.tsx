@@ -16,10 +16,12 @@ import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
 import { Spoken } from "./Spoken.ts";
-import { QuietLine, StandLine } from "./StandFoot.tsx";
+import { CoursesLine, StandLine } from "./StandFoot.tsx";
 
 export interface DayListProps {
   readonly items: ReadonlyArray<AgendaItem.Item>;
+  /** Good news of this day, whose lessons that are off aren't red. */
+  readonly news?: DayLine.News | undefined;
   /** In place of the lessons, such as when school resumes after the holidays. */
   readonly notice?: AgendaItem.Notice | undefined;
   /** What the app has to say under the list, before the Stand. */
@@ -27,7 +29,9 @@ export interface DayListProps {
   /** The Stand under the list, once it is old. */
   readonly stand?: AgendaItem.Stand | undefined;
   /** `AgendaItem.lastCourses`, under the list. */
-  readonly lastCourses?: string | undefined;
+  readonly lastCourses?: AgendaItem.CourseLine | undefined;
+  /** Opens the courses of the Halbjahr that line asks about. */
+  readonly onAnswer?: ((termId: string) => void) | undefined;
   readonly onOpen: (id: string) => void;
 }
 
@@ -35,7 +39,16 @@ export interface DayListProps {
  * A day at large text sizes, on the Übersicht and in Meine Woche (D147): its lessons one under the
  * other on the canvas, each by its sticker, and the lesson running now in its subject's full colour.
  */
-export function DayList({ items, notice, note, stand, lastCourses, onOpen }: DayListProps) {
+export function DayList({
+  items,
+  news,
+  notice,
+  note,
+  stand,
+  lastCourses,
+  onAnswer,
+  onOpen,
+}: DayListProps) {
   const { color } = Theme.useTheme();
   const stacked = useStacked();
 
@@ -49,11 +62,16 @@ export function DayList({ items, notice, note, stand, lastCourses, onOpen }: Day
               <Heading variant="title2" weight="black" style={{ color: color.inkSoft }}>
                 Freistunde
               </Heading>
-              <Line text={timesOf(item.time)} color={color.inkSoft} />
+              <Line text={item.time} color={color.inkSoft} />
             </View>
           </View>
         ) : (
-          <Lesson key={item.id} lesson={item} onOpen={onOpen} />
+          <Lesson
+            key={item.id}
+            lesson={item}
+            missed={news === "off" || news?.missed.includes(item.id) === true}
+            onOpen={onOpen}
+          />
         ),
       )}
       {notice === undefined ? null : (
@@ -68,7 +86,7 @@ export function DayList({ items, notice, note, stand, lastCourses, onOpen }: Day
           ))}
         </View>
       )}
-      {lastCourses === undefined ? null : <QuietLine text={lastCourses} />}
+      {lastCourses === undefined ? null : <CoursesLine line={lastCourses} onAnswer={onAnswer} />}
       {note}
       {stand === undefined ? null : <StandLine stand={stand} />}
     </View>
@@ -80,14 +98,14 @@ const sticker = 56;
 /** Whether a word needs the row's whole width, from double size on, so the sticker goes above it. */
 const useStacked = () => useWindowDimensions().fontScale >= 2;
 
-/** "8:00 bis 9:30" for "08:00–09:30". */
-const timesOf = (time: string) => time.replace("–", " bis ").replaceAll(/\b0(?=\d:)/gu, "");
-
 function Lesson({
   lesson,
+  missed,
   onOpen,
 }: {
   readonly lesson: AgendaItem.Lesson;
+  /** That it is off is good news. */
+  readonly missed: boolean;
   readonly onOpen: (id: string) => void;
 }) {
   const { color, subject } = Theme.useTheme();
@@ -129,20 +147,19 @@ function Lesson({
           {lesson.subject}
         </Heading>
         <Line
-          text={remaining === undefined ? timesOf(lesson.time) : remaining.replace("Noch", "noch")}
+          text={remaining === undefined ? lesson.time : remaining.replace("Noch", "noch")}
           color={ink}
         />
-        {off === undefined ? null : <Line text={off} color={color.danger} />}
+        {off === undefined ? null : (
+          <Line text={off} color={missed ? color.inkSoft : color.danger} />
+        )}
         {off !== undefined || room === undefined || room.now === "" ? null : moved ? (
           <Note text={DayLine.roomName(room.now)} />
         ) : (
           <Line text={DayLine.roomName(room.now)} color={ink} />
         )}
         {off === undefined && taught ? <Note text={teacher.now} /> : null}
-        {off !== undefined ||
-        note === undefined ||
-        taught ||
-        (moved && !CellWords.isUntaught(lesson)) ? null : (
+        {note === undefined || taught || (moved && !CellWords.isUntaught(lesson)) ? null : (
           <Note text={note} />
         )}
         {exam === undefined ? null : (
@@ -163,9 +180,9 @@ function Lesson({
 
 function Line({ text, color }: { readonly text: string; readonly color: string }) {
   return (
-    <Text variant="headline" weight="bold" style={{ color }}>
+    <Heading variant="headline" weight="bold" style={{ color }}>
       {text}
-    </Text>
+    </Heading>
   );
 }
 

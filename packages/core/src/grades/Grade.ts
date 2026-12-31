@@ -4,13 +4,14 @@
  * without reading them (ADR 0023). `Standing` turns a course's grades in one term into its Stand.
  *
  * ```ts
- * mutate(Grade.add, {
+ * mutate(Grade.enter, {
  *   notebook,
  *   id: Grade.Id.make(crypto.randomUUID()),
  *   courseId,
  *   termId,
  *   kind: "Written",
  *   value: 12,
+ *   scale: "Points",
  *   date,
  *   enteredAt,
  *   replaces: [],
@@ -79,11 +80,12 @@ export const Row = Sync.table("Grade", {
   },
   indexes: ["termId", "courseId"],
   writableBy: { notebook: ["owner"] },
+  keeps: ["note"],
 });
 
 export type Row = Sync.Row<typeof Row>;
 
-/** The course isn't in the term's course choice, nor in its copy once the choice went. */
+/** The student doesn't take the course in the term (`CourseHistory.notTaken`). */
 export class CourseNotChosen extends Schema.TaggedError<
   CourseNotChosen,
   { readonly brand: unique symbol }
@@ -110,22 +112,24 @@ export type Refusal = typeof Refusal.Type;
 
 /**
  * The rules for the notebook's term: its school's settings and the grade level its course choice
- * pins (`CourseHistory.takenIn`). None without a course choice for the term, or at a school whose
- * state core doesn't know.
+ * pins, as `takes` from `CourseHistory.admitting` has it. None without one, or at a school whose state
+ * core doesn't know.
  */
-const rulesFor = Effect.fn("Grade.rulesFor")(function* (notebook: Notebook.Id, termId: Term.Id) {
+const rulesFor = Effect.fn("Grade.rulesFor")(function* (
+  notebook: Notebook.Id,
+  takes: Option.Option<CourseHistory.Kept>,
+) {
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, termId);
   const owner = yield* tx.get(Notebook.Row, notebook, notebook);
 
-  if (Option.isNone(enrollment) || Option.isNone(owner)) return Option.none<GradeRules.Rules>();
+  if (Option.isNone(takes) || Option.isNone(owner)) return Option.none<GradeRules.Rules>();
 
   const { schoolId } = owner.value;
   const school = yield* tx.get(School.Row, schoolId, schoolId);
 
   return GradeRules.forTerm(
     Option.getOrElse(school, () => ({})),
-    enrollment.value.gradeLevel,
+    takes.value.gradeLevel,
   );
 });
 
@@ -198,70 +202,101 @@ const entered = {
   endOfTerm: Schema.optional(Schema.Boolean),
 };
 
-const Entered = Schema.Struct({ ...entered, enteredAt: Schema.optional(CivilTime.Instant) });
+const Entered = Schema.Struct({
+  ...entered,
+  enteredAt: Schema.optional(CivilTime.Instant),
+  scale: Schema.optional(GradeRules.Graded),
+});
 
-/** Inserts the grade on the term's scale, or refuses it, and answers its row. */
+/** Inserts the grade on the scale it names, else on the term's, or refuses it, and answers its row. */
 const insert = Effect.fn("Grade.insert")(function* ({
   notebook,
   id,
   endOfTerm,
+  scale: typed,
   ...fields
 }: typeof Entered.Type) {
   // Only a Gesamtnote can be the Zeugnisnote.
   const row = fields.kind === "Overall" && endOfTerm === true ? { ...fields, endOfTerm } : fields;
   const tx = yield* Tx.Service;
-  const enrollment = yield* CourseHistory.takenIn(notebook, row.termId);
+  const takes = yield* CourseHistory.admitting(notebook, row.termId, row.courseId);
 
-  if (!Option.exists(enrollment, ({ courseIds }) => courseIds.includes(row.courseId))) {
+  if (Option.isNone(takes)) {
     return yield* CourseNotChosen.make({ courseId: row.courseId, termId: row.termId });
   }
 
-  const scale = yield* requireOnScale(termScale(yield* rulesFor(notebook, row.termId)), row);
+  const on = typed === undefined ? termScale(yield* rulesFor(notebook, takes)) : Option.some(typed);
+  const scale = yield* requireOnScale(on, row);
 
   yield* tx.insert(Row, notebook, id, { ...row, scale });
 
   return { ...row, scale };
 });
 
+const added = {
+  ...entered,
+  enteredAt: CivilTime.Instant,
+  replaces: Schema.Array(Id),
+};
+
 /**
- * Adds a grade, beside any the course has. Of the ids in `replaces`, which the student chose to
+ * Inserts the grade beside any the course has. Of the ids in `replaces`, which the student chose to
  * replace, it deletes those that still are the course's grades of that day, kind ({@link alike}) and
  * scale: another device may have changed one, or the Jahrgang, since.
  */
-export const add = Sync.mutator("grade.add", {
+const insertReplacing = Effect.fn("Grade.insertReplacing")(function* ({
+  replaces,
+  ...grade
+}: typeof Entered.Type & { readonly replaces: ReadonlyArray<Id> }) {
+  const tx = yield* Tx.Service;
+
+  const inserted = yield* insert(grade);
+
+  yield* Effect.forEach(
+    replaces,
+    Effect.fnUntraced(function* (id) {
+      const entry = yield* tx.get(Row, grade.notebook, id);
+
+      const still = Option.exists(
+        entry,
+        (each) =>
+          each.courseId === inserted.courseId &&
+          each.termId === inserted.termId &&
+          alike(each, inserted) &&
+          Option.contains(scaleOf(each, Option.some(inserted.scale)), inserted.scale),
+      );
+
+      if (still && id !== grade.id) yield* tx.remove(Row, grade.notebook, id);
+    }),
+    { concurrency: 1, discard: true },
+  );
+});
+
+/**
+ * Adds a grade on the `scale` it was typed on. The command may wait on a device while another one corrects
+ * the Jahrgang, and 2 points must not become the mark 2: it stays what it was, as a grade does that was
+ * sent before the correction, and doesn't count in the Jahrgang's Schnitt.
+ */
+export const enter = Sync.mutator("grade.enter", {
   version: 1,
-  args: Schema.Struct({
-    ...entered,
-    enteredAt: CivilTime.Instant,
-    replaces: Schema.Array(Id),
-  }),
+  args: Schema.Struct({ ...added, scale: GradeRules.Graded }),
   error: Schema.Union([CourseNotChosen, OffScale]),
   writes: [Row],
   spaces: (args) => [args.notebook],
-  run: Effect.fn("Grade.add")(function* ({ replaces, ...grade }) {
-    const tx = yield* Tx.Service;
+  run: (args) => insertReplacing(args),
+});
 
-    const added = yield* insert(grade);
-
-    yield* Effect.forEach(
-      replaces,
-      Effect.fnUntraced(function* (id) {
-        const entry = yield* tx.get(Row, grade.notebook, id);
-
-        const still = Option.exists(
-          entry,
-          (each) =>
-            each.courseId === added.courseId &&
-            each.termId === added.termId &&
-            alike(each, added) &&
-            Option.contains(scaleOf(each, Option.some(added.scale)), added.scale),
-        );
-
-        if (still && id !== grade.id) yield* tx.remove(Row, grade.notebook, id);
-      }),
-      { concurrency: 1, discard: true },
-    );
-  }),
+/**
+ * Adds a grade as the app before {@link enter} did, on the scale the term has when it runs. It stays for
+ * the commands that app queued offline, as {@link record} does.
+ */
+export const add = Sync.mutator("grade.add", {
+  version: 1,
+  args: Schema.Struct(added),
+  error: Schema.Union([CourseNotChosen, OffScale]),
+  writes: [Row],
+  spaces: (args) => [args.notebook],
+  run: (args) => insertReplacing(args),
 });
 
 /**
@@ -329,7 +364,8 @@ export const update = Sync.mutator("grade.update", {
       changes.value !== undefined ||
       changes.endOfTerm !== undefined
     ) {
-      const scale = scaleOf(current, termScale(yield* rulesFor(args.notebook, current.termId)));
+      const takes = yield* CourseHistory.takenIn(args.notebook, current.termId);
+      const scale = scaleOf(current, termScale(yield* rulesFor(args.notebook, takes)));
 
       changes.scale = yield* requireOnScale(scale, {
         kind: changes.kind ?? current.kind,

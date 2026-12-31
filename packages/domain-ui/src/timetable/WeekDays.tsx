@@ -1,6 +1,6 @@
-import { Icon } from "@stu/ui/Icon";
+import { Drawing } from "@stu/ui/Drawing";
+import { Glide } from "@stu/ui/Glide";
 import { memoByValue } from "@stu/ui/memo-by-value";
-import { MarkerBlob } from "@stu/ui/MarkerBlob";
 import { Press } from "@stu/ui/Press";
 import { Stretch } from "@stu/ui/Stretch";
 import { Text } from "@stu/ui/Text";
@@ -11,6 +11,7 @@ import { useRefocus } from "@stu/ui/useRefocus";
 import type { ComponentRef, Ref } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { DayArt } from "./DayArt.ts";
 import { HolidayPicture } from "./HolidayPicture.tsx";
 import { WeekCell, type WeekCellProps } from "./WeekCell.tsx";
 import type { WeekItem } from "./WeekItem.ts";
@@ -34,6 +35,12 @@ export interface WeekDaysProps {
   /** Grows a weekday, or with the grown one makes them all equal again. */
   readonly onGrow?: ((day: number) => void) | undefined;
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** The lesson whose sheet is open beside the week. */
+  readonly chosen?: string | undefined;
+  /** `WeekGridProps.lift`: the days' names stay where they are. */
+  readonly lift?: number | undefined;
+  /** The lessons are up under the names, or on their way. */
+  readonly covers: boolean;
 }
 
 /** From this width on, a column writes a lesson's full name, room and teacher beside the sticker. */
@@ -61,6 +68,9 @@ export const WeekDays = memoByValue(function WeekDays({
   still,
   onGrow,
   onOpen,
+  chosen,
+  lift,
+  covers,
 }: WeekDaysProps) {
   const gap = wide ? Tokens.space.sm : 5;
   const count = week.days.length;
@@ -88,7 +98,25 @@ export const WeekDays = memoByValue(function WeekDays({
 
         const span = week.spans.find(({ from }) => from === index);
 
+        // The days' names lie over the holidays, which move up under them.
         return [
+          span === undefined ? null : (
+            <Stretch
+              key={`${span.kind}-${day.id}`}
+              left={left(index)}
+              width={left(span.to) + across(span.to) - left(index)}
+              spring="weekday"
+              still={still}
+              style={{ ...styles.span, top: heads }}
+            >
+              <Without
+                span={span}
+                width={left(span.to) + across(span.to) - left(index)}
+                height={height - Tokens.space.sm}
+                scale={scale}
+              />
+            </Stretch>
+          ),
           <Stretch
             key={day.id}
             left={left(index)}
@@ -109,25 +137,11 @@ export const WeekDays = memoByValue(function WeekDays({
               scale={scale}
               onGrow={onGrow === undefined || !growable ? undefined : () => onGrow(index)}
               onOpen={onOpen}
+              chosen={chosen}
+              lift={lift}
+              covers={covers}
             />
           </Stretch>,
-          span === undefined ? null : (
-            <Stretch
-              key={`${span.kind}-${day.id}`}
-              left={left(index)}
-              width={left(span.to) + across(span.to) - left(index)}
-              spring="weekday"
-              still={still}
-              style={{ ...styles.span, top: heads }}
-            >
-              <Without
-                span={span}
-                width={left(span.to) + across(span.to) - left(index)}
-                height={height - Tokens.space.sm}
-                scale={scale}
-              />
-            </Stretch>
-          ),
         ];
       })}
     </>
@@ -147,6 +161,9 @@ function Day({
   scale,
   onGrow,
   onOpen,
+  chosen,
+  lift,
+  covers,
 }: {
   readonly day: WeekItem.Day;
   readonly slots: ReadonlyArray<WeekLayout.Slot>;
@@ -160,13 +177,19 @@ function Day({
   readonly scale: number;
   readonly onGrow: (() => void) | undefined;
   readonly onOpen: ((id: string) => void) | undefined;
+  readonly chosen: string | undefined;
+  readonly lift: number | undefined;
+  readonly covers: boolean;
 }) {
   const { color } = Theme.useTheme();
   const { ref: head, refocus: toHead } = useRefocus();
 
   return (
     <>
-      <DayHead ref={head} day={day} grown={grown} words={words} height={heads} onPress={onGrow} />
+      <Glide y={lift ?? 0} spring="sheetOpen" style={styles.names}>
+        {!covers ? null : <View style={[styles.ground, { backgroundColor: color.canvas }]} />}
+        <DayHead ref={head} day={day} grown={grown} words={words} height={heads} onPress={onGrow} />
+      </Glide>
       {slots.map((slot) =>
         slot.kind === "lesson" ? (
           <View key={slot.cell.id} style={[styles.slot, { top: heads + slot.top }]}>
@@ -178,6 +201,7 @@ function Day({
               height={slot.height}
               scale={scale}
               shade={WeekLayout.shade(slot, now)}
+              chosen={slot.cell.id === chosen}
               onOpen={onOpen}
             />
           </View>
@@ -407,7 +431,7 @@ function Without({
   readonly height: number;
   readonly scale: number;
 }) {
-  const { color, subject } = Theme.useTheme();
+  const { color } = Theme.useTheme();
 
   if (span.kind === "closure") {
     return <HolidayPicture closure={span} width={width} height={height} scale={scale} />;
@@ -418,11 +442,7 @@ function Without({
 
   return (
     <View accessible style={[styles.without, { height, borderColor: color.fieldEdge }]}>
-      {upright ? null : (
-        <MarkerBlob tint={subject.green.tint} seed={1} size={64}>
-          <Icon name="calendar" color={subject.green.text} size={32} />
-        </MarkerBlob>
-      )}
+      {upright ? null : <Drawing xml={DayArt.calendar} size={40} />}
       <Text
         variant="footnote"
         allowFontScaling={false}
@@ -445,6 +465,15 @@ const legible = 104;
 
 const styles = StyleSheet.create({
   day: { position: "absolute", top: 0, bottom: 0 },
+  names: { zIndex: 1 },
+  // As far as the gaps beside the column, through which now's dot would show.
+  ground: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: -Tokens.space.sm,
+    right: -Tokens.space.sm,
+  },
   span: { position: "absolute" },
   head: { borderRadius: 14 },
   row: { flexDirection: "row", alignItems: "flex-start", gap: wideHead.gap },

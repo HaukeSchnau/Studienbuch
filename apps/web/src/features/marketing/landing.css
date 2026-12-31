@@ -165,8 +165,8 @@
   transition: opacity 300ms ease;
 }
 
-/* The hint is about the day's lessons; it steps aside while a course is open. */
-.hero-scene[data-screen="course"] .hero-hint {
+/* The hint is about the day's lessons; it steps aside while one is open. */
+.hero-scene[data-sheet="true"] .hero-hint {
   opacity: 0;
 }
 
@@ -278,7 +278,7 @@
     animation-delay: 300ms;
   }
 
-  /* Backwards only: the hint's opacity also says whether a course is open. */
+  /* Backwards only: the hint's opacity also says whether a lesson is open. */
   .hero-hint {
     animation: fade 600ms ease 1400ms backwards;
   }
@@ -345,6 +345,7 @@
       no-repeat;
     background-size: 260% 100%;
     animation: gloss 9s ease-in-out infinite;
+    animation-play-state: var(--loops, running);
     content: "";
     pointer-events: none;
   }
@@ -401,6 +402,85 @@
   stroke: currentColor;
   stroke-linecap: round;
   stroke-width: 2.2;
+}
+
+/* A lesson's sheet and the dimmed day beside it. Closed, it waits below the screen. */
+.phone-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.phone-sheet[data-open="false"] {
+  visibility: hidden;
+}
+
+.phone-sheet-beside {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(15 28 22 / 0.45);
+}
+
+.phone-sheet[data-open="false"] .phone-sheet-beside {
+  opacity: 0;
+}
+
+/* As in the app, the second click of a double-click doesn't close what the first one opened. */
+.phone-sheet[data-open="true"] .phone-sheet-beside {
+  animation: phone-sheet-beside 300ms;
+}
+
+@keyframes phone-sheet-beside {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+
+.phone-sheet-paper {
+  position: relative;
+}
+
+.phone-sheet[data-open="false"] .phone-sheet-paper {
+  transform: translateY(100%);
+}
+
+/* The sheet is for looking, but for its cross. react-native-web marks its own as important too. */
+.phone-sheet-paper * {
+  pointer-events: none !important;
+}
+
+.phone-sheet-paper [aria-label="Schließen"] {
+  pointer-events: auto !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .phone-sheet {
+    transition: visibility 380ms;
+  }
+
+  .phone-sheet-beside {
+    transition: opacity 280ms ease;
+  }
+
+  .phone-sheet-paper {
+    transition: transform 380ms var(--ease-out);
+  }
+
+  @starting-style {
+    .phone-sheet-beside {
+      opacity: 0;
+    }
+
+    .phone-sheet-paper {
+      transform: translateY(100%);
+    }
+  }
 }
 
 /* As iOS draws it: a bar of glass that floats over the screen. */
@@ -495,7 +575,39 @@
 .subject-strip {
   overflow: hidden;
   background: var(--color-surface);
-  padding: 36px 0;
+  padding: 12px 0 36px;
+}
+
+.motion-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 12px 0 auto;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink-soft);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.motion-switch-icon {
+  width: 16px;
+  height: 16px;
+  fill: currentcolor;
+}
+
+/* Nothing moves then, so there is nothing to stop. */
+@media (prefers-reduced-motion: reduce) {
+  .subject-strip {
+    padding-top: 36px;
+  }
+
+  .motion-switch {
+    display: none;
+  }
 }
 
 .subject-strip .drifting-row {
@@ -524,6 +636,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .subject-tile {
     animation: bob 3.4s ease-in-out infinite alternate;
+    animation-play-state: var(--loops, running);
   }
 }
 

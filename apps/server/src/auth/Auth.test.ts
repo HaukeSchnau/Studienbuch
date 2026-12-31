@@ -491,15 +491,6 @@ const databaseNow = Effect.flatMap(SqlClient.SqlClient, (sql) =>
   ),
 );
 
-/** Returns once `count` connections to this database wait for a lock, of any kind. */
-const lockWaiters = (count: number) =>
-  Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    sql<{ readonly waiting: number }>`
-      select count(*)::int as waiting from pg_stat_activity
-      where datname = current_database() and wait_event_type = 'Lock'
-    `.pipe(Effect.repeat({ until: ([row]) => (row?.waiting ?? 0) >= count })),
-  );
-
 /** A card's login as the device sends it: 32 bytes, base64url. */
 const loginOf = (fill: number) => Base64Url.encode(new Uint8Array(32).fill(fill));
 
@@ -790,10 +781,13 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
 
             assert.deepStrictEqual(admitted, [{ school }]);
 
-            // The console lists the code's mail for whoever tests the sign-up.
-            const mails = yield* Mail.captured;
+            // The console lists the code's mail for whoever tests the sign-up, as it would go out.
+            const [mail] = yield* Mail.captured;
 
-            assert.strictEqual(mails[0]?.to, "lena.signup@example.org");
+            assert.deepStrictEqual(
+              [mail?.to, mail?.text.endsWith(`\n\n${Mail.footer}`)],
+              ["lena.signup@example.org", true],
+            );
           }),
       );
 
@@ -2126,7 +2120,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             );
 
             // Better Auth used the code up, and the password step waits for the account's lock.
-            yield* lockWaiters(1);
+            yield* DatabaseTesting.waiting(1);
             yield* Deferred.succeed(go, undefined);
             yield* Fiber.join(deletion);
             const answer = yield* Fiber.join(confirming);
@@ -2189,17 +2183,17 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
             { startImmediately: true },
           );
 
-          yield* lockWaiters(1);
+          yield* DatabaseTesting.waiting(1);
           // Better Auth's update of the address waits, and the sweep's row locks don't.
           const usersHeld = yield* holding(sql`lock table auth_user in share mode`);
           // The code is used up, so the sweep counts the sign-up as one nobody can finish.
           const sweep = yield* Effect.forkChild(Expiry.sweep(now), { startImmediately: true });
 
-          yield* lockWaiters(2);
+          yield* DatabaseTesting.waiting(2);
           yield* accountHeld.release;
           // The sweep reads the account between the password step and the confirmed address. A
           // deletion would wait for the table, beside the confirmation.
-          yield* Effect.raceFirst(Fiber.join(sweep), lockWaiters(2));
+          yield* Effect.raceFirst(Fiber.join(sweep), DatabaseTesting.waiting(2));
           yield* usersHeld.release;
           const answer = yield* Fiber.join(confirming);
           yield* Fiber.join(sweep);
@@ -4341,7 +4335,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           );
 
           const confirming = yield* Effect.forkChild(confirmAddress(token, email, { password }));
-          yield* lockWaiters(1);
+          yield* DatabaseTesting.waiting(1);
           yield* release;
           const late = yield* Fiber.join(confirming);
           const after = yield* standing(account);
@@ -4368,7 +4362,7 @@ describe.skipIf((Postgres18.socket ?? null) === null)("Auth", () => {
           `);
 
             const confirming = yield* Effect.forkChild(confirmAddress(token, email, { password }));
-            yield* lockWaiters(1);
+            yield* DatabaseTesting.waiting(1);
             yield* release;
             const raced = yield* Fiber.join(confirming);
 

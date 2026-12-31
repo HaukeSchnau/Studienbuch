@@ -56,6 +56,7 @@ const offering = (
       ["kay", { shortName: "KAY" }],
     ]),
     settings: { state: "DE-NI" },
+    published: true,
     examSubjects,
     enrollment: Option.none(),
     previous: Option.none(),

@@ -3,6 +3,8 @@ import {
   Absence,
   CivilTime,
   Course,
+  Grade,
+  Homework,
   Notebook,
   School,
   SchoolYear,
@@ -11,11 +13,17 @@ import {
   Term,
 } from "@stu/core";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
+import type { Outbox } from "@stu/sync/client";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { Pdf } from "../../infra/pdf/Pdf.ts";
+import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
+import { AbsenceRefused } from "../absences/AbsenceRefused.ts";
 import type { Gradebook } from "../grades/Gradebook.ts";
+import { GradeRefused } from "../grades/GradeRefused.ts";
+import { Refused } from "../homework/Refused.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { Entries } from "./Entries.ts";
 
 const date = Schema.decodeSync(CivilTime.PlainDate);
@@ -37,6 +45,7 @@ const subject = (id: string, name: string, shortName: string): Gradebook.Course 
   subjectId: shortName.toLowerCase(),
   kind: Option.none(),
   ...SubjectMark.named(id, Option.some({ name, shortName })),
+  short: name,
 });
 
 const grade = (id: string, courseId: string, termId: string, value: number, on: string) => ({
@@ -55,6 +64,9 @@ const grade = (id: string, courseId: string, termId: string, value: number, on: 
 
 const taught = (on: string, name: string) => ({ on: date(on), name });
 
+/** No photo on the device, and none asked for. */
+const none = { found: new Map<string, Pdf.Image>(), asked: false };
+
 const typed = "Lies „Kapitel 3“ – Lena’s Notizen, 5 €, ğ ş ł 😀";
 
 const parentSignature = Signature.Id.make("5c0d9f3e-1b2a-4c4d-8e5f-60718293a4b1");
@@ -67,13 +79,16 @@ const source: Entries.Source = {
     gradeLevel: Option.some(12),
     schoolClass: Option.none(),
     missing: [],
+    ahead: Option.none(),
   },
   grades: {
     settings: { state: "DE-NI", firstGradedLevel: 8 },
     terms: [winter, earlier],
     enrollments: [{ termId: winter.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-0"] }],
+    carried: [],
     offerings: [],
+    closures: [],
     lastRead: Option.none(),
     courses: new Map([
       ["ma-1", subject("ma-1", "Mathematik", "MA")],
@@ -101,6 +116,7 @@ const source: Entries.Source = {
       doneOn: date("2026-11-01"),
       course: "DE-G1",
       subject: Option.none(),
+      photos: [],
       waiting: false,
     },
     {
@@ -112,6 +128,7 @@ const source: Entries.Source = {
       doneOn: undefined,
       course: "MA-E1",
       subject: Option.none(),
+      photos: [],
       waiting: true,
     },
   ],
@@ -119,9 +136,11 @@ const source: Entries.Source = {
     notebook: Notebook.Id.make("nb-lena"),
     looks: new Map(),
     refusals: [],
+    replaced: [],
     terms: [earlier, winter],
     enrollments: [{ termId: winter.id, courseIds: ["ma-1", "de-1"], gradeLevel: 12 }],
     kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: [Course.Id.make("ma-0")] }],
+    carried: [],
     courses: new Map(),
     ofAge: false,
     codes: new Map(),
@@ -155,6 +174,8 @@ const source: Entries.Source = {
       },
     ],
   },
+  refused: [],
+  replaced: [],
   courses: new Map([
     ["ma-1", { subject: "Mathematik", code: "MA-E1", taught: [taught("2026-12-07", "Müller")] }],
     ["de-1", { subject: "Deutsch", code: "DE-G1", taught: [] }],
@@ -179,7 +200,7 @@ const texts = (document: Pdf.Document) =>
   });
 
 it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsfächer, homework and absences", () => {
-  const { lines } = texts(Entries.document(source));
+  const { lines } = texts(Entries.document(source, none));
   const at = (text: string) => lines.findIndex((line) => line.includes(text));
 
   assert.include(lines, "Lena Beispiel · Jahrgang 12 · Demo-Gesamtschule");
@@ -210,14 +231,17 @@ it("holds the profile, each Halbjahr's courses with their grades, the Prüfungsf
 it("names a course's teachers under a Halbjahr only from lessons inside it", () => {
   // MA-E1 lasts across both Halbjahre, and the device holds only this Halbjahr's lessons.
   const { lines } = texts(
-    Entries.document({
-      ...source,
-      grades: {
-        ...source.grades,
-        kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-1"] }],
-        grades: [grade("c", "ma-1", earlier.id, 10, "2026-03-12")],
+    Entries.document(
+      {
+        ...source,
+        grades: {
+          ...source.grades,
+          kept: [{ termId: earlier.id, gradeLevel: 11, courseIds: ["ma-1"] }],
+          grades: [grade("c", "ma-1", earlier.id, 10, "2026-03-12")],
+        },
       },
-    }),
+      none,
+    ),
   );
 
   const at = (text: string) => lines.findIndex((line) => line === text);
@@ -232,13 +256,45 @@ it("names a course's teachers under a Halbjahr only from lessons inside it", () 
   assert.include(lines.slice(current), "Mathematik (MA-E1) · Lehrkraft: Müller");
 });
 
+it("lists a Halbjahr the student never answered for with the last courses, and not as entered afterwards", () => {
+  const summer = term("2026-2", "2027-02-01", "2027-07-31", "2. Halbjahr 2026/27", "2026");
+  const last = { termId: summer.id, gradeLevel: 12, courseIds: ["ma-1", "de-1"] };
+
+  const heading = (day: string, lastRead: string) =>
+    texts(
+      Entries.document(
+        {
+          ...source,
+          now: { ...source.now, date: date(day) },
+          grades: {
+            ...source.grades,
+            terms: [winter, earlier, summer],
+            carried: [last],
+            lastRead: Option.some(date(lastRead)),
+          },
+        },
+        none,
+      ),
+    ).lines.filter((line) => line.startsWith(summer.row.name));
+
+  assert.deepStrictEqual(heading("2027-01-31", "2027-01-31"), []);
+  assert.deepStrictEqual(heading("2027-02-01", "2027-02-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
+  assert.deepStrictEqual(heading("2027-08-01", "2027-08-01"), [
+    "2. Halbjahr 2026/27 · Jahrgang 12",
+  ]);
+});
+
 it("says in the footer when the device last synced at the school's time, and that it was still pulling", () => {
   assert.strictEqual(
-    texts(Entries.document(source)).footer,
+    texts(Entries.document(source, none)).footer,
     "Erstellt am 12. Dezember 2026 um 14:05 Uhr auf diesem Gerät; dabei wurde nichts gesendet. Zuletzt synchronisiert am 12. Dezember 2026 um 13:58 Uhr.",
   );
 
-  const { footer } = texts(Entries.document({ ...source, synced: Option.none(), pulling: true }));
+  const { footer } = texts(
+    Entries.document({ ...source, synced: Option.none(), pulling: true }, none),
+  );
 
   assert.include(footer, "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.");
   assert.include(footer, "Das Gerät holte gerade noch Einträge, es fehlt also vielleicht etwas.");
@@ -279,4 +335,227 @@ it("names who taught a course on which day, a substitution by whom it replaced",
     ),
     new Map([["ma-1", [taught("2026-12-07", "Müller"), taught("2026-12-08", "Müller")]]]),
   );
+});
+
+// The server or this device refused them, so no list shows them and only this device has them.
+it("holds each refused change as its card says it, with its text, photo and signature", () => {
+  const strokes = Signature.Strokes.make("M100 100l40 0");
+  const id = "6f9619ff-8b86-4011-b42d-00c04fc964ff";
+
+  const photo = {
+    blob: "a".repeat(64),
+    key: "a".repeat(43),
+    type: "image/jpeg",
+    width: 1536,
+    height: 2048,
+  };
+
+  const rejected = (name: string, args: Outbox.Rejected["args"], tag: string): Outbox.Rejected => ({
+    clientId: "phone",
+    mutationId: 1,
+    name,
+    version: 1,
+    args,
+    at: 0,
+    reason: { _tag: tag },
+  });
+
+  const homework = [
+    rejected(
+      Homework.create.name,
+      { id, title: "Aufsatz", description: "Kapitel 3" },
+      "Sync.NotMember",
+    ),
+    rejected(Homework.addPhoto.name, { id, photo }, "Homework.NotFound"),
+  ];
+
+  const grades = [
+    rejected(
+      Grade.add.name,
+      { id: "g", courseId: "ma-1", value: 7, note: "Stochastik" },
+      "Grade.CourseNotChosen",
+    ),
+  ];
+
+  const absences = [
+    rejected(
+      Absence.sign.name,
+      {
+        id: source.absences.absences[0]?.id ?? "",
+        signer: Absence.Parent.make({}),
+        signature: { id, strokes, signedOn: "2026-12-09" },
+      },
+      "Absence.NotFound",
+    ),
+  ];
+
+  const held: Entries.Source = {
+    ...source,
+    refused: [
+      ...RefusedEntries.cards(homework, Refused.words(source)),
+      ...RefusedEntries.cards(grades, GradeRefused.words(source.grades)),
+      ...RefusedEntries.cards(absences, AbsenceRefused.words(source.absences, source.now.date)),
+    ],
+  };
+
+  const image: Pdf.Image = {
+    jpeg: new TextEncoder().encode("a"),
+    width: 1536,
+    height: 2048,
+    components: 3,
+  };
+
+  const document = Entries.document(held, { found: new Map([[photo.blob, image]]), asked: false });
+  const blocks = document._tag === "Flow" ? document.blocks : [];
+  const from = blocks.findIndex((each) => each.text === "Nicht übernommen");
+
+  assert.deepStrictEqual(
+    blocks
+      .slice(from)
+      .map(({ text, indent = 0, images = [], ...each }) => [
+        text,
+        indent,
+        images.length,
+        "drawing" in each,
+      ]),
+    [
+      ["Nicht übernommen", 0, 0, false],
+      ["Neue Hausaufgabe: Aufsatz", 0, 0, false],
+      ["Dein Konto hat auf dieses Notizbuch keinen Zugriff mehr.", 1, 0, false],
+      ["Kapitel 3", 1, 0, false],
+      ["Damit wurde auch nicht übernommen:", 1, 0, false],
+      ["Foto hinzugefügt: Aufsatz", 1, 1, false],
+      ["Neue Note: Mathematik, 7", 0, 0, false],
+      [
+        "Dieser Kurs ist in diesem Halbjahr nicht in deiner Kurswahl. Vielleicht hast du ihn auf einem anderen Gerät abgewählt.",
+        1,
+        0,
+        false,
+      ],
+      ["Stochastik", 1, 0, false],
+      ["Unterschrift der Eltern: Fehlzeit Mo,\u00a023.11. bis Di,\u00a024.11.", 0, 0, false],
+      ["Der Eintrag dazu fehlte noch. Jetzt ist er da, versuch es noch einmal.", 1, 0, false],
+      ["", 1, 0, true],
+    ],
+  );
+  assert.deepStrictEqual(Entries.photosOf(held), [photo]);
+});
+
+it("ends with the versions this device replaced, each text whole and a signature as drawn", () => {
+  const strokes = Signature.Strokes.make("M100 100l40 0");
+
+  const document = Entries.document(
+    {
+      ...source,
+      replaced: [
+        {
+          about: "Beschreibung: Aufsatz",
+          sentence: "",
+          texts: ["Quellen: Kapitel 3 und 4"],
+          take: "",
+          leave: "",
+        },
+        {
+          about: "Gelöscht: Fehlzeit Di, 8.12.",
+          sentence: "",
+          texts: ["Krank"],
+          signatures: [{ name: "Unterschrift der Eltern vom 9. Dezember 2026", strokes }],
+          leave: "",
+        },
+        {
+          about: "Unterschrift der Eltern: Fehlzeit Mo, 7.12.",
+          sentence: "",
+          texts: [],
+          drawing: { strokes, day: "Mi, 9.12." },
+          leave: "",
+        },
+      ],
+    },
+    none,
+  );
+
+  const blocks = document._tag === "Flow" ? document.blocks : [];
+  const last = blocks.slice(blocks.findIndex((each) => each.text === "Ersetzte Fassungen"));
+
+  assert.deepStrictEqual(
+    last.map((each) => [each.text, "drawing" in each]),
+    [
+      ["Ersetzte Fassungen", false],
+      ["Diese Texte und Unterschriften wurden auf einem deiner Geräte ersetzt.", false],
+      ["Beschreibung: Aufsatz", false],
+      ["Quellen: Kapitel 3 und 4", false],
+      ["Gelöscht: Fehlzeit Di, 8.12.", false],
+      ["Krank", false],
+      ["Unterschrift der Eltern vom 9. Dezember 2026", true],
+      ["Unterschrift der Eltern: Fehlzeit Mo, 7.12.", false],
+      ["Mi, 9.12.", true],
+    ],
+  );
+});
+
+it("shows each homework's photos under it, says how many the device lacks, and those of a deleted one", () => {
+  const ref = (letter: string) => ({
+    blob: letter.repeat(64),
+    key: letter.repeat(43),
+    type: "image/jpeg",
+    width: 1536,
+    height: 2048,
+  });
+
+  const image = (letter: string): Pdf.Image => ({
+    jpeg: new TextEncoder().encode(letter),
+    width: 1536,
+    height: 2048,
+    components: 3,
+  });
+
+  const [done, open] = source.homework;
+  assert.isDefined(done);
+  assert.isDefined(open);
+
+  const held: Entries.Source = {
+    ...source,
+    homework: [
+      { ...open, title: "Siehe Foto", description: undefined, photos: [ref("a"), ref("b")] },
+      { ...open, id: "hw-lost", title: "Zettel", photos: [ref("c")] },
+      { ...done, photos: [ref("d"), ref("e"), ref("f")] },
+    ],
+    replaced: [
+      {
+        about: "Gelöscht: Aufsatz",
+        sentence: "",
+        texts: ["Aufsatz"],
+        leave: "",
+        photos: [ref("g")],
+      },
+    ],
+  };
+
+  const shown = (document: Pdf.Document) =>
+    (document._tag === "Flow" ? document.blocks : []).flatMap(({ text, images = [] }) =>
+      images.length > 0 || /fehl|nicht in dieser PDF/u.test(text)
+        ? [[text, images.map(({ jpeg }) => new TextDecoder().decode(jpeg)).join("")]]
+        : [],
+    );
+
+  const document = Entries.document(held, {
+    found: new Map(["a", "b", "d", "g"].map((letter) => [ref(letter).blob, image(letter)])),
+    asked: true,
+  });
+
+  assert.deepStrictEqual(shown(document), [
+    ["Siehe Foto", "ab"],
+    ["Ein Foto fehlt. Es war nicht auf diesem Gerät.", ""],
+    ["Gedicht lernen", "d"],
+    ["2 Fotos fehlen. Sie waren nicht auf diesem Gerät.", ""],
+    ["Aufsatz", "g"],
+  ]);
+  assert.strictEqual(Entries.photosOf(held).length, 7);
+
+  assert.deepStrictEqual(shown(Entries.document(held, PhotoFiles.leftOut)), [
+    ["2 Fotos sind nicht in dieser PDF.", ""],
+    ["Ein Foto ist nicht in dieser PDF.", ""],
+    ["3 Fotos sind nicht in dieser PDF.", ""],
+    ["Ein Foto ist nicht in dieser PDF.", ""],
+  ]);
 });

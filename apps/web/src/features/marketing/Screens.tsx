@@ -5,14 +5,16 @@ import { CourseFigures, GradeList } from "@stu/domain-ui/grade/CourseGrades";
 import { GradeCurve } from "@stu/domain-ui/grade/GradeCurve";
 import { Subject } from "@stu/domain-ui/grade/SubjectScale";
 import { HomeworkPanel } from "@stu/domain-ui/homework/HomeworkPanel";
+import { LessonSticker } from "@stu/domain-ui/subject/LessonSticker";
 import type { DayLine } from "@stu/domain-ui/timetable/DayLine";
 import { DayWave } from "@stu/domain-ui/timetable/DayWave";
+import { LessonSheet } from "@stu/domain-ui/timetable/LessonSheet";
 import { WeekGrid } from "@stu/domain-ui/timetable/WeekGrid";
 import { PageBar } from "@stu/ui/PageBar";
 import { PageHeader, type PageHeaderProps } from "@stu/ui/PageHeader";
 import { Pill } from "@stu/ui/Pill";
 import { ProfileButton } from "@stu/ui/ProfileButton";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Segments } from "@stu/ui/Segments";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -29,15 +31,24 @@ import { Demo } from "./Demo.ts";
 /** How wide the phones are, in points. */
 export const phone = 390;
 
+const phoneFrame = { width: phone, height: 844 };
+
 function PhoneScreen({ children }: { children: ReactNode }) {
   const { color } = Theme.useTheme();
 
   return (
-    <ScreenWidth.Pictured value={phone}>
+    <Pictured>
       <View style={[styles.screen, { backgroundColor: color.canvas }]}>{children}</View>
-    </ScreenWidth.Pictured>
+    </Pictured>
   );
 }
+
+/** Tells what is inside that it is drawn on a phone, not in the window. */
+export const Pictured = ({ children }: { children: ReactNode }) => (
+  <Frame.Provider value={phoneFrame}>
+    <Frame.Pictured value>{children}</Frame.Pictured>
+  </Frame.Provider>
+);
 
 const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
   <PhoneScreen>
@@ -47,7 +58,7 @@ const PhonePage = (props: Omit<PageHeaderProps, "top">) => (
 
 /**
  * The Übersicht: the day on its wave, the open absence and the homework, as far as the phone reaches.
- * The wave can be dragged and a lesson opens its course; the rest is for looking only.
+ * The wave can be dragged and a lesson opens its sheet; the rest is for looking only.
  */
 export function TodayScreen({ signed, onOpen }: { signed: number; onOpen: (id: string) => void }) {
   const { color } = Theme.useTheme();
@@ -126,8 +137,58 @@ const nothing = () => undefined;
 /** A visitor with no screen reader in front of the phone: the page hides its phones from one. */
 const seen = { visible: true, reader: false };
 
-/** A course's page in Noten. With `onBack`, it was opened from the Übersicht and leads back. */
-export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack?: () => void }) {
+/**
+ * A lesson's sheet over the Übersicht, as `HeadedSheet` lays it in the app. Its cross and the day
+ * beside it close it; the rest is for looking only.
+ */
+export function LessonOver({
+  sheet: { lesson, homework },
+  open,
+  onClose,
+}: {
+  sheet: Demo.Sheet;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { color } = Theme.useTheme();
+
+  return (
+    <Pictured>
+      <div className="phone-sheet" data-open={open}>
+        <button
+          aria-label="Schließen"
+          className="phone-sheet-beside"
+          type="button"
+          onClick={onClose}
+        />
+        <div className="phone-sheet-paper">
+          <View style={[styles.sheet, { backgroundColor: color.sheet }]}>
+            <View style={[styles.grabber, { backgroundColor: color.hairline }]} />
+            <LessonSheet
+              lesson={lesson}
+              homework={homework}
+              onTick={nothing}
+              onOpenHomework={nothing}
+              onAdd={nothing}
+              report={{ onPress: nothing }}
+              onClose={onClose}
+            />
+          </View>
+          <View style={styles.sheetHead}>
+            <LessonSticker
+              mark={lesson.mark}
+              off={lesson.off !== undefined}
+              size={Tokens.layout.sheetHead.size}
+            />
+          </View>
+        </div>
+      </div>
+    </Pictured>
+  );
+}
+
+/** A course's page in Noten. */
+export function CourseScreen({ course }: { course: Demo.CourseId }) {
   const { color } = Theme.useTheme();
   const { name, mark, standing, parts, grades } = Demo.courses[course];
 
@@ -136,7 +197,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       back={
         <PageBar
           color={color.accent}
-          onBack={onBack ?? nothing}
+          onBack={nothing}
           action={{ label: "Note eintragen", icon: "plus", onPress: nothing }}
         />
       }
@@ -145,7 +206,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
       title={name}
     >
       <View style={styles.grades}>
-        <CourseFigures standing={standing} parts={parts} today={Demo.date} />
+        <CourseFigures standing={standing} parts={parts} year={Demo.term.dates} />
         <GradeCurve
           scale="Points"
           grades={grades}
@@ -153,7 +214,7 @@ export function CourseScreen({ course, onBack }: { course: Demo.CourseId; onBack
           slot={mark.slot}
           width={phone - 2 * Tokens.layout.margin}
         />
-        <GradeList grades={grades} today={Demo.date} />
+        <GradeList grades={grades} year={Demo.term.dates} />
       </View>
     </PhonePage>
   );
@@ -246,6 +307,22 @@ const styles = StyleSheet.create({
   arrows: { flexDirection: "row", marginRight: Tokens.space.sm - Tokens.layout.margin },
   grades: { gap: Tokens.space.xl },
   still: { pointerEvents: "none" },
+  sheet: {
+    marginTop: Tokens.layout.sheetHead.over,
+    padding: Tokens.layout.margin,
+    paddingTop: Tokens.space.xl,
+    borderTopLeftRadius: Tokens.radius.panel,
+    borderTopRightRadius: Tokens.radius.panel,
+  },
+  grabber: {
+    position: "absolute",
+    top: Tokens.space.sm,
+    alignSelf: "center",
+    width: 40,
+    height: 5,
+    borderRadius: 3,
+  },
+  sheetHead: { position: "absolute", top: 0, left: Tokens.layout.sheetHead.left },
   // Down to the phone's end, whose tab bar floats over it.
   panel: { flexGrow: 1, marginTop: Tokens.space.lg },
   grow: { flexGrow: 1 },

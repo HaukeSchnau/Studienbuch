@@ -1,3 +1,5 @@
+import * as Option from "effect/Option";
+
 import { StoreBadges } from "#/domain-ui/StoreBadges.tsx";
 import { AppIcon } from "#/domain-ui/Wordmark.tsx";
 import { Blob } from "#/ui/Blob.tsx";
@@ -6,23 +8,19 @@ import { Underlined } from "#/ui/Underline.tsx";
 
 import { Demo } from "./Demo.ts";
 import { PhoneFrame } from "./PhoneFrame.tsx";
-import { CourseScreen, TodayScreen } from "./Screens.tsx";
+import { CourseScreen, LessonOver, TodayScreen } from "./Screens.tsx";
 
 /**
  * The August composition: the notebook and headline on the left, and two phones of different sizes
- * tilted apart. The Übersicht's wave can be dragged, and a lesson on it opens its course inside the
+ * tilted apart. The Übersicht's wave can be dragged, and a lesson on it opens its sheet inside the
  * phone. The other phone never covers it.
  */
 export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Dispatch }) {
-  const screen = demo.todayScreen;
+  const sheet = Option.flatMap(Option.fromNullishOr(demo.lesson), Demo.sheet);
 
   const absence = Demo.unsigned(demo.signed).excused
     ? "keine offene Fehlzeit"
     : "die Fehlzeit von gestern";
-
-  const open = (id: string) => {
-    if (Demo.isCourse(id)) dispatch({ kind: "open", course: id });
-  };
 
   return (
     <section className="hero">
@@ -52,22 +50,32 @@ export function Hero({ demo, dispatch }: { demo: Demo.State; dispatch: Demo.Disp
         </div>
 
         <PointerTracker className="hero-phones">
-          <div className="hero-scene" data-screen={screen === "today" ? "today" : "course"}>
+          <div className="hero-scene" data-sheet={demo.sheetOpen}>
             <PhoneFrame
               className="phone-today"
-              label={
-                screen === "today"
-                  ? `Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter ${absence} und drei Hausaufgaben.`
-                  : `Die Kursseite ${Demo.courses[screen].name}, aus der Übersicht geöffnet.`
-              }
+              label={Option.match(demo.sheetOpen ? sheet : Option.none(), {
+                onNone: () =>
+                  `Die Übersicht der App: Jetzt ist Deutsch, noch 44 Minuten. Englisch hat eine Vertretung, Biologie fällt aus. Darunter ${absence} und drei Hausaufgaben.`,
+                onSome: ({ lesson }) =>
+                  `Die Stunde ${[lesson.subject, lesson.off ?? lesson.note, lesson.hours].filter((each) => each !== undefined).join(", ")}, aus der Übersicht geöffnet.`,
+              })}
               tab="today"
-              wave={screen === "today"}
+              wave
+              over={Option.match(sheet, {
+                onNone: () => null,
+                onSome: (each) => (
+                  <LessonOver
+                    sheet={each}
+                    open={demo.sheetOpen}
+                    onClose={() => dispatch({ kind: "close" })}
+                  />
+                ),
+              })}
             >
-              {screen === "today" ? (
-                <TodayScreen signed={demo.signed} onOpen={open} />
-              ) : (
-                <CourseScreen course={screen} onBack={() => dispatch({ kind: "back" })} />
-              )}
+              <TodayScreen
+                signed={demo.signed}
+                onOpen={(lesson) => dispatch({ kind: "open", lesson })}
+              />
             </PhoneFrame>
             <PhoneFrame
               className="phone-course"

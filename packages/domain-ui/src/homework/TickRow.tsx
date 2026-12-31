@@ -1,7 +1,6 @@
 import { Hop } from "@stu/ui/Hop";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
-import { StruckText } from "@stu/ui/StruckText";
 import { SwipeRow } from "@stu/ui/SwipeRow";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
@@ -9,14 +8,18 @@ import { TickBox } from "@stu/ui/TickBox";
 import { Tokens } from "@stu/ui/Tokens";
 import { useChanged } from "@stu/ui/useChanged";
 import { useKeptFocus } from "@stu/ui/useKeptFocus";
+import { useLargeFont } from "@stu/ui/useLargeText";
 import type { CivilTime } from "@stu/core";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 
 import { StatusSticker } from "../status/StatusSticker.tsx";
 import { SubjectMarker } from "../subject/SubjectMarker.tsx";
 import { SubjectSticker } from "../subject/SubjectSticker.tsx";
 import { Due } from "./Due.ts";
+import { HomeworkName } from "./HomeworkName.tsx";
 import { HomeworkItem } from "./HomeworkItem.ts";
+import { HomeworkPhoto } from "./HomeworkPhoto.ts";
 import type { From } from "./useHomeworkList.tsx";
 
 export interface TickRowProps {
@@ -34,6 +37,8 @@ export interface TickRowProps {
   readonly onPass: (past: boolean) => void;
   /** Opens the homework's page. Absent where there is none, as on the landing page. */
   readonly onOpen?: ((id: string) => void) | undefined;
+  /** Its sheet lies beside the list. `undefined` where no sheet does. */
+  readonly chosen?: boolean | undefined;
 }
 
 /**
@@ -50,16 +55,17 @@ export function TickRow({
   onTick,
   onPass,
   onOpen,
+  chosen,
 }: TickRowProps) {
   const { color } = Theme.useTheme();
   const { control, item: row } = useKeptFocus(source.id);
 
-  const { fontScale } = useWindowDimensions();
-  // By the text alone, as a narrow screen still has room beside the sticker.
-  const large = fontScale >= Tokens.layout.largeTextAtFontScale;
+  // The narrowest phone still has room beside the sticker.
+  const large = useLargeFont();
   const item = HomeworkItem.make(source, today);
   const hops = useChanged(item.done) && item.done;
   const more = source.description !== undefined;
+  const photos = source.photos?.length ?? 0;
   // A row that was just ticked keeps its words until it leaves.
   const open = group !== "Erledigt" || source.doneOn === undefined;
   const presses = open && Due.isPressing(source.dueOn, today);
@@ -87,21 +93,30 @@ export function TickRow({
     <>
       {large ? null : sticker}
       <View style={large ? null : styles.text}>
-        <StruckText
-          struck={item.done}
-          pen={white}
-          variant="headline"
-          weight="heavy"
-          style={styles.white}
-        >
+        <HomeworkName struck={item.done} pen={white} style={styles.white}>
           {item.title}
-        </StruckText>
+        </HomeworkName>
         <View style={styles.due}>
-          {presses ? <View style={[styles.dot, { backgroundColor: color.panelMark }]} /> : null}
-          <Text variant="subhead" weight={presses ? "heavy" : "bold"} style={styles.white}>
-            {when === undefined ? item.short : `${item.short}, ${when}`}
-          </Text>
-          {more ? <Icon name="lines" color={white} size={18} /> : null}
+          <View style={styles.when}>
+            {presses ? (
+              <OnLine>
+                <View style={[styles.dot, { backgroundColor: color.panelMark }]} />
+              </OnLine>
+            ) : null}
+            <Text
+              variant="subhead"
+              weight={presses ? "heavy" : "bold"}
+              style={[styles.white, styles.whenWords]}
+            >
+              {when === undefined ? item.short : `${item.short}, ${when}`}
+            </Text>
+            {more || photos > 0 ? (
+              <OnLine last>
+                {more ? <Icon name="lines" color={white} size={18} /> : null}
+                {photos > 0 ? <Icon name="photo" color={white} size={18} /> : null}
+              </OnLine>
+            ) : null}
+          </View>
           {item.waiting ? (
             <View style={styles.waiting}>
               <StatusSticker status="waiting" size={18} />
@@ -130,6 +145,10 @@ export function TickRow({
       style={{ backgroundColor: color.panel }}
     >
       <View ref={row} style={[styles.row, large ? styles.lines : null]}>
+        {/* Darker than the page, so the white words read better on it, not worse. */}
+        {chosen === true ? (
+          <View style={[styles.chosen, { backgroundColor: color.panelBand }]} />
+        ) : null}
         <View style={large ? styles.lead : styles.tall}>
           <TickBox
             checked={item.done}
@@ -147,7 +166,10 @@ export function TickRow({
         ) : (
           <Press
             accessibilityRole="button"
-            accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}`}
+            accessibilityLabel={`${item.subject}: ${item.title}, ${item.due}${more ? ", mit Beschreibung" : ""}${HomeworkPhoto.spoken(photos)}`}
+            // The browser announces a pressed button, VoiceOver and TalkBack a selected one.
+            aria-pressed={chosen}
+            accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
             onPress={() => onOpen(item.id)}
             style={[styles.open, styles.press, large ? styles.stacked : null]}
           >
@@ -156,6 +178,25 @@ export function TickRow({
         )}
       </View>
     </SwipeRow>
+  );
+}
+
+/** A mark beside words that may take two lines: in the middle of their first, or of their `last`. */
+function OnLine({
+  last = false,
+  children,
+}: {
+  readonly last?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View aria-hidden style={[styles.mark, last ? styles.atEnd : null]}>
+      {/* As tall as one line of the words, at any text size. */}
+      <Text variant="subhead" style={styles.noWidth}>
+        {" "}
+      </Text>
+      {children}
+    </View>
   );
 }
 
@@ -180,6 +221,14 @@ const styles = StyleSheet.create({
     minHeight: 66,
     paddingLeft: start,
     paddingRight: Tokens.layout.margin,
+  },
+  chosen: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: Tokens.space.sm,
+    right: Tokens.space.sm,
+    borderRadius: Tokens.radius.lesson,
   },
   // At large text the sticker stands beside the box, and the words take the whole width below.
   lines: {
@@ -217,6 +266,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: Tokens.space.sm,
   },
+  // The dot and the signs belong to the words: where those take two lines, they stay beside them.
+  when: { flexDirection: "row", gap: Tokens.space.sm, maxWidth: "100%" },
+  mark: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: Tokens.space.sm,
+  },
+  atEnd: { alignSelf: "flex-end" },
+  noWidth: { width: 0, marginRight: -Tokens.space.sm },
+  whenWords: { flexShrink: 1 },
   dot: { width: dot, height: dot, borderRadius: dot / 2 },
   waiting: { flexDirection: "row", alignItems: "center", gap: Tokens.space.xxs },
   // Only the art: opacity would take the text below 4.5:1.

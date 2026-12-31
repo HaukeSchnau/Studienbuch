@@ -1,33 +1,33 @@
 # Cancel task photo selection without changing the task
 
 Status: accepted
-Platforms: Android, iOS
+Platforms: Web; iOS and Android once their own camera and gallery come
 Confidence: established
 
 ## Rule
 
-Cancelling the system camera or photo-library picker returns to task creation without adding an
-attachment or losing entered task details.
+Closing the system's photo choice without a photo returns to the homework being entered, which keeps
+everything typed and gains nothing.
 
 ## Example
 
-Given task creation contains an unsaved title and no attachment
-When the student opens the photo library and cancels the system picker
-Then task creation still contains the entered title
-And no attachment preview is shown
+Given the form for a new homework holds a typed line and no photo
+When the student opens the photo choice and closes it without choosing
+Then the form still holds the typed line
+And no print is shown
 
 ## Evidence contract
 
-| Outcome                        | Executable evidence                                                              |
-| ------------------------------ | -------------------------------------------------------------------------------- |
-| Task creation resumes          | `add-task-screen` is visible and ready after picker cancellation                 |
-| Entered task data is preserved | `task-title-field` retains the seeded title                                      |
-| Cancellation adds nothing      | `task-attachment-empty-state` is visible and `task-attachment-preview` is hidden |
+| Outcome                        | Executable evidence                                               |
+| ------------------------------ | ----------------------------------------------------------------- |
+| Entering the homework goes on  | The form is still open, and "Foto auswählen" can be pressed again |
+| Entered task data is preserved | "Was ist zu tun?" keeps the typed line                            |
+| Cancellation adds nothing      | The form shows no print and no error                              |
 
 ## State
 
-Initial state: Task creation has a seeded unsaved title, no attachment, and photo-library permission is granted
-Final state: The unsaved task remains unchanged with no attachment
+Initial state: The form for a new homework has a typed line and no photo
+Final state: The form is unchanged
 Side effects: None
 
 ## Sources

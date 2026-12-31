@@ -30,6 +30,24 @@ export const useAllowed = () =>
   );
 
 /**
+ * The visitor's choice to stop what moves without end, until they leave the page. Put `still` on the
+ * page as `data-still` for the CSS animations (site.css); the blobs' morph runs on its own SVG clock,
+ * which this stops. Nothing is stored, because the privacy notice names all we store.
+ */
+export const useStandstill = () => {
+  const [still, setStill] = useState(false);
+
+  useEffect(() => {
+    for (const blob of document.querySelectorAll<SVGSVGElement>("svg.blob-shape")) {
+      if (still) blob.pauseAnimations();
+      else blob.unpauseAnimations();
+    }
+  }, [still]);
+
+  return { still, toggle: () => setStill(!still) };
+};
+
+/**
  * Whether the visitor has a precise pointer, such as a mouse. False while prerendering and
  * hydrating. Pointer effects mean nothing under a finger.
  */

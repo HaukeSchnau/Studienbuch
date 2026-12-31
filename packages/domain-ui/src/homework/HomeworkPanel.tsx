@@ -1,7 +1,7 @@
 import { HeadingPress } from "@stu/ui/HeadingPress";
 import { Icon } from "@stu/ui/Icon";
 import { Press } from "@stu/ui/Press";
-import { ScreenWidth } from "@stu/ui/ScreenWidth";
+import { Frame } from "@stu/ui/Frame";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
@@ -23,6 +23,8 @@ import { type Feel, useHomeworkList } from "./useHomeworkList.tsx";
 export interface HomeworkPanelProps {
   /** The notebook's homework, `undefined` while the device still reads it. */
   readonly homework: ReadonlyArray<HomeworkItem.Source> | undefined;
+  /** The student has entered homework before, also one that is deleted by now. */
+  readonly ever?: boolean | undefined;
   readonly today: CivilTime.PlainDate;
   /** Whether it is evening at the school (`HomeworkItem.isEvening`). */
   readonly evening: boolean;
@@ -51,6 +53,7 @@ export interface HomeworkPanelProps {
  */
 export function HomeworkPanel({
   homework,
+  ever,
   today,
   evening,
   locked = false,
@@ -63,12 +66,13 @@ export function HomeworkPanel({
   style,
 }: HomeworkPanelProps) {
   const { color } = Theme.useTheme();
-  const width = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const { width } = Frame.useFrame();
   // Beside another part, as on a wide screen, the panel is narrower than the window.
   const { layout, onLayout } = useLayout();
 
   const { lines, layer, onTick, onPass } = useHomeworkList({
     homework: locked ? undefined : homework,
+    ever,
     today,
     scope: "open",
     onToggle,

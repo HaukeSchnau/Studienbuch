@@ -24,6 +24,8 @@ import { TypedCode } from "./TypedCode.ts";
 export interface CodeFieldProps {
   readonly value: string;
   readonly onChangeText: (text: string) => void;
+  /** What it stands on, which shows between the boxes. A white card, unless it is the page itself. */
+  readonly ground?: "card" | "canvas";
 }
 
 /**
@@ -31,7 +33,7 @@ export interface CodeFieldProps {
  * text field lies under them and takes every touch through them, so typing, pasting and the
  * keyboard's one-time-code suggestion work as in any field, while the boxes cover its text.
  */
-export function CodeField({ value, onChangeText }: CodeFieldProps) {
+export function CodeField({ value, onChangeText, ground = "card" }: CodeFieldProps) {
   const { color } = Theme.useTheme();
   const focus = useFocused({});
   const next = Math.min(value.length, TypedCode.codeLength - 1);
@@ -52,7 +54,10 @@ export function CodeField({ value, onChangeText }: CodeFieldProps) {
         style={[StyleSheet.absoluteFill, styles.input]}
       />
       <View
-        style={[styles.boxes, { backgroundColor: color.surface }]}
+        style={[
+          styles.boxes,
+          { backgroundColor: ground === "canvas" ? color.canvas : color.surface },
+        ]}
         aria-hidden
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"

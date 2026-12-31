@@ -9,7 +9,6 @@
 
 /* Only where the margin beside the column keeps it off the text. */
 .legal-blob {
-  --drift: 26s;
   display: none;
   top: 2rem;
   right: -8rem;

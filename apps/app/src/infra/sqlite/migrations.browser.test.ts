@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../runtime/PulledTesting.ts";
 import { MemoryKeychain } from "../keychain/MemoryKeychain.ts";
 import { layer as open } from "./database.web.ts";
 import migrations from "./migrations/migrations.js";
@@ -26,10 +27,7 @@ it.effect(
       const before = Object.entries(migrations.migrations).filter(([name]) => name < moving);
 
       yield* DeviceDatabase.migrate(Object.fromEntries(before), Studienbuch.tables);
-      yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}')
-    `;
+      yield* PulledTesting.rows([["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }]]);
       yield* sql`
       insert into homework_local_refusal (kind, homework, refusal) values
         ('HomeworkState.NotToggled', ${ticked}, ${`{"_tag":"HomeworkState.NotToggled","id":"${ticked}","done":true,"reason":"Homework.NotFound"}`}),

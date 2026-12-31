@@ -102,8 +102,8 @@ export interface Bucket {
 }
 
 /**
- * `None` on a server without a bucket: its blob routes answer 503, but for an upload past the
- * account's `BlobQuota`, and nothing else changes.
+ * `None` on a server without a bucket: its blob routes answer 503, but for an upload of an account
+ * that may store none (`BlobQuota`), and nothing else changes.
  */
 export class BlobStore extends Context.Service<BlobStore, Option.Option<Bucket>>()(
   "@stu/sync/server/Ports/BlobStore",
@@ -111,7 +111,7 @@ export class BlobStore extends Context.Service<BlobStore, Option.Option<Bucket>>
 
 /**
  * How much each account may store in the bucket. One with 0 uploads nothing: its device hears that
- * for good (`Blobs.QuotaFull`) and still downloads every photo its rows name.
+ * for good (`Blobs.NotAllowed`) and still downloads every photo its rows name.
  */
 export class BlobQuota extends Context.Service<
   BlobQuota,

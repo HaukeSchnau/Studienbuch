@@ -34,7 +34,7 @@ export const drop = async (form: Locator) => {
 export const pickDue = async (form: Locator): Promise<string> => {
   await form.getByRole("button", { name: /Datum wählen$/ }).click();
   await form.getByRole("button", { name: "Nächster Monat" }).click();
-  const day = form.getByRole("button", { name: /, 15\. / });
+  const day = form.getByRole("button", { name: /, 15\.\s/ });
   const due = (await day.getAttribute("aria-label")) ?? "";
   await day.click();
 
@@ -58,3 +58,19 @@ export const add = async (page: Page, entry: Entry): Promise<string> => {
 /** The entry's rows on the overview, which shows every open homework. */
 export const rows = (page: Page, entry: Entry) =>
   page.getByRole("button", { name: new RegExp(`^${entry.course}: ${entry.title}, `) });
+
+/** Changes the description from the homework's own page, and saves it. */
+export const describe = async (page: Page, description: string) => {
+  await page.getByRole("button", { name: "Bearbeiten" }).click();
+  const form = page.getByRole("dialog", { name: "Hausaufgabe bearbeiten" });
+  await form.getByRole("textbox", { name: "Mehr dazu" }).fill(description);
+  await form.getByRole("button", { name: "Speichern" }).click();
+  await expect(form).toBeHidden();
+};
+
+/** Presses the bin on the homework's own page, and answers the button that says yes. */
+export const askToDelete = async (page: Page): Promise<Locator> => {
+  await page.getByRole("button", { name: "Hausaufgabe löschen" }).click();
+
+  return page.getByRole("dialog").getByRole("button", { name: "Löschen", exact: true });
+};

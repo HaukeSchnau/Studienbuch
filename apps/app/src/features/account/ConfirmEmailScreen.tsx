@@ -20,7 +20,7 @@ import {
   reasonOfExit,
   Sheet,
   SkyLink,
-  SkyStrong,
+  SkyAddress,
   SkyWay,
   useCredentials,
 } from "./AccountForm.tsx";
@@ -134,8 +134,8 @@ function CodeEntry({ waiting }: { readonly waiting: Account.SigningUp }) {
         <>
           {/* A known address gets no mail, and the server's answer doesn't say so. */}
           Der Code gilt {Accounts.codeMinutes} Minuten. Kommt keiner an{" "}
-          <SkyStrong>{email}</SkyStrong>? Dann gibt es zu dieser Adresse vielleicht schon ein Konto.
-          Melde dich damit an.
+          <SkyAddress after="?">{email}</SkyAddress>? Dann gibt es zu dieser Adresse vielleicht
+          schon ein Konto. Melde dich damit an.
         </>
       }
       problem={<ProblemText reason={reason} />}

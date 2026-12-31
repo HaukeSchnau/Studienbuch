@@ -9,7 +9,7 @@ const { circle, fill, stroke } = Sticker;
 const { navy, blue, blueLight, yellow, yellowDark, red, glass, white } = Sticker.color;
 
 const pieces = {
-  /** Gesamtnote: a medal. */
+  /** Zeugnis: a medal. */
   Overall: [
     fill(red, "M6.4 1.8h4L13 9.6H9.4Z"),
     fill(blue, "M17.6 1.8h-4L11 9.6h3.6Z"),

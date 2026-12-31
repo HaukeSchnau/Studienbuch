@@ -1,9 +1,12 @@
 import {
+  Absence,
   Course,
   CourseHistory,
   CourseOffering,
   Enrollment,
   ExamSubjects,
+  Grade,
+  ImportStatus,
   Notebook,
   NotebookProfile,
   School,
@@ -17,6 +20,7 @@ import { Sync } from "@stu/sync";
 import { DeviceDatabase, DeviceSchema, SyncClient, SyncQuery } from "@stu/sync/client";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -27,8 +31,10 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
+import { NextTermPlan } from "../course-history/NextTermPlan.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { Onboarding } from "./Onboarding.ts";
 
@@ -48,6 +54,7 @@ const decode = {
   notebook: DeviceSchema.decodeView(Notebook.Row),
   profile: DeviceSchema.decodeView(NotebookProfile.Row),
   school: DeviceSchema.decodeView(School.Row),
+  status: DeviceSchema.decodeView(ImportStatus.Row),
   term: DeviceSchema.decodeView(Term.Row),
   schoolClass: DeviceSchema.decodeView(SchoolClass.Row),
   offering: DeviceSchema.decodeView(CourseOffering.Row),
@@ -57,6 +64,10 @@ const decode = {
   enrollment: DeviceSchema.decodeView(Enrollment.Row),
   history: DeviceSchema.decodeView(CourseHistory.Row),
   examSubjects: DeviceSchema.decodeView(ExamSubjects.Row),
+  grade: DeviceSchema.decodeView(Grade.Row),
+  absence: DeviceSchema.decodeView(Absence.Row),
+  // As the outbox stores a command's arguments: the mutator's JSON codec.
+  refused: Schema.decodeUnknownOption(Schema.toCodecJson(Enrollment.set.args)),
 };
 
 /** A view's row without the place it's kept, as core's row types have it. */
@@ -114,11 +125,22 @@ const read = Effect.gen(function* () {
       id: Notebook.Id.make(notebook.id),
       schoolName: schoolRow?.name ?? "",
       profile: { displayName: profile?.displayName, adult: profile?.adult },
-      refused: Arr.findLast(yield* SyncClient.refusals.run(), Studienbuch.shownIn("courseChoice")),
+      refused: Option.map(
+        Arr.findLast(yield* SyncClient.refusals.run(), Studienbuch.shownIn("courseChoice")),
+        (each) => ({
+          ...each,
+          termId: Option.getOrUndefined(
+            Option.map(decode.refused(each.args), ({ termId }) => termId),
+          ),
+        }),
+      ),
       examSubjects: ExamSubjects.bySubject(examSubjects),
     },
     school: {
       settings: schoolRow ?? {},
+      published:
+        inSchool(yield* Effect.flatMap(db.select().from(Device.ImportStatus), decode.status))
+          .length > 0,
       terms: inSchool(yield* Effect.flatMap(db.select().from(Device.Term), decode.term)).map(
         (row) => ({ id: row.id, row: fields(row) }),
       ),
@@ -166,6 +188,7 @@ export const query = SyncQuery.read({
     Notebook.Row,
     NotebookProfile.Row,
     School.Row,
+    ImportStatus.Row,
     Term.Row,
     SchoolClass.Row,
     CourseOffering.Row,
@@ -188,14 +211,36 @@ const held = Atom.family((accountId: string) => SyncQuery.family(runtime(account
  */
 export const reading = Atom.family((accountId: string) =>
   Atom.make((get) => {
-    // Read before today, so the notebook's read runs beside the school's rather than after it.
+    // Read before today, so the notebook's reads run beside the school's rather than after it.
     const now = get(held(accountId));
+    const ahead = get(NextTermPlan.reading(accountId));
+    const today = get(DeviceStatus.today(accountId));
 
-    return Option.match(get(DeviceStatus.today(accountId)), {
-      onNone: () => AsyncResult.initial<Onboarding.Reading>(true),
-      onSome: (today) => AsyncResult.map(now, (value) => Onboarding.on(value, today)),
-    });
+    if (Option.isNone(today) || AsyncResult.isInitial(ahead)) {
+      return AsyncResult.initial<Onboarding.Reading>(true);
+    }
+
+    return AsyncResult.map(now, (value) =>
+      Onboarding.on(
+        value,
+        today.value,
+        Option.getOrElse(AsyncResult.value(ahead), () => NextTermPlan.none),
+      ),
+    );
   }),
+);
+
+/** `Onboarding.ended`, none until the device has read what it takes. */
+export const ended = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    Option.match(
+      Option.all([
+        AsyncResult.value(get(held(accountId))),
+        AsyncResult.value(get(NextTermPlan.reading(accountId))),
+      ]),
+      { onNone: () => [], onSome: ([now, ahead]) => Onboarding.ended(now, ahead) },
+    ),
+  ),
 );
 
 /** The answers typed so far. `null` where the student hasn't answered, so the notebook's own shows. */
@@ -245,43 +290,122 @@ export const draftFor = (
     },
   });
 
-const kept = (key: string) =>
-  Atom.family((accountId: string) =>
-    Kept.atom({
-      runtime: runtime(accountId),
-      key,
-      schema: Draft,
-      empty: emptyDraft,
-    }),
-  );
+const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
+
+/** The name in the draft, or else the notebook's. `None` while it can't be saved, as an empty one. */
+export const nameOf = (draft: Draft, { profile }: Pick<Onboarding.Snapshot, "profile">) =>
+  decodeName((draft.name ?? profile.displayName ?? "").trim());
+
+/** Whether the student answered something in the draft. A page of the app then offers to drop it. */
+export const isAnswered = ({ name, adult, gradeLevel, classId, chosen }: Draft): boolean =>
+  [name, adult, gradeLevel, classId, chosen].some((each) => each !== null);
+
+const keep = (accountId: string, key: string) =>
+  Kept.atom({ runtime: runtime(accountId), key, schema: Draft, empty: emptyDraft });
+
+const kept = (key: string) => Atom.family((accountId: string) => keep(accountId, key));
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
 export const draft = kept("onboarding-draft");
 
 /**
- * The draft of an edit from Profil, kept across a reload until it is saved or dropped. Profil
- * empties it as it opens the edit, so each edit starts from what the notebook holds.
+ * Whether some device finished the steps of today's Halbjahr. `Onboarding.next` alone also says "done"
+ * for a moment while a course's lessons arrive, with the student still choosing.
  */
-export const editDraft = kept("profile-edit-draft");
+const isFinished = (now: Onboarding.Reading) =>
+  now._tag === "Ready" &&
+  Onboarding.next(now) === "done" &&
+  Option.exists(now.snapshot.term, (term) => Option.isSome(term.enrollment));
 
 /**
- * The draft of a past term's courses from Noten, which empties it as it opens the steps, with the
- * term and the Jahrgang they start from.
+ * Empties the first start's draft once another device finished the steps. No step would show it again,
+ * and "Abmelden" would ask about it. The gate mounts it.
  */
-export const pastDraft = kept("past-term-draft");
+export const dropOutlived = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    Effect.gen(function* () {
+      const now = yield* get.result(reading(accountId));
+      const left = yield* get.result(draft(accountId));
 
-/** Where the steps run: the first start, which the gate shows, an edit from Profil, or a past term. */
-export type Flow = "start" | "edit" | "past";
+      if (isFinished(now) && !Equal.equals(left, emptyDraft)) {
+        get.registry.set(draft(accountId), emptyDraft);
+      }
+    }),
+  ),
+);
 
-export const draftOf = (flow: Flow) =>
-  flow === "start" ? draft : flow === "edit" ? editDraft : pastDraft;
+/** The draft of "Profil und Kurse", kept until it is saved or dropped with "Verwerfen". */
+export const editDraft = kept(`${Drafts.forms.courses}edit`);
 
-/** The steps for the ended term `termId` (`Onboarding.past`), again whenever a table they read changes. */
-export const past = Atom.family(
+/** The draft of a past term's courses, kept as the edit's, one for each term. */
+export const pastDraft = Atom.family(
+  ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
+    keep(accountId, `${Drafts.forms.courses}past-${termId}`),
+);
+
+/** The draft of the next Halbjahr's courses, kept as the edit's. */
+export const aheadDraft = kept(`${Drafts.forms.courses}ahead`);
+
+/** The steps for the term `termId` (`Onboarding.steps`), again whenever a table they read changes. */
+export const steps = Atom.family(
   ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
     Atom.make((get) =>
-      AsyncResult.map(get(held(accountId)), (value) => Onboarding.past(value, termId)),
+      AsyncResult.map(get(held(accountId)), (value) => Onboarding.steps(value, termId)),
     ),
+);
+
+/**
+ * Notes the courses of Halbjahre that nobody answered for in the notebook's history. One that fails
+ * stays as it is, and its tag goes to the log.
+ */
+export const note = Effect.fn("OnboardingState.note")(function* (
+  notebook: Notebook.Id,
+  rows: ReadonlyArray<Enrollment.Row>,
+) {
+  const sync = yield* SyncClient.Service;
+
+  yield* Effect.forEach(
+    rows,
+    (row) =>
+      sync
+        .mutate(CourseHistory.note, { notebook, ...row })
+        .pipe(
+          Effect.catch(({ _tag: reason }) =>
+            Effect.logWarning("The courses of an unanswered Halbjahr weren't noted", { reason }),
+          ),
+        ),
+    { concurrency: 1, discard: true },
+  );
+});
+
+/**
+ * Notes, before a correction of `termId`, the Halbjahre that are read with its courses and hold a grade
+ * or a Fehlzeit (`Onboarding.readWith`): those would leave the Schnitt with a course the student takes
+ * out. One that holds nothing may be from before they used the app, so Noten goes on asking for it.
+ */
+const noteFollowing = Effect.fn("OnboardingState.noteFollowing")(
+  function* (notebook: Notebook.Id, termId: string) {
+    const now = yield* read;
+
+    if (now._tag !== "Ready") return;
+
+    const following = Onboarding.readWith(now.school, termId);
+
+    if (following.length === 0) return;
+
+    const db = yield* DeviceDatabase.make;
+
+    const filed = [
+      ...(yield* Effect.flatMap(db.select().from(Device.Grade), decode.grade)),
+      ...(yield* Effect.flatMap(db.select().from(Device.Absence), decode.absence)),
+    ].filter(({ space }) => space === notebook);
+
+    yield* note(
+      notebook,
+      following.filter((row) => filed.some((each) => each.termId === row.termId)),
+    );
+  },
+  Effect.catchTags({ SchemaError: Effect.die }),
 );
 
 /**
@@ -290,21 +414,24 @@ export const past = Atom.family(
  */
 export const record = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
+    readonly termId: string;
     readonly choice: Option.Option<typeof CourseHistory.record.args.Type>;
     /** `useIsOpen` of the steps. */
     readonly open: () => boolean;
-  }>()(({ choice, open }, { registry }) =>
+  }>()(({ termId, choice, open }, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
       if (Option.isSome(choice)) {
+        yield* noteFollowing(choice.value.notebook, choice.value.termId);
+
         yield* sync.mutateOrFile(CourseHistory.record, choice.value, {
           open,
           entry: choice.value.termId,
         });
       }
 
-      registry.set(pastDraft(accountId), emptyDraft);
+      registry.set(pastDraft({ accountId, termId }), emptyDraft);
     }).pipe(AccountEngine.inEngineScope),
   ),
 );
@@ -316,8 +443,9 @@ export const removePast = Atom.family((accountId: string) =>
       Effect.gen(function* () {
         const sync = yield* SyncClient.Service;
 
+        yield* noteFollowing(args.notebook, args.termId);
         yield* sync.mutateOrFile(CourseHistory.remove, args, { open, entry: args.termId });
-        registry.set(pastDraft(accountId), emptyDraft);
+        registry.set(pastDraft({ accountId, termId: args.termId }), emptyDraft);
       }).pipe(AccountEngine.inEngineScope),
   ),
 );
@@ -371,6 +499,19 @@ export const edit = Atom.family((accountId: string) =>
     Effect.gen(function* () {
       yield* write(answers);
       registry.set(editDraft(accountId), emptyDraft);
+    }).pipe(AccountEngine.inEngineScope),
+  ),
+);
+
+/**
+ * Answers the slip, or finishes the steps it opened: {@link write} on this device, so it needs no
+ * connection, and the draft goes.
+ */
+export const answer = Atom.family((accountId: string) =>
+  runtime(accountId).fn<Answers>()((answers, { registry }) =>
+    Effect.gen(function* () {
+      yield* write(answers);
+      registry.set(aheadDraft(accountId), emptyDraft);
     }).pipe(AccountEngine.inEngineScope),
   ),
 );

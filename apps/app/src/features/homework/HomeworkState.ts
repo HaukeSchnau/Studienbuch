@@ -1,6 +1,7 @@
 import {
   CivilTime,
   Course,
+  CourseOffering,
   Enrollment,
   Homework,
   Notebook,
@@ -9,11 +10,18 @@ import {
   Term,
   Timetable,
 } from "@stu/core";
-import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
-import type { Tx } from "@stu/sync";
-import { DeviceDatabase, DeviceSchema, type Outbox, SyncClient, SyncQuery } from "@stu/sync/client";
+import type { Attachments, Tx } from "@stu/sync";
+import {
+  DeviceDatabase,
+  DeviceSchema,
+  type Outbox,
+  type Replaced,
+  SyncClient,
+  SyncQuery,
+} from "@stu/sync/client";
 import { eq } from "drizzle-orm";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -32,12 +40,16 @@ import { atKeyboard } from "../../infra/accessibility/keyboard.ts";
 import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { EngineScope } from "../../infra/runtime/EngineScope.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { DraftBase } from "../../ui/DraftBase.ts";
+import { CarriedCourses } from "../course-history/CarriedCourses.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { Versions } from "../replaced/Versions.ts";
 import { TimetableState } from "../school-timetable/TimetableState.ts";
 import { HomeworkInput } from "./HomeworkInput.ts";
+import { HomeworkPhotos } from "./HomeworkPhotos.ts";
 import { Refused } from "./Refused.ts";
 
 // The notebook's homework as atoms for the screens, on the account's engine: the rows with their
@@ -55,17 +67,26 @@ const runtime = Atom.family((accountId: string) =>
 export interface Stored extends HomeworkItem.Source {
   readonly courseId: string;
   readonly description: string | undefined;
+  readonly photos: ReadonlyArray<Attachments.Ref>;
 }
 
 /** What the device holds of the notebook's homework. */
 export interface Reading {
   readonly notebook: Notebook.Id;
   readonly homework: ReadonlyArray<Stored>;
+  /** The notebook held homework on this device before, also if it is all deleted by now. */
+  readonly ever: boolean;
   /** The notebook's refused changes, oldest first, apart from the course choice. */
   readonly refusals: ReadonlyArray<Outbox.Rejected>;
+  /** The versions this device replaced unseen, oldest first. */
+  readonly replaced: ReadonlyArray<Versions.Version<Homework.Row>>;
+  /** Those of every area, whose refused restores all show here (`Studienbuch.shownIn`). */
+  readonly replacedAnywhere: ReadonlyArray<Replaced.Kept>;
   /** The school's terms and the notebook's course choices, which `choices` picks Fach from. */
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;
   readonly enrollments: ReadonlyArray<HomeworkInput.Chosen>;
+  /** The courses of a Halbjahr without a choice (`Enrollment.carried`). */
+  readonly carried: ReadonlyArray<HomeworkInput.Chosen>;
   /** The school's courses by id, named and marked as homework shows them. */
   readonly courses: ReadonlyMap<string, CourseChoice>;
 }
@@ -77,7 +98,7 @@ export interface Mark {
 }
 
 /** A reading as it came from the database, before what was asked since (`withAsked`). */
-interface Held extends Reading {
+interface Held extends Omit<Reading, "ever"> {
   readonly holds: Mark;
 }
 
@@ -134,6 +155,7 @@ const stored = (
     doneOn: row.doneOn,
     title: row.title,
     description: row.description,
+    photos: row.attachments ?? [],
     course,
     subject: Option.fromNullishOr(subject),
     waiting,
@@ -194,7 +216,7 @@ const read = Effect.gen(function* () {
     db
       .select()
       .from(Device.Homework)
-      .where(eq(Device.Homework.space, notebook.id))
+      .where(eq(Device.Homework.space, notebook.space))
       .orderBy(Device.Homework.id),
     decode.homework,
   )).map((row) => {
@@ -218,14 +240,23 @@ const read = Effect.gen(function* () {
   )).filter((row) => row.space === notebook.id);
 
   const refusals = (yield* SyncClient.refusals.run()).filter(Studienbuch.shownIn("homework"));
+  const replaced = yield* Versions.of(Homework.Row);
+  const replacedAnywhere = yield* SyncClient.replaced.run();
 
   return Option.some<Held>({
     holds: yield* mark,
     notebook: Notebook.Id.make(notebook.id),
     homework,
     refusals,
+    replaced,
+    replacedAnywhere,
     terms,
     enrollments,
+    carried: yield* CarriedCourses.read({
+      schoolId: notebook.schoolId,
+      chosen: enrollments,
+      terms,
+    }),
     courses: new Map(
       courses.map((course) => [
         course.id,
@@ -245,19 +276,87 @@ const read = Effect.gen(function* () {
   });
 });
 
+const everKey = "homework-ever";
+
+/** Whether the device noted (`noted`) that it held homework, for when there is none. */
+const remembered = Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+  KeyValueStore.toSchemaStore(store, Schema.Boolean).get(everKey),
+).pipe(
+  Effect.map(Option.isSome),
+  Effect.provide(KeyValueStore.layerSql()),
+  Effect.catchCause(() => Effect.succeed(false)),
+);
+
+/**
+ * `held`, and whether the device ever held homework. A deleted one leaves no row, so the device looks up
+ * its own note then. One that signs in after all of it was deleted can't know.
+ */
+const withEver = (held: Held) =>
+  held.homework.length > 0
+    ? Effect.succeed({ ...held, ever: true })
+    : Effect.map(remembered, (ever) => ({ ...held, ever }));
+
 /**
  * The notebook's homework, which `reading` keeps current. The engine invalidates a table whenever
  * its rows in `pending_row` change, so `Homework` covers which of them wait.
  */
-export const query = SyncQuery.read({
-  tables: [Notebook.Row, Course.Row, Subject.Row, Homework.Row, Term.Row, Enrollment.Row],
-  queries: [SyncClient.refusals],
+const rows = SyncQuery.read({
+  tables: [
+    Notebook.Row,
+    Course.Row,
+    Subject.Row,
+    Homework.Row,
+    Term.Row,
+    Enrollment.Row,
+    CourseOffering.Row,
+  ],
+  queries: [SyncClient.refusals, SyncClient.replaced],
   run: () => read.pipe(Effect.catchTags({ SchemaError: Effect.die })),
 });
+
+export const query: SyncQuery.SyncQuery<
+  void,
+  Option.Option<Reading & { readonly holds: Mark }>,
+  Effect.Error<ReturnType<typeof rows.run>>
+> = {
+  keys: rows.keys,
+  run: (param) =>
+    Effect.flatMap(
+      rows.run(param),
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (held) => Effect.asSome(withEver(held)),
+      }),
+    ),
+};
 
 /** The notebook's homework, again whenever a table it reads changes. `None` without a notebook. */
 export const reading = Atom.family((accountId: string) =>
   SyncQuery.family(runtime(accountId), query)(),
+);
+
+const holdsAny = Atom.family((accountId: string) =>
+  Atom.make((get) =>
+    get(reading(accountId)).pipe(
+      AsyncResult.value,
+      Option.flatten,
+      Option.exists(({ homework }) => homework.length > 0),
+    ),
+  ),
+);
+
+/**
+ * Notes once that the device holds homework. No list waits for it, and a full storage, which refuses it,
+ * takes nothing else down.
+ */
+const noted = Atom.family((accountId: string) =>
+  runtime(accountId).atom((get) =>
+    get(holdsAny(accountId))
+      ? Effect.flatMap(KeyValueStore.KeyValueStore, (store) =>
+          Effect.ignore(KeyValueStore.toSchemaStore(store, Schema.Boolean).set(everKey, true)),
+        )
+      : Effect.void,
+  ),
 );
 
 /** A homework to tick done on `doneOn`, or to open again without it. */
@@ -400,7 +499,8 @@ export const choices = (
   today: CivilTime.PlainDate,
   kept?: string,
 ): ReadonlyArray<CourseChoice> => {
-  const offered = Enrollment.chosenOn(reading.enrollments, reading.terms, today);
+  const taken = [...reading.enrollments, ...reading.carried];
+  const offered = Enrollment.chosenOn(taken, reading.terms, today);
   const ids = kept === undefined || offered.includes(kept) ? offered : [...offered, kept];
 
   return ids
@@ -409,7 +509,7 @@ export const choices = (
 };
 
 // Earlier builds kept whole values under `homework-draft-…`; this shape gets a key of its own.
-const draftKey = (key: string) => `homework-touched-${key}`;
+const draftKey = (key: string) => `${Drafts.forms.homework}${key}`;
 
 /**
  * What the student touched in the sheet under its `HomeworkInput.draftKey`, kept across a restart
@@ -485,6 +585,60 @@ export type Saved = Data.TaggedEnum<{
 
 export const Saved = Data.taggedEnum<Saved>();
 
+interface Press {
+  readonly save: Save;
+  readonly draft: string;
+  /** `useIsOpen` of the form. */
+  readonly open: () => boolean;
+}
+
+/**
+ * The save's commands. `saved` is `None` once this device refused the homework with the sheet gone, and
+ * `forget` takes the photos that went with it out of the draft.
+ */
+const write = (
+  accountId: string,
+  { save, draft, open }: Press,
+  registry: AtomRegistry.AtomRegistry,
+) => {
+  const { notebook, valid } = save;
+  const id = Homework.Id.make(save.id);
+
+  const written =
+    save._tag === "Update"
+      ? Effect.flatMap(SyncClient.Service, (sync) =>
+          sync.mutateOrFile(
+            Homework.update,
+            { notebook, id, ...HomeworkInput.changes(valid, save.current, save.touched) },
+            // Its sheet turns into a notice and drops the draft, so only a card can keep the text.
+            { open: (refused) => !isGone(refused) && open() },
+          ),
+        ).pipe(Effect.map((saved) => ({ saved, forget: Effect.void })))
+      : Effect.zipWith(
+          SyncClient.Service,
+          HomeworkPhotos.entering({ accountId, draft }, { notebook, id }, open, registry),
+          (sync, photos) =>
+            sync
+              .mutateAllOrFile(
+                [SyncClient.call(Homework.create, { notebook, id, ...valid }), ...photos.calls],
+                { open },
+              )
+              .pipe(
+                Effect.map(([created]) => ({
+                  saved: created ?? Option.none<SyncClient.Mutation>(),
+                  // One that fails leaves a stale draft rather than a save that looks refused.
+                  forget: Effect.ignore(photos.forget),
+                })),
+              ),
+        ).pipe(Effect.flatten);
+
+  return Effect.mapError(written, (refused) =>
+    Unsaved.make({
+      reason: refused._tag === "HomeworkPhotos.PhotoFailed" ? refused.reason : refused._tag,
+    }),
+  );
+};
+
 /**
  * Saves the sheet on this device at once; the engine sends it later. The draft goes only if it still
  * holds what was submitted, as the fields stay editable meanwhile. It runs in the engine's scope, so a
@@ -492,67 +646,54 @@ export const Saved = Data.taggedEnum<Saved>();
  * Refused once the sheet has gone, the change has a card, so its draft goes as if it were saved.
  */
 export const save = Atom.family((accountId: string) =>
-  runtime(accountId).fn<{
-    readonly save: Save;
-    readonly draft: string;
-    /** `useIsOpen` of the form. */
-    readonly open: () => boolean;
-  }>()(({ save, draft: key, open }, { registry }) =>
-    Effect.gen(function* () {
+  runtime(accountId).fn<Press>()((press, { registry }) => {
+    const { save, draft: key } = press;
+    // Called at the press, which decides which photos it waits for.
+    const written = write(accountId, press, registry);
+
+    return Effect.gen(function* () {
       // "Rückgängig" stands for the last change, and this is a newer one.
       registry.set(lastDone(accountId), Option.none());
 
-      const sync = yield* SyncClient.Service;
-
-      const saved = yield* Effect.mapError(
-        save._tag === "Create"
-          ? sync.mutateOrFile(
-              Homework.create,
-              { notebook: save.notebook, id: Homework.Id.make(save.id), ...save.valid },
-              { open, entry: save.id },
-            )
-          : sync.mutateOrFile(
-              Homework.update,
-              {
-                notebook: save.notebook,
-                id: Homework.Id.make(save.id),
-                ...HomeworkInput.changes(save.valid, save.current, save.touched),
-              },
-              // Its sheet turns into a notice and drops the draft, so only a card can keep the text.
-              { open: (refused) => !isGone(refused) && open() },
-            ),
-        (refused) => Unsaved.make({ reason: refused._tag }),
-      );
-
+      const { saved, forget } = yield* written;
       const typed = typedMeanwhile(accountId, key, save.touched, registry, Option.isSome(saved));
 
-      if (Object.keys(typed).length > 0) {
-        // A new homework that was refused has no edit to take the draft.
-        if (save._tag === "Update" || Option.isNone(saved)) {
-          // Through the atom, as the sheet stays open: a store write would land after keys typed
-          // meanwhile.
-          registry.set(draft({ accountId, key }), typed);
+      if (Object.keys(typed).length === 0) {
+        // Before its photos: once the draft is empty, the sheet keeps showing what it sent.
+        yield* draft({ accountId, key }).drop(registry);
+        yield* forget;
 
-          return Option.isSome(saved) ? Saved.Kept() : Saved.Filed();
-        }
-
-        yield* moveDraft(accountId, key, save.id, save.touched, registry);
-
-        return Saved.Moved({ id: save.id });
+        return Option.isSome(saved) ? Saved.Done() : Saved.Filed();
       }
 
-      yield* draft({ accountId, key }).drop(registry);
+      yield* forget;
 
-      return Option.isSome(saved) ? Saved.Done() : Saved.Filed();
-    }).pipe(AccountEngine.inEngineScope),
-  ),
+      // A new homework that was refused has no edit to take the draft.
+      if (save._tag === "Update" || Option.isNone(saved)) {
+        // Through the atom, as the sheet stays open: a store write would land after keys typed
+        // meanwhile.
+        registry.set(draft({ accountId, key }), typed);
+
+        return Option.isSome(saved) ? Saved.Kept() : Saved.Filed();
+      }
+
+      yield* moveDraft(accountId, key, save.id, save.touched, registry);
+
+      return Saved.Moved({ id: save.id });
+    }).pipe(AccountEngine.inEngineScope);
+  }),
 );
 
-/** "Verwerfen", and an edit's "Abbrechen": drops the sheet's draft. */
+/** "Verwerfen", and an edit's "Abbrechen": drops the sheet's draft with its photos. */
 export const discard = Atom.family((accountId: string) =>
-  runtime(accountId).fn<string>()((key, { registry }) =>
-    AccountEngine.inEngineScope(draft({ accountId, key }).drop(registry)),
-  ),
+  runtime(accountId).fn<string>()((key, { registry }) => {
+    // Called at the press, which decides which photos it means.
+    const photos = HomeworkPhotos.discard({ accountId, draft: key }, registry);
+
+    return draft({ accountId, key })
+      .drop(registry)
+      .pipe(Effect.andThen(photos), AccountEngine.inEngineScope);
+  }),
 );
 
 // The add sheet's draft goes only once the new homework's edit holds all of it, so neither a failed
@@ -588,14 +729,17 @@ const moveDraft = Effect.fnUntraced(
 interface Removal {
   readonly notebook: Notebook.Id;
   readonly id: string;
+  /** The homework as it was on screen when the student was asked. */
+  readonly seen: Pick<Stored, "title" | "description" | "photos">;
 }
 
 /**
- * Deletes a homework on this device at once; the engine sends it later. One that works lets the
- * homework's refused tick go, which could only fail again.
+ * Deletes a homework on this device at once; the engine sends it later, and keeps what came in after
+ * the question on a card. One that works lets the homework's refused tick go, which could only fail
+ * again.
  */
 export const remove = Atom.family((accountId: string) =>
-  runtime(accountId).fn<Removal>()(({ notebook, id }, get) => {
+  runtime(accountId).fn<Removal>()(({ notebook, id, seen }, get) => {
     get.set(lastDone(accountId), Option.none());
 
     return Effect.gen(function* () {
@@ -604,7 +748,22 @@ export const remove = Atom.family((accountId: string) =>
       const deleted = yield* sync.mutateOrFile(
         Homework.delete,
         { notebook, id: Homework.Id.make(id) },
-        { open: noForm, entry: id },
+        {
+          open: noForm,
+          entry: id,
+          seen: [
+            {
+              space: notebook,
+              table: Homework.Row.name,
+              id,
+              row: {
+                title: seen.title,
+                description: seen.description ?? null,
+                attachments: seen.photos,
+              },
+            },
+          ],
+        },
       );
 
       if (Option.isSome(deleted)) yield* sync.dismiss(Refused.tickOf(id));
@@ -626,6 +785,9 @@ export interface Screen extends DeviceStatus.Status {
 export const known = ({ readable, reading }: Screen): ReadonlyArray<Stored> | undefined =>
   readable ? Option.getOrUndefined(Option.map(reading, ({ homework }) => homework)) : undefined;
 
+/** Whether the student has entered homework before, also one that is deleted by now. */
+export const ever = ({ reading }: Screen): boolean => Option.exists(reading, (held) => held.ever);
+
 /**
  * What the screens show of `held`. Without the notebook's key, none of its homework and refused
  * changes: the device may hold them decrypted from before it locked. The waiting marker shows only
@@ -643,7 +805,7 @@ export const shown = (
           each.waiting && !device.disconnected ? { ...each, waiting: false } : each,
         ),
       }
-    : { ...held, homework: [], refusals: [] };
+    : { ...held, homework: [], refusals: [], replaced: [], replacedAnywhere: [] };
 
 /** The homework with the time of the lesson it is due in, for what is due today ("heute, 11:40"). */
 export const withTimes = (
@@ -672,6 +834,8 @@ export const withTimes = (
  */
 export const screen = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Screen> => {
+    get.mount(noted(accountId));
+
     // Read before today, so the notebook's read runs beside the school's rather than after it.
     const held = get(reading(accountId)).pipe(AsyncResult.value, Option.flatten);
     const today = get(DeviceStatus.today(accountId));

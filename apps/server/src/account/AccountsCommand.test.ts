@@ -102,6 +102,14 @@ const displayName = "Lena Beispiel";
 const confirmation =
   "Tell the school only that its school's data for the account is deleted, the same whether the account is gone or not, and never name another school.";
 
+/** Today in Germany as the database has it, when the tests' devices were last there. */
+const today = Effect.flatMap(
+  SqlClient.SqlClient,
+  (sql) => sql<{ readonly day: string }>`
+    select to_char(now() at time zone 'Europe/Berlin', 'DD.MM.YYYY') as day
+  `,
+).pipe(Effect.map(([row]) => row?.day));
+
 describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", () => {
   layer(
     Layer.mergeAll(
@@ -194,7 +202,7 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
               "  am-see  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-see",
               "  im-wald  admitted 2026-09-02T08:05:00.000Z  notebook nb-lena-wald",
               "sessions  2",
-              `  ${browser}  Chrome auf Linux  signed in 02.11.2026 um 08:58 (2026-11-02T07:58:00.000Z)  renewed 2026-12-11T20:11:00.000Z  device key lena-device`,
+              `  ${browser}  Chrome auf Linux  signed in 02.11.2026 um 8:58 (2026-11-02T07:58:00.000Z)  renewed 2026-12-11T20:11:00.000Z  device key lena-device`,
               `  ${tablet}  App auf iOS  signed in 10.12.2026 um 23:41 (2026-12-10T22:41:00.000Z)  renewed 2026-12-10T22:41:00.000Z  no device key`,
               "passkeys  2",
               `  pk-own  aaguid ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4  made 2026-10-01T10:00:00.000Z  opened the notebook 2026-12-01T18:00:00.000Z  linked by ${browser}, until the renewal`,
@@ -641,8 +649,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
                 "Match it against the instruction before --confirm:",
                 "  Schule: am-berg (Am Berg)",
                 "  Angemeldet am 02.09.2026",
+                `  Zuletzt gemeldet am ${yield* today}`,
                 "  Adresse: ja",
-                "Where the instruction says when the student signed up, or whether with an address, it must fit. If it doesn't, ask the school again and delete nothing.",
+                "Where the instruction says when the student signed up, or whether with an address, it must fit. The last day must not come after the day the student lost access. If anything doesn't fit, ask the school again and delete nothing.",
                 "It records the instruction, the school, the time and hauke, not the account.",
               ],
             },
@@ -734,8 +743,9 @@ describe.skipIf(Postgres18.socket === null)("AccountsCommand on PostgreSQL 18", 
                 "  Schule: am-see (Am See)",
                 "  Schule: im-tal (Im Tal)",
                 "  Angemeldet am 01.09.2026",
+                `  Zuletzt gemeldet am ${yield* today}`,
                 "  Adresse: ja",
-                "Where the instruction says when the student signed up, or whether with an address, it must fit. If it doesn't, ask the school again and delete nothing.",
+                "Where the instruction says when the student signed up, or whether with an address, it must fit. The last day must not come after the day the student lost access. If anything doesn't fit, ask the school again and delete nothing.",
                 "It records the instruction, the school, the time and hauke, not the account.",
               ],
             },

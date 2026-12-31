@@ -1,3 +1,5 @@
+import { DateText } from "@stu/core";
+import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Icon, type IconName } from "@stu/ui/Icon";
 import { Perch } from "@stu/ui/Perch";
@@ -8,6 +10,8 @@ import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { Rider } from "@stu/ui/Trail";
 import type { Crowd } from "@stu/ui/wave";
+import * as Arr from "effect/Array";
+import { type ComponentRef, type ReactNode, useRef } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 
 import { ExamLine } from "../exam/ExamLine.ts";
@@ -16,6 +20,7 @@ import { AgendaItem } from "./AgendaItem.ts";
 import { CellWords } from "./CellWords.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
+import { DayNames } from "./DayNames.ts";
 import { Spoken } from "./Spoken.ts";
 import { Struck } from "./Struck.tsx";
 
@@ -68,7 +73,14 @@ export const heightOf = (labels: ReadonlyArray<Label>, look: Look, scale: number
 };
 
 /** What stands under a stop: on a crowded day its name and time, else its room and changes too. */
-export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: Look): Label => {
+const labelOf = (
+  stop: DayLine.Stop,
+  name: TextWidth.Fitted,
+  slot: number,
+  scale: number,
+  look: Look,
+  news: DayLine.News | undefined,
+): Label => {
   const room = slot - 2;
   const sizes = looks[look];
 
@@ -83,32 +95,26 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
     }),
   });
 
-  const name = (texts: readonly [string, ...ReadonlyArray<string>]) =>
-    TextWidth.fit({ texts }, "800", { size: sizes.name * scale, room });
-
   // A time is never shortened. On the most crowded days it gets as small as its slot: fitted at twice
   // the size, because `fit` abbreviates what would go below 11.
-  const clock = TextWidth.fit({ texts: [DayLine.clock(stop.start)] }, "700", {
+  const clock = TextWidth.fit({ texts: [DateText.time(DayLine.startOf(stop))] }, "700", {
     size: 2 * sizes.line * scale,
     room: 2 * slot,
   });
 
   const time: LabelLine = { kind: "plain", text: clock.text, size: clock.size / 2 };
 
-  if (stop.kind === "free") {
-    return { name: name(["Frei"]), lines: [time], changed: false, exam: false };
+  if (stop.kind === "free" || news === "off") {
+    return { name, lines: [time], changed: false, exam: false };
   }
 
   const { teacher, room: place, off, note, exam } = stop;
-  // "Engl." says more than "EN" while there is room for it.
-  const { letters } = stop.mark;
-  const named = name(room < 36 && letters !== "" ? [stop.short, letters] : [stop.short]);
 
   if (look === "close") {
     return {
-      name: named,
+      name,
       lines: [time],
-      changed: off === undefined && note !== undefined,
+      changed: note !== undefined,
       exam: exam !== undefined,
     };
   }
@@ -122,13 +128,8 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
       ? []
       : [line("note", note, AgendaItem.shortChange(note))];
 
-  // The whole name while it stays about as large as its neighbours', else the short one.
-  const fitted = TextWidth.fitting([stop.subject], "900", { size: sizes.name * scale, room });
-  const whole = fitted !== undefined && fitted.size >= 14 * scale ? fitted : undefined;
-
-  // A wide page has room for the whole name, and for the time and the room on one line, unless the day
-  // is full.
-  const both = `${DayLine.clock(stop.start)}, ${place?.now ?? ""}`;
+  // A wide page has room for the time and the room on one line, unless the day is full.
+  const both = `${DateText.time(DayLine.startOf(stop))}, ${place?.now ?? ""}`;
 
   const fits =
     TextWidth.fitting([both], "700", { size: sizes.line * scale, room })?.size ===
@@ -136,7 +137,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
 
   if (look === "wide" && off === undefined && place !== undefined && place.now !== "" && fits) {
     return {
-      name: whole ?? named,
+      name,
       changed: false,
       exam: false,
       lines: [
@@ -150,7 +151,7 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
   }
 
   return {
-    name: look === "wide" ? (whole ?? named) : named,
+    name,
     changed: false,
     exam: false,
     lines: [
@@ -162,12 +163,46 @@ export const labelOf = (stop: DayLine.Stop, slot: number, scale: number, look: L
               : [line(moved ? "note" : "plain", place.now)]),
             ...(taught ? [line("note", teacher.now)] : []),
             ...word,
-            ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
           ]
-        : [line("off", off)]),
+        : [line(news?.missed.includes(stop.id) === true ? "plain" : "off", off), ...word]),
+      // A lesson may be off because of its exam.
+      ...(exam === undefined ? [] : [line("exam", ExamLine.short(exam))]),
     ],
   };
 };
+
+/** A day's `stops`, each with its label in a slot `slot` points wide. */
+export const labelled = (
+  stops: ReadonlyArray<DayLine.Stop>,
+  slot: number,
+  scale: number,
+  look: Look,
+  /** Good news isn't red, and on a day off the words above say it for every lesson. */
+  news?: DayLine.News,
+): ReadonlyArray<{ readonly stop: DayLine.Stop; readonly label: Label }> => {
+  const names = DayNames.of(stops, {
+    size: looks[look].name,
+    room: slot - 2,
+    scale,
+    wide: look === "wide",
+  });
+
+  return Arr.zipWith(stops, names, (stop, name) => ({
+    stop,
+    label: labelOf(stop, name, slot, scale, look, news),
+  }));
+};
+
+/** What good news puts in the place of a missed lesson's sticker. */
+export interface Missed {
+  /** The cup for sleeping in, or nothing. */
+  readonly cup: boolean;
+  /** Every lesson of the day is off. */
+  readonly all: boolean;
+  /** Milliseconds until its sticker hops off, or the cup lands, on the one time it moves. */
+  readonly moves?: number | undefined;
+  readonly to: "offLeft" | "offRight";
+}
 
 /** A lesson on the wave: its sticker on the line and its label under it, one button to its sheet. */
 export function DayStop({
@@ -182,6 +217,7 @@ export function DayStop({
   top,
   scale,
   delay,
+  missed,
   onOpen,
 }: {
   readonly stop: DayLine.Stop;
@@ -197,41 +233,60 @@ export function DayStop({
   readonly top: number;
   readonly scale: number;
   readonly delay: number;
+  readonly missed?: Missed | undefined;
   readonly onOpen: (id: string) => void;
 }) {
   const { color } = Theme.useTheme();
   const { leading } = looks[look];
+  // The sticker is still landing when a page has just loaded, and has no size until then.
+  const around = useRef<ComponentRef<typeof View>>(null);
   const place = [styles.slot, { left: x - slot / 2, width: slot, height }];
 
   const off = stop.kind === "lesson" && stop.off !== undefined;
   const quiet = off || over || stop.kind === "free";
 
+  const sticker =
+    stop.kind === "free" ? (
+      <Drawing xml={DayArt.free} size={crowd.size} />
+    ) : (
+      <LessonSticker mark={stop.mark} off={off && missed === undefined} size={crowd.size} />
+    );
+
   const content = (
     <>
-      <Rider x={x} crowd={crowd} delay={delay}>
-        <Perch id={stop.id}>
-          {stop.kind === "free" ? (
-            <Drawing xml={DayArt.free} size={crowd.size} />
-          ) : (
-            <LessonSticker mark={stop.mark} off={off} size={crowd.size} />
-          )}
-          {stop.kind === "lesson" && stop.homework === true ? (
-            <Badge icon="book" fill={color.homework} glyph={color.onHomework} style={styles.book} />
-          ) : null}
-          {label.exam ? (
-            <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
-          ) : null}
-          {label.changed ? (
-            <View
-              style={[
-                styles.changed,
-                label.exam ? styles.underPencil : null,
-                { backgroundColor: color.note },
-              ]}
-            />
-          ) : null}
-        </Perch>
-      </Rider>
+      {missed === undefined ? (
+        <Rider x={x} crowd={crowd} delay={delay}>
+          <Perch id={stop.id} around={around}>
+            {sticker}
+            {stop.kind === "lesson" && stop.homework === true ? (
+              <Badge
+                icon="book"
+                fill={color.homework}
+                glyph={color.onHomework}
+                style={styles.book}
+              />
+            ) : null}
+            {label.exam ? (
+              <Badge icon="edit" fill={color.exam} glyph={color.onExam} style={styles.pencil} />
+            ) : null}
+            {label.changed ? (
+              <View
+                style={[
+                  styles.changed,
+                  label.exam ? styles.underPencil : null,
+                  { backgroundColor: color.note },
+                ]}
+              />
+            ) : null}
+          </Perch>
+        </Rider>
+      ) : (
+        <Rider x={x} crowd={crowd} delay={delay}>
+          <InPlace missed={missed} size={crowd.size}>
+            {sticker}
+          </InPlace>
+        </Rider>
+      )}
       <View style={[styles.label, { top }]}>
         <Struck by={off ? 2 * scale : undefined} color={color.inkSoft}>
           <Text
@@ -286,14 +341,15 @@ export function DayStop({
   return stop.kind === "free" ? (
     <View
       accessible
-      accessibilityLabel={`Freistunde, ${DayLine.clock(stop.start)} bis ${DayLine.clock(stop.end)}`}
+      accessibilityLabel={`Freistunde, ${DateText.range(stop.start, stop.end)}`}
       style={place}
     >
       {content}
     </View>
   ) : (
     <Press
-      accessibilityLabel={Spoken.lesson(stop)}
+      ref={around}
+      accessibilityLabel={missed?.all === true ? Spoken.missed(stop) : Spoken.lesson(stop)}
       accessibilityRole="button"
       gives="cell"
       onPress={() => onOpen(stop.id)}
@@ -301,6 +357,27 @@ export function DayStop({
     >
       {content}
     </Press>
+  );
+}
+
+/** The cup in the place of a missed lesson's `children`, or its sticker as it hops off, or nothing. */
+function InPlace({
+  missed: { cup, moves, to },
+  size,
+  children,
+}: {
+  readonly missed: Missed;
+  readonly size: number;
+  readonly children: ReactNode;
+}) {
+  const stands = cup ? <Drawing xml={DayArt.free} size={size} /> : null;
+
+  return moves === undefined ? (
+    stands
+  ) : (
+    <Arrive from={cup ? "drop" : to} delay={moves} duration={cup ? 620 : 1000}>
+      {stands ?? children}
+    </Arrive>
   );
 }
 

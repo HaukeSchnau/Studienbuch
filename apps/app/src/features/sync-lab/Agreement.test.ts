@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { CivilTime } from "@stu/core";
-import { Inspect } from "@stu/sync";
+import { Ids, Inspect } from "@stu/sync";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -37,7 +37,7 @@ const snapshot = (
   lastMutationId: waiting,
   today: CivilTime.dateIn(0, CivilTime.TimeZone.make("Europe/Berlin")),
   spaces: Object.entries(cursors).map(([id, version]) => ({
-    id,
+    id: Ids.SpaceId.make(id),
     kind: "notebook",
     role: "owner",
     version,
@@ -58,6 +58,8 @@ const snapshot = (
     failure: null,
     sealed: null,
     refused: null,
+    saw: null,
+    lost: null,
   })),
   refusals: [],
 });

@@ -77,6 +77,7 @@ export function StatusRow({
         <Text
           variant="headline"
           weight="heavy"
+          android_hyphenationFrequency={code ? "none" : "normal"}
           style={[{ color: titleColor }, code ? styles.code : null]}
         >
           {title}

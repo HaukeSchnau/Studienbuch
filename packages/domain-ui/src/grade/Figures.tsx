@@ -29,10 +29,11 @@ export function Figures({ figures, small = false }: FiguresProps) {
   return (
     <View style={[styles.row, small ? styles.spread : null, large ? styles.stacked : null]}>
       {figures.map((figure, index) => (
-        // The first keeps its line, and a longer label beside it wraps.
+        // Of two, the first keeps its line and the second's longer label wraps. Of three, the first has
+        // the longer one, such as "Zwischenstand vom 16.12.2026".
         <View
           key={figure.label}
-          style={index === 0 && !small && !large ? styles.first : styles.shrinks}
+          style={!large && (index === 0) !== small ? styles.keeps : styles.shrinks}
         >
           <One figure={figure} small={small} />
         </View>
@@ -84,9 +85,15 @@ function One({ figure, small }: { readonly figure: Figure; readonly small: boole
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", columnGap: Tokens.space.xl + Tokens.space.sm },
-  spread: { justifyContent: "space-between", columnGap: Tokens.space.md },
-  stacked: { flexWrap: "wrap", justifyContent: "flex-start", rowGap: Tokens.space.md },
-  first: { flexShrink: 0 },
+  // Closer, three labels side by side read as one sentence.
+  spread: { justifyContent: "space-between", columnGap: Tokens.space.xl },
+  stacked: {
+    flexWrap: "wrap",
+    justifyContent: "flex-start",
+    columnGap: Tokens.space.md,
+    rowGap: Tokens.space.md,
+  },
+  keeps: { flexShrink: 0 },
   shrinks: { flexShrink: 1 },
   number: { fontSize: 46, lineHeight: 58, letterSpacing: -1.4, fontVariant: ["tabular-nums"] },
   smaller: { fontSize: 41, lineHeight: 52 },

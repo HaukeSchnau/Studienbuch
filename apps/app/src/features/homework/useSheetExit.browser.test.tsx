@@ -11,9 +11,9 @@ import { router, Stack } from "expo-router";
 import { Text } from "react-native";
 import { userEvent } from "vite-plus/test/browser";
 
-import { fakeTimers } from "../../infra/testing/fake-timers.ts";
+import { fakeTimers, press } from "../../infra/testing/fake-timers.ts";
 import { render } from "../../infra/testing/render.tsx";
-import { useSheetExit } from "./useSheetExit.ts";
+import { type SheetExit, useSheetExit } from "./useSheetExit.ts";
 
 const day = Schema.decodeSync(CivilTime.PlainDate);
 const today = day("2026-11-18");
@@ -39,7 +39,15 @@ interface Seen {
   readonly backs: Array<"back">;
 }
 
-function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
+function Page({
+  seen,
+  marks,
+  beside,
+}: {
+  readonly seen: Seen;
+  readonly marks: Marks;
+  readonly beside?: SheetExit["beside"];
+}) {
   const [asked, setAsked] = useAtom(marks);
   const done = asked.at(-1) === true;
   const doneOn = done ? today : undefined;
@@ -48,11 +56,13 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
     back: () => seen.backs.push("back"),
     shown: { readable: true, done },
     reader: false,
+    beside,
   });
 
   return (
     <>
       <Button label="Auf einem anderen Gerät öffnen" onPress={() => setAsked([])} />
+      <Button label="In der Liste abhaken" onPress={() => setAsked([true])} />
       <HomeworkDetail
         detail={HomeworkItem.detail({ ...source, doneOn }, today)}
         onMark={(next) => {
@@ -62,7 +72,7 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
         }}
         onFeel={() => undefined}
         onDelete={() => undefined}
-        falls={false}
+        leaves={exit.leaves}
         onGone={exit.onGone}
       />
     </>
@@ -70,11 +80,11 @@ function Page({ seen, marks }: { readonly seen: Seen; readonly marks: Marks }) {
 }
 
 /** Opens the homework's page and holds the clock. */
-const openPage = async () => {
+const openPage = async (beside?: SheetExit["beside"]) => {
   const seen: Seen = { asked: [], backs: [] };
   const marks: Marks = Atom.make<ReadonlyArray<boolean>>([]);
 
-  const view = await render(<Page seen={seen} marks={marks} />, {
+  const view = await render(<Page seen={seen} marks={marks} beside={beside} />, {
     routes: {
       _layout: () => <Stack screenOptions={{ headerShown: false }} />,
       woche: () => <Text>Meine Woche</Text>,
@@ -112,9 +122,9 @@ it("goes back once when one finger pushes the sheet while another taps the box",
     { coords: at(130) },
   ]);
   // The other finger, which the browser's one mouse can't be.
-  page.box.element().dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  press(page.box);
   await userEvent.pointer([{ keys: "[/MouseLeft]", coords: at(130) }]);
-  await expect.element(page.box).toBeChecked();
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
 
   page.later();
   expect(page.seen).toEqual({ asked: [true], backs: ["back"] });
@@ -123,10 +133,10 @@ it("goes back once when one finger pushes the sheet while another taps the box",
 it("stays when the box is opened again before the page closes", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await expect.element(page.box).toBeChecked();
-  await userEvent.click(page.box);
-  await expect.element(page.box).not.toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).not.toBeChecked();
 
   page.later();
   expect(page.seen).toEqual({ asked: [true, false], backs: [] });
@@ -135,9 +145,10 @@ it("stays when the box is opened again before the page closes", async () => {
 it("stays when another device opens the homework again meanwhile", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await userEvent.click(page.view.getByText("Auf einem anderen Gerät öffnen"));
-  await expect.element(page.box).not.toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
+  press(page.view.getByText("Auf einem anderen Gerät öffnen"));
+  await expect.element(page.box, { interval: 0 }).not.toBeChecked();
 
   page.later();
   expect(page.seen.backs).toEqual([]);
@@ -146,10 +157,33 @@ it("stays when another device opens the homework again meanwhile", async () => {
 it("doesn't go back when the student has already gone somewhere else", async () => {
   await using page = await openPage();
 
-  await userEvent.click(page.box);
-  await expect.element(page.box).toBeChecked();
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
   router.push("/woche");
-  await expect.element(page.view.getByText("Meine Woche")).toBeVisible();
+  await expect.element(page.view.getByText("Meine Woche"), { interval: 0 }).toBeVisible();
+
+  page.later();
+  expect(page.seen.backs).toEqual([]);
+});
+
+it("beside the list, a sheet whose row was ticked makes room for the next one once", async () => {
+  await using page = await openPage({ flies: "right" });
+
+  press(page.view.getByText("In der Liste abhaken"));
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
+
+  page.later();
+  await vi.waitFor(() => {
+    page.later();
+    expect(page.seen.backs).toEqual(["back"]);
+  });
+});
+
+it("beside the list, the last open one stays once it is done", async () => {
+  await using page = await openPage({ flies: undefined });
+
+  press(page.box);
+  await expect.element(page.box, { interval: 0 }).toBeChecked();
 
   page.later();
   expect(page.seen.backs).toEqual([]);

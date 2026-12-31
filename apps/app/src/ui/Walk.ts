@@ -11,14 +11,14 @@ import { use, useEffect, useState } from "react";
 
 export * as Walk from "./Walk.ts";
 
-/** Where the backpack stands at each step, as a share of the wave's width. */
+/** Where the backpack stands at each step, as a share of the wave's width. The end is all of it. */
 export const steps = {
   code: 0.117,
   account: 0.275,
   card: 0.438,
   name: 0.6,
   choices: 0.753,
-  end: 0.865,
+  end: 1,
   signIn: 0.84,
   locked: 0.86,
 } as const;
@@ -27,27 +27,44 @@ export type Step = keyof typeof steps;
 
 const reached = Atom.make(Option.none<number>()).pipe(Atom.keepAlive);
 
+/** Whether the last scene had the backpack in its picture, as in the locker, and not on the wave. */
+const inside = Atom.make(false).pipe(Atom.keepAlive);
+
 /** A first stretch starts this far before its step, outside the screen where that is further. */
 const stretch = 0.27;
 
 /**
  * The stretch that ends at `step`: where the last scene left the backpack, and where it goes. Without a
  * step it stays where it is, as while the app reads what comes next. A scene off the way, `walks`
- * false and without a step, shows none of it and leaves it as it was.
+ * false and without a step, shows none of it and leaves it as it was. Where the last scene had the
+ * backpack in its picture, the next step has it leap onto the wave, and a scene that waits has none.
  */
 export function useStretch(step: Step | undefined, walks = true) {
   const registry = use(RegistryContext);
   const [left] = useState(() => registry.get(reached));
+  const [wasInside] = useState(() => registry.get(inside));
+
+  const backpack =
+    !walks || (wasInside && step === undefined)
+      ? ("none" as const)
+      : wasInside
+        ? ("leaps" as const)
+        : ("walks" as const);
+
   const to = step === undefined ? Option.getOrElse(left, () => steps.code) : steps[step];
   const from = Option.getOrElse(left, () => to - stretch);
 
   const off = step === undefined && !walks;
 
   useEffect(() => {
-    if (!off) registry.set(reached, Option.some(to));
-  }, [registry, to, off]);
+    if (off) return;
 
-  return off ? { from: 0, to: 0 } : { from, to };
+    registry.set(reached, Option.some(to));
+
+    if (step !== undefined) registry.set(inside, !walks);
+  }, [registry, to, off, step, walks]);
+
+  return { backpack, ...(off ? { from: 0, to: 0 } : { from, to }) };
 }
 
 const got = Atom.make(Option.none<{ readonly art: string; readonly step: Step }>()).pipe(
@@ -66,6 +83,9 @@ export const useGetting = () => {
     getsNothing: () => put(Option.none()),
   };
 };
+
+/** How long the backpack takes from the last scene's picture onto the wave, in ms. */
+export const leaps = 760;
 
 /** How long something takes to drop into the backpack, in ms. */
 export const packs = 640;
@@ -133,6 +153,7 @@ export function useArrive() {
 
   return () => {
     registry.set(reached, Option.none());
+    registry.set(inside, false);
     // What no scene showed any more would drop into the backpack of a later one.
     registry.set(got, Option.none());
   };

@@ -286,22 +286,25 @@ describe("The blob routes", () => {
     }),
   );
 
-  // Only these two are final. Taking another answer for them would drop the student's photo.
-  it.effect("tell a full quota and a space that ended from every other failure", () =>
-    Effect.gen(function* () {
-      const uploads = yield* Effect.forEach(
-        [204, 507, 403, 200, 400, 401, 404, 408, 413, 500, 503],
-        (status) => reason(answering(status).blobs.upload("ab12", new Uint8Array(1), from)),
-        { concurrency: 1 },
-      );
+  // Only these three are final. Taking another answer for them would drop the student's photo.
+  it.effect(
+    "tell a full quota, an account without photos and a space that ended from every other failure",
+    () =>
+      Effect.gen(function* () {
+        const uploads = yield* Effect.forEach(
+          [204, 507, 423, 403, 200, 400, 401, 404, 408, 413, 500, 503],
+          (status) => reason(answering(status).blobs.upload("ab12", new Uint8Array(1), from)),
+          { concurrency: 1 },
+        );
 
-      expect(uploads).toEqual([
-        "done",
-        "quota-full",
-        "not-member",
-        ...Array(8).fill("unreachable"),
-      ]);
-    }),
+        expect(uploads).toEqual([
+          "done",
+          "quota-full",
+          "not-allowed",
+          "not-member",
+          ...Array(8).fill("unreachable"),
+        ]);
+      }),
   );
 
   it.effect("tell a photo that is gone from a server that doesn't answer", () =>

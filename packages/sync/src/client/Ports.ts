@@ -116,6 +116,8 @@ export class TransferFailed extends Schema.TaggedError<
   reason: Schema.Literals([
     // The account's blobs fill its quota. Only deleting some changes that.
     "quota-full",
+    // The account may store no blobs.
+    "not-allowed",
     // The account isn't in the command's space any more.
     "not-member",
     // The server, its bucket or the network didn't take it. The device tries again later.

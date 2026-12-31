@@ -1,6 +1,7 @@
+import { Frame } from "@stu/ui/Frame";
 import { Fall } from "@stu/ui/Fall";
 import { useLayout } from "@stu/ui/useLayout";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { Shower } from "./Shower.ts";
 import { useShowerEnd } from "./useShowerEnd.ts";
@@ -54,10 +55,9 @@ export interface HolidaySkyProps {
  */
 export function HolidaySky({ shower, onEnd }: HolidaySkyProps) {
   const { layout, onLayout } = useLayout();
-  const window = useWindowDimensions();
-  // The hero is narrower than the window beside the web's rail.
-  const width = layout?.width ?? window.width;
-  const crossing = (layout?.height ?? window.height) / slowest;
+  const frame = Frame.useFrame();
+  const width = layout?.width ?? frame.width;
+  const crossing = (layout?.height ?? frame.height) / slowest;
 
   useShowerEnd({ shower, crossing, onEnd: () => onEnd(crossing) });
 

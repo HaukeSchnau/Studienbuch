@@ -117,6 +117,7 @@ export const layer = Layer.unwrap(
         "Routes.BodyTooLarge": () => Effect.succeed(status(413)),
         "Blobs.NotTheBlob": () => Effect.succeed(status(400)),
         "Blobs.NotMember": () => Effect.succeed(status(403)),
+        "Blobs.NotAllowed": () => Effect.succeed(status(423)),
         "Blobs.QuotaFull": () => Effect.succeed(status(507)),
         "Blobs.AccountGone": () => Effect.succeed(unauthorized),
         "BlobStore.BucketUnavailable": unavailable,

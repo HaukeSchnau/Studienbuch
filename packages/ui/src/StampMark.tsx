@@ -12,20 +12,36 @@ export const falls = 260;
 /** The green stamp that lands on a paper, with a word. A new `key` stamps it again. */
 export function StampMark({
   ref,
+  large = false,
+  landed = false,
   children,
 }: {
   readonly ref?: Ref<ComponentRef<typeof View>>;
+  /** For a paper as large as the page. */
+  readonly large?: boolean;
+  /** It was there before the paper came into view, so it doesn't fall. */
+  readonly landed?: boolean;
   readonly children: string;
 }) {
   const { color } = Theme.useTheme();
 
-  return (
+  const mark = (
+    <View ref={ref} style={[styles.stamp, { borderColor: color.paperAccent }]}>
+      <Text
+        variant={large ? "title2" : "headline"}
+        weight="black"
+        style={{ color: color.paperAccent }}
+      >
+        {children}
+      </Text>
+    </View>
+  );
+
+  return landed ? (
+    mark
+  ) : (
     <Arrive from="stamp" duration={falls}>
-      <View ref={ref} style={[styles.stamp, { borderColor: color.paperAccent }]}>
-        <Text variant="headline" weight="black" style={{ color: color.paperAccent }}>
-          {children}
-        </Text>
-      </View>
+      {mark}
     </Arrive>
   );
 }

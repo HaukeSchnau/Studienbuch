@@ -275,8 +275,9 @@ summary,
 
 @media (prefers-reduced-motion: no-preference) {
   /* Each placement sets its own `--drift`, so no two blobs move in step. */
-  .blob {
+  .blob-drifting {
     animation: drift var(--drift, 18s) ease-in-out infinite alternate;
+    animation-play-state: var(--loops, running);
   }
 }
 
@@ -292,6 +293,14 @@ summary,
     rotate: -3deg;
     scale: 1.03;
   }
+}
+
+/*
+ * What moves without end reads `--loops`, so one button can stop all of it (WCAG 2.2.2). Every other
+ * animation ends by itself or follows the scroll, and stopped halfway it would hide its content.
+ */
+[data-still="true"] {
+  --loops: paused;
 }
 
 /* The header: one green pill, as wide as its links, floating above the page. */
@@ -571,6 +580,7 @@ summary,
 @media (prefers-reduced-motion: no-preference) {
   .drifting-row-track {
     animation: drift-row 48s linear infinite;
+    animation-play-state: var(--loops, running);
   }
 }
 
@@ -763,6 +773,7 @@ summary,
   .public-page::after,
   .blob,
   .site-header,
+  .motion-switch,
   .site-footer nav[aria-label="Fußzeile"] {
     display: none !important;
   }

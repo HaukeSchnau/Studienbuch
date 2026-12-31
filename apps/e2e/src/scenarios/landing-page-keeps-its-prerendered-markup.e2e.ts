@@ -3,7 +3,8 @@ import { expect, test } from "playwright/test";
 // No contract in docs/product/scenarios: this holds a technical promise, not a rule a student knows.
 // The server prerenders the landing page without knowing the window. Where the browser's first render
 // differs, React builds the page anew, and what the visitor pressed meanwhile is lost.
-for (const width of [320, 390, 1280]) {
+// 195 px are a phone of 390 points at 200 % zoom.
+for (const width of [195, 320, 390, 1280]) {
   test(`the landing page keeps its prerendered markup at ${String(width)} px`, async ({ page }) => {
     const errors: Array<string> = [];
 

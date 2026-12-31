@@ -30,7 +30,7 @@ const platforms = [
 ] as const;
 
 const doc =
-  "https://git.schnau.dev/schnau/Studienbuch/src/branch/main/docs/operations/over-the-air-updates.md#when-a-pull-request-changes-the-native-fingerprint";
+  "https://tangled.schnau.dev/schnau.dev/studienbuch/blob/main/docs/operations/over-the-air-updates.md#when-a-pull-request-changes-the-native-fingerprint";
 
 const [dir, out] = process.argv.slice(2);
 
@@ -100,7 +100,7 @@ const markdown = (() => {
   const from =
     how === "merge-base"
       ? `\`${revision.slice(0, 12)}\`, where this branch left main`
-      : `main's head \`${revision.slice(0, 12)}\` (Gitea doesn't have this commit to find where it left main)`;
+      : `main's head \`${revision.slice(0, 12)}\` (the forge doesn't have this commit to find where it left main)`;
 
   const changed = compared.filter((pair) => pair.head.runtimeVersion !== pair.base.runtimeVersion);
 

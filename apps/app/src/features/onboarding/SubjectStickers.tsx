@@ -1,11 +1,11 @@
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
 import { SubjectMark } from "@stu/domain-ui/subject/SubjectMark";
 import { SubjectSticker } from "@stu/domain-ui/subject/SubjectSticker";
+import { Frame } from "@stu/ui/Frame";
 import { Checkable } from "@stu/ui/Checkable";
 import { Fold } from "@stu/ui/Fold";
 import { Icon } from "@stu/ui/Icon";
 import { Link } from "@stu/ui/Link";
-import { Paper } from "@stu/ui/Paper";
 import { Press } from "@stu/ui/Press";
 import { Swell } from "@stu/ui/Swell";
 import { Text } from "@stu/ui/Text";
@@ -34,20 +34,15 @@ export interface SubjectStickersProps {
   /** The Prüfungsfächer the choice leaves out (`Onboarding.leftOut`), whose stickers say so in amber. */
   readonly missing: ReadonlySet<number>;
   readonly onChange: (chosen: Chosen) => void;
-  /** Each choice on a sheet of its own, where the step stands on the green. */
-  readonly onPaper: boolean;
 }
 
 /**
  * Every subject on offer once, as a sticker: pale until the student takes it, then in full colour with
  * its course and teacher below. One course on offer is taken and left with a tap. Several unfold under
  * the row, and a tap on one takes it and folds them up. An elective group such as "Kunst oder Musik"
- * is a choice of its own below.
+ * is a choice of its own below. They lie on the step's sheet of paper.
  */
-export function SubjectStickers({ choices, chosen, onPaper, ...props }: SubjectStickersProps) {
-  const { color } = Theme.useTheme();
-  const Sheet = onPaper ? Paper : View;
-  const sheet = onPaper ? [styles.paper, { backgroundColor: color.paper }] : null;
+export function SubjectStickers({ choices, chosen, ...props }: SubjectStickersProps) {
   const unfolding = useOpenSubject();
 
   const stickers = (subjects: ReadonlyArray<SubjectChoice.Subject>, place: string) => (
@@ -55,7 +50,7 @@ export function SubjectStickers({ choices, chosen, onPaper, ...props }: SubjectS
       {...props}
       {...unfolding}
       choices={choices}
-      onPaper={onPaper}
+
       subjects={subjects}
       place={place}
       chosen={chosen}
@@ -65,33 +60,27 @@ export function SubjectStickers({ choices, chosen, onPaper, ...props }: SubjectS
   return (
     <>
       {choices.own.length === 0 ? null : (
-        <Sheet style={sheet}>
-          <View style={styles.group}>
-            {stickers(choices.own, "own")}
-            {keptNotes(choices.own, chosen).map((note) => (
-              <View key={note} style={onPaper ? styles.head : null}>
-                <Quiet onPaper={onPaper}>{note}</Quiet>
-              </View>
-            ))}
-          </View>
-        </Sheet>
+        <View style={styles.group}>
+          {stickers(choices.own, "own")}
+          {keptNotes(choices.own, chosen).map((note) => (
+            <View key={note} style={styles.head}>
+              <Quiet>{note}</Quiet>
+            </View>
+          ))}
+        </View>
       )}
       {choices.groups.map((group) => (
-        <Sheet key={group.key} style={sheet}>
-          <View role="group" aria-label={group.label} style={styles.group}>
-            <View style={onPaper ? styles.head : null}>
-              <Text variant="headline" weight="black">
-                {group.label}
-              </Text>
-              {[...keptNotes(group.subjects, chosen), hint(group)].slice(0, 1).map((note) => (
-                <Quiet key={note} onPaper={onPaper}>
-                  {note}
-                </Quiet>
-              ))}
-            </View>
-            {stickers(group.subjects, group.key)}
+        <View key={group.key} role="group" aria-label={group.label} style={styles.group}>
+          <View style={styles.head}>
+            <Text variant="headline" weight="black">
+              {group.label}
+            </Text>
+            {[...keptNotes(group.subjects, chosen), hint(group)].slice(0, 1).map((note) => (
+              <Quiet key={note}>{note}</Quiet>
+            ))}
           </View>
-        </Sheet>
+          {stickers(group.subjects, group.key)}
+        </View>
       ))}
     </>
   );
@@ -100,23 +89,14 @@ export function SubjectStickers({ choices, chosen, onPaper, ...props }: SubjectS
 const hint = ({ required, subjects }: SubjectChoice.Group) =>
   `Wähle ${required ? "" : "höchstens "}eins ${subjects.length === 2 ? "der beiden" : "dieser"} Fächer.`;
 
-/** The colours of what the stickers lie on: a sheet, which is darker in the dark, or Profil's card. */
-const lookOf = (color: Tokens.Palette, onPaper: boolean) =>
-  onPaper
-    ? {
-        ground: color.paper,
-        ink: color.paperInk,
-        soft: color.paperSoft,
-        warning: color.paperWarning,
-        fold: color.paperFold,
-      }
-    : {
-        ground: color.surface,
-        ink: color.ink,
-        soft: color.inkSoft,
-        warning: color.warning,
-        fold: color.unfolded,
-      };
+/** The colours of the sheet the stickers lie on, which is darker in the dark. */
+const lookOf = (color: Tokens.Palette) => ({
+  ground: color.paper,
+  ink: color.paperInk,
+  soft: color.paperSoft,
+  warning: color.paperWarning,
+  fold: color.paperFold,
+});
 
 type StickersProps = SubjectStickersProps &
   ReturnType<typeof useOpenSubject> & {
@@ -127,13 +107,17 @@ type StickersProps = SubjectStickersProps &
 
 /** The subjects in rows, each row with the choice of one of them unfolded below. */
 function Stickers({ subjects, place, opened, closing, open, close, ...props }: StickersProps) {
-  const { choices, chosen, missing, focus, onChange, onPaper } = props;
-  const { width, fontScale } = useWindowDimensions();
+  const { choices, chosen, missing, focus, onChange } = props;
+  const { fontScale } = useWindowDimensions();
+  const { width } = Frame.useFrame();
   const { layout, onLayout } = useLayout();
   const haptic = useHaptics();
 
   const across = columns(
-    subjects.map(({ name }) => name),
+    {
+      names: subjects.map(({ name }) => name),
+      notes: subjects.flatMap(({ courses }) => courses.map(named)),
+    },
     layout?.width ?? Math.min(width, Tokens.layout.phoneWidth) - 2 * Tokens.space.xl,
     fontScale,
   );
@@ -205,7 +189,7 @@ function Stickers({ subjects, place, opened, closing, open, close, ...props }: S
             subject={subject}
             choices={choices}
             chosen={chosen}
-            onPaper={onPaper}
+
             two={shown.two}
             // As it folds up it stays as it was.
             offersMore={shown.taken && (shown !== opened || length > 0)}
@@ -241,7 +225,7 @@ function Stickers({ subjects, place, opened, closing, open, close, ...props }: S
           subject={subject}
           chosen={chosen}
           missing={missing}
-          onPaper={onPaper}
+
           barred={SubjectChoice.isBarred(choices, chosen, subject)}
           width={share}
           open={opened?.key === keyOf(subject)}
@@ -260,7 +244,6 @@ function Sticker({
   subject,
   chosen,
   missing,
-  onPaper,
   barred,
   open,
   returned,
@@ -271,7 +254,6 @@ function Sticker({
   readonly subject: SubjectChoice.Subject;
   readonly chosen: Chosen;
   readonly missing: ReadonlySet<number>;
-  readonly onPaper: boolean;
   /** None of its courses can be taken (`SubjectChoice.isBarred`). */
   readonly barred: boolean;
   readonly open: boolean;
@@ -284,7 +266,7 @@ function Sticker({
   readonly onPress: () => void;
 }) {
   const { color } = Theme.useTheme();
-  const look = lookOf(color, onPaper);
+  const look = lookOf(color);
   const ref = useReturnedFocus(returned);
   const taken = SubjectChoice.taken(subject, chosen);
   const on = taken.length > 0;
@@ -398,7 +380,6 @@ function Courses({
   subject,
   choices,
   chosen,
-  onPaper,
   two,
   offersMore,
   arrives,
@@ -410,7 +391,6 @@ function Courses({
   readonly subject: SubjectChoice.Subject;
   readonly choices: SubjectChoice.Choices;
   readonly chosen: Chosen;
-  readonly onPaper: boolean;
   readonly two: boolean;
   /** To leave the subject, or to take a second course. */
   readonly offersMore: boolean;
@@ -423,12 +403,11 @@ function Courses({
   readonly onTwo: () => void;
 }) {
   const { color } = Theme.useTheme();
-  const look = lookOf(color, onPaper);
+  const look = lookOf(color);
   const shown = useShown(arrives, opens);
   const { heading, options } = useOptions(arrives, opens);
   const large = useWindowDimensions().fontScale >= Tokens.layout.largeTextAtFontScale;
   const question = two ? "In welchen Kursen bist du?" : "In welchem Kurs bist du?";
-  const tone = onPaper ? "paper" : "action";
   const leaves = Option.isSome(SubjectChoice.leave(choices, chosen, subject));
 
   return (
@@ -499,10 +478,10 @@ function Courses({
       {two || !offersMore || !(leaves || SubjectChoice.holdsTwo(subject)) ? null : (
         <View style={styles.links}>
           {leaves ? (
-            <Link variant="subhead" tone={tone} label="Nicht belegt" onPress={onLeave} />
+            <Link variant="subhead" tone="paper" label="Nicht belegt" onPress={onLeave} />
           ) : null}
           {SubjectChoice.holdsTwo(subject) ? (
-            <Link variant="subhead" tone={tone} label="Ich bin in zwei Kursen" onPress={onTwo} />
+            <Link variant="subhead" tone="paper" label="Ich bin in zwei Kursen" onPress={onTwo} />
           ) : null}
         </View>
       )}
@@ -551,11 +530,11 @@ export function Progress({
 }
 
 /** A quiet line. */
-function Quiet({ onPaper, children }: { readonly onPaper: boolean; readonly children: string }) {
+function Quiet({ children }: { readonly children: string }) {
   const { color } = Theme.useTheme();
 
   return (
-    <Text variant="footnote" style={{ color: lookOf(color, onPaper).soft }}>
+    <Text variant="footnote" style={{ color: lookOf(color).soft }}>
       {children}
     </Text>
   );
@@ -570,7 +549,6 @@ const tilts = [-3, 2, -2, 3, 0];
 const joined = 16;
 
 const styles = StyleSheet.create({
-  paper: { paddingHorizontal: Tokens.space.sm },
   head: { paddingHorizontal: Tokens.space.md },
   group: { gap: Tokens.space.sm },
   stickers: { flexDirection: "row", flexWrap: "wrap" },

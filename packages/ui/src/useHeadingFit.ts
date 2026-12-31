@@ -1,7 +1,8 @@
 import { Platform, useWindowDimensions, type TextProps } from "react-native";
 
+import { Frame } from "./Frame.ts";
 import { HeadingFit } from "./HeadingFit.ts";
-import { ScreenWidth } from "./ScreenWidth.ts";
+import { Syllables } from "./Syllables.ts";
 import type { TextWidth } from "./TextWidth.ts";
 import { Tokens } from "./Tokens.ts";
 import { useLayout } from "./useLayout.ts";
@@ -25,19 +26,20 @@ export function useHeadingFit(
   room?: number,
 ) {
   const { fontScale } = useWindowDimensions();
-  // A page prerendered without a screen shows the usual size.
-  const screen = ScreenWidth.useScreenWidth() ?? Number.POSITIVE_INFINITY;
+  const frame = Frame.useFrame();
+  // A page prerendered without a window shows the usual size.
+  const width = frame === Frame.unknown ? Number.POSITIVE_INFINITY : frame.width;
   const { layout, onLayout } = useLayout();
 
   const fitted = HeadingFit.fit(text, weight, {
     size,
     line,
-    room: room ?? layout?.width ?? screen - 2 * Tokens.layout.margin,
+    room: room ?? layout?.width ?? width - 2 * Tokens.layout.margin,
     fontScale: Math.min(fontScale, maxScale),
   });
 
   const words = Platform.OS === "android" ? breakable(fitted.text) : fitted.text;
-  const plain = text.replaceAll("\u00AD", "");
+  const plain = Syllables.whole(text);
 
   return {
     text: words,

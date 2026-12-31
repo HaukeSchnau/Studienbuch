@@ -1,12 +1,15 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Modal, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 
 import type { SheetProps } from "./Sheet.tsx";
 import { Grabber, SheetBody } from "./SheetBody.tsx";
+import { SheetFrame, useDialog } from "./SheetFrame.tsx";
 import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 import { useKeyboardHeight } from "./useKeyboardHeight.ts";
 import { useSheetMotion } from "./useSheetMotion.web.ts";
+import { useStandingHeading } from "./useStandingHeading.ts";
+import { useWindowHeight } from "./useWindowHeight.ts";
 
 /**
  * The new look's sheet on the web (`Sheet` with a `footer`): it springs up from the window's bottom, and
@@ -15,16 +18,21 @@ import { useSheetMotion } from "./useSheetMotion.web.ts";
 export function FittedSheet({
   label,
   onClose,
+  heading,
   footer,
   closing = false,
   steady,
   children,
 }: SheetProps) {
   const { color, elevation } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = useDialog();
   const keyboard = useKeyboardHeight();
   const motion = useSheetMotion({ closing, dialog: wide, onClose });
   const { sheet, dim, looks, follow, grab, leave, leaveBeside } = motion;
+
+  const window = useWindowHeight();
+  const most = tallest[wide ? "dialog" : "sheet"];
+  const standing = useStandingHeading(window * most, (window - keyboard) * most - Tokens.space.xl);
 
   useFocusKeptInside(sheet);
 
@@ -61,18 +69,26 @@ export function FittedSheet({
               <View {...grab} style={styles.handle} />
             </>
           )}
-          <SheetBody
-            footer={footer}
-            below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
-            steady={steady}
-          >
-            {children}
-          </SheetBody>
+          <SheetFrame>
+            <SheetBody
+              heading={heading}
+              standing={standing}
+              onCross={wide ? leave : undefined}
+              footer={footer}
+              below={keyboard > 0 ? Tokens.space.md : Tokens.layout.margin}
+              steady={steady}
+            >
+              {children}
+            </SheetBody>
+          </SheetFrame>
         </View>
       </View>
     </Modal>
   );
 }
+
+/** How much of the window a sheet takes at most. */
+const tallest = { sheet: 0.96, dialog: 0.9 };
 
 const styles = StyleSheet.create({
   window: { flex: 1, overflow: "hidden" },
@@ -80,15 +96,15 @@ const styles = StyleSheet.create({
   centred: { justifyContent: "center", alignItems: "center", padding: Tokens.space.xl },
   dim: { backgroundColor: "rgba(15, 28, 22, 0.45)" },
   sheet: {
-    maxHeight: "96%",
+    maxHeight: `${tallest.sheet * 100}%`,
     paddingTop: Tokens.space.xl,
     borderTopLeftRadius: Tokens.radius.panel,
     borderTopRightRadius: Tokens.radius.panel,
   },
   dialog: {
     width: "100%",
-    maxWidth: 560,
-    maxHeight: "90%",
+    maxWidth: Tokens.layout.dialogWidth,
+    maxHeight: `${tallest.dialog * 100}%`,
     paddingTop: Tokens.space.lg,
     borderRadius: Tokens.radius.card,
   },

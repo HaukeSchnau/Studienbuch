@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { CivilTime, Course, Homework, Notebook } from "@stu/core";
+import { Refusal } from "@stu/sync";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { Refused } from "./Refused.ts";
@@ -14,6 +16,7 @@ const encodeSetDone = Schema.encodeSync(Homework.setDone.args);
 const encodeUpdate = Schema.encodeSync(Homework.update.args);
 const encodeDelete = Schema.encodeSync(Homework.delete.args);
 const encodeCreate = Schema.encodeSync(Homework.create.args);
+const encodeAddPhoto = Schema.encodeSync(Homework.addPhoto.args);
 
 describe("Refused.change", () => {
   it.each([
@@ -37,6 +40,49 @@ describe("Refused.change", () => {
     ],
   ])("names the homework for %s", (_, name, args, line) => {
     assert.strictEqual(Refused.change({ name, args }, titles), line);
+  });
+});
+
+describe("a refused photo", () => {
+  const gone = Homework.Id.make("6f9619ff-8b86-4011-b42d-00c04fc964ff");
+
+  const photo = {
+    blob: "a".repeat(64),
+    key: "k".repeat(43),
+    type: "image/jpeg",
+    width: 1536,
+    height: 2048,
+  };
+
+  const added = (homework: Homework.Id) => ({
+    name: Homework.addPhoto.name,
+    args: encodeAddPhoto({ notebook, id: homework, photo }),
+    reason: Refusal.BlobQuotaFull.make(),
+  });
+
+  it("is on its card, and can go again only while its homework is here", () => {
+    assert.deepStrictEqual(Refused.photo(added(gone)), Option.some(photo));
+    assert.deepStrictEqual(
+      [added(id), added(gone)].map((each) => [
+        Refused.change(each, titles),
+        Refused.canRetry(each, titles),
+      ]),
+      [
+        ["Foto hinzugefügt: Vocabulary Unit 4 lernen", true],
+        ["Ein Foto zu einer Hausaufgabe", false],
+      ],
+    );
+  });
+
+  it("is on no card of one the device lost, which can't go again, and on no other change", () => {
+    const lost = { ...added(id), reason: Refusal.BlobLost.make() };
+
+    assert.isTrue(Option.isNone(Refused.photo(lost)));
+    assert.isFalse(Refused.canRetry(lost, titles));
+
+    const tick = { ...lost, args: encodeSetDone({ notebook, id, doneOn: today }) };
+
+    assert.isTrue(Option.isNone(Refused.photo(tick)));
   });
 });
 
@@ -81,7 +127,9 @@ describe("Refused.canRetry", () => {
       true,
     ],
   ])("offers a retry for %s: %s", (_, name, args, retryable) => {
-    assert.strictEqual(Refused.canRetry({ name, args }, titles), retryable);
+    const reason = Refusal.BlobQuotaFull.make();
+
+    assert.strictEqual(Refused.canRetry({ name, args, reason }, titles), retryable);
   });
 });
 

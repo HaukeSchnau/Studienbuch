@@ -12,6 +12,7 @@ import { Keyboard, StyleSheet, View } from "react-native";
 
 import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { Scene, SceneBody } from "../../ui/Scene.tsx";
+import { SceneArt } from "../../ui/SceneArt.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { KeysState } from "../keys/KeysState.ts";
 import { PublicComputerChoice } from "../keys/PublicComputerChoice.tsx";
@@ -22,7 +23,7 @@ import {
   reasonOfExit,
   Sheet,
   SkyLink,
-  SkyStrong,
+  SkyAddress,
   SkyWay,
   useCredentials,
 } from "./AccountForm.tsx";
@@ -162,7 +163,7 @@ function Address({ back }: { readonly back: ReactNode }) {
         />
       }
     >
-      <SceneBody>
+      <SceneBody art={SceneArt.sieve}>
         <Sheet>
           <Field
             line
@@ -267,8 +268,8 @@ function NewPassword({ email, where }: { readonly email: string; readonly where:
       title="Unterwegs zu dir"
       lead={
         <>
-          Falls ein Konto zu <SkyStrong>{email}</SkyStrong> gehört, haben wir einen Code geschickt.
-          Er gilt {Accounts.codeMinutes} Minuten.
+          Falls ein Konto zu <SkyAddress>{email}</SkyAddress> gehört, haben wir einen Code
+          geschickt. Er gilt {Accounts.codeMinutes} Minuten.
         </>
       }
       problem={<ProblemText reason={reason} />}

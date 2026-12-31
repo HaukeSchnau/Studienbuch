@@ -11,6 +11,17 @@ export * as Ids from "./Ids.ts";
 /** A space's, row's or client's id. Bounded, because the server stores every id it accepts. */
 export const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
 
+/**
+ * A space's id. A definition gives this brand as well to the ids that a space is named by, such as a
+ * notebook's, so that no other id passes for one.
+ */
+export const SpaceId = Id.pipe(Schema.brand("SpaceId"));
+
+export type SpaceId = typeof SpaceId.Type;
+
+/** A space's id as the device holds it, which the pull that brought it checked. */
+export const HeldSpaceId = Schema.String.pipe(Schema.brand("SpaceId"));
+
 /** A mutator's, table's, space kind's or role's name. */
 export const Name = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
 

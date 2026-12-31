@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import type { AbsenceBook } from "./AbsenceBook.ts";
 
 // The absence sheet's rules: which days it offers, which courses those days had, and when
@@ -35,7 +36,7 @@ export const Draft = Schema.Struct({
 export type Draft = typeof Draft.Type;
 
 /** Each term's add sheet keeps its own draft, as the list opens it on one term. */
-export const draftKey = (termId: string) => `absence-new-${termId}`;
+export const draftKey = (termId: string) => `${Drafts.forms.absence}${termId}`;
 
 /** Today, or the Monday after it on a weekend, as legacy's sheet started. */
 export const firstDay = (today: CivilTime.PlainDate) => {
@@ -153,6 +154,24 @@ export const values = (touched: Draft, today: CivilTime.PlainDate, days: Pickabl
     touched.end !== undefined && Pickable.contains(until, touched.end) ? touched.end : start;
 
   return { start, end, reason: touched.reason ?? "" };
+};
+
+/**
+ * The draft once the student changed a field of `shown`, the sheet's values. Other days held other
+ * lessons, so all of them start as missed again. A new first day moves a single day whole, while an
+ * absence of several days keeps its last.
+ */
+export const change = (draft: Draft, shown: Values, changes: Partial<Values>): Draft => {
+  const { start, end, reason } = changes;
+
+  if (reason !== undefined) return { ...draft, start: shown.start, ...changes };
+
+  const { skipped: _skipped, notWritten: _notWritten, ...kept } = draft;
+  const next = { ...kept, start: shown.start, ...changes };
+
+  return start !== undefined && end === undefined && sameDay(shown.start, shown.end)
+    ? { ...next, end: start }
+    : next;
 };
 
 /** The lessons of one course at one time of a day, a double period as one. */

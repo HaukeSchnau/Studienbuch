@@ -1,9 +1,10 @@
 import { Press } from "./Press.tsx";
-import type { ReactNode } from "react";
+import type { ComponentRef, ReactNode, RefObject } from "react";
 import {
   StyleSheet,
   type PressableStateCallbackType,
   type StyleProp,
+  type View,
   type ViewStyle,
 } from "react-native";
 
@@ -20,6 +21,8 @@ export interface CheckableProps {
   readonly label?: string;
   /** `useKeptFocus` of the control's item, when a list may move it, such as a homework card. */
   readonly kept?: KeptFocus["control"];
+  /** Of the pressable itself, where nothing is `kept`. */
+  readonly ref?: RefObject<ComponentRef<typeof View> | null> | undefined;
   readonly style?: (state: PressableStateCallbackType) => StyleProp<ViewStyle>;
   /** Shown, and said, but not pressable, such as a choice a running step has read. */
   readonly disabled?: boolean;
@@ -37,6 +40,7 @@ export function Checkable({
   onPress,
   label,
   kept,
+  ref,
   style,
   disabled = false,
   children,
@@ -48,7 +52,7 @@ export function Checkable({
 
   return (
     <Press
-      ref={kept?.ref}
+      ref={kept?.ref ?? ref}
       onFocus={kept?.onFocus}
       accessibilityRole={kind}
       aria-checked={checked}

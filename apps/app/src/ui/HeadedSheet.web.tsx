@@ -1,9 +1,10 @@
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
-import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Modal, ScrollView, StyleSheet, View } from "react-native";
 
 import type { HeadedSheetProps } from "./HeadedSheet.tsx";
 import { Grabber } from "./SheetBody.tsx";
+import { SheetFrame, useDialog } from "./SheetFrame.tsx";
 import { useFocusKeptInside } from "./useFocusKeptInside.web.ts";
 import { useHeadedMotion } from "./useHeadedMotion.web.ts";
 
@@ -16,7 +17,7 @@ const { size, left, over } = Tokens.layout.sheetHead;
  */
 export function HeadedSheet({ label, head, children, ...events }: HeadedSheetProps) {
   const { color, elevation } = Theme.useTheme();
-  const wide = useWindowDimensions().width >= Tokens.layout.wideBreakpoint;
+  const wide = useDialog();
   const motion = useHeadedMotion(events, wide);
   const { sheet, dim, looks, follow, grab, leave, leaveBeside, scrolls } = motion;
 
@@ -58,7 +59,7 @@ export function HeadedSheet({ label, head, children, ...events }: HeadedSheetPro
               style={scrolls ? styles.scrolls : styles.still}
               contentContainerStyle={styles.content}
             >
-              {children(leave)}
+              <SheetFrame>{children(leave)}</SheetFrame>
             </ScrollView>
           </View>
           <View ref={motion.head} style={styles.head}>
@@ -77,7 +78,12 @@ const styles = StyleSheet.create({
   bottom: { justifyContent: "flex-end" },
   centred: { justifyContent: "center", alignItems: "center", padding: Tokens.space.xl },
   sheet: { maxHeight: "94%", paddingTop: over, touchAction: "none" },
-  dialog: { width: "100%", maxWidth: 560, maxHeight: "92%", paddingTop: over },
+  dialog: {
+    width: "100%",
+    maxWidth: Tokens.layout.dialogWidth,
+    maxHeight: "92%",
+    paddingTop: over,
+  },
   card: {
     flexShrink: 1,
     borderTopLeftRadius: Tokens.radius.panel,

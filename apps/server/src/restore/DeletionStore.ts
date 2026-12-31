@@ -147,7 +147,8 @@ export const make = Effect.fn("DeletionStore.make")(function* (
   return {
     put: (id, listed) => entries.put(`${folder}${id}`, listed),
     get: (id) => entries.get(`${folder}${id}`),
-    remove: (id) => objects.remove(`${folder}${id}`),
+    // Nobody writes an entry's name again, so a deletion that lands late takes nothing.
+    remove: (id) => Effect.retry(objects.remove(`${folder}${id}`), { times: 2 }),
     names: objects.list(folder).pipe(
       Stream.map(({ key }) => key.slice(folder.length)),
       Stream.runCollect,

@@ -1,4 +1,4 @@
-import { CivilTime, type Notebook, Timetable } from "@stu/core";
+import { CivilTime, Timetable } from "@stu/core";
 import { HomeworkItem } from "@stu/domain-ui/homework/HomeworkItem";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import * as Data from "effect/Data";
@@ -28,13 +28,9 @@ export type Sheet = Data.TaggedEnum<{
   /** The device holds no such lesson of a chosen course, as after the school removed it. */
   Gone: {};
   Lesson: {
-    /** At the school, which a tick takes as the day the homework was done. */
-    readonly today: CivilTime.PlainDate;
     readonly detail: AgendaItem.Detail;
     /** The course's homework as the panel shows it. `undefined` while the notebook is locked. */
     readonly homework: ReadonlyArray<HomeworkItem.Item> | undefined;
-    /** Whose homework the ticks change. `undefined` while the notebook is locked. */
-    readonly notebook: Notebook.Id | undefined;
     /** `undefined` while the notebook is locked. */
     readonly add: Add | undefined;
     /** "Fehler melden": the `mailto:` address of a mail about this lesson (`LessonReport`). */
@@ -63,7 +59,6 @@ export const sheet = Atom.family(
       const next = Timetable.nextLesson(reading.plan, lesson.courseId, lesson.date, today);
 
       return Sheet.Lesson({
-        today,
         detail: AgendaItem.detail(lesson, reading.names, next, today),
         homework: Option.getOrUndefined(
           Option.map(notebook, (value) =>
@@ -73,7 +68,6 @@ export const sheet = Atom.family(
             ),
           ),
         ),
-        notebook: Option.getOrUndefined(Option.map(notebook, (value) => value.notebook)),
         add: Option.isSome(notebook)
           ? { courseId: lesson.courseId, givenOn: lesson.date }
           : undefined,

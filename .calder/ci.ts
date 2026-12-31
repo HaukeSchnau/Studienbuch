@@ -43,7 +43,7 @@ const appEnv = Object.entries(app.env)
   .join(" ");
 
 /** The public repository, which pull-request jobs reach through Calder's egress allowlist. */
-const gitea = "https://git.schnau.dev/schnau/Studienbuch";
+const repository = "https://knot.schnau.dev/schnau.dev/studienbuch";
 
 /**
  * The checks that take seconds each, in one task: as eight tasks, each queued for an agent's slot for
@@ -56,7 +56,7 @@ const gitea = "https://git.schnau.dev/schnau/Studienbuch";
  *
  * A migration that doesn't follow main's newest fails, naming `vp run migrations:rebase`, and so
  * does one that drops or tightens what the release before uses (docs/internals/migrations.md). It
- * reads main from Gitea, because a sibling may have merged after this branch's base, so the task
+ * reads main from the repository, because a sibling may have merged after this branch's base, so the task
  * runs every time.
  */
 const quickChecks = Task.make("quick-checks", {
@@ -85,12 +85,12 @@ const quickChecks = Task.make("quick-checks", {
     "fingerprints=$(mktemp -d)",
     `runtime() { (cd "$2/${app.dir}" && ${appEnv} node_modules/.bin/expo-updates runtimeversion:resolve --platform "$1") >"$fingerprints/$3-$1.json" && node -e 'const { runtimeVersion } = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8")); if (typeof runtimeVersion !== "string") { console.error("the app has no " + process.argv[1] + " runtime version: set runtimeVersion in its Expo config"); process.exit(1) } console.log(runtimeVersion)' "$1" "$fingerprints/$3-$1.json"; }`,
     // The fingerprints of the main commit this tree left from, in a fresh install of that commit. The
-    // checkout is shallow, so the history comes from Gitea, commits only (about 1 MB). A commit Gitea
-    // lacks compares with main's head.
+    // checkout is shallow, so the history comes from the forge, commits only (about 1 MB). A commit the
+    // forge lacks compares with main's head.
     "main_fingerprints() {",
     "  local history main head base how tree store install",
     "  history=$(mktemp -d) head=$(git rev-parse HEAD)",
-    `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${gitea}.git "$history" || return`,
+    `  git clone -q --bare --filter=tree:0 --single-branch --branch main --no-tags ${repository} "$history" || return`,
     '  main=$(git -C "$history" rev-parse main)',
     '  if git -C "$history" fetch -q --filter=tree:0 origin "$head" && base=$(git -C "$history" merge-base "$head" main); then how=merge-base; else base=$main how=main; fi',
     '  echo "comparing with $base ($how)"',
@@ -98,7 +98,7 @@ const quickChecks = Task.make("quick-checks", {
     '    cp "$fingerprints/head-ios.json" "$fingerprints/base-ios.json" && cp "$fingerprints/head-android.json" "$fingerprints/base-android.json" || return',
     "  else",
     "    tree=$(mktemp -d)",
-    `    node --input-type=module -e 'import { Readable } from "node:stream"; const response = await fetch(process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1) } Readable.fromWeb(response.body).pipe(process.stdout)' "${gitea}/archive/$base.tar.gz" | tar -xz -C "$tree" --strip-components=1 || return`,
+    `    git -C "$tree" init -q && git -C "$tree" fetch -q --depth=1 ${repository} "$base" && git -C "$tree" checkout -q FETCH_HEAD && rm -rf "$tree/.git" || return`,
     // A base from before the move to Bun has no bun.lock and installs with the pnpm it pins.
     '    if [ -f "$tree/bun.lock" ]; then install=(bun install); else install=(bun x "$(node -p \'require(process.argv[1]).packageManager\' "$tree/package.json")" install); fi',
     '    (cd "$tree" && "${install[@]}" --frozen-lockfile --ignore-scripts) || return',
@@ -158,6 +158,9 @@ const nativeFingerprint = Action.make(
 const postgres18Check = `postgres --version | grep -q '(PostgreSQL) 18\\.' || { echo "The dev shell has no PostgreSQL 18" >&2; exit 1; }`;
 const postgres18 = ["bash", "-c", postgres18Check];
 const postgresSetup = "packages/sync/src/testing/Postgres18.setup.ts";
+
+/** What every test's comparisons run through, which each vite.config.ts names. */
+const comparisons = "tools/test-comparisons/Comparisons.setup.ts";
 
 /**
  * The sync simulation every night: 500 random workloads on each database from the night's seed,
@@ -241,7 +244,7 @@ const tests = [
       "!deploy/**",
       "!tools/oxlint/fixtures/**",
     ],
-    inputs: Files.of("vite.config.ts"),
+    inputs: Files.of("vite.config.ts", comparisons),
     vitest: ["vp", "test"],
   }),
   // Both app steps take every test file in the app and its vite.config.ts picks the project that runs
@@ -258,6 +261,7 @@ const tests = [
     inputs: Files.union(
       Files.of(
         "apps/app/vite.config.ts",
+        comparisons,
         "apps/app/licenses/native.json",
         "apps/app/public/sw.js",
         "bun.lock",
@@ -277,7 +281,7 @@ const tests = [
     dir: "apps/app",
     tests: ["**/*.browser.test.ts", "**/*.browser.test.tsx"],
     inputs: Files.union(
-      Files.of("apps/app/vite.config.ts"),
+      Files.of("apps/app/vite.config.ts", comparisons),
       Files.imports([
         "apps/app/src/**/*.web.ts",
         "apps/app/src/**/*.web.tsx",
@@ -294,7 +298,7 @@ const tests = [
     setup: install,
     dir: "apps/server",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -305,7 +309,7 @@ const tests = [
     setup: install,
     dir: "apps/e2e",
     tests: ["src/**/*.test.ts"],
-    inputs: Files.of("apps/e2e/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/e2e/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["vp", "test"],
   }),
@@ -329,7 +333,7 @@ const tests = [
       "src/sync/BlobRoutes.test.ts",
       "src/updates/Updates.test.ts",
     ],
-    inputs: Files.of("apps/server/vite.config.ts", postgresSetup),
+    inputs: Files.of("apps/server/vite.config.ts", comparisons, postgresSetup),
     before: postgres18,
     vitest: ["bun", "--bun", "vp", "test"],
   }),
@@ -341,6 +345,7 @@ const tests = [
     tests: ["src/**/*.test.ts"],
     inputs: Files.of(
       "packages/sync/vite.config.ts",
+      comparisons,
       postgresSetup,
       "packages/sync/src/testing/FileFetch.setup.ts",
     ),
@@ -400,7 +405,7 @@ const e2e = Task.make("e2e", {
   platform: "x86_64-linux",
   setup: x86Install,
   inputs: Files.union(
-    Files.of("apps/e2e", "nix/start-release.sh"),
+    Files.of("apps/e2e", "nix/start-bucket.sh", "nix/start-release.sh"),
     Files.imports(["apps/e2e/playwright.config.ts", "apps/e2e/src/**/*.ts"]),
   ),
   // Each failed scenario's trace, error context and screenshots, and the server's log, at the step's
@@ -470,6 +475,27 @@ const importEvalSyntheticGate = Action.make(
   },
 );
 
+/**
+ * Evaluates every output of the flake for every system and builds none, on pull requests that change what
+ * defines them. A run on main plans the TestFlight build with the Mac's shell, which no pull request
+ * needs: a tool that nixpkgs lacks on macOS stopped every run on main while planning (26.12., Garage).
+ * Nix's error ends with advice, so the log ends with the output and the package it names.
+ */
+const flakeEvaluates = Task.make("flake-evaluates", {
+  shell,
+  inputs: Files.of("flake.nix", "flake.lock", "nix", ".calder"),
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "log=$(mktemp)",
+    `trap 'rm -f "$log"' EXIT`,
+    'nix flake check --all-systems --no-build 2>&1 | tee "$log" || {',
+    `  echo "The flake doesn't evaluate for every system, so a run on main would stop:"`,
+    `  grep -E "while checking the derivation|error: ." "$log"`,
+    "  exit 1",
+    "}",
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
+
 // The native app: its TestFlight and Play internal builds, and its over-the-air updates.
 
 /** The native layer's fingerprint on each platform (apps/app/fingerprint.config.js). */
@@ -496,6 +522,28 @@ const appFiles = Files.union(
   ]),
   Files.of("bun.lock", "patches", "apps/app/metro.config.js", "apps/app/metro.transformer.js"),
 );
+
+/**
+ * Bundles the phones' JavaScript for both platforms, on pull requests that change what goes into it. Only
+ * a native bundle runs the worklets plugin and takes the `.native.tsx` files, so what breaks there passes
+ * every other check (26.12.: a spread in `useRise.ts`), and `ota-export` would first fail on main. Metro's
+ * error names the file. `ota-export` can't run here instead: it is keyed by the whole repository.
+ */
+const nativeBundles = Task.make("native-bundles", {
+  shell,
+  // Where hermesc runs.
+  platform: "x86_64-linux",
+  setup: x86Install,
+  env: app.env,
+  inputs: appFiles,
+  run: cmd`bash -c ${[
+    "set -euo pipefail",
+    "out=$(mktemp -d)",
+    `trap 'rm -rf "$out"' EXIT`,
+    `cd ${app.dir}`,
+    'node_modules/.bin/expo export --platform ios --platform android --output-dir "$out"',
+  ].join("\n")}`,
+}).pipe(Step.timeout("15 minutes"));
 
 /**
  * The TestFlight and Play internal builds, once `ready` says beta runs this commit, so a tester's build
@@ -691,7 +739,12 @@ const stack = {
 const previewStack = {
   ...stack,
   env: "preview-state",
-  secrets: { FLEET_TOKEN_FILE: "preview-placement-token" },
+  secrets: {
+    FLEET_TOKEN_FILE: "preview-placement-token",
+    // The previews' own photo store, which a preview's end empties below its prefix.
+    PREVIEW_PHOTOS_ACCESS_KEY_ID_FILE: "preview-photos-access-key-id",
+    PREVIEW_PHOTOS_SECRET_ACCESS_KEY_FILE: "preview-photos-secret-access-key",
+  },
 };
 
 const artifacts = { CALDER_BUNDLE: bundle, CALDER_BUN: bun };
@@ -706,7 +759,9 @@ const reconcilePreviews = Task.make("reconcile-previews", {
   shell,
   setup: deployInstall,
   secrets: {
-    FLEET_TOKEN_FILE: Secret.file(previewStack.secrets.FLEET_TOKEN_FILE),
+    ...Object.fromEntries(
+      Object.entries(previewStack.secrets).map(([env, name]) => [env, Secret.file(name)]),
+    ),
     ALCHEMY_ENV_FILE: Secret.file(previewStack.env),
   },
   // One at a time, with a fence newer than the closed pull request's last deploy.
@@ -721,7 +776,7 @@ const reconcilePreviews = Task.make("reconcile-previews", {
     // A stage that fails keeps its state, and the step fails once every other stage had its turn.
     "failed=0",
     `for stage in $(sed -n 's|^Studienbuch/\\(pr-[1-9][0-9]*\\)/.*|\\1|p' <<<"$listing" | sort -u); do`,
-    `  if ! state=$(node --input-type=module -e 'const response = await fetch("https://git.schnau.dev/api/v1/repos/schnau/Studienbuch/pulls/" + process.argv[1]); if (!response.ok) { console.error("Gitea answered " + response.status); process.exit(1); } console.log((await response.json()).state);' "\${stage#pr-}"); then`,
+    '  if ! state=$(node pull-request-state.ts "${stage#pr-}"); then',
     '    echo "$stage: no state for pull request ${stage#pr-}, keeping its stage" >&2',
     "    failed=1",
     '  elif [ "$state" = closed ]; then',
@@ -758,9 +813,22 @@ export default Environments.project({
     // or the pull request changes nothing a preview deploys, and the run passes without it (ADR 0033).
     ...Environments.preview(
       { stack: previewStack, artifacts, readiness },
-      { url: (_pr, outputs) => outputs.url, gate: [serverSmoke], skipCode: 75 },
+      {
+        // Calder's comment on the pull request, where whoever tests meets it. Previews hold demo data only.
+        url: (_pr, outputs) =>
+          `${outputs.url}\n\nTesting photos: only drawn sheets or pictures without people, and nothing real from a school.`,
+        gate: [serverSmoke],
+        skipCode: 75,
+      },
     ),
-    On.pullRequest([e2e, importEvalSynthetic, importEvalSyntheticGate, nativeFingerprint]),
+    On.pullRequest([
+      e2e,
+      importEvalSynthetic,
+      importEvalSyntheticGate,
+      nativeFingerprint,
+      nativeBundles,
+      flakeEvaluates,
+    ]),
     On.schedule(nightly, { reuse: "none" }, [simulationSoak, testClockAhead]),
     On.manual({ inputs: { nightly: Schema.Literal("clock-ahead") } }, [testClockAhead]),
     On.schedule(nightlyRefresh, { reuse: "all" }, refreshedStoreBuilds),

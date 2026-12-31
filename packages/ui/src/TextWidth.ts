@@ -127,6 +127,26 @@ export const fit = (words: Words, weight: Weight, frame: Frame): Fitted =>
     size: smallest,
   };
 
+/**
+ * The size at which a text keeps its words whole, because the phones break one that is too wide at any
+ * letter: `size`, or down to `least` where a word needs it. A word too wide even then, such as an
+ * address, breaks and shrinks nothing.
+ */
+export const whole = (
+  text: string,
+  weight: Weight,
+  { size, least, room }: Frame & { readonly least: number },
+) => {
+  const tightest = Math.min(size, Math.max(size * 0.6, least));
+
+  const widths = text
+    .split(/\s+|(?<=-)/u)
+    .map((word) => width(word, weight))
+    .filter((wide) => wide > 0 && wide * tightest <= room);
+
+  return Math.min(size, ...widths.map((wide) => room / wide));
+};
+
 const softHyphen = "\u00AD";
 
 /** `text` in lines no wider than `limit` font sizes, broken at spaces and soft hyphens. */
@@ -158,12 +178,11 @@ export interface Wrapped {
   readonly size: number;
 }
 
-/** A title in at most `most` lines, as large as they allow, from `size` down to 11. */
-export const wrap = (
-  text: string,
-  weight: Weight,
-  { size, room, most }: Frame & { readonly most: number },
-): Wrapped => {
+interface Lines extends Frame {
+  readonly most: number;
+}
+
+const wrapped = (text: string, weight: Weight, { size, room, most }: Lines): Wrapped => {
   for (let tried = size; tried > smallest; tried -= 1) {
     const lines = broken(text, weight, room / tried);
 
@@ -181,4 +200,15 @@ export const wrap = (
     lines: kept.map((line) => fit({ texts: [line] }, weight, { size: smallest, room }).text),
     size: smallest,
   };
+};
+
+/**
+ * A title in at most `most` lines, as large as they allow, from `size` down to 11. Words joined by a
+ * no-break space part where that makes it larger.
+ */
+export const wrap = (text: string, weight: Weight, frame: Lines): Wrapped => {
+  const joined = wrapped(text, weight, frame);
+  const parted = wrapped(text.replaceAll("\u00A0", " "), weight, frame);
+
+  return parted.size > joined.size ? parted : joined;
 };

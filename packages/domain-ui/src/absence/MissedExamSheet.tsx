@@ -1,4 +1,4 @@
-import type { CivilTime, Course } from "@stu/core";
+import { type CivilTime, type Course, DateText } from "@stu/core";
 import { Paper } from "@stu/ui/Paper";
 import { Press } from "@stu/ui/Press";
 import { Heading } from "@stu/ui/Heading";
@@ -68,7 +68,7 @@ export function MissedExamSheet({ exam, onSettle, onStamp }: MissedExamSheetProp
             {AbsenceText.examMissed(exam.name)}
           </Heading>
           <Text variant="subhead" weight="bold" style={{ color: color.paperSoft }}>
-            {`${exam.subject}, ${AbsenceText.date(exam.date)}`}
+            {`${exam.subject}, ${DateText.medium(exam.date)}`}
           </Text>
         </View>
       </View>

@@ -29,6 +29,7 @@ import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
+import { useFirst } from "../../ui/useFirst.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { locked } from "../../ui/Notice.tsx";
 import { SheetNotice } from "../../ui/SheetNotice.tsx";
@@ -40,12 +41,12 @@ import { GradesState } from "./GradesState.ts";
 
 /**
  * The sheet that enters a grade of a course in a term, and with an id the same sheet filled in to
- * correct or delete it. What the student picks stays in a draft until it is saved or "Abbrechen"
- * drops it, so a sheet closed by mistake opens again as it was.
+ * correct or delete it. Without a course, the student picks one in the sheet. What they pick stays in a
+ * draft until it is saved or "Abbrechen" drops it, so a sheet closed by mistake opens again as it was.
  */
 export function GradeSheetScreen() {
   const { courseId, id, halbjahr } = useLocalSearchParams<{
-    courseId: string;
+    courseId?: string;
     id?: string;
     halbjahr?: string;
   }>();
@@ -65,14 +66,12 @@ function AccountSheet({
   termId,
 }: {
   readonly accountId: string;
-  readonly courseId: string;
+  readonly courseId: string | undefined;
   readonly id: string | undefined;
   readonly termId: string | undefined;
 }) {
   const router = useRouter();
-  const key = GradeInput.draftKey(id, courseId, termId ?? "");
   const status = useAtomValue(GradesState.screen(accountId));
-  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
   const reset = useAtomSet(GradesState.save(accountId));
   const running = useRunning(GradesState.save(accountId));
   const resetRemoved = useAtomSet(GradesState.remove(accountId));
@@ -87,11 +86,6 @@ function AccountSheet({
     Option.fromNullishOr(value.grades.find((each) => each.id === id)),
   );
 
-  // Gone, as when another device deleted it. Its edit draft would never be read again.
-  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
-
-  useWhen(gone, () => discard(key));
-
   const sheetTerm = Option.match(stored, { onNone: () => termId, onSome: (each) => each.termId });
 
   const opened = useKept(
@@ -100,7 +94,45 @@ function AccountSheet({
     ),
   );
 
-  // The sheet ends on the course's page, also when it was opened by its address.
+  // The Halbjahr the sheet shows, which an address may leave out or name wrongly.
+  const shownTerm = Option.getOrUndefined(opened.value)?.term.id ?? termId ?? "";
+  const key = GradeInput.draftKey(id, courseId, shownTerm);
+  const [draft, setDraft] = useAtom(GradesState.draft({ accountId, key }));
+
+  const loose = useAtomValue(
+    GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, undefined, shownTerm) }),
+  );
+
+  // Gone, as when another device deleted it. Its edit draft would never be read again.
+  const gone = id !== undefined && Option.isSome(reading) && Option.isNone(stored);
+
+  useWhen(gone, () => discard(key));
+
+  const [adopted, adopt] = useAtom(GradesState.adopt(accountId));
+
+  const begun = Option.filter(AsyncResult.value(loose), (held) => !GradeInput.isEmpty(held));
+  const own = Option.flatMap(opened.value, () => AsyncResult.value(draft));
+
+  // Only as the sheet opens: its own draft empties as it is entered or dropped, and the sheet that then
+  // closes would take what was begun.
+  const takes = useFirst(Option.map(own, GradeInput.isEmpty));
+
+  // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
+  const heir =
+    id !== undefined || courseId === undefined
+      ? Option.none()
+      : Option.flatMap(begun, (held) =>
+          Option.flatMap(opened.value, ({ term }) => GradeInput.heir(held, term.courses, courseId)),
+        ).pipe(Option.filter((to) => to !== courseId || Option.contains(takes, true)));
+
+  // What goes to another course happens beside this one's form, which stays as it is.
+  const adopts = Option.exists(heir, (to) => to === courseId);
+
+  useWhen(Option.isSome(heir), () =>
+    Option.map(heir, (to) => adopt({ courseId: to, termId: shownTerm })),
+  );
+
+  // The sheet ends on the page it came from, or by its address on the course's.
   const close = () => {
     // A refusal is cleared for the next sheet. A reset while the save runs would let a second press on
     // the closing sheet save again.
@@ -110,7 +142,9 @@ function AccountSheet({
     Navigate.back(
       router,
       // The term of a grade this sheet just deleted is only in what it kept.
-      GradesRoutes.course(courseId, sheetTerm ?? Option.getOrUndefined(opened.value)?.term.id),
+      courseId === undefined
+        ? GradesRoutes.tab
+        : GradesRoutes.course(courseId, sheetTerm ?? Option.getOrUndefined(opened.value)?.term.id),
     );
   };
 
@@ -131,7 +165,15 @@ function AccountSheet({
   }
 
   // Nothing for the moment until the draft is read, so the sheet opens at its full height.
-  if (Option.isSome(reading) && AsyncResult.isInitial(draft)) return null;
+  if (
+    Option.isSome(reading) &&
+    (AsyncResult.isInitial(draft) ||
+      AsyncResult.isInitial(loose) ||
+      // On a full device the form shows what it holds, and why that isn't kept.
+      (adopts && Option.exists(own, GradeInput.isEmpty) && !AsyncResult.isFailure(adopted)))
+  ) {
+    return null;
+  }
 
   // Until the notebook is read, a way out only: an empty sheet would trap the focus on nothing.
   if (Option.isNone(status) || Option.isNone(reading) || !AsyncResult.isSuccess(draft)) {
@@ -173,7 +215,8 @@ function AccountSheet({
 interface Opened {
   readonly notebook: GradesState.Reading["notebook"];
   readonly term: Gradebook.TermBook;
-  readonly course: Gradebook.CourseBook;
+  /** None where the student picks one in the sheet. */
+  readonly course: Gradebook.CourseBook | undefined;
   readonly scale: Graded;
   /** The grade to correct, or none for a new one. */
   readonly current: Gradebook.Stored | undefined;
@@ -191,18 +234,23 @@ const open = (
     id,
     termId,
   }: {
-    readonly courseId: string;
+    readonly courseId: string | undefined;
     readonly id: string | undefined;
     readonly termId: string | undefined;
   },
 ): Option.Option<Opened> =>
   Option.gen(function* () {
-    const term = yield* Term.shown(Gradebook.terms(reading), today, termId);
-    const course = yield* Option.fromNullishOr(term.courses.find((each) => each.id === courseId));
-    const current = course.entries.find((each) => each.id === id);
+    const term = yield* Term.shown(Gradebook.terms(reading, today), today, termId);
+    const course = term.courses.find((each) => each.id === courseId);
+    const current = course?.entries.find((each) => each.id === id);
 
     // A dropped course's grades stay editable.
-    if (id === undefined ? !course.chosen : current === undefined) return yield* Option.none();
+    if (
+      courseId !== undefined &&
+      (id === undefined ? course?.chosen !== true : current === undefined)
+    ) {
+      return yield* Option.none();
+    }
 
     // A grade on another scale than the term's is corrected on its own.
     const scale = yield* Option.orElse(Option.fromNullishOr(current?.otherScale), () =>
@@ -216,7 +264,7 @@ const open = (
 function Entry({
   notebook,
   term,
-  course,
+  course: openedFor,
   scale,
   current,
   accountId,
@@ -255,6 +303,11 @@ function Entry({
   // The form still shows what was typed, but closing it would lose it.
   const unkept = useAtomValue(GradesState.draft({ accountId, key: draftKey }).unkept);
   const isNew = current === undefined;
+  const picks = openedFor === undefined;
+
+  // From `touched`, which a closing sheet still holds.
+  const course = openedFor ?? GradeInput.picked(touched, term.courses);
+
   const texts = GradeInput.texts(current);
   const days = Gradebook.days(term, today, current?.date);
 
@@ -262,13 +315,17 @@ function Entry({
     scale,
     days,
     firstDay: Gradebook.firstDay(term, today),
+    end: term.lastSchoolDay,
   });
 
   // A correction keeps the day's other grades anyway, so only a new grade asks.
-  const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course.entries) : []);
+  const sameDay = useHeld(isNew ? GradeInput.sameDay(values, course?.entries ?? []) : []);
   const replacing = GradeInput.isReplacing(touched, sameDay.value);
-  // Several grades with their topics make a tall sentence, which would cover the dial.
-  const pinned = useRoomToPin(sameDay.value.length > 1 ? "Tall" : "Short");
+  // Several grades with their topics make a tall sentence, which would cover the dial. One topic of
+  // up to 80 letters makes three or four lines.
+  const topic = sameDay.value[0]?.note ?? "";
+  const foot = sameDay.value.length > 1 ? "Tall" : topic.length > 80 ? "Long" : "Short";
+  const pinned = useRoomToPin(foot);
 
   // Gone while a save or delete runs, so one that fails again shows and reads its problem anew.
   const problem = AsyncResult.error(saved).pipe(
@@ -288,7 +345,7 @@ function Entry({
     setDraft(next);
   };
 
-  const submit = async (valid: GradeInput.Valid) => {
+  const submit = async (courseId: string, valid: GradeInput.Valid) => {
     send(touched);
     sameDay.hold();
 
@@ -299,10 +356,11 @@ function Entry({
         ? GradesState.Save.Create({
             notebook,
             id: crypto.randomUUID(),
-            courseId: course.id,
+            courseId,
             termId: term.id,
             valid,
-            replaces: replacing ? sameDay.value.map((each) => each.id) : [],
+            scale,
+            replaces: replacing ? sameDay.value : [],
             touched,
           })
         : GradesState.Save.Update({ notebook, id: current.id, valid, current, touched }),
@@ -329,26 +387,30 @@ function Entry({
   };
 
   const { form, missing, press } = useGradeForm({
+    hasCourse: course !== undefined,
     values,
     scale,
     onFeel: haptic,
     // A second press while the first save runs would save the grade again under a new id. The button
     // stays enabled: a disabled one loses the focus.
     onSave: () => {
-      if (!busy() && !done) {
-        Option.map(GradeInput.decode(values, scale, days), (valid) => void submit(valid));
+      if (!busy() && !done && course !== undefined) {
+        Option.map(
+          GradeInput.decode(values, scale, days),
+          (valid) => void submit(course.id, valid),
+        );
       }
     },
   });
 
-  const askToDelete = async (id: string) => {
+  const askToDelete = async (seen: Gradebook.Stored) => {
     if ((await confirm.ask(deleteQuestion)) !== "proceed" || busy() || done) return;
 
     // Until it has gone, the sheet shows the grade as it is now, with what was touched over it.
     send(touched);
     opened.keep();
 
-    const exit = await remove({ notebook, id, open: isOpen });
+    const exit = await remove({ notebook, seen, open: isOpen });
 
     if (!Exit.isSuccess(exit)) {
       opened.release();
@@ -370,14 +432,17 @@ function Entry({
       <SameDayChoice
         scale={scale}
         date={values.date}
-        today={today}
+        year={term.year}
         grades={sameDay.value}
         replacing={replacing}
         onChange={(replace) => {
           if (busy() || done) return;
 
           haptic("tick");
-          change({ ...touched, replaces: replace ? sameDay.value.map((each) => each.id) : [] });
+          change({
+            ...touched,
+            replacing: replace ? sameDay.value.map(({ id, note }) => ({ id, note })) : [],
+          });
         }}
       />
     );
@@ -385,6 +450,15 @@ function Entry({
   return (
     <Sheet
       label={label}
+      heading={{
+        heading: isNew && openedFor !== undefined ? `Note in ${openedFor.subject}` : label,
+        about: CivilTime.contains(term.dates, today) ? undefined : term.name,
+        leave: !isNew
+          ? { label: "Abbrechen", onPress: drop }
+          : Object.keys(touched).length > 0
+            ? { label: "Verwerfen", onPress: drop }
+            : undefined,
+      }}
       onClose={onClosed}
       closing={closing}
       footer={
@@ -396,14 +470,17 @@ function Entry({
       }
     >
       <GradeForm
-        heading={isNew ? `Note in ${course.subject}` : "Note bearbeiten"}
-        about={CivilTime.contains(term.dates, today) ? undefined : term.name}
-        leave={
-          !isNew
-            ? { label: "Abbrechen", onPress: drop }
-            : Object.keys(touched).length > 0
-              ? { label: "Verwerfen", onPress: drop }
-              : undefined
+        courses={
+          picks
+            ? {
+                choices: term.courses.filter(({ chosen }) => chosen),
+                chosen: course?.id ?? null,
+                onChoose: (id) => {
+                  haptic("tick");
+                  change(GradeInput.pick(touched, id));
+                },
+              }
+            : undefined
         }
         scale={scale}
         values={values}
@@ -422,7 +499,7 @@ function Entry({
         days={days}
         today={today}
         form={form}
-        onDelete={isNew ? undefined : () => void askToDelete(current.id)}
+        onDelete={isNew ? undefined : () => void askToDelete(current)}
       >
         {pinned ? null : question}
       </GradeForm>

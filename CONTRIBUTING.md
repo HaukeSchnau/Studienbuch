@@ -44,8 +44,8 @@ The repository is in a from-scratch rewrite, and the apps arrive during its firs
 
 ## Where development happens
 
-The canonical repository is at `git.schnau.dev`. GitHub is a mirror, and it is where pull requests
-and issues from outside contributors are accepted.
+The canonical repository is at https://tangled.schnau.dev/schnau.dev/studienbuch. GitHub is a mirror, and
+it is where pull requests and issues from outside contributors are accepted.
 
 ## Commercial use
 

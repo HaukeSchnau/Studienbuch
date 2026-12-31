@@ -3,7 +3,7 @@
  * days not published yet and those the server no longer keeps, and the words around them. The app builds it from its rows through
  * `Timetable.week`, and the landing page writes one directly.
  */
-import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
+import { CivilDate, type CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
@@ -73,7 +73,7 @@ export interface Week {
   readonly now?: { readonly day: number; readonly time: number } | undefined;
 }
 
-const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilDate.order(a, b) === 0;
 
 /** What the week's columns lack lessons for, joined where neighbours say the same. */
 const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
@@ -87,7 +87,7 @@ const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
         from: index,
         to: index,
         name,
-        until: `bis ${String(until.day)}. ${DateText.month(until)}`,
+        until: `bis ${DateText.longDayMonth(until)}`,
         art: HolidayArt.of(name, Timetable.schoolWeek(date), until),
       }),
       Unpublished: (): Span => ({ kind: "unpublished", from: index, to: index }),
@@ -127,7 +127,7 @@ export const week = (
 
   return {
     days: shown.columns.map((column, index) => ({
-      id: CivilTime.format(column.date),
+      id: CivilDate.format(column.date),
       short: DateText.shortWeekday(column.date),
       long: DateText.weekday(column.date),
       date: column.date.day,
@@ -176,16 +176,20 @@ export const week = (
  */
 export const lastCourses = (
   columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>,
-  carried: ReadonlyArray<CivilTime.DateRange>,
-): string | undefined =>
+  notes: ReadonlyArray<AgendaItem.CourseNote>,
+): AgendaItem.CourseLine | undefined =>
   AgendaItem.lastCourses(
     columns.flatMap((column) => (column._tag === "Open" ? [column.date] : [])),
-    carried,
+    notes,
   );
 
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
-  DateText.span(monday, CivilTime.addDays(monday, days - 1));
+  DateText.span(monday, CivilDate.addDays(monday, days - 1));
+
+/** The heading beside iPadOS's menu: "16.–20. Nov." */
+export const short = (monday: CivilTime.PlainDate, days: number): string =>
+  DateText.shortSpan(monday, CivilDate.addDays(monday, days - 1));
 
 /**
  * "A" as "A-Woche"; a longer label as the school writes it. A word joiner keeps its line from breaking
@@ -205,7 +209,7 @@ export interface DayList {
   /** "16. Dezember" */
   readonly date: string;
   readonly items: ReadonlyArray<AgendaItem.Item>;
-  readonly notice?: AgendaItem.Notice;
+  readonly notice?: AgendaItem.Notice | undefined;
 }
 
 /** The day list of the week's column `index`, with the notebook's `homework`. */
@@ -220,18 +224,27 @@ export const day = (
 
   if (column === undefined) return { date: "", items: [] };
 
-  const date = `${String(column.date.day)}. ${DateText.month(column.date)}`;
+  const date = DateText.longDayMonth(column.date);
 
   return Timetable.Column.$match(column, {
     Open: ({ lessons }) =>
       lessons.length === 0
-        ? { date, items: [], notice: { lines: ["Kein Unterricht."] } }
+        ? {
+            date,
+            items: [],
+            // One of a missing course may still come.
+            notice:
+              shown.lacking !== undefined && CivilDate.contains(shown.lacking, column.date)
+                ? undefined
+                : { lines: ["Kein Unterricht."] },
+          }
         : {
             date,
             items: AgendaItem.items(
               Timetable.day(
                 lessons.map(({ lesson }) => lesson),
                 shown.published,
+                shown.lacking,
               ),
               names,
               now,
@@ -241,7 +254,7 @@ export const day = (
     Closed: ({ name, until }) => ({
       date,
       items: [],
-      notice: { title: name, lines: [`bis ${DateText.medium(until)}`] },
+      notice: { title: name, lines: [`bis ${DateText.longDayMonth(until)}`] },
     }),
     Unpublished: () => ({
       date,

@@ -125,6 +125,35 @@ describe("absence.record", () => {
     }),
   );
 
+  // On the device that notes it, and replayed there on the answer another device gave meanwhile.
+  it.effect(
+    "takes last term's courses in a term without a choice, and keeps them when the choice drops one",
+    () =>
+      Effect.gen(function* () {
+        const inSummer = {
+          ...recorded,
+          termId: Fixture.nextTerm,
+          days: days("2027-02-10"),
+          courses: [missedIn(mathE, "2027-02-10"), missedIn(german, "2027-02-10")],
+        } as const;
+
+        const open = yield* enrolled;
+        yield* Fixture.offerSummer(open);
+
+        const answered = yield* enrolled;
+        yield* Fixture.offerSummer(answered);
+        yield* Fixture.enroll(answered, [german, Fixture.mathG], Fixture.nextTerm);
+
+        yield* Fixture.run(open, Absence.record, inSummer);
+        yield* Fixture.run(answered, Absence.record, inSummer);
+
+        expect(stored(open)).toMatchObject({
+          courses: [{ courseId: "demo-de-11.2" }, { courseId: "demo-ma-e" }],
+        });
+        expect(stored(answered)).toEqual(stored(open));
+      }),
+  );
+
   // The first absence runs from Monday to Wednesday: Mathematik on Monday and Wednesday, Deutsch
   // on Tuesday.
   it.effect.each([
