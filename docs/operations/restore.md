@@ -71,7 +71,24 @@ the server is stopped first and the whole database comes back, never single tabl
      -c 'update sync_epoch set id = gen_random_uuid() returning id'
    ```
 
-6. **Swap the two databases** in one transaction:
+6. **Swap the two databases.** First see whether an earlier restore left its old database, because its
+   name would make the swap fail:
+
+   ```sh
+   psql -X -At -d postgres \
+     -c "select datname from pg_database where datname = 'before-restore-studienbuch-beta'"
+   ```
+
+   If this prints the name, **there was an earlier restore: note it for step 8.** Don't drop that
+   database now. Add today's date and the time to its name, so that the name without them always means
+   the database from before this restore:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -d postgres -c "alter database \"before-restore-studienbuch-beta\"
+     rename to \"before-restore-studienbuch-beta-$(date +%F-%H%M)\""
+   ```
+
+   Then swap, in one transaction:
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 --single-transaction -d postgres \
@@ -110,6 +127,21 @@ the server is stopped first and the whole database comes back, never single tabl
    the numbers of step 7. The notice goes out by email, with a call. If the Geschäftsführer can't be
    reached, beta stays closed. Devices keep working offline.
 
+   **If an earlier restore was less than 35 days ago, beta stays closed until the Geschäftsführer and
+   the Urbs legal thread have been asked about it,** because deletions that it repeated may be missing
+   from the list. If step 6 found a database of an earlier restore, there was one. If not, it may have
+   been dropped already. Then look in the database from before this restore, since the backup may be
+   older than the earlier one:
+
+   ```sh
+   ssh srv-2 "sudo -n -u postgres env PGOPTIONS='-c default_transaction_read_only=on' \
+     psql -X -d before-restore-studienbuch-beta \
+     -c 'select started_at, opened_at from restore_start order by started_at'"
+   ```
+
+   The oldest row is the server's first start. Every later row is a restore or a false alarm, and both
+   count. If that database is gone, or you can't tell, ask too.
+
 9. **Repeat what the restore took back,** as far as the console can while the server is closed:
    removed devices and locked accounts ([incident-response.md](incident-response.md), "Before
    reopening after a restore"). `prepare` has repeated the deletions. Only a school whose deletion was
@@ -130,7 +162,7 @@ they connect, and key renewals wait 35 days for a fresh sign-in.
 11. **Clean up.** Let merges go again: reopen what you closed and queue it with
     `calder merge studienbuch <n>`. Delete `/run/studienbuch-restore`. Drop `before-restore-studienbuch-beta` once
     nobody needs it, at the latest 35 days after the restore, since it holds what the backups no
-    longer may.
+    longer may. One that step 6 renamed goes now, or earlier if the restore that left it was 35 days ago.
 
 ## When the server doesn't start
 
