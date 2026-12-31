@@ -622,6 +622,17 @@ describe.skipIf(Postgres18.socket === null)("A session check", () => {
   });
 });
 
+/**
+ * Moves the unlocks' times from PostgreSQL's clock to this process's, which dates the sweep. A server has
+ * one clock for both, but CI's nightly `test-clock-ahead` runs Node alone 60 days ahead.
+ */
+const onThisClock = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const now = DateTime.toDateUtc(yield* DateTime.now);
+
+  yield* sql`update account_unlock set unlocked_at = unlocked_at + (${now}::timestamptz - now())`;
+});
+
 describe.skipIf(Postgres18.socket === null)("An unlock", () => {
   // The live clock: an unlock notes the real day.
   layer(server, { excludeTestServices: true })((it) => {
@@ -701,6 +712,7 @@ describe.skipIf(Postgres18.socket === null)("An unlock", () => {
         // Lena is unlocked, and Tom may sign in by his password only.
         yield* Lockouts.unlock("demo-lena");
         yield* Lockouts.admitOnly("demo-tom", "password");
+        yield* onThisClock;
 
         const unlockDay = yield* InactiveAccounts.sweep(today);
         const listedAfter = yield* goingSoon;
