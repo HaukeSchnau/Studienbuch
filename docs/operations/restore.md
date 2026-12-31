@@ -1,7 +1,7 @@
 # Restoring a backup of beta's database
 
 Each step that writes needs the Geschäftsführer's go at the time (AGENTS.md, "The four ways to hurt
-yourself", rule 4), `restore open --confirm` included. Devices keep working offline the whole time, and send what the server lost once it is back.
+yourself", rule 4), `restore open --confirm` included, except after [a proven false alarm](#when-the-server-closes-by-mistake). Devices keep working offline the whole time, and send what the server lost once it is back.
 
 `prepare` notices the restore by itself, tells every device, and keeps the server closed until you
 open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-closed-until-an-operator-opens-it.md)). It also deletes again what was deleted since the backup: accounts,
@@ -136,7 +136,8 @@ they connect, and key renewals wait 35 days for a fresh sign-in.
 
 The last lines of the deploy's error or of `fleet logs studienbuch-beta` name one of these reasons:
 
-- "the server stays closed on purpose": it waits for step 10.
+- "the server stays closed on purpose": it waits for step 10. If nobody restored anything, see
+  ["When the server closes by mistake"](#when-the-server-closes-by-mistake).
 - "the list of deletions can't be read in full", or "a school whose AVV date is another one here": see
   the next section.
 - "`prepare` hasn't noticed yet": the database came back and `prepare` hasn't run since, as when
@@ -225,12 +226,12 @@ the Geschäftsführer's go (Hauke), and says so.
 
 3. **Find your case:**
 
-   | What you see                                                  | What it means                                                                                                                                                                   | Tonight?                                                                                                                                                                           |
-   | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | The log says the list "is ahead of this database"             | An older copy of the database came back, and no deploy noticed. **Deleted accounts are back in use.**                                                                           | **Yes.** With the go: stop the server (step 2 above), then deploy (step 7). `prepare` repeats the deletions, and beta stays closed until the reopening is approved (steps 8 to 10) |
-   | `unknown` above 0, `repeat_due` is `t`                        | The server was opened after a restore without the list. **Deleted accounts are back in use.**                                                                                   | **Yes,** if the list can be read again. With the go: deploy. Otherwise as soon as it can                                                                                           |
-   | `unknown` above 0, `repeat_due` is `f`, nothing about "ahead" | Somebody else put an object into the bucket. No account is affected, and the server never acts on it. If the server was ever opened without the list, treat it as the row above | It's an incident: somebody has the storage key. Start [incident-response.md](incident-response.md)                                                                                 |
-   | `missing` above 0                                             | Somebody took an entry out of the bucket. No account is back                                                                                                                    | It's an incident too. Until it is solved, a restore would lack that deletion, and the server would stay closed after it                                                            |
+   | What you see                                                  | What it means                                                                                                                                                                                    | Tonight?                                                                                                                                                                           |
+   | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | The log says the list "is ahead of this database"             | An older copy of the database came back, and no deploy noticed. **Deleted accounts are back in use.** Or another server wrote this list, if nobody restored: "When the server closes by mistake" | **Yes.** With the go: stop the server (step 2 above), then deploy (step 7). `prepare` repeats the deletions, and beta stays closed until the reopening is approved (steps 8 to 10) |
+   | `unknown` above 0, `repeat_due` is `t`                        | The server was opened after a restore without the list. **Deleted accounts are back in use.**                                                                                                    | **Yes,** if the list can be read again. With the go: deploy. Otherwise as soon as it can                                                                                           |
+   | `unknown` above 0, `repeat_due` is `f`, nothing about "ahead" | Somebody else put an object into the bucket. No account is affected, and the server never acts on it. If the server was ever opened without the list, treat it as the row above                  | It's an incident: somebody has the storage key. Start [incident-response.md](incident-response.md)                                                                                 |
+   | `missing` above 0                                             | Somebody took an entry out of the bucket. No account is back                                                                                                                                     | It's an incident too. Until it is solved, a restore would lack that deletion, and the server would stay closed after it                                                            |
 
    With both counts above 0, both rows hold.
 
@@ -240,7 +241,7 @@ the Geschäftsführer's go (Hauke), and says so.
    - Don't restore a backup before the cause is known.
    - Don't restart or deploy only to end the alert. A deploy helps in the first two cases, and in the
      others it changes nothing.
-   - Don't run `restore open`. It has no use while the server runs.
+   - Don't run `restore open`. It has no use while the server runs, unless a deploy closed it by mistake.
 
 After a fix the alert can take two hours to end. A missing entry can't come back, so there it ends when
 the entry's 32 days are over. Once the cause is known, silence it in Alertmanager until then.
@@ -257,38 +258,96 @@ The same error without anyone having restored is a false alarm. No deploy goes t
 release that runs keeps serving until something restarts it, and then stays closed. Devices fetch
 everything again, and key renewals wait 35 days.
 
-1. **Prove that nobody restored a backup.** Opening a server on one brings deleted accounts back. As
-   `postgres` on srv-2:
+**After a proven false alarm, open beta at once and tell the Geschäftsführer right after** (standing
+yes of 31.12.2026). It covers the two commands under "Open it" and nothing else. A real restore, a
+planned move, `--without-deletion-list` and every statement that writes to the database need the go at
+the time.
 
-   ```sh
-   PGOPTIONS='-c default_transaction_read_only=on' psql -X -d fleet-studienbuch-beta \
-     -c 'select started_at, data_until, mark from restore_start order by started_at desc limit 2' \
-     -c 'select marked_at from deletion_list'
-   ```
+**All five checks must come out as described. When one fails, or you can't tell, it is a real restore:**
+beta stays closed, and you ask. If it still serves, ask at once whether to stop it (step 2 above).
+Opening a server on a backup brings deleted accounts back.
 
-   It is a false alarm only when all three hold. Otherwise go on with step 7 of the restore.
-   - **The number before the slash in `mark` is the same in both rows.** A dump that is written back
-     makes the table anew, with another number.
-   - **`data_until` in the first row is minutes before the failed deploy** or before the server stopped.
-     In a backup it is the backup's time, and in an old copy of PostgreSQL's data files the copy's.
-   - **Nobody ran steps 3 to 7 since `data_until`:** ask, and look for `pg_restore` and `psql` in
-     `ssh srv-2 "sudo -n journalctl --since '<data_until>' _COMM=sudo"`. `calder runs studienbuch` names
-     the deploys since then.
+**1. The database is the one that was there.** This only reads. Three lines must say `true`. Fewer than
+five lines are unclear.
 
-2. **Find who wrote the list.** The error comes when the list's marker is newer than this database knows,
-   as when another server with beta's settings and a database of its own ran. While it runs, the next
-   deploy fails again, so stop it first.
+```sh
+ssh srv-2 'sudo -n -u postgres env PGOPTIONS="-c default_transaction_read_only=on" psql -X -At -d fleet-studienbuch-beta' <<'SQL'
+with latest as (select * from restore_start order by started_at desc limit 1),
+  opened as (select * from restore_start where opened_at is not null order by started_at desc limit 1)
+select 'closed: ' || (latest.opened_at is null)
+  || E'\nsame table: ' || (split_part(latest.mark, '/', 1) = split_part(opened.mark, '/', 1))
+  || E'\nsame server: ' || (split_part(latest.epoch, ':', 2) = split_part(opened.epoch, ':', 2)
+       and split_part(latest.epoch, ':', 3) = split_part(opened.epoch, ':', 3))
+  || E'\nclosed since: ' || (select to_char(min(started_at) at time zone 'Europe/Berlin', 'YYYY-MM-DD HH24:MI:SS')
+       from restore_start where started_at > opened.started_at)
+  || E'\nPostgreSQL since: ' || to_char(pg_postmaster_start_time() at time zone 'Europe/Berlin', 'YYYY-MM-DD HH24:MI:SS')
+from latest, opened;
+SQL
+```
 
-3. **With the Geschäftsführer's go,** open the server and deploy again:
+- `same table` is `false` after a dump was written back as a whole, and `same server` on another
+  PostgreSQL server or after a restore to a point in time.
+- `PostgreSQL since` must be before the deploy that check 3 finds. An old copy of the data files can
+  only come back while PostgreSQL is stopped, and the next deploy notices it. After a reboot without a
+  deploy since, this can't be answered, and you ask.
 
-   ```sh
-   ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
-   calder rerun --force <the last run of main>
-   ```
+**2. `prepare` repeated nothing.** All five counts must be 0 in every such line from `closed since` on.
+No line is unclear.
+
+```sh
+ssh srv-2 "sudo -n journalctl -u fleet-controller --since '9 days ago' -o short-iso" |
+  grep -A 12 'studienbuch-beta: prepare.*Repeated the deletions'
+```
+
+**3. The last deploy that passed** is the last line with `active` before `closed since`. No line is
+unclear, since srv-2 keeps nine days of its log.
+
+```sh
+ssh srv-2 "sudo -n journalctl -u fleet-controller --since '9 days ago' -o short-iso" |
+  grep -E "studienbuch-beta: (generation .* (deploying|active)|prepare:.*(list of deletions|deletions? since the backup))"
+```
+
+- A deploy with a line about deletions just above its `active` doesn't count, since it couldn't read the
+  whole list: take the one before it. If none is left, it is unclear.
+- Each merge on `main` since that deploy must have a `deploying` line with its commit here. Otherwise the
+  whole machine may have gone back. `main` is on Tangled, so it doesn't go back with srv-2:
+
+  ```sh
+  git fetch origin && git log -20 --first-parent --format='%h %cd %s' origin/main
+  ```
+
+  A merge without a line needs a reason in `calder runs studienbuch --limit 100`: its run failed or
+  was cancelled before it reached beta, or it landed together with a later merge that has a line.
+
+**4. Nobody wrote to the database by hand since then.** Lines with `default_transaction_read_only=on`
+only read. You must be able to explain every other line since that deploy. A shell, or a `psql` whose
+statement you don't see, is unclear. From before the deploy, only what may still be open matters: a
+shell, `psql`, `python3` or `bun` that got no command and no file.
+
+```sh
+ssh srv-2 "sudo -n journalctl -t sudo --since '9 days ago' -o short-iso" |
+  grep -iE 'USER=(postgres|fleet-studienbuch)|pg_restore|psql|createdb|dropdb|restic-studienbuch.* dump|studienbuch-(database-restore|dump-repeat)|USER=root .*COMMAND=[^ ]*/((ba|z|fi|da)?sh|su|env|runuser|systemd-run|nsenter|python3?|bun)( |$)'
+```
+
+**5. You know what wrote the list.** A false alarm has a cause: the list's marker is newer than this
+database knows, because another server ran with beta's settings and a database of its own. Its log
+must show that it ran at every `listMarkedAt` that check 2 prints, in UTC. Open only once it has stopped,
+since the next deploy closes beta again while it runs. Stop it only if you started it, and ask
+otherwise. If it isn't ours, somebody has beta's keys: [incident-response.md](incident-response.md).
+
+**Open it:**
+
+```sh
+ssh srv-2 sudo -n fleet console studienbuch-beta restore open --confirm
+calder rerun --force <the last run of main>
+```
+
+When it says that the deletions haven't been repeated, stop and ask. When beta serves again, tell the
+Geschäftsführer the time and the cause, and the Urbs legal thread in one line.
 
 The console runs the release that deployed last. If that one is from before ADR 0054, as when the
-first deploy with it raises the alarm, it has no `restore` command. Then, as `postgres` on srv-2,
-this opens the server in its place, and must print `UPDATE 1`:
+first deploy with it raises the alarm, it has no `restore` command. Then, **with the Geschäftsführer's go
+at the time,** this opens the server in its place, as `postgres` on srv-2, and must print `UPDATE 1`:
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -d fleet-studienbuch-beta -c "update restore_start set opened_at = now()
