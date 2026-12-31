@@ -493,11 +493,13 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
     { concurrency: 1 },
   );
 
-  yield* read(
-    paths.exams(year.id),
-    ofYear(client.exams.list({ start: first, end: last })),
-    encodeExams,
-  );
+  if (profile.readsExams) {
+    yield* read(
+      paths.exams(year.id),
+      ofYear(client.exams.list({ start: first, end: last })),
+      encodeExams,
+    );
+  }
 
   if (classes === undefined || Option.isNone(classes)) return done;
 
@@ -836,7 +838,7 @@ const finish = Effect.fn("ImportRun.finish")(function* (
 
 /** What the store needs of a set of reads, and what it says about them on the run's report. */
 const store = Effect.fn("ImportRun.store")(function* (
-  school: School.Id,
+  { id: school, readsExams }: Pick<SchoolProfile.SchoolProfile, "id" | "readsExams">,
   now: DateTime.Utc,
   answered: {
     readonly reads: ReadonlyArray<SourceStore.Read>;
@@ -865,9 +867,12 @@ const store = Effect.fn("ImportRun.store")(function* (
 
   // Pruned with every write, so a version a write supersedes never outlives its 35 days.
   const [versionsStored, versionsPruned] = yield* sql.withTransaction(
-    Effect.all([SourceStore.write(school, now, versions), SourceStore.prune(school, now)], {
-      concurrency: 1,
-    }),
+    Effect.all(
+      [SourceStore.write(school, now, versions), SourceStore.prune(school, now, readsExams)],
+      {
+        concurrency: 1,
+      },
+    ),
   );
 
   yield* Ref.update(report, (current) => {
@@ -1046,7 +1051,7 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
   const left = Effect.map(requests.sent, (sent) => options.maximum - sent);
 
   const read = yield* readStudents({ client: input.client, left, profile, year });
-  const { versions, failures } = yield* store(profile.id, now, read, input.report);
+  const { versions, failures } = yield* store(profile, now, read, input.report);
   const account = yield* requests.account;
 
   const unmeasured = (reason: string) =>
@@ -1229,7 +1234,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
   if (snapshot.failures.some(({ tag }) => tag === "InvalidCredentials")) yield* requests.refuse;
 
   // Reads that answered are stored even when another failed: the store is a log.
-  const { versions, failures } = yield* store(school, now, snapshot, report);
+  const { versions, failures } = yield* store(profile, now, snapshot, report);
 
   // A lost session ends the run whatever a view already in flight returned.
   const account = yield* requests.account;

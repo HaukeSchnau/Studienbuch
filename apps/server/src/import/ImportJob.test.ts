@@ -675,6 +675,8 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
             " notesAll beside 2 changed rows, 9 planned, every row in 0 class weeks",
           ],
         );
+
+        expect(lines).toContain("exams       off: the profile reads none");
       }),
     );
 

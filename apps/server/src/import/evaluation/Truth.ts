@@ -372,7 +372,10 @@ export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) 
 
   const exams: Array<Metrics.TruthExam> = [];
 
-  for (const { year, start, end } of parts) {
+  // An export of a school whose import reads no exams has none, and the truth knows none then.
+  const listed = parts.filter(({ year }) => corpus.reads.has(RecordedWebUntis.paths.exams(year)));
+
+  for (const { year, start, end } of listed) {
     const list = yield* client.exams
       .list({ start, end })
       .pipe(Effect.mapError(incomplete(`exams ${year}`)));

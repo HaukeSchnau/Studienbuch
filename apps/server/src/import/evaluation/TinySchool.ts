@@ -555,4 +555,5 @@ export const profile: SchoolProfile.SchoolProfile = {
   ...IgsLilienthal.profile,
   id: School.Id.make(corpus.manifest.id),
   school: { name: "Erfundene Schule", timeZone: School.defaultTimeZone },
+  readsExams: true,
 };

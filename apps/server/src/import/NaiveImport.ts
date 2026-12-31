@@ -663,13 +663,13 @@ export const layer = Layer.effect(SchoolImport.Service)(
         },
       });
 
-      const examList = yield* Effect.option(
-        client.exams.list({ start: first, end: CivilTime.format(last) }),
-      );
+      const examList = profile.readsExams
+        ? yield* Effect.option(client.exams.list({ start: first, end: CivilTime.format(last) }))
+        : Option.none();
 
       const exams = Option.match(examList, {
         onNone: () => {
-          diagnostics.push({ code: "read-failed", detail: "exams" });
+          if (profile.readsExams) diagnostics.push({ code: "read-failed", detail: "exams" });
 
           return [];
         },

@@ -242,11 +242,13 @@ export const write = Effect.fn("SourceStore.write")(function* (
 /**
  * Deletes versions observed more than `keptDays` before `now`, except the newest of each read
  * without a range. A directory is written only when it changes, so its newest version can be
- * older and still be what WebUntis answers.
+ * older and still be what WebUntis answers. That of the exams isn't once the school's runs no longer read them
+ * (`readsExams`), so it goes too.
  */
 export const prune = Effect.fn("SourceStore.prune")(function* (
   school: School.Id,
   now: DateTime.Utc,
+  readsExams = true,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const before = DateTime.subtract(now, { days: keptDays });
@@ -257,6 +259,7 @@ export const prune = Effect.fn("SourceStore.prune")(function* (
       where v.school_id = ${school} and v.observed_at < ${DateTime.toDateUtc(before)}
         and not (
           v.day is null
+          and (${readsExams} or v.path not like '%/exams')
           and v.observed_at = (
             select max(w.observed_at) from source_version w
             where w.school_id = v.school_id and w.path = v.path and w.day is null

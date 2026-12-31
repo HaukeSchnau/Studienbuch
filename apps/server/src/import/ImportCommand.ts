@@ -247,6 +247,7 @@ export const status = Effect.gen(function* () {
     sweptLine,
     `courses     ${courses.chosen} chosen this Halbjahr: ${courses.empty} with no lesson ahead, in ${courses.emptyIn} notebooks; ${courses.shared} showing several groups, in ${courses.sharedIn} notebooks`,
     `today       ${today}: ${budget?.reserved ?? 0} of ${ImportRun.dailyCap} requests reserved by ${budget?.runs ?? 0} runs`,
+    ...(profile.readsExams ? [] : ["exams       off: the profile reads none"]),
     ...selfCheck,
     ...written,
     ...(runs.length === 0

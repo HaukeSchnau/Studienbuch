@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
 import { TinySchool } from "../evaluation/TinySchool.ts";
+import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
 import { Archive } from "./Archive.ts";
 import { Capture } from "./Capture.ts";
 import { CapturePlan } from "./CapturePlan.ts";
@@ -215,7 +216,12 @@ const capture = Command.make(
         return yield* Refused.make({ reason: "--plan reads WebUntis or a corpus, not --raw" });
       }
 
-      const planning = Capture.run({ directory: flags.work, planOnly: true, onPlan: printPlan });
+      const planning = Capture.run({
+        directory: flags.work,
+        planOnly: true,
+        readsExams: IgsLilienthal.profile.readsExams,
+        onPlan: printPlan,
+      });
 
       yield* Option.isSome(flags.from)
         ? planning.pipe(Effect.provide(recorded(flags.from.value)))
@@ -239,7 +245,11 @@ const capture = Command.make(
             return yield* Refused.make({ reason: "name --raw-archive for the raw capture" });
           }
 
-          yield* Capture.run({ directory: raw, onPlan: printPlan }).pipe(Effect.provide(live));
+          yield* Capture.run({
+            directory: raw,
+            readsExams: IgsLilienthal.profile.readsExams,
+            onPlan: printPlan,
+          }).pipe(Effect.provide(live));
           yield* Archive.pack(raw, flags.rawArchive.value);
           yield* Console.log(`Raw capture ${flags.rawArchive.value}, for the corpus key`);
         }

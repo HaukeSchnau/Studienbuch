@@ -48,6 +48,10 @@ export interface SchoolProfile {
    * lessons a run reads. With none it asks WebUntis for no student at all and measures nothing.
    */
   readonly studentViewLevels: ReadonlyArray<School.GradeLevel>;
+  /**
+   * Whether a run asks WebUntis for the school's exams. Without it, published exams stay as they are.
+   */
+  readonly readsExams: boolean;
   /** By the class's WebUntis short name. */
   readonly classify: (name: string) => Classification;
   /**

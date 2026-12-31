@@ -1859,6 +1859,82 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }).pipe(Effect.provide(TelemetryTesting.layer)),
     );
 
+    // The exam is on 5 November, so it is ahead of both runs, by day and by night.
+    it.effect(
+      "a profile that reads no exams asks for none, keeps those it published and measures the same",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-no-exams";
+          const sql = yield* SqlClient.SqlClient;
+          const corpus = throughJanuary(TinySchool.corpus);
+          const lastWeek = DateTime.subtract(morning, { days: 7 });
+          yield* runAt(lastWeek, options(school, { source: recorded(corpus) }));
+
+          const exams = Effect.map(published(school), (lines) =>
+            lines.filter((line) => line.includes(" Exam ")),
+          );
+
+          const lists = Effect.map(
+            sql<{ readonly versions: number }>`
+              select count(*)::int as versions from source_version
+              where school_id = ${school} and path = ${RecordedWebUntis.paths.exams(10)}
+            `,
+            ([row]) => row?.versions,
+          );
+
+          const before = { exams: yield* exams, lists: yield* lists };
+
+          const off = options(school, {
+            profile: { ...options(school).profile, readsExams: false },
+            source: recorded(corpus, (client) => ({
+              ...client,
+              exams: { ...client.exams, list: () => Effect.die("the exams were asked for") },
+            })),
+          });
+
+          const byDay = yield* runAt(DateTime.add(lastWeek, { hours: 3 }), {
+            ...off,
+            nightly: false,
+          });
+
+          const byNight = yield* runAt(morning, off);
+          const after = { exams: yield* exams, lists: yield* lists };
+          const checks = yield* selfChecks(school);
+
+          // The same nights at a school whose exams are read.
+          const other = options("tiny-with-exams", { source: recorded(corpus) });
+          yield* runAt(lastWeek, other);
+          yield* runAt(morning, other);
+          const likeOther = yield* selfChecks("tiny-with-exams");
+
+          yield* runAt(DateTime.add(morning, { days: 36 }), off);
+
+          expect({
+            published: before.exams.length,
+            ran: [byDay, byNight].map(({ outcome, report }) => ({
+              outcome,
+              asked: Object.keys(report.reads).filter((read) => read.includes("exams")),
+              unplanned: report.unplanned,
+              failures: report.failures,
+            })),
+            after,
+            later: yield* lists,
+            checks,
+          }).toEqual({
+            published: 1,
+            ran: [byDay, byNight].map(() => ({
+              outcome: "Published",
+              asked: [],
+              unplanned: [],
+              failures: {},
+            })),
+            after: before,
+            later: 0,
+            checks: likeOther,
+          });
+        }),
+    );
+
     it.effect("switched off, the first run drops the kept Kurswahlen, however it ends", () =>
       Effect.gen(function* () {
         const school = "tiny-off-incomplete";

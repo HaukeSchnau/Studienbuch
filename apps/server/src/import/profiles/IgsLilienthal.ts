@@ -105,6 +105,7 @@ export const profile: SchoolProfile.SchoolProfile = {
   },
   gradeLevels: [11, 12, 13],
   studentViewLevels: [11, 12, 13],
+  readsExams: false,
   classify,
   stockPhrases: [
     "Entfall",

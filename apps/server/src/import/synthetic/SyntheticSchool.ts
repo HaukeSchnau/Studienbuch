@@ -1545,4 +1545,5 @@ export const profile = (corpus: Corpus.Corpus): SchoolProfile.SchoolProfile => (
   ...IgsLilienthal.profile,
   id: CoreSchool.Id.make(corpus.manifest.id),
   school: { name: "Synthetische Schule", timeZone: CoreSchool.defaultTimeZone },
+  readsExams: true,
 });

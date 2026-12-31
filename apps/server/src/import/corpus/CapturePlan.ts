@@ -43,7 +43,7 @@ export const upperSchool = (student: TimetableFilter["students"][number]) =>
 /** School years, the app data and the time grid. */
 const masterReads = 3;
 
-/** Per school year: one directory per resource type and the exam list. */
+/** Per school year: one directory per resource type, and the exam list where the profile reads it. */
 const yearReads = types.length + 1;
 
 export interface Range {

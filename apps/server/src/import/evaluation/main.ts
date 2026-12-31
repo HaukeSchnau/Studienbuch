@@ -122,8 +122,9 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
           }))
         : {
             corpus: yield* Corpus.read(flags.corpus),
-            // Every captured corpus is of the one school so far.
-            profile: IgsLilienthal.profile,
+            // Every captured corpus is of the one school so far. They hold its exams, so
+            // the measure takes them whatever the profile says.
+            profile: { ...IgsLilienthal.profile, readsExams: true },
           };
 
   const run = (timeline: boolean) =>
