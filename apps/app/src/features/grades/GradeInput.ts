@@ -42,6 +42,9 @@ export const Draft = Schema.Struct({
 
 export type Draft = typeof Draft.Type;
 
+/** Whether nothing was begun, or what was is entered or discarded. */
+export const isEmpty = (draft: Draft) => Object.keys(draft).length === 0;
+
 /**
  * What the student picked after a save's press (`DraftBase.typedSince`). A value keeps the scale it was
  * picked on, and all of it the course picked in the sheet, or the next course's sheet would take it

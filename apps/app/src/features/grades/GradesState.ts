@@ -461,8 +461,8 @@ export const enterExamResult = Atom.family((accountId: string) =>
 );
 
 /**
- * Hands what was begun in the sheet without a course to `courseId`. What that course's own draft held
- * stays where the newer one says nothing.
+ * Hands what was begun in the sheet without a course to `courseId`. Where that course's own sheet holds
+ * something begun, it waits: one would replace the other's topic without a word.
  */
 export const adopt = Atom.family((accountId: string) =>
   runtime(accountId).fn<{ readonly courseId: string; readonly termId: string }>()(
@@ -474,9 +474,10 @@ export const adopt = Atom.family((accountId: string) =>
         const loose = at(undefined);
         const { course: _, ...begun } = yield* AtomRegistry.getResult(registry, loose);
         const own = at(courseId);
-        const held = yield* AtomRegistry.getResult(registry, own);
 
-        yield* own.put(registry, { ...held, ...begun });
+        if (!GradeInput.isEmpty(yield* AtomRegistry.getResult(registry, own))) return;
+
+        yield* own.put(registry, begun);
         yield* loose.drop(registry);
       }).pipe(AccountEngine.inEngineScope),
   ),

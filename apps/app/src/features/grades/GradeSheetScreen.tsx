@@ -29,6 +29,7 @@ import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { useRunning } from "../../ui/useRunning.ts";
 import { type Question, useConfirm } from "../../ui/useConfirm.tsx";
 import { useEntered } from "../../ui/useEntered.ts";
+import { useFirst } from "../../ui/useFirst.ts";
 import { useWhen } from "../../ui/useWhen.ts";
 import { locked } from "../../ui/Notice.tsx";
 import { SheetNotice } from "../../ui/SheetNotice.tsx";
@@ -109,9 +110,12 @@ function AccountSheet({
 
   const [adopted, adopt] = useAtom(GradesState.adopt(accountId));
 
-  const begun = AsyncResult.value(loose).pipe(
-    Option.filter((held) => Object.keys(held).length > 0),
-  );
+  const begun = Option.filter(AsyncResult.value(loose), (held) => !GradeInput.isEmpty(held));
+  const own = Option.flatMap(opened.value, () => AsyncResult.value(draft));
+
+  // Only as the sheet opens: its own draft empties as it is entered or dropped, and the sheet that then
+  // closes would take what was begun.
+  const takes = useFirst(Option.map(own, GradeInput.isEmpty));
 
   // What was begun before a course was picked has no sheet of its own once the Halbjahr has a grade.
   const heir =
@@ -119,7 +123,7 @@ function AccountSheet({
       ? Option.none()
       : Option.flatMap(begun, (held) =>
           Option.flatMap(opened.value, ({ term }) => GradeInput.heir(held, term.courses, courseId)),
-        );
+        ).pipe(Option.filter((to) => to !== courseId || Option.contains(takes, true)));
 
   // What goes to another course happens beside this one's form, which stays as it is.
   const adopts = Option.exists(heir, (to) => to === courseId);
@@ -166,7 +170,7 @@ function AccountSheet({
     (AsyncResult.isInitial(draft) ||
       AsyncResult.isInitial(loose) ||
       // On a full device the form shows what it holds, and why that isn't kept.
-      (adopts && !AsyncResult.isFailure(adopted)))
+      (adopts && Option.exists(own, GradeInput.isEmpty) && !AsyncResult.isFailure(adopted)))
   ) {
     return null;
   }

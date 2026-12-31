@@ -475,12 +475,13 @@ it.effect("a replaced grade with a note the sheet didn't show stays for a card",
 
 // The sheet without a course is only in reach until the Halbjahr's first grade.
 it.effect.each([
-  ["and leaves its own sheet", false],
-  ["and stays in its own where the device is full", true],
-] as const)("what was begun without a course shows in a course's sheet, %s", ([, full]) =>
+  ["shows in a course's sheet and leaves its own", {}, false],
+  ["shows in a course's sheet and stays in its own where the device is full", {}, true],
+  ["waits where the course's sheet holds a topic", { value: 9, note: "alt" }, false],
+] as const)("what was begun without a course %s", ([, held, full]) =>
   Effect.gen(function* () {
-    const accountId = `grades-adopt-${String(full)}`;
-    const { registry, result } = yield* AccountEngineTesting.offline(accountId, pulled);
+    const accountId = `grades-adopt-${String(full)}-${String(Object.keys(held).length)}`;
+    const { registry, result, fill } = yield* AccountEngineTesting.offline(accountId, pulled);
 
     const at = (of: string | undefined) =>
       GradesState.draft({ accountId, key: GradeInput.draftKey(undefined, of, "2026-1") });
@@ -496,26 +497,19 @@ it.effect.each([
     yield* result(loose);
     yield* result(own);
 
-    if (full) {
-      yield* result(
-        Atom.runtime(AccountEngine.app(accountId)).atom(
-          Effect.flatMap(
-            SqlClient.SqlClient,
-            (sql) =>
-              sql`create trigger full before insert on effect_key_value_store when new.id like '%-ma' begin select raise(abort, 'full'); end`,
-          ),
-        ),
-      );
-    }
+    if (full) yield* fill("-ma");
 
-    registry.set(own, { value: 9, note: "alt" });
+    registry.set(own, held);
     registry.set(loose, begun);
     registry.set(adopt, { courseId: "ma", termId: "2026-1" });
 
     expect(Exit.isFailure(yield* Effect.exit(result(adopt)))).toBe(full);
-    expect(yield* result(own)).toEqual({ kind: "Oral", value: 9, note: "Referat" });
+
+    const waits = "note" in held;
+
+    expect(yield* result(own)).toEqual(waits ? held : { kind: "Oral", note: "Referat" });
     expect(Option.isSome(registry.get(own.unkept))).toBe(full);
-    expect(yield* result(loose)).toEqual(full ? begun : {});
+    expect(yield* result(loose)).toEqual(full || waits ? begun : {});
   }).pipe(Effect.scoped),
 );
 

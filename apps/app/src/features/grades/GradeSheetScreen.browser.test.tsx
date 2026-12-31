@@ -47,11 +47,17 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
   takes(["de-1"]),
 ];
 
-/** Lena's device, on which she began a grade in the sheet without a course, and the sheet at `address`. */
+/**
+ * Lena's device, on which she began a grade in the sheet without a course, and others in the sheets of
+ * `own` courses, and the sheet at `address`.
+ */
 const opened = Effect.fn("Test.opened")(function* (
   accountId: string,
   begun: GradeInput.Draft,
   address: string,
+  own: Readonly<Record<string, GradeInput.Draft>> = {},
+  /** The device has no room for the draft under this key's end. */
+  full?: string,
 ) {
   const device = yield* AccountEngineTesting.offline(accountId, pulled);
   const { registry, result } = device;
@@ -72,9 +78,13 @@ const opened = Effect.fn("Test.opened")(function* (
 
   const loose = draftOf(undefined);
 
-  registry.mount(loose);
-  yield* result(loose);
-  registry.set(loose, begun);
+  for (const [course, held] of [[undefined, begun], ...Object.entries(own)] as const) {
+    registry.mount(draftOf(course));
+    yield* result(draftOf(course));
+    registry.set(draftOf(course), held);
+  }
+
+  if (full !== undefined) yield* device.fill(full);
 
   const sheet = () => (
     <RegistryContext.Provider value={registry}>
@@ -126,14 +136,19 @@ it.effect.each([
   },
 ] as const)("a grade begun $name", ({ address, begun, shown, left }) =>
   Effect.gen(function* () {
-    const { result, draftOf, topic } = yield* opened(
+    const { registry, draftOf, topic } = yield* opened(
       `grade-sheet-${String(shown.length)}`,
       begun,
       address,
     );
 
-    yield* Effect.promise(() => expect.element(topic).toHaveValue(shown));
-    expect(yield* result(draftOf(undefined))).toEqual(left);
+    yield* Effect.promise(async () => {
+      await expect.element(topic).toHaveValue(shown);
+      // What goes to Deutsch leaves its own sheet last.
+      await expect
+        .poll(() => AsyncResult.value(registry.get(draftOf(undefined))))
+        .toEqual(Option.some(left));
+    });
   }).pipe(Effect.scoped),
 );
 
@@ -164,6 +179,82 @@ it.effect("Deutsch's form stays while a grade begun for Kunst goes to Kunst", ()
   }).pipe(Effect.scoped),
 );
 
+it.effect("a grade begun without a course waits until Deutsch's own is dropped", () =>
+  Effect.gen(function* () {
+    const address = "/noten/de-1/neu?halbjahr=2026-1";
+
+    const { result, draftOf, handedOver, topic } = yield* opened(
+      "grade-sheet-two-topics",
+      { note: "Referat" },
+      address,
+      { "de-1": { note: "Gedicht" } },
+    );
+
+    yield* Effect.promise(async () => {
+      await expect.element(topic).toHaveValue("Gedicht");
+      await page.getByRole("button", { name: "Verwerfen" }).click();
+      await expect.element(topic).not.toBeInTheDocument();
+    });
+
+    // The closing sheet, whose draft is empty by now, took nothing.
+    expect(yield* result(draftOf("de-1"))).toEqual({});
+    expect(yield* result(draftOf(undefined))).toEqual({ note: "Referat" });
+
+    yield* Effect.promise(async () => {
+      router.push(address);
+      await expect.element(topic).toHaveValue("Referat");
+    });
+
+    yield* handedOver;
+  }).pipe(Effect.scoped),
+);
+
+it.effect("on a full device the sheet shows what was begun, and still closes", () =>
+  Effect.gen(function* () {
+    const { result, draftOf, topic } = yield* opened(
+      "grade-sheet-full",
+      { note: "Referat" },
+      "/noten/de-1/neu?halbjahr=2026-1",
+      {},
+      "-de-1",
+    );
+
+    yield* Effect.promise(async () => {
+      await expect.element(topic).toHaveValue("Referat");
+      await page.getByRole("button", { name: "Verwerfen" }).click();
+      // Back on Noten, not only out of sight: a sheet that goes blank as it closes stays open.
+      await expect.poll(() => router.canGoBack()).toBe(false);
+    });
+
+    expect(yield* result(draftOf(undefined))).toEqual({ note: "Referat" });
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a grade begun for Mathe replaces none begun in Mathe's own sheet", () =>
+  Effect.gen(function* () {
+    const begun = { note: "x", course: "ma-1" };
+
+    const { result, pulls, draftOf, topic } = yield* opened(
+      "grade-sheet-two-for-mathe",
+      begun,
+      "/noten/de-1/neu?halbjahr=2026-1",
+      { "ma-1": { value: 3, scale: "Points", note: "M" } },
+    );
+
+    // From Deutsch's sheet it would go to Mathe unseen.
+    yield* Effect.promise(() => expect.element(topic).toHaveValue(""));
+    yield* pulls([takes(["de-1", "ma-1"])]);
+
+    yield* Effect.promise(async () => {
+      router.replace("/noten/ma-1/neu?halbjahr=2026-1");
+      await expect.element(topic).toHaveValue("M");
+    });
+
+    expect(yield* result(draftOf("ma-1"))).toEqual({ value: 3, scale: "Points", note: "M" });
+    expect(yield* result(draftOf(undefined))).toEqual(begun);
+  }).pipe(Effect.scoped),
+);
+
 /** Types into the field at once, where a browser's own typing would come after a local save. */
 const typeNow = (field: Element, text: string) => {
   // React hears of a change only past its own setter on the element.
@@ -177,15 +268,12 @@ it.effect("a topic typed on after the press stays with its course, not with the 
       "grade-sheet-typed-on",
       { kind: "Written", value: 12, scale: "Points", note: "Ableitungen" },
       "/noten/neu?halbjahr=2026-1",
+      { "de-1": { note: "Gedicht" } },
     );
 
-    const deutsch = draftOf("de-1");
     const mathe = draftOf("ma-1");
 
-    registry.mount(deutsch);
     registry.mount(mathe);
-    yield* result(deutsch);
-    registry.set(deutsch, { note: "Gedicht" });
     yield* pulls([takes(["de-1", "ma-1"])]);
 
     yield* Effect.promise(async () => {
@@ -208,7 +296,7 @@ it.effect("a topic typed on after the press stays with its course, not with the 
     });
 
     yield* handedOver;
-    expect(yield* result(deutsch)).toEqual({ note: "Gedicht" });
+    expect(yield* result(draftOf("de-1"))).toEqual({ note: "Gedicht" });
     expect(yield* result(mathe)).toEqual({
       note: "Ableitungen II",
       base: { note: "Ableitungen" },

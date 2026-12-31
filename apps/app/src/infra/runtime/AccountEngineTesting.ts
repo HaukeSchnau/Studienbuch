@@ -107,6 +107,18 @@ export const offline = Effect.fnUntraced(function* (
     ),
   );
 
+  /** From now on the device is full for whatever is kept under an id that ends in `suffix`. */
+  const fill = (suffix: string) =>
+    result(
+      runtime.atom(
+        Effect.flatMap(
+          SqlClient.SqlClient,
+          (sql) =>
+            sql`create trigger full before insert on effect_key_value_store when new.id like ${sql.literal(`'%${suffix}'`)} begin select raise(abort, 'full'); end`,
+        ),
+      ),
+    );
+
   /** The names of the changes that wait for the server, read after every write begun before. */
   const waiting = Effect.suspend(() =>
     result(
@@ -154,6 +166,7 @@ export const offline = Effect.fnUntraced(function* (
     result,
     arrived,
     pulls,
+    fill,
     waiting,
     waitingAfter,
     refused: Effect.suspend(() => refusedAfter(1)),
