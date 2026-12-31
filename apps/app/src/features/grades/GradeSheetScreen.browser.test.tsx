@@ -40,8 +40,10 @@ const pulled: ReadonlyArray<AccountEngineTesting.Pulled> = [
   ],
   ["demo", "Subject", "de", { name: "Deutsch", shortName: "DE" }],
   ["demo", "Subject", "ku", { name: "Kunst", shortName: "KU" }],
+  ["demo", "Subject", "ma", { name: "Mathematik", shortName: "MA" }],
   ["demo", "Course", "de-1", { name: "DE-1", subjectId: "de" }],
   ["demo", "Course", "ku-1", { name: "KU-1", subjectId: "ku" }],
+  ["demo", "Course", "ma-1", { name: "MA-1", subjectId: "ma" }],
   takes(["de-1"]),
 ];
 
@@ -74,16 +76,16 @@ const opened = Effect.fn("Test.opened")(function* (
   yield* result(loose);
   registry.set(loose, begun);
 
+  const sheet = () => (
+    <RegistryContext.Provider value={registry}>
+      <GradeSheetScreen />
+    </RegistryContext.Provider>
+  );
+
   const view = yield* Effect.acquireDisposable(
     Effect.promise(() =>
       render(<Text>Noten</Text>, {
-        routes: {
-          "noten/[courseId]/neu": () => (
-            <RegistryContext.Provider value={registry}>
-              <GradeSheetScreen />
-            </RegistryContext.Provider>
-          ),
-        },
+        routes: { "noten/neu": sheet, "noten/[courseId]/neu": sheet },
       }),
     ),
   );
@@ -93,8 +95,18 @@ const opened = Effect.fn("Test.opened")(function* (
     router.push(address);
   });
 
+  // The draft without a course is emptied last, after its course has what it held.
+  const handedOver = Effect.promise(() =>
+    expect.poll(() => AsyncResult.value(registry.get(loose))).toEqual(Option.some({})),
+  );
+
   // The sheet is a dialog, outside the view.
-  return { ...device, draftOf, topic: page.getByRole("textbox", { name: "Thema, wenn du magst" }) };
+  return {
+    ...device,
+    draftOf,
+    handedOver,
+    topic: page.getByRole("textbox", { name: "Thema, wenn du magst" }),
+  };
 });
 
 it.effect.each([
@@ -127,7 +139,7 @@ it.effect.each([
 
 it.effect("Deutsch's form stays while a grade begun for Kunst goes to Kunst", () =>
   Effect.gen(function* () {
-    const { registry, result, pulls, draftOf, topic } = yield* opened(
+    const { registry, result, pulls, draftOf, handedOver, topic } = yield* opened(
       "grade-sheet-beside",
       { kind: "Oral", note: "Collage", course: "ku-1" },
       "/noten/de-1/neu?halbjahr=2026-1",
@@ -143,16 +155,63 @@ it.effect("Deutsch's form stays while a grade begun for Kunst goes to Kunst", ()
     // Lena takes Kunst again on another device, while she types here.
     yield* pulls([takes(["de-1", "ku-1"])]);
 
-    // Handed over once the draft without a course is empty, which is the last step.
-    yield* Effect.promise(() =>
-      expect
-        .poll(() => AsyncResult.value(registry.get(draftOf(undefined))))
-        .toEqual(Option.some({})),
-    );
+    yield* handedOver;
     expect(yield* result(kunst)).toEqual({ kind: "Oral", note: "Collage" });
     // The same field: a form drawn anew would have lost the focus and the keyboard.
     expect(topic.element()).toBe(field);
     expect(document.activeElement).toBe(field);
     yield* Effect.promise(() => expect.element(topic).toHaveValue("Gedich"));
+  }).pipe(Effect.scoped),
+);
+
+/** Types into the field at once, where a browser's own typing would come after a local save. */
+const typeNow = (field: Element, text: string) => {
+  // React hears of a change only past its own setter on the element.
+  Reflect.set(HTMLTextAreaElement.prototype, "value", text, field);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+it.effect("a topic typed on after the press stays with its course, not with the next sheet", () =>
+  Effect.gen(function* () {
+    const { registry, result, pulls, waitingAfter, draftOf, handedOver, topic } = yield* opened(
+      "grade-sheet-typed-on",
+      { kind: "Written", value: 12, scale: "Points", note: "Ableitungen" },
+      "/noten/neu?halbjahr=2026-1",
+    );
+
+    const deutsch = draftOf("de-1");
+    const mathe = draftOf("ma-1");
+
+    registry.mount(deutsch);
+    registry.mount(mathe);
+    yield* result(deutsch);
+    registry.set(deutsch, { note: "Gedicht" });
+    yield* pulls([takes(["de-1", "ma-1"])]);
+
+    yield* Effect.promise(async () => {
+      await page.getByRole("radio", { name: "Mathematik" }).click();
+      await expect.element(topic).toHaveValue("Ableitungen");
+
+      const press = page.getByRole("button", { name: "Eintragen", exact: true }).element();
+      const field = topic.element();
+
+      if (press instanceof HTMLElement) press.click();
+      typeNow(field, "Ableitungen II");
+      await expect.element(topic).not.toBeInTheDocument();
+    });
+
+    expect(yield* waitingAfter(1)).toEqual(["grade.enter"]);
+
+    yield* Effect.promise(async () => {
+      router.push("/noten/de-1/neu?halbjahr=2026-1");
+      await expect.element(topic).toHaveValue("Gedicht");
+    });
+
+    yield* handedOver;
+    expect(yield* result(deutsch)).toEqual({ note: "Gedicht" });
+    expect(yield* result(mathe)).toEqual({
+      note: "Ableitungen II",
+      base: { note: "Ableitungen" },
+    });
   }).pipe(Effect.scoped),
 );

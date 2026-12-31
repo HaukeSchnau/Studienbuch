@@ -323,3 +323,24 @@ it("keeps what was picked since a save, a value with its scale, but not a moved 
     scale: "Points",
   });
 });
+
+it.each([
+  ["a topic", { note: "Ableitungen II" }, { note: "Ableitungen II", course: "ma" }],
+  ["a topic for another course", { note: "II", course: "de" }, { note: "II", course: "de" }],
+  ["another course alone", { course: "de" }, {}],
+  ["the choice to replace alone", { replacing: [{ id: "a" }] }, {}],
+  ["nothing", {}, {}],
+])("%s picked after the press of a sheet without a course", (_, picked, left) => {
+  const submitted = { course: "ma", kind: "Written", note: "Ableitungen" } as const;
+
+  // Also where the save was refused and its card holds the grade.
+  for (const saved of [true, false]) {
+    const { base: _, ...typed } = GradeInput.typedSince(
+      submitted,
+      { ...submitted, ...picked },
+      saved,
+    );
+
+    expect(typed).toEqual(left);
+  }
+});

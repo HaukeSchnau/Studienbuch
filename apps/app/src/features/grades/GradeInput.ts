@@ -44,14 +44,20 @@ export type Draft = typeof Draft.Type;
 
 /**
  * What the student picked after a save's press (`DraftBase.typedSince`). A value keeps the scale it was
- * picked on.
+ * picked on, and all of it the course picked in the sheet, or the next course's sheet would take it
+ * (`heir`). Without anything typed, a course or a choice to replace is nothing to keep.
  */
 export const typedSince = (submitted: Draft, now: Draft, saved: boolean): Draft => {
   const typed = DraftBase.typedSince(submitted, now, saved);
 
-  return typed.value === undefined || now.scale === undefined
-    ? Struct.omit(typed, ["scale"])
-    : { ...typed, scale: now.scale };
+  if (Object.keys(Struct.omit(typed, ["course", "scale", "replacing"])).length === 0) return {};
+
+  const kept =
+    typed.value === undefined || now.scale === undefined
+      ? Struct.omit(typed, ["scale"])
+      : { ...typed, scale: now.scale };
+
+  return now.course === undefined ? kept : { ...kept, course: now.course };
 };
 
 /** The draft of a grade's edit, or of a new grade in the term, of the course or of one still to pick. */
