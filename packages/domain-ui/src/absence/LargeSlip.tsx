@@ -203,7 +203,8 @@ function ScrollingHead({
   const { all, ends, onRoom, onAll, onRow } = useWholeLines(onCrowded);
 
   return (
-    <View onLayout={onRoom} style={[styles.part, { flexBasis: all }]}>
+    // Not its `flexBasis`, which the phones' layout engine takes once: the head kept the height it opened with.
+    <View onLayout={onRoom} style={[styles.part, { height: all }]}>
       <ScrollView onContentSizeChange={onAll} style={[styles.scrolls, { height: ends }]}>
         <Rows value={onRow}>{children}</Rows>
       </ScrollView>

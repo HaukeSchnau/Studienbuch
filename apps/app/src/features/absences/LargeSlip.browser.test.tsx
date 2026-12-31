@@ -352,6 +352,65 @@ describe("the large slip", () => {
   });
 
   const two = ["Bio", "Gesch.", "Kunst", "Mathe"];
+
+  // On the phones a head with a basis of its own kept the height of the page it opened on: their layout engine
+  // takes a view's `flexBasis` once and leaves out every later one. A browser takes them all, so this holds the
+  // style as well.
+  it("has all its words above the field when the phone folds and opens again", async () => {
+    const page = Atom.make({ width: 852, height: 800 }).pipe(Atom.keepAlive);
+    const registry = AtomRegistry.make();
+
+    function Page() {
+      const size = useAtomValue(page);
+
+      return (
+        <Frame.Provider value={size}>
+          <View style={{ width: Math.min(size.width - 32, 640), height: size.height - 200 }}>
+            <LargeSlip
+              slip={{ ...open, lessons: 4, brief: two }}
+              fills
+              still
+              words={() => (
+                <HeadRow line={26}>
+                  <Text>Gib das Gerät jetzt deiner Lehrkraft.</Text>
+                </HeadRow>
+              )}
+              field={() => <View testID="feld" style={{ flexGrow: 1, minHeight: 200 }} />}
+            />
+          </View>
+        </Frame.Provider>
+      );
+    }
+
+    await using screen = await render(
+      <RegistryContext.Provider value={registry}>
+        <Page />
+      </RegistryContext.Provider>,
+    );
+
+    const at = (place: Locator) => place.element().getBoundingClientRect();
+    const [words, lessons] = [screen.getByText(/^Gib das/), screen.getByText(/^4 Stunden/)];
+    const field = screen.getByTestId("feld");
+
+    for (const [width, wraps] of [
+      [852, false],
+      [390, true],
+      [852, false],
+    ] as const) {
+      registry.set(page, { width, height: 800 });
+
+      await settled(() => ({
+        wraps: at(lessons).height > 40,
+        inView: Math.max(at(words).bottom, at(lessons).bottom) <= at(field).top + 1,
+      })).toEqual({ wraps, inView: true });
+
+      const head = field.element().previousElementSibling ?? document.body;
+
+      expect(getComputedStyle(head).flexBasis).toBe("auto");
+      expect(lessons.element().textContent).toBe(`4 Stunden, krank. ${two.join(", ")}`);
+    }
+  });
+
   const three = [...two, "Deutsch", "Englisch", "Erdkunde", "Französisch"];
   const five = [...three, "Informatik", "Musik", "Physik", "Religion", "Seminarfach", "Spanisch"];
 
