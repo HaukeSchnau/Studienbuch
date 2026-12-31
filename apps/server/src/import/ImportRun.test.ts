@@ -1935,6 +1935,31 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }),
     );
 
+    // Nothing has confirmed it since, so it may be cancelled by now.
+    it.effect("a first publish that reads no exams shows none that dark runs saw", () =>
+      Effect.gen(function* () {
+        const school = "tiny-dark-exam";
+        const { profile } = options(school);
+        const source = recorded(throughJanuary(TinySchool.corpus));
+
+        const dark = yield* runAt(
+          morning,
+          options(school, { profile: { ...profile, publish: false }, source }),
+        );
+
+        const live = yield* runAt(
+          DateTime.add(morning, { days: 1 }),
+          options(school, { profile: { ...profile, readsExams: false }, source }),
+        );
+
+        expect({
+          outcomes: [dark.outcome, live.outcome],
+          exams: (yield* published(school)).filter((line) => line.includes(" Exam ")),
+          kept: (yield* checkpoint(school))?.previous.includes("exam-901"),
+        }).toEqual({ outcomes: ["Dark", "Published"], exams: [], kept: false });
+      }),
+    );
+
     it.effect("switched off, the first run drops the kept Kurswahlen, however it ends", () =>
       Effect.gen(function* () {
         const school = "tiny-off-incomplete";

@@ -86,7 +86,7 @@ layer(NodeServices.layer)("Capture.run", (it) => {
         onPlan: () => Effect.void,
       }).pipe(Effect.provide(client(reads)));
 
-      assert.strictEqual(plan.years.length, 1);
+      assert.strictEqual(plan.requests, 194);
     }),
   );
 

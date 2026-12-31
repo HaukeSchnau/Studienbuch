@@ -611,8 +611,8 @@ const without = (
 };
 
 /**
- * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
- * published says they are there. A course without a subject, an event or an outing, goes too
+ * What a school's first publish builds on. Lessons and exams only dark runs saw never were rows, and
+ * nothing published says they are there. A course without a subject, an event or an outing, goes too
  * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
  * snapshot offers none of the courses students choose, so the kept ones keep their offerings.
  */
@@ -625,10 +625,13 @@ const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.Impo
     ),
   );
 
+  for (const { id } of known.exams) gone.add(id);
+
   const kept = without(known, () => true);
 
   return {
     ...kept,
+    exams: [],
     courses: kept.courses.filter(({ id }) => !gone.has(id)),
     offerings: kept.offerings.filter(({ courseId }) => !gone.has(courseId)),
     links: kept.links.filter(({ id }) => !gone.has(id)),
@@ -869,9 +872,7 @@ const store = Effect.fn("ImportRun.store")(function* (
   const [versionsStored, versionsPruned] = yield* sql.withTransaction(
     Effect.all(
       [SourceStore.write(school, now, versions), SourceStore.prune(school, now, readsExams)],
-      {
-        concurrency: 1,
-      },
+      { concurrency: 1 },
     ),
   );
 

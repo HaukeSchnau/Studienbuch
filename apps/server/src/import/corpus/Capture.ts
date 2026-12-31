@@ -127,7 +127,7 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
       { concurrency: 1 },
     );
 
-    let exams: CapturePlan.Directory["exams"] = [];
+    let exams: CapturePlan.Directory["exams"];
 
     if (input.readsExams) {
       const list = yield* client.exams.list({ ...range, withDeleted: true }).pipe(scoped, observed);

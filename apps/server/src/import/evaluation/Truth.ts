@@ -356,6 +356,10 @@ export const typesIn = (corpus: Corpus.Corpus): ReadonlyArray<ViewType> => {
   );
 };
 
+/** Whether the corpus holds an exam list. A school's profile may read none (`readsExams`). */
+export const hasExams = (corpus: Corpus.Corpus): boolean =>
+  [...corpus.reads.keys()].some((path) => path.endsWith("/exams"));
+
 /** What WebUntis showed at the capture's end. */
 export const build = Effect.fn("Truth.build")(function* (corpus: Corpus.Corpus) {
   const { client } = yield* RecordedWebUntis.make(corpus.reads, {

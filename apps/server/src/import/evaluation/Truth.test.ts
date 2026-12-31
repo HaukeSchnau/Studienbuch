@@ -38,9 +38,13 @@ describe("Truth", () => {
         [...TinySchool.corpus.reads].filter(([path]) => !path.endsWith("/exams")),
       );
 
-      const { exams } = yield* Truth.build({ ...TinySchool.corpus, reads });
+      const corpus = { ...TinySchool.corpus, reads };
+      const { exams } = yield* Truth.build(corpus);
 
-      assert.deepStrictEqual(exams, []);
+      assert.deepStrictEqual(
+        [exams, Truth.hasExams(corpus), Truth.hasExams(TinySchool.corpus)],
+        [[], false, true],
+      );
     }),
   );
 });
