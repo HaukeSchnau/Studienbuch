@@ -10,8 +10,13 @@ it.each([
   // For the few who missed it, however the school writes that.
   { text: "Nachschreibklausur Wiebke", word: ExamWord.resit },
   { text: "Nachklausur", word: ExamWord.resit },
+  { text: "Nachholklausur Mathe", word: ExamWord.resit },
   { text: "Nachtermin Klausur", word: ExamWord.resit },
+  // The course's own exam, whose note says when its resit is.
+  { text: "Klausur Nr. 1, Nachschreibtermin am 12. Januar", word: "Klausur" },
+  { text: "Attest für die Nachschreibklausur mitbringen", word: ExamWord.resit },
   { text: "Raum tauschen, Testat folgt", word: undefined },
+  { text: "Attest mitbringen", word: undefined },
   { text: "", word: undefined },
 ])("finds $word in $text", ({ text, word }) => {
   assert.deepStrictEqual(Option.getOrUndefined(ExamWord.of(text)), word);

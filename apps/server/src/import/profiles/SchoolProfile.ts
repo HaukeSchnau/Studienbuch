@@ -49,7 +49,8 @@ export interface SchoolProfile {
    */
   readonly studentViewLevels: ReadonlyArray<School.GradeLevel>;
   /**
-   * Whether a run asks WebUntis for the school's exams. Without it, published exams stay as they are.
+   * Whether a run asks WebUntis for its list of the school's exams. Without it they come from the class
+   * timetables (`PlanExams`).
    */
   readonly readsExams: boolean;
   /** By the class's WebUntis short name. */

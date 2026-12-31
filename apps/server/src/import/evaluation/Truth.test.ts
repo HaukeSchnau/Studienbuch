@@ -41,10 +41,7 @@ describe("Truth", () => {
       const corpus = { ...TinySchool.corpus, reads };
       const { exams } = yield* Truth.build(corpus);
 
-      assert.deepStrictEqual(
-        [exams, Truth.hasExams(corpus), Truth.hasExams(TinySchool.corpus)],
-        [[], false, true],
-      );
+      assert.deepStrictEqual(exams, []);
     }),
   );
 });

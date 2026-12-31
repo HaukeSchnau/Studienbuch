@@ -1491,7 +1491,15 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           },
         );
 
-        const ran = yield* runAt(morning, options(school, { source: recorded(namedInOwnView) }));
+        const { profile } = options(school);
+
+        const ran = yield* runAt(
+          morning,
+          options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(namedInOwnView),
+          }),
+        );
 
         const bodies = yield* sql<{ readonly body: string }>`
           select body::text as body from source_version where school_id = ${school}
@@ -1868,20 +1876,34 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
         }).pipe(Effect.provide(TelemetryTesting.layer)),
     );
 
-    // The exam is on 5 November, so it is ahead of both runs, by day and by night.
+    /** The school's exams as devices have them: the id and the row, `-` for a removed one. */
+    const examsOf = (school: string) =>
+      Effect.map(published(school), (lines) =>
+        lines.flatMap((line) => {
+          const [, id = "", row = ""] = / Exam (?<id>\S+) (?<row>.*)$/u.exec(line) ?? [];
+
+          return id === "" ? [] : [{ id, row }];
+        }),
+      );
+
+    // The exam is on 9 November, so it is ahead of both runs, by day and by night.
     it.effect(
-      "a profile that reads no exams asks for none, keeps those it published and measures the same",
+      "a profile that stops reading WebUntis's list replaces its exams at once by those of the timetables",
       () =>
         Effect.gen(function* () {
-          const school = "tiny-no-exams";
+          const school = "tiny-no-list";
           const sql = yield* SqlClient.SqlClient;
           const corpus = throughJanuary(TinySchool.corpus);
           const lastWeek = DateTime.subtract(morning, { days: 7 });
-          yield* runAt(lastWeek, options(school, { source: recorded(corpus) }));
+          const { profile } = options(school);
 
-          const exams = Effect.map(published(school), (lines) =>
-            lines.filter((line) => line.includes(" Exam ")),
-          );
+          const listed = options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(corpus),
+          });
+
+          yield* runAt(lastWeek, listed);
+          const before = yield* examsOf(school);
 
           const lists = Effect.map(
             sql<{ readonly versions: number }>`
@@ -1891,10 +1913,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             ([row]) => row?.versions,
           );
 
-          const before = { exams: yield* exams, lists: yield* lists };
-
           const off = options(school, {
-            profile: { ...options(school).profile, readsExams: false },
             source: recorded(corpus, (client) => ({
               ...client,
               exams: { ...client.exams, list: () => Effect.die("the exams were asked for") },
@@ -1906,66 +1925,96 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             nightly: false,
           });
 
+          const after = yield* examsOf(school);
           const byNight = yield* runAt(morning, off);
-          const after = { exams: yield* exams, lists: yield* lists };
+          const later = { exams: yield* examsOf(school), lists: yield* lists };
           const checks = yield* selfChecks(school);
 
-          // The same nights at a school whose exams are read.
-          const other = options("tiny-with-exams", { source: recorded(corpus) });
-          yield* runAt(lastWeek, other);
-          yield* runAt(morning, other);
-          const likeOther = yield* selfChecks("tiny-with-exams");
+          // The same nights at a school whose list is read.
+          const other = "tiny-with-list";
+
+          const otherListed = {
+            ...listed,
+            profile: { ...listed.profile, id: School.Id.make(other) },
+          };
+
+          yield* runAt(lastWeek, otherListed);
+          yield* runAt(morning, otherListed);
+          const likeOther = yield* selfChecks(other);
 
           yield* runAt(DateTime.add(morning, { days: 36 }), off);
 
           expect({
-            published: before.exams.length,
+            before: before.map(({ id }) => id),
+            // The same course, day, time and kind, once.
+            after: after.filter(({ row }) => row !== "-").map(({ row }) => row),
+            gone: after.filter(({ row }) => row === "-").map(({ id }) => id),
             ran: [byDay, byNight].map(({ outcome, report }) => ({
               outcome,
               asked: Object.keys(report.reads).filter((read) => read.includes("exams")),
               unplanned: report.unplanned,
               failures: report.failures,
             })),
-            after,
-            later: yield* lists,
+            later,
+            aged: yield* lists,
             checks,
           }).toEqual({
-            published: 1,
+            before: ["exam-901"],
+            after: before.map(({ row }) => row),
+            gone: ["exam-901"],
             ran: [byDay, byNight].map(() => ({
               outcome: "Published",
               asked: [],
               unplanned: [],
               failures: {},
             })),
-            after: before,
-            later: 0,
+            later: { exams: after, lists: 1 },
+            aged: 0,
             checks: likeOther,
           });
+
+          // The upper school's courses with a subject, of which one writes in this Halbjahr.
+          const [none, ...some] = yield* ImportCommand.examsByCourse(
+            School.Id.make(school),
+            "2026-11-03",
+          );
+
+          expect([none > 1, some]).toEqual([true, [1, 0, 0, 0, 0]]);
         }),
     );
 
     // Nothing has confirmed it since, so it may be cancelled by now.
-    it.effect("a first publish that reads no exams shows none that dark runs saw", () =>
+    it.effect("a first publish shows no exam that only dark runs saw", () =>
       Effect.gen(function* () {
         const school = "tiny-dark-exam";
         const { profile } = options(school);
-        const source = recorded(throughJanuary(TinySchool.corpus));
+        const corpus = throughJanuary(TinySchool.corpus);
 
         const dark = yield* runAt(
           morning,
-          options(school, { profile: { ...profile, publish: false }, source }),
+          options(school, {
+            profile: { ...profile, publish: false },
+            source: recorded(corpus),
+          }),
         );
+
+        const seen = (yield* checkpoint(school))?.previous.includes('"kind": "Klausur"');
+
+        const withoutExam = planted(corpus, entriesOf(112), (body) => {
+          firstEntryOn(body, "2026-11-09").type = "NORMAL_TEACHING_PERIOD";
+        });
 
         const live = yield* runAt(
           DateTime.add(morning, { days: 1 }),
-          options(school, { profile: { ...profile, readsExams: false }, source }),
+          options(school, { source: recorded(withoutExam) }),
         );
 
         expect({
           outcomes: [dark.outcome, live.outcome],
-          exams: (yield* published(school)).filter((line) => line.includes(" Exam ")),
-          kept: (yield* checkpoint(school))?.previous.includes("exam-901"),
-        }).toEqual({ outcomes: ["Dark", "Published"], exams: [], kept: false });
+          seen,
+          exams: yield* examsOf(school),
+          kept: (yield* checkpoint(school))?.previous.includes('"kind": "Klausur"'),
+        }).toEqual({ outcomes: ["Dark", "Published"], seen: true, exams: [], kept: false });
       }),
     );
 
@@ -2136,12 +2185,18 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             }),
           );
 
-          const source = recorded(corpus);
-          yield* runAt(morning, options(school, { source }));
+          const { profile } = options(school);
+
+          const listed = options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(corpus),
+          });
+
+          yield* runAt(morning, listed);
           const release = yield* stored;
-          yield* runAt(DateTime.add(morning, { days: 34 }), options(school, { source }));
+          yield* runAt(DateTime.add(morning, { days: 34 }), listed);
           const month = yield* stored;
-          yield* runAt(DateTime.add(morning, { days: 36 }), options(school, { source }));
+          yield* runAt(DateTime.add(morning, { days: 36 }), listed);
 
           const old = ["2026-11-02"];
 

@@ -129,6 +129,8 @@ export const Report = Schema.Struct({
   unattributed: Schema.Int,
   /** Lessons beside which the school wrote words we drop. Reports before it was counted lack it. */
   otherTexts: Schema.optional(Schema.Int),
+  /** Lessons marked as an exam under the name of nobody who teaches the course, which show none. */
+  supervisedExams: Schema.optional(Schema.Int),
   /** Which of WebUntis's text fields the school uses beside its lessons. */
   writtenBeside: Schema.optional(WrittenBeside.Counts),
   /** Rows their tables refused, which stayed out of the publish. */
@@ -1291,6 +1293,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     pending: projection.pending.length,
     unattributed: result.unattributed.length,
     otherTexts: result.lessons.filter((lesson) => lesson.hasOtherText === true).length,
+    supervisedExams: result.supervisedExams,
     writtenBeside: result.writtenBeside,
     rejected: projection.rejected.length,
     unplanned: [...log.notCaptured, ...log.outOfRange],

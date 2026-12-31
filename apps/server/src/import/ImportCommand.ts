@@ -4,6 +4,7 @@
  * WebUntis, and no run starts until the same owner resumes. The console never connects to WebUntis.
  */
 import { CivilTime, School } from "@stu/core";
+import * as Arr from "effect/Array";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -64,7 +65,12 @@ const selfCheckLines = (startedAt: string, result: SelfCheck.Result) => {
   ];
 };
 
-const Written = Schema.Struct({ otherTexts: Schema.Int, writtenBeside: WrittenBeside.Counts });
+const Written = Schema.Struct({
+  otherTexts: Schema.Int,
+  writtenBeside: WrittenBeside.Counts,
+  supervisedExams: Schema.optional(Schema.Int),
+});
+
 const decodeWritten = Schema.decodeUnknownEffect(Written);
 
 /** How much the school writes beside its lessons that no row shows, by WebUntis's text field. */
@@ -143,8 +149,45 @@ export const chosenCourses = Effect.fn("ImportCommand.chosenCourses")(function* 
 });
 
 /**
+ * How many courses of Jahrgang 11 to 13 have no exam, one, two and so on to five or more in the Halbjahr that
+ * holds `today`. A course that writes none, or many, is worth a look: nothing else says that the class
+ * timetables lack an exam or mark one too many.
+ */
+export const examsByCourse = Effect.fn("ImportCommand.examsByCourse")(function* (
+  school: School.Id,
+  today: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const rows = yield* sql<{ readonly exams: number; readonly courses: number }>`
+    with held as (
+      select r.tbl, r.id, r.data from sync_row r join space s on s.id = r.space_id
+      where (s.id = ${school} or s.parent_id = ${school}) and r.data is not null
+    ), term as (
+      select id, data->'dates'->>'start' as first, data->'dates'->>'end' as last from held
+      where tbl = 'Term' and ${today} between data->'dates'->>'start' and data->'dates'->>'end'
+    ), counted as (
+      select c.id, (
+        select count(*) from held e where e.tbl = 'Exam' and e.data->>'courseId' = c.id
+          and e.data->>'date' between term.first and term.last
+      ) as exams
+      from term
+      join held o on o.tbl = 'CourseOffering' and o.data->>'termId' = term.id
+        and exists (
+          select 1 from jsonb_array_elements_text(o.data->'gradeLevels') as level(of)
+          where level.of::int between 11 and 13
+        )
+      join held c on c.tbl = 'Course' and c.id = o.data->>'courseId' and c.data ? 'subjectId'
+    )
+    select least(exams, 5)::int as exams, count(*)::int as courses from counted group by 1
+  `;
+
+  return Arr.makeBy(6, (exams) => rows.find((row) => row.exams === exams)?.courses ?? 0);
+});
+
+/**
  * What `import status` prints: where the job runs, the pause and lease, the last retention sweep,
- * the chosen courses, today's budget, the last self-check, what the school writes beside its lessons
+ * the chosen courses, the exams, today's budget, the last self-check, what the school writes beside its lessons
  * and the last runs.
  */
 export const status = Effect.gen(function* () {
@@ -206,6 +249,7 @@ export const status = Effect.gen(function* () {
   `;
 
   const courses = yield* chosenCourses(profile.id, today);
+  const exams = yield* examsByCourse(profile.id, today);
 
   const sweptLine =
     swept === undefined
@@ -221,10 +265,16 @@ export const status = Effect.gen(function* () {
         ? ["self-check  none yet"]
         : selfCheckLines(iso(checked.startedAt), yield* decodeSelfCheck(checked.selfCheck));
 
+  const report = counted === undefined ? undefined : yield* decodeWritten(counted.report);
+
   const written =
-    counted === undefined
+    counted === undefined || report === undefined
       ? ["written     not counted yet"]
-      : writtenLines(iso(counted.startedAt), yield* decodeWritten(counted.report));
+      : writtenLines(iso(counted.startedAt), report);
+
+  const examSource = profile.readsExams
+    ? "WebUntis's list"
+    : `the class timetables, without ${report?.supervisedExams ?? 0} under the name of nobody who teaches the course`;
 
   const exported = yield* latestExport;
 
@@ -247,7 +297,7 @@ export const status = Effect.gen(function* () {
     sweptLine,
     `courses     ${courses.chosen} chosen this Halbjahr: ${courses.empty} with no lesson ahead, in ${courses.emptyIn} notebooks; ${courses.shared} showing several groups, in ${courses.sharedIn} notebooks`,
     `today       ${today}: ${budget?.reserved ?? 0} of ${ImportRun.dailyCap} requests reserved by ${budget?.runs ?? 0} runs`,
-    ...(profile.readsExams ? [] : ["exams       off: the profile reads none"]),
+    `exams       from ${examSource}; this Halbjahr in courses of 11 to 13: ${exams.map((courses, count) => `${courses} with ${count === 5 ? "5 or more" : count}`).join(", ")}`,
     ...selfCheck,
     ...written,
     ...(runs.length === 0

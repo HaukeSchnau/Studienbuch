@@ -27,6 +27,51 @@ const stored: SchoolImport.ImportResult = {
 const week = { start: "2026-11-02", end: "2026-11-08" };
 
 describe("SchoolImport.apply", () => {
+  const exam = (id: string, course = "MA/12", start = 0): SchoolImport.ImportedExam => ({
+    id,
+    courseId: Course.Id.make(course),
+    date: "2026-11-09",
+    start,
+    end: start + 1,
+  });
+
+  // An unknown subject or a day WebUntis hid keeps every lesson of the day, but not one exam twice.
+  it("puts an exam of the class timetables in place of the list's, on a day it can't delete from", () => {
+    const before = {
+      ...stored,
+      // The timetable may lack the second of the day, whose entry it couldn't read.
+      exams: [exam("exam-901"), exam("exam-902", "DE/12"), exam("exam-903", "MA/12", 5)],
+    };
+
+    const { exams } = SchoolImport.apply(before, { ...SchoolImport.empty, exams: [exam("new")] });
+
+    assert.deepStrictEqual(exams.map(({ id }) => id).toSorted(), ["exam-902", "exam-903", "new"]);
+  });
+
+  // Back at a list with a time nobody can read, which is no evidence of what it lacks.
+  it("puts an exam of the list in place of the class timetables', on a day it can't delete from", () => {
+    const { exams } = SchoolImport.apply(
+      { ...stored, exams: [exam("own"), exam("other", "DE/12")] },
+      { ...SchoolImport.empty, exams: [exam("exam-901")] },
+    );
+
+    assert.deepStrictEqual(exams.map(({ id }) => id).toSorted(), ["exam-901", "other"]);
+  });
+
+  // WebUntis's list is complete by itself, whatever the timetables lack.
+  it("drops an exam the list lacks on a day with an entry it couldn't attribute", () => {
+    const { exams } = SchoolImport.apply(
+      { ...stored, exams: [exam("exam-901")] },
+      {
+        ...SchoolImport.empty,
+        covers: [{ rows: "exams", start: "2026-11-09", end: "2026-11-09" }],
+        unattributed: [{ date: "2026-11-09", ids: [7] }],
+      },
+    );
+
+    assert.deepStrictEqual(exams, []);
+  });
+
   it.each([
     {
       name: "replaces the lessons of a week the run read completely",

@@ -94,6 +94,7 @@ interface Slot {
 }
 
 const s11 = [s1, s2, s3];
+const examGroup = [s4, s5];
 
 const plan: ReadonlyArray<Slot> = [
   { weekday: 1, block: 1, subject: de, teacher: la, room: r101, classes: [c11], students: s11 },
@@ -106,7 +107,7 @@ const plan: ReadonlyArray<Slot> = [
     teacher: lc,
     room: r103,
     classes: [c12],
-    students: [s4, s5],
+    students: examGroup,
   },
   {
     weekday: 2,
@@ -254,6 +255,7 @@ interface Occurrence {
   readonly date: string;
   readonly slot: Slot;
   readonly change: Change | undefined;
+  readonly isExam: boolean;
 }
 
 const idsOf = (week: number, index: number, slot: Slot) => {
@@ -261,6 +263,11 @@ const idsOf = (week: number, index: number, slot: Slot) => {
 
   return slot.joint === true ? [first, first + 1] : [first];
 };
+
+// Case: an exam for one `MA-E` group, which a course of both groups would show to the other. WebUntis marks
+// the lesson it is written in, whose note says what it is in words that can name somebody.
+const examDay = "2026-11-09";
+const examNote = "Klausur Nr. 1, Schüler 6 schreibt nach";
 
 const occurrences = (version: 1 | 2): ReadonlyArray<Occurrence> =>
   weeks.flatMap(({ days, label }, week) =>
@@ -275,6 +282,7 @@ const occurrences = (version: 1 | 2): ReadonlyArray<Occurrence> =>
               date,
               slot,
               change: changes(version).get(`${date} ${index}`),
+              isExam: date === examDay && slot.students === examGroup,
             },
           ];
     }),
@@ -293,13 +301,13 @@ const currentRoom = ({ slot, change }: Occurrence) => change?.room ?? slot.room;
  */
 const entry =
   (view: (typeof views)[number]) =>
-  ({ ids, date, slot, change }: Occurrence) => {
+  ({ ids, date, slot, change, isExam }: Occurrence) => {
     const [start, end] = blocks[slot.block - 1] ?? blocks[0];
 
     return {
       ids,
       duration: { start: `${date}T${start}`, end: `${date}T${end}` },
-      type: "NORMAL_TEACHING_PERIOD",
+      type: isExam ? "EXAM" : "NORMAL_TEACHING_PERIOD",
       status: change?.status ?? "REGULAR",
       statusDetail: null,
       name: null,
@@ -309,7 +317,7 @@ const entry =
       color: "#f4c430",
       // WebUntis writes an empty note as `null` in some entries and `""` in others.
       notesAll: (ids[0] ?? 0) % 4 === 0 ? null : "",
-      icons: [],
+      icons: isExam ? ["NOTES"] : [],
       position1:
         slot.teacher === undefined || (view.type === "TEACHER" && change?.teacher === undefined)
           ? null
@@ -323,9 +331,9 @@ const entry =
         current: position("CLASS", "REGULAR", each),
         removed: null,
       })),
-      texts: [],
+      texts: isExam ? [{ type: "LESSON_INFO", text: examNote }] : [],
       lessonText: "",
-      lessonInfo: null,
+      lessonInfo: isExam ? examNote : null,
       substitutionText: change?.text ?? null,
     };
   };
@@ -409,15 +417,14 @@ const entryReads = views.map((view): [string, RecordedWebUntis.Read] => {
 
 const once = (body: RecordedWebUntis.Version["body"]) => WebUntisBodies.once(firstSeen, body);
 
-// Case: an exam for one `MA-E` group, which a course of both groups would show to the other.
 const exam = {
   examId: 901,
   examType: { ...display(resource(1, "KL", "Klausur")), gradingScaleId: 1 },
   gradingScale: display(resource(1, "P", "Punkte")),
   examName: "Klausur",
   examText: "",
-  examStart: "2026-11-05T11:30",
-  examEnd: "2026-11-05T12:50",
+  examStart: `${examDay}T11:30`,
+  examEnd: `${examDay}T12:50`,
   examDuration: 80,
   examBooked: "2026-10-01T10:00",
   examBookedUser: display(lc),
@@ -430,7 +437,7 @@ const exam = {
   classes: [display(c12)],
   teachers: [display(lc)],
   studentgroup: display(resource(801, "MA-E/1")),
-  students: [s4, s5].map(WebUntisBodies.examStudent),
+  students: examGroup.map(WebUntisBodies.examStudent),
   invigilators: [],
   rooms: [display(r103)],
   lessonId: 7001,
@@ -555,5 +562,4 @@ export const profile: SchoolProfile.SchoolProfile = {
   ...IgsLilienthal.profile,
   id: School.Id.make(corpus.manifest.id),
   school: { name: "Erfundene Schule", timeZone: School.defaultTimeZone },
-  readsExams: true,
 };

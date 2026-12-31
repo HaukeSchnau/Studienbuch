@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
+import { ImportIds } from "./ImportIds.ts";
 import type { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { WrittenBeside } from "./WrittenBeside.ts";
 
@@ -229,6 +230,11 @@ export const ImportResult = Schema.Struct({
   /** This run's own, never carried into the next. */
   unattributed: Schema.Array(Unattributed),
   diagnostics: Schema.Array(Diagnostic),
+  /**
+   * Lessons marked as an exam under a teacher who teaches no other lesson of the course, which show none.
+   * This run's own, never carried into the next.
+   */
+  supervisedExams: Schema.optional(Schema.Int),
   /** This run's own, never carried into the next. */
   writtenBeside: Schema.optional(WrittenBeside.Counts),
 });
@@ -307,6 +313,25 @@ export const deletes = (
 ) =>
   result.covers.some((cover) => cover.rows === rows && cover.start <= start && end <= cover.end) &&
   (rows !== "lessons" || !result.unattributed.some(({ date }) => start <= date && date <= end));
+
+/**
+ * Whether the result has the exam from the other source now, at its time: from the class timetables one of
+ * WebUntis's own list, or the reverse. The old one goes at once, also where its day can't be deleted from, or
+ * the exam would stand there twice.
+ */
+export const replaces = (
+  { exams }: Pick<ImportResult, "exams">,
+  id: string,
+  { courseId, date, start, end }: Pick<ImportedExam, "courseId" | "date" | "start" | "end">,
+) =>
+  exams.some(
+    (each) =>
+      each.courseId === courseId &&
+      each.date === date &&
+      each.start < end &&
+      start < each.end &&
+      ImportIds.isListedExam(each.id) !== ImportIds.isListedExam(id),
+  );
 
 const union =
   <A>(order: Order.Order<A>) =>
@@ -393,7 +418,9 @@ export const apply = (state: ImportResult, result: ImportResult): ImportResult =
   );
 
   const exams = byId(
-    state.exams.filter((exam) => !deletes(result, "exams", exam.date)),
+    state.exams.filter(
+      (exam) => !deletes(result, "exams", exam.date) && !replaces(result, exam.id, exam),
+    ),
     result.exams,
   );
 

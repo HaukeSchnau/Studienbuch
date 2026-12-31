@@ -48,14 +48,51 @@ describe("PlanText.kept", () => {
 
   it.each([
     { name: "a stock phrase in our spelling", text: " entfall", kept: "Entfall" },
-    { name: "that the substitution text has words", text: lesson.substitutionText, kept: "Text" },
-    { name: "that another text has others", text: "Bücher für Wiebke", kept: "Notiz" },
+    {
+      name: "that the substitution text has words",
+      text: lesson.substitutionText,
+      kept: PlanText.substitution,
+    },
+    { name: "that another text has others", text: "Bücher für Wiebke", kept: PlanText.other },
     { name: "nothing of a sign", text: " - ", kept: "" },
+    {
+      name: "a stock phrase that is a teacher's short name too",
+      entry: { ...lesson, position1: [position("TEACHER", "EVA")] },
+      text: "EVA",
+      kept: "EVA",
+    },
+    {
+      name: "that another text has words whatever the teachers are called",
+      entry: { ...lesson, position1: [position("TEACHER", "NOTIZ"), position("TEACHER", "TEXT")] },
+      text: "Bücher",
+      kept: PlanText.other,
+    },
     { name: "nothing of the lesson's own teacher", text: "LC", kept: "" },
-    { name: "an exam's word", entry: exam, text: "Klausur Stochastik", kept: "Klausur" },
-    { name: "a resit's word", entry: exam, text: "Nachschreiben: Wiebke", kept: ExamWord.resit },
-    { name: "that an exam has other words", entry: exam, text: "Wiebke in R3", kept: "Notiz" },
-    { name: "no exam's word beside a lesson", text: "Klausur Stochastik", kept: "Notiz" },
+    {
+      name: "an exam's word",
+      entry: exam,
+      text: "Klausur Stochastik",
+      kept: `${PlanText.other}: Klausur`,
+    },
+    {
+      name: "a resit's word",
+      entry: exam,
+      text: "Nachschreiben: Wiebke",
+      kept: `${PlanText.other}: ${ExamWord.resit}`,
+    },
+    {
+      name: "an exam's word in a substitution text, which is no stock phrase",
+      entry: { ...exam, substitutionText: "Klausur bei Wiebke" },
+      text: "Klausur bei Wiebke",
+      kept: `${PlanText.substitution}: Klausur`,
+    },
+    {
+      name: "that an exam has other words",
+      entry: exam,
+      text: "Wiebke in R3",
+      kept: PlanText.other,
+    },
+    { name: "no exam's word beside a lesson", text: "Klausur Stochastik", kept: PlanText.other },
     { name: "nothing outside a lesson", entry: { examId: 1 }, text: "Stochastik", kept: "" },
   ])("keeps $name", ({ entry = lesson, text, kept }) => {
     const keep = PlanText.kept(TinySchool.profile);
@@ -63,7 +100,7 @@ describe("PlanText.kept", () => {
     // What it kept says the same when it is stored again, as an export's reader would.
     expect([keep(text, [{ text }, entry]), keep(kept, [{ text: kept }, entry])]).toEqual([
       kept,
-      kept === "Text" ? "Notiz" : kept,
+      kept.replace(PlanText.substitution, PlanText.other),
     ]);
   });
 });

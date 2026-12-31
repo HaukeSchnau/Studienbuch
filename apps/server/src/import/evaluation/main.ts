@@ -21,7 +21,6 @@ import { SyntheticSchool } from "../synthetic/SyntheticSchool.ts";
 import { Baseline } from "./Baseline.ts";
 import { Evaluator } from "./Evaluator.ts";
 import { TinySchool } from "./TinySchool.ts";
-import { Truth } from "./Truth.ts";
 import { Report } from "./Report.ts";
 
 const imports = { naive: NaiveImport.layer };
@@ -121,12 +120,11 @@ const evaluate = Effect.fn("ImportEval.evaluate")(function* (flags: {
             corpus,
             profile: SyntheticSchool.profile(corpus),
           }))
-        : yield* Effect.map(Corpus.read(flags.corpus), (corpus) => ({
-            corpus,
-            // Every captured corpus is of the one school so far. One that holds its exams is measured
-            // with them, whatever the profile says.
-            profile: { ...IgsLilienthal.profile, readsExams: Truth.hasExams(corpus) },
-          }));
+        : {
+            corpus: yield* Corpus.read(flags.corpus),
+            // Every captured corpus is of the one school so far.
+            profile: IgsLilienthal.profile,
+          };
 
   const run = (timeline: boolean) =>
     Evaluator.evaluate({
