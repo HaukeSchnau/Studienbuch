@@ -33,6 +33,12 @@ import { AbsencesRoutes } from "./AbsencesRoutes.ts";
 import { AbsencesScreen } from "./AbsencesScreen.tsx";
 import { AbsencesState } from "./AbsencesState.ts";
 
+/**
+ * Waits for a value of the page. The slip measures itself and lays out again, up to three times, and on a busy
+ * machine that takes longer than the second a poll waits by itself. A value that stays wrong fails all the same.
+ */
+const settled = <A,>(look: () => A) => expect.poll(look, { timeout: 5000 });
+
 const pad = (screen: Screen) => screen.getByRole("img", { name: /^Feld zum Unterschreiben/ });
 
 type Spot = readonly [x: number, y: number];
@@ -63,7 +69,7 @@ const stroke = (screen: Screen, first: Spot, ...rest: ReadonlyArray<Spot>) => {
 
 /** Draws once the field knows its size, as no finger is as quick as a test. */
 const signsOn = async (screen: Screen) => {
-  await expect.poll(() => pad(screen).element().querySelector('svg[viewBox="0 0 1 1"]')).toBeNull();
+  await settled(() => pad(screen).element().querySelector('svg[viewBox="0 0 1 1"]')).toBeNull();
 
   stroke(screen, [0.2, 0.8], [0.3, 0.1], [0.5, 0.75]);
 };
@@ -116,17 +122,15 @@ describe("a drawing", () => {
 
     /** The drawing has a field of `width` once it shows as much as that field holds. */
     const laid = (width: number) =>
-      expect
-        .poll(() => {
-          const { viewBox = "" } = drawings.at(-1) ?? {};
-          const [, , wide = 0, high = 1] = viewBox.split(" ").map(Number);
+      settled(() => {
+        const { viewBox = "" } = drawings.at(-1) ?? {};
+        const [, , wide = 0, high = 1] = viewBox.split(" ").map(Number);
 
-          return (
-            field().width === width - 32 &&
-            Math.abs(wide / high - field().width / field().height) < 0.01
-          );
-        })
-        .toBe(true);
+        return (
+          field().width === width - 32 &&
+          Math.abs(wide / high - field().width / field().height) < 0.01
+        );
+      }).toBe(true);
 
     await laid(folded.width);
 
@@ -150,7 +154,7 @@ describe("a drawing", () => {
     await using _ = screen;
 
     stroke(screen, [0.2, 0.8], [0.3, 0.1], [0.5, 0.75], [0.7, 0.3]);
-    await expect.poll(stored).toBeDefined();
+    await settled(stored).toBeDefined();
     const before = stored();
 
     for (const size of [unfolded, small, folded]) {
@@ -158,13 +162,11 @@ describe("a drawing", () => {
       expect(stored()).toBe(before);
 
       // All of it still lies on the field, also on a lower one.
-      await expect
-        .poll(() => {
-          const [is, on] = [ink(), field()];
+      await settled(() => {
+        const [is, on] = [ink(), field()];
 
-          return is !== undefined && is.top >= on.top && is.bottom <= on.bottom;
-        })
-        .toBe(true);
+        return is !== undefined && is.top >= on.top && is.bottom <= on.bottom;
+      }).toBe(true);
     }
   });
 
@@ -197,16 +199,16 @@ describe("a drawing", () => {
     // Both strokes near the line, so the second one doesn't move the first in the stored box.
     mouse(screen, "mousedown", [0.1, 0.8]);
     mouse(screen, "mousemove", [0.2, 0.8]);
-    await expect.poll(stored).toBeDefined();
+    await settled(stored).toBeDefined();
     const before = stored();
 
     await (wide === 900 ? fold(unfolded) : frame.viewport(wide, 900));
-    await expect.poll(pageWidth).toBe(wide);
+    await settled(pageWidth).toBe(wide);
     mouse(screen, "mousemove", [0.8, 0.8]);
     mouse(screen, "mouseup", [0.8, 0.8]);
     stroke(screen, [0.3, 0.75], [0.6, 0.75]);
 
-    await expect.poll(() => stored()?.split("M").length).toBe(3);
+    await settled(() => stored()?.split("M").length).toBe(3);
     // A stroke that went on would have more points before the next one starts.
     expect(stored()).toMatch(new RegExp(`^${before}M`, "u"));
   });
@@ -342,11 +344,11 @@ describe("the large slip", () => {
     const at = (place: Locator) => place.element().getBoundingClientRect();
     const [words, lessons] = [screen.getByText(/^Gib das/), screen.getByText(/^2 Stunden/)];
 
-    await expect.poll(() => at(words).bottom - at(lessons).top).toBeLessThanOrEqual(0);
+    await settled(() => at(words).bottom - at(lessons).top).toBeLessThanOrEqual(0);
     expect(at(words).bottom).toBeLessThanOrEqual(at(screen.getByTestId("feld")).top);
 
     await frame.viewport(360, 900);
-    await expect.poll(() => at(lessons).bottom - at(words).top).toBeLessThanOrEqual(0);
+    await settled(() => at(lessons).bottom - at(words).top).toBeLessThanOrEqual(0);
   });
 
   const two = ["Bio", "Gesch.", "Kunst", "Mathe"];
@@ -369,7 +371,7 @@ describe("the large slip", () => {
     async ({ brief, text, paper, field, whole }) => {
       // A browser has no text size of its own, and forgets this one as soon as it hears of another window size.
       // So the slip gets its page by hand, once the window of the test before has gone.
-      await expect.poll(() => Dimensions.get("window").width).toBe(window.innerWidth);
+      await settled(() => Dimensions.get("window").width).toBe(window.innerWidth);
       const own = Dimensions.get("window");
 
       Object.assign(own, { fontScale: text });
@@ -402,13 +404,11 @@ describe("the large slip", () => {
       const lessons = screen.getByText(/^4 Stunden/);
 
       // All the head says is in view, and it says all of the list or nothing of it.
-      await expect
-        .poll(
-          () =>
-            Math.max(at(lessons).bottom, at(screen.getByTestId("wessen")).bottom) -
-            at(screen.getByTestId("feld")).top,
-        )
-        .toBeLessThanOrEqual(1);
+      await settled(
+        () =>
+          Math.max(at(lessons).bottom, at(screen.getByTestId("wessen")).bottom) -
+          at(screen.getByTestId("feld")).top,
+      ).toBeLessThanOrEqual(1);
       expect(grown[0]).toBe(Math.min(text, 1.5));
       expect(Dimensions.get("window").fontScale).toBe(text);
       expect(lessons.element().textContent).toBe(
@@ -442,9 +442,7 @@ describe("the large slip", () => {
     set({ slip: all, visible: true });
     await expect.element(screen.getByText("entschuldigt")).toBeVisible();
     // Where the stamp falls comes into view first.
-    await expect
-      .poll(() => heard, { timeout: 5000 })
-      .toEqual(["reveals Mathematik", "reveals ", "stamp"]);
+    await settled(() => heard).toEqual(["reveals Mathematik", "reveals ", "stamp"]);
   });
 
   it("has its stamp without a landing when it was excused before", async () => {
@@ -457,7 +455,7 @@ describe("the large slip", () => {
     await expect.element(screen.getByText("entschuldigt")).not.toBeInTheDocument();
     expect(heard).toEqual([]);
     set({ slip: all, visible: true });
-    await expect.poll(() => heard, { timeout: 5000 }).toEqual(["reveals ", "stamp"]);
+    await settled(() => heard).toEqual(["reveals ", "stamp"]);
   });
 
   it.each([
@@ -668,7 +666,7 @@ describe("the pages of an absence", () => {
         await expect.element(save).toBeDisabled();
         await signsOn(screen);
         await save.click();
-        await expect.poll(landed, { timeout: 5000 }).toBe(1);
+        await settled(landed).toBe(1);
 
         await screen.getByRole("button", { name: "Zurück" }).click();
         // A slip the list stamps goes there only after its stamp has landed.
