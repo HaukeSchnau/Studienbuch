@@ -841,7 +841,7 @@ const finish = Effect.fn("ImportRun.finish")(function* (
 
 /** What the store needs of a set of reads, and what it says about them on the run's report. */
 const store = Effect.fn("ImportRun.store")(function* (
-  { id: school, readsExams }: Pick<SchoolProfile.SchoolProfile, "id" | "readsExams">,
+  profile: SchoolProfile.SchoolProfile,
   now: DateTime.Utc,
   answered: {
     readonly reads: ReadonlyArray<SourceStore.Read>;
@@ -849,12 +849,13 @@ const store = Effect.fn("ImportRun.store")(function* (
   },
   report: Ref.Ref<Report>,
 ) {
+  const { id: school, readsExams } = profile;
   const versions: Array<SourceStore.Version> = [];
   const drift = new Set<string>();
   const failures = [...answered.failures];
 
   for (const read of answered.reads) {
-    const sanitized = SourceStore.sanitize(read);
+    const sanitized = SourceStore.sanitize(read, profile);
 
     if (Result.isFailure(sanitized)) {
       failures.push({ read: Policy.readKind(read.path), tag: sanitized.failure._tag });

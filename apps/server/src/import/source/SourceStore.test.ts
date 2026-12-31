@@ -54,7 +54,11 @@ describe("SourceStore.sanitize", () => {
   ])("asked for $asked and answered with $answered, it keeps the answer: $kept", (each) => {
     const { asked, answered, kept } = each;
 
-    expect(Result.isSuccess(SourceStore.sanitize({ ...read(answered), path: asked }))).toBe(kept);
+    expect(
+      Result.isSuccess(
+        SourceStore.sanitize({ ...read(answered), path: asked }, TinySchool.profile),
+      ),
+    ).toBe(kept);
   });
 
   it("refuses a class's view with a single day of a pupil at its end", () => {
@@ -73,7 +77,9 @@ describe("SourceStore.sanitize", () => {
     const keeps = (days: ReturnType<typeof daysOf>) => {
       const body = { ...bodyOf(classView), days };
 
-      return Result.isSuccess(SourceStore.sanitize({ path: classView, range: week, body }));
+      return Result.isSuccess(
+        SourceStore.sanitize({ path: classView, range: week, body }, TinySchool.profile),
+      );
     };
 
     const pupils = daysOf(student).slice(-1);
@@ -277,7 +283,9 @@ describe("SourceStore", () => {
 
     const body = planted.reads.get(path)?.versions[0]?.body ?? null;
 
-    assert.isTrue(Result.isFailure(SourceStore.sanitize({ path, range, body })));
+    assert.isTrue(
+      Result.isFailure(SourceStore.sanitize({ path, range, body }, TinySchool.profile)),
+    );
   });
 
   // Its texts would be kept as a class view's are.
@@ -294,7 +302,9 @@ describe("SourceStore", () => {
 
     assert.deepStrictEqual(
       ["STUDENT", "CLASS"].map((kind) =>
-        Result.isSuccess(SourceStore.sanitize({ path, range, body: body(kind) })),
+        Result.isSuccess(
+          SourceStore.sanitize({ path, range, body: body(kind) }, TinySchool.profile),
+        ),
       ),
       [true, false],
     );

@@ -637,11 +637,14 @@ export const placeholder = (kind: Tokens.Person, id: Json | undefined) =>
       : placeholders[kind];
 
 /**
- * What the source store keeps (m2-import-path.md, section 3): school data, staff names and free
- * text as WebUntis sent them, but no text of a student's own view, every id, and in place of a
- * student's or the account's name a placeholder named after the id beside it, or one without.
+ * What the source store keeps (m2-import-path.md, section 3): school data and staff names as WebUntis
+ * sent them, every id, and in place of a student's or the account's name a placeholder named after the id
+ * beside it, or one without. Of a free text it keeps what `keepText` makes of it (`PlanText.kept`), and
+ * nothing of one in a student's own view.
  */
-export const store: Handlers = {
+export const store = (
+  keepText: (text: string, ancestors: ReadonlyArray<JsonObject>) => string,
+): Handlers => ({
   column: "store",
   leaf: (leaf, value, { ancestors }) => {
     if (leaf._tag === "Drop") return Result.succeed(dropped);
@@ -664,10 +667,11 @@ export const store: Handlers = {
 
     if (!Predicate.isString(value)) return Result.fail("expected text");
 
-    // A student's own view is read for the self-check, which needs no text, and its lessons'
-    // texts could name the student.
-    if (leaf._tag === "Text" && ancestors.some((each) => each.resourceType === "STUDENT")) {
-      return Result.succeed("");
+    if (leaf._tag === "Text") {
+      // The self-check reads a student's own view and needs no text of it.
+      return Result.succeed(
+        ancestors.some((each) => each.resourceType === "STUDENT") ? "" : keepText(value, ancestors),
+      );
     }
 
     if (leaf._tag !== "PersonName") return Result.succeed(value);
@@ -676,4 +680,4 @@ export const store: Handlers = {
       placeholder(leaf.kind, leaf.by === "id" ? ancestors[0]?.id : undefined) ?? value,
     );
   },
-};
+});

@@ -13,6 +13,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
 import { Policy } from "../corpus/Policy.ts";
+import { PlanText } from "../PlanText.ts";
+import type { SchoolProfile } from "../profiles/SchoolProfile.ts";
 
 export * as SourceStore from "./SourceStore.ts";
 
@@ -99,6 +101,7 @@ const isDayOf =
  */
 export const sanitize = (
   read: Read,
+  profile: SchoolProfile.SchoolProfile,
 ): Result.Result<
   { readonly versions: ReadonlyArray<Version>; readonly drift: ReadonlyArray<string> },
   Unstorable
@@ -139,7 +142,12 @@ export const sanitize = (
     );
   }
 
-  const { value, problems } = Policy.walk(rules.node, read.body, Policy.store);
+  const { value, problems } = Policy.walk(
+    rules.node,
+    read.body,
+    Policy.store(PlanText.kept(profile)),
+  );
+
   const wrong = problems.filter(({ problem }) => problem !== Policy.withoutRule);
 
   if (wrong.length > 0 || !rules.decodes(value)) {

@@ -10,6 +10,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import type { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
+import { PlanText } from "../PlanText.ts";
 import { IgsLilienthal } from "../profiles/IgsLilienthal.ts";
 import type { Corpus } from "./Corpus.ts";
 import { Policy } from "./Policy.ts";
@@ -351,7 +352,10 @@ export const run = Effect.fn("Pseudonymizer.run")(function* <E, R, E2, R2>(input
   const letterRuns = (value: string) => value.normalize("NFC").match(/\p{L}[\p{L}\p{M}]*/gu) ?? [];
 
   const stock = new Set(
-    IgsLilienthal.profile.stockPhrases.map((phrase) => phrase.toLocaleLowerCase("de")),
+    // The store's own words for a text name nobody either.
+    [...IgsLilienthal.profile.stockPhrases, ...PlanText.placeholders].map((phrase) =>
+      phrase.toLocaleLowerCase("de"),
+    ),
   );
 
   const phrases = new Set(

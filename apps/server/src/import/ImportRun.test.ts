@@ -33,6 +33,7 @@ import { ImportRun } from "./ImportRun.ts";
 import { ImportTesting } from "./ImportTesting.ts";
 import { Lease } from "./Lease.ts";
 import { NaiveImport } from "./NaiveImport.ts";
+import { Projection } from "./Projection.ts";
 import { RetentionSweep } from "./RetentionSweep.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { SourceStore } from "./source/SourceStore.ts";
@@ -1521,7 +1522,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           // Students stay in the students' own directory, which this plan doesn't read.
           directoryStudents: directory?.students,
           exams,
-          // The store keeps WebUntis's free text; the checkpoint only stock phrases, as rows do.
+          // Both keep only stock phrases, as rows do.
           freeText: [text.includes("Herr Beispiel"), kept.includes("Herr Beispiel")],
           // The exam's students, the account's own name, and the planted ones.
           names: ["Schüler", '"S1"', '"S4"', '"S9"', "Konto A", "secretNote", "Lena"].filter(
@@ -1532,11 +1533,19 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           drift: ["<year>/entries/CLASS/<id> days[].gridEntries[].secretNote"],
           directoryStudents: 0,
           exams: { exams: 1, students: 0 },
-          freeText: [true, false],
+          freeText: [false, false],
           names: [],
         });
 
-        assert.deepStrictEqual(fromStore.result, fromRaw.result);
+        // A text no row shows isn't the school's own any more, and neither reaches a row.
+        const [shown, expected] = [fromStore, fromRaw].map(({ result }) => ({
+          ...result,
+          lessons: result.lessons.map((lesson) =>
+            Projection.withStockPhrase(TinySchool.profile, lesson),
+          ),
+        }));
+
+        assert.deepStrictEqual(shown, expected);
       }),
     );
 
