@@ -996,6 +996,7 @@ DIAGRAMS.app = {
     { id: "i-offline", x: 695, y: 708, w: 200, h: 64, t: "Offline start", s: "service worker\nweb only", k: "infra" },
     { id: "i-origin", x: 910, y: 708, w: 210, h: 64, t: "Server origin", s: "web: its own origin\nnative: EXPO_PUBLIC_API_URL", k: "infra" },
     { id: "i-owner", x: 910, y: 786, w: 210, h: 64, t: "Device owner", s: "native: Face ID, fingerprint\nor screen lock · web: none", k: "infra" },
+    { id: "i-notifications", x: 40, y: 786, w: 205, h: 64, t: "Notifications", s: "iOS: no number on the icon,\nno messages of the old app", k: "infra" },
     { id: "i-crash", x: 480, y: 786, w: 200, h: 64, t: "Crash reports", s: "catchers, queue, sender;\nto Crash.report, no account", k: "infra" },
     { id: "i-photos", x: 260, y: 786, w: 205, h: 64, t: "Photos", s: "strip, seal, drafts\nweb: file dialog, canvas · phones: show", k: "seal" },
     { id: "i-pdf", x: 695, y: 786, w: 200, h: 64, t: "PDF writer", s: "Nunito subsets, ToUnicode\nweb: its own chunk", k: "infra" },
@@ -1596,6 +1597,8 @@ const INFO = {
   "i-passkeys": { t: "Passkeys, passwords", k: "key", d: ["The platform's passkey sheet with the PRF extension: WebAuthn in the browser, react-native-passkeys on phones. The PRF output stays on the device and unlocks the notebook; the server sees the credential only.", "Sign-in and unlock happen in one prompt.", "On phones, our Expo module saves the Notfallkarte's code into the password manager (iCloud Keychain or whatever the student chose, Google Password Manager by default) and fetches it back into a code field. iOS from 26.2 doesn't say whether a save landed, so the student fetches it once. The same module opens the print sheet for the card's PDF. The browser has neither and keeps the PDF download."], f: ["apps/app/src/infra/passkeys/Passkeys.ts", "apps/app/src/infra/passkeys/platform.web.ts", "apps/app/src/features/keys/Offered.ts", "apps/app/src/infra/password-manager/PasswordManager.ts", "apps/app/modules/recovery-code/ios/RecoveryCodeModule.swift", "apps/app/src/features/keys/SavedCard.ts"], a: [25, 26] },
 
   "i-files": { t: "Device files", k: "infra", d: ["A small Expo module on iOS keeps the databases out of the iCloud backup (the keys stay behind anyway). Android leaves them out through backup rules at build time. The browser has neither."], f: ["apps/app/modules/device-files/ios/DeviceFilesModule.swift", "apps/app/src/infra/device/files.ts"] },
+
+  "i-notifications": { t: "Notifications", k: "infra", d: ["At its start the iOS app sets the number on its icon to 0 and removes the messages left in Notification Center. An earlier app with this bundle identifier can have left both, and iOS keeps them across an update. The app sends no messages yet."], f: ["apps/app/modules/notifications/ios/NotificationReset.swift"] },
 
   "i-crypto": { t: "WebCrypto everywhere", k: "infra", d: ["Hermes has no WebCrypto, so quick-crypto installs <code>crypto.subtle</code> and <code>getRandomValues</code> natively. Browsers bring their own. Every platform runs the same e2ee code."], f: ["apps/app/src/infra/crypto/runtime.ts", "apps/app/src/infra/crypto/runtime.web.ts"] },
 
