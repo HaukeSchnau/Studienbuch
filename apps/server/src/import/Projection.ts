@@ -345,7 +345,6 @@ const withTeachers = (
   });
 };
 
-/** The lesson as its row, with WebUntis's text only when it is one of the profile's stock phrases. */
 /** The lesson with WebUntis's text only when it is one of the profile's stock phrases. */
 export const withStockPhrase = (
   profile: SchoolProfile.SchoolProfile,

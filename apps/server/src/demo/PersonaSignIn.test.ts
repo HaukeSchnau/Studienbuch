@@ -305,7 +305,9 @@ describe.skipIf(Postgres18.socket === null)("Demo sign-in over the router", () =
             {
               "System.info": Effect.exit(client["System.info"](undefined, bearer(mia))),
               "Mail.captured": Effect.exit(client["Mail.captured"](undefined, bearer(mia))),
-              "Dev.createSchool": Effect.exit(client["Dev.createSchool"](undefined, bearer(mia))),
+              "Dev.createSchool": Effect.exit(
+                client["Dev.createSchool"]({ lessons: false }, bearer(mia)),
+              ),
               "Dev.admit": Effect.exit(client["Dev.admit"]({ school: "demo-schule" }, bearer(mia))),
               "Dev.admitToDemoSchool": Effect.exit(
                 client["Dev.admitToDemoSchool"](undefined, bearer(mia)),

@@ -93,6 +93,8 @@ export interface Source {
 export interface Course {
   readonly id: string;
   readonly subject: string;
+  /** The subject as a week's cell names it, such as "Mathe". */
+  readonly short: string;
   readonly mark: SubjectMark.Mark;
   readonly subjectId: string | undefined;
   /** What its subject counts as in the Abitur (`Subject.kindOf`). */
@@ -102,6 +104,7 @@ export interface Course {
 /** A course in one term: what its row shows, and its grades newest first. */
 export interface CourseBook extends CourseLine {
   readonly entries: ReadonlyArray<Entry>;
+  readonly short: string;
   /** In the term's course choice, so a new grade may be entered. A dropped course keeps its grades. */
   readonly chosen: boolean;
   readonly subjectId: string | undefined;
@@ -322,6 +325,10 @@ const lastSchoolDay = (
     }),
   );
 
+/** Whether none of the term's courses has a grade, on whatever scale. */
+export const isUngraded = ({ courses }: Pick<TermBook, "courses">) =>
+  courses.every(({ grades }) => grades === 0);
+
 /** The dates of `term`'s school year, as far as the school published its terms. */
 const yearOf = (
   terms: Source["terms"],
@@ -407,6 +414,7 @@ const book = (
       return {
         id: course.id,
         subject: course.subject,
+        short: course.short,
         mark: course.mark,
         grades: entries.length,
         entries: entries.map((entry) => ({ ...entry, counts: counting.includes(entry.id) })),

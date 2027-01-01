@@ -5,14 +5,14 @@ import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import { TermSlip } from "@stu/domain-ui/term/TermSlip";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useIsFocused } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useIsOpen } from "../../ui/useIsOpen.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { RefusalsState } from "../refusals/RefusalsState.ts";
 import { TermChangeSlip } from "./TermChangeSlip.ts";
-import { useOpenCourses } from "./useOpenCourses.ts";
+import { TermChangeRoutes } from "./TermChangeRoutes.ts";
 import { useSeenSlip } from "./useSeenSlip.ts";
 
 /**
@@ -27,7 +27,8 @@ export function TermChangeOverview({
   readonly accountId: string;
   readonly white: boolean;
 }) {
-  const openCourses = useOpenCourses(accountId);
+  const router = useRouter();
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const isOpen = useIsOpen();
   const haptic = useHaptics();
   const reading = useAtomValue(OnboardingState.reading(accountId));

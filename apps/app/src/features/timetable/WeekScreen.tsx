@@ -23,7 +23,7 @@ import { ArrowKeys } from "../../ui/ArrowKeys.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
-import { useOpenCourses } from "../term-change/useOpenCourses.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
 import { LessonBeside } from "./LessonBeside.tsx";
 import { useLessonBeside } from "./useLessonBeside.ts";
 import { WeekState } from "./WeekState.ts";
@@ -64,7 +64,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
   );
 
   const weeks = useAtomValue(WeekState.around({ accountId, page }));
-  const openCourses = useOpenCourses(accountId);
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const current = weeks.get(page);
   const hours = Option.getOrUndefined(useAtomValue(WeekState.hours(accountId)));
 
@@ -73,7 +73,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
     return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
   }
 
-  const { heading, name, offline, card } = current;
+  const { heading, short, name, offline, card } = current;
   const wide = width >= Tokens.layout.wideWeek;
   // It stays while an older week is still read, so the finger can go on.
   const grid = card._tag !== "NoTimetable" && !list;
@@ -115,6 +115,7 @@ function AccountWeek({ accountId }: { readonly accountId: string }) {
       <HeroScreen
         title={day?.date ?? heading}
         dates
+        short={day === undefined ? short : undefined}
         fill={grid}
         subtitle={name}
         maxWidth={Tokens.layout.weekMaxWidth}

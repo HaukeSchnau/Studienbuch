@@ -1,11 +1,16 @@
-import { DateText, type HomeworkDates, type School, Timetable } from "@stu/core";
+import { CivilTime, DateText, type HomeworkDates, type School, Timetable } from "@stu/core";
 import { Shower } from "@stu/domain-ui/timetable/Shower";
 import { AgendaItem } from "@stu/domain-ui/timetable/AgendaItem";
 import { DayLine } from "@stu/domain-ui/timetable/DayLine";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 
+import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Kept } from "../../infra/runtime/Kept.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { NotebookSchool } from "../device-status/NotebookSchool.ts";
@@ -53,14 +58,13 @@ export const agendaAt = (
   const plan = { ...held.plan, lacking };
   const shown = Timetable.shown(plan, now);
   const list = AgendaItem.agenda(shown, held.names, now, homework);
+  const stand = AgendaItem.staleStand(held.observedAt, now, disconnected);
+  const isFresh = Option.isSome(held.observedAt) && stand === undefined;
 
   return {
     ...list,
-    day: DayLine.day(plan, shown, held.names, now, homework),
-    stand:
-      list.card === undefined
-        ? undefined
-        : AgendaItem.staleStand(held.observedAt, now, disconnected),
+    day: DayLine.day(plan, shown, held.names, now, homework, isFresh),
+    stand: list.card === undefined ? undefined : stand,
     lastCourses: AgendaItem.lastCoursesOf(shown, notes),
   };
 };
@@ -120,16 +124,52 @@ export const agenda = Atom.family((accountId: string) =>
   }),
 );
 
+// What this device showed lives in the account's own database, as the drafts do.
+const runtime = Atom.family((accountId: string) =>
+  Atom.runtime(KeyValueStore.layerSql().pipe(Layer.provideMerge(AccountEngine.app(accountId)))),
+);
+
+const Celebrated = Schema.Struct({ on: Schema.optionalKey(CivilTime.PlainDate) });
+
+/** The day whose good news this device celebrated last. */
+export const celebrated = Atom.family((accountId: string) =>
+  Kept.atom({
+    runtime: runtime(accountId),
+    key: "good-news-celebrated",
+    schema: Celebrated,
+    empty: {},
+  }),
+);
+
+/** Today, while its good news hasn't moved the wave on this device yet: that happens once a day. */
+export const celebration = Atom.family((accountId: string) =>
+  Atom.make((get): Option.Option<CivilTime.PlainDate> =>
+    Option.gen(function* () {
+      const { day } = yield* get(agenda(accountId));
+      const { date } = yield* get(DeviceStatus.now(accountId));
+      const { on } = yield* AsyncResult.value(get(celebrated(accountId)));
+
+      return day.news !== undefined && (on === undefined || CivilTime.order(on, date) !== 0)
+        ? date
+        : yield* Option.none();
+    }),
+  ),
+);
+
 /**
- * The list's heading when it shows another day than today, "Das steht morgen an:". Today's list needs
- * none. It changes with the day and not with the minute.
+ * The list's heading when it shows another day than today, "Das steht morgen an:", or today's good news.
+ * Any other list of today needs none. It changes with the day and not with the minute.
  */
 export const heading = Atom.family((accountId: string) =>
   Atom.make((get) =>
     Option.match(get(agenda(accountId)), {
       onNone: () => undefined,
       onSome: ({ heading: named, day }) =>
-        day.stops.length > 0 && day.other === undefined ? undefined : named,
+        day.news !== undefined
+          ? day.rest.title
+          : day.stops.length > 0 && day.other === undefined
+            ? undefined
+            : named,
     }),
   ),
 );
@@ -162,14 +202,18 @@ export const shower = Atom.make<Shower.Shower>({ ...Shower.initial });
 export const overview = Atom.family((accountId: string) =>
   Atom.make((get): Option.Option<Overview> => {
     const name = Onboarding.greeting(get(OnboardingState.reading(accountId)));
-    const current = get(HomeworkState.screen(accountId));
+    // Both before the homework, as the device answers one read after the other: the page waits for its
+    // day, and for whether its good news moved already, or their last picture would stand there first.
     const lessons = get(timetable(accountId));
+    const shown = get(celebrated(accountId));
 
-    if (Option.isNone(name) || Option.isNone(current) || Option.isNone(lessons)) {
-      return Option.none();
-    }
+    if (Option.isNone(name) || Option.isNone(lessons)) return Option.none();
 
-    if (AsyncResult.isInitial(lessons.value)) return Option.none();
+    if (AsyncResult.isInitial(lessons.value) || AsyncResult.isInitial(shown)) return Option.none();
+
+    const current = get(HomeworkState.screen(accountId));
+
+    if (Option.isNone(current)) return Option.none();
 
     return Option.some({
       ...current.value,

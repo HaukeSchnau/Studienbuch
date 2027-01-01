@@ -54,7 +54,9 @@ export const judge = (
 
     if (snapshot.spaces.length === 0) return { id, gaps: [...gaps, Gap.Empty()] };
 
-    const cursors = new Map(snapshot.spaces.map((space) => [space.id, space.version ?? 0]));
+    const cursors = new Map<string, number>(
+      snapshot.spaces.map((space) => [space.id, space.version ?? 0]),
+    );
 
     for (const space of server.spaces) {
       if (!space.members.some((member) => member.account === accountId)) continue;

@@ -1,15 +1,18 @@
 import { Press } from "@stu/ui/Press";
 import { type CivilTime, DateText } from "@stu/core";
+import { Heading } from "@stu/ui/Heading";
 import { Icon } from "@stu/ui/Icon";
 import { Text } from "@stu/ui/Text";
 import { Theme } from "@stu/ui/Theme";
 import { Tokens } from "@stu/ui/Tokens";
 import { useFocusPastDisabled } from "@stu/ui/useFocusPastDisabled";
+import { useWidth } from "@stu/ui/useWidth";
 import * as Arr from "effect/Array";
 import { useRef, useState, type ComponentRef, type RefObject } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
+import { DayFit } from "./DayFit.ts";
 import { Pickable } from "./Pickable.ts";
 
 declare module "react-native" {
@@ -35,22 +38,25 @@ export interface MonthPickerProps {
 export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) {
   const { color } = Theme.useTheme();
   const { month, previous, next } = useShownMonth(value ?? days.range.start, Pickable.reach(days));
-  const name = useRef<ComponentRef<typeof View>>(null);
+  const { width, view } = useWidth();
+  const column = width / 7;
+  const { fontScale } = useWindowDimensions();
+  const circle = DayFit.circle(column, fontScale);
 
   return (
-    <View style={styles.picker}>
-      <View style={styles.head}>
-        <Step label="Voriger Monat" icon="back" onPress={previous} beside={name} />
-        <View ref={name} tabIndex={-1}>
-          <Text variant="headline" weight="bold" accessibilityLiveRegion="polite">
-            {`${DateText.month(month)} ${String(month.year)}`}
-          </Text>
-        </View>
-        <Step label="Nächster Monat" icon="chevron" onPress={next} beside={name} />
-      </View>
+    <View {...view} style={styles.picker}>
+      <Head month={month} previous={previous} next={next} width={width} />
       <View style={styles.week}>
         {weekdays.map((day) => (
-          <Text key={day} variant="footnote" style={[styles.weekday, { color: color.inkSoft }]}>
+          <Text
+            key={day}
+            variant="footnote"
+            maxFontSizeMultiplier={DayFit.growth(weekdays, "700", {
+              size: Tokens.type.footnote.size,
+              column,
+            })}
+            style={[styles.weekday, { color: color.inkSoft }]}
+          >
             {day}
           </Text>
         ))}
@@ -60,7 +66,9 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
           {week.map((day) => {
             const key = PlainDateFns.toString(day);
 
-            if (day.month !== month.month) return <View key={key} style={styles.cell} />;
+            const cell = [styles.cell, { height: Math.max(least, circle + Tokens.space.xs) }];
+
+            if (day.month !== month.month) return <View key={key} style={cell} />;
 
             const enabled = Pickable.contains(days, day);
             const selected = value !== null && PlainDateFns.equals(day, value);
@@ -79,34 +87,90 @@ export function MonthPicker({ value, onChange, days, today }: MonthPickerProps) 
                 accessibilityState={{ selected }}
                 disabled={!enabled}
                 onPress={() => onChange(day)}
-                style={styles.cell}
+                style={cell}
               >
-                <View
-                  style={[
-                    styles.day,
-                    selected
-                      ? { backgroundColor: color.chosen }
-                      : isToday
-                        ? { borderWidth: 1.5, borderColor: color.chosen }
-                        : null,
-                  ]}
+                {selected || isToday ? (
+                  <View
+                    style={[
+                      styles.circle,
+                      { width: circle, height: circle, borderRadius: circle / 2 },
+                      selected
+                        ? { backgroundColor: color.chosen }
+                        : { borderWidth: 1.5, borderColor: color.chosen },
+                    ]}
+                  />
+                ) : null}
+                <Text
+                  variant="callout"
+                  maxFontSizeMultiplier={DayFit.numbers(Tokens.type.callout.size, column)}
+                  weight={selected || isToday ? "bold" : undefined}
+                  style={{
+                    color: selected ? "#FFFFFF" : enabled ? color.ink : color.inkSoft,
+                    opacity: enabled ? 1 : 0.45,
+                  }}
                 >
-                  <Text
-                    variant="callout"
-                    weight={selected || isToday ? "bold" : undefined}
-                    style={{
-                      color: selected ? "#FFFFFF" : enabled ? color.ink : color.inkSoft,
-                      opacity: enabled ? 1 : 0.45,
-                    }}
-                  >
-                    {String(day.day)}
-                  </Text>
-                </View>
+                  {String(day.day)}
+                </Text>
               </Press>
             );
           })}
         </View>
       ))}
+    </View>
+  );
+}
+
+/**
+ * The month's name between the arrows to the months beside it. Where a long name is too wide for that, all
+ * of them stand above the arrows, so nothing moves from one month to the next.
+ */
+function Head({
+  month,
+  previous,
+  next,
+  width,
+}: Omit<ReturnType<typeof useShownMonth>, "month"> & {
+  readonly month: CivilTime.PlainDate;
+  readonly width: number;
+}) {
+  const name = useRef<ComponentRef<typeof View>>(null);
+  const longest = useWidth();
+  const above = longest.width > width - 2 * Tokens.layout.minTarget;
+
+  const title = (
+    <View ref={name} tabIndex={-1}>
+      <Heading
+        variant="headline"
+        weight="bold"
+        accessibilityLiveRegion="polite"
+        room={width}
+        style={above ? styles.above : null}
+      >
+        {`${DateText.month(month)} ${String(month.year)}`}
+      </Heading>
+    </View>
+  );
+
+  const back = <Step label="Voriger Monat" icon="back" onPress={previous} beside={name} />;
+  const forth = <Step label="Nächster Monat" icon="chevron" onPress={next} beside={name} />;
+
+  return (
+    <View>
+      <View aria-hidden pointerEvents="none" style={styles.measure}>
+        <View style={styles.line}>
+          <View {...longest.view}>
+            <Text variant="headline" weight="bold">
+              {`September ${String(month.year)}`}
+            </Text>
+          </View>
+        </View>
+      </View>
+      {above ? title : null}
+      <View style={styles.head}>
+        {back}
+        {above ? null : title}
+        {forth}
+      </View>
     </View>
   );
 }
@@ -180,6 +244,9 @@ function Step({
   );
 }
 
+/** A day's height at least, which is Apple's target. */
+const least = 44;
+
 const styles = StyleSheet.create({
   picker: { gap: Tokens.space.xxs },
   head: {
@@ -196,13 +263,12 @@ const styles = StyleSheet.create({
     cursor: "pointer",
   },
   week: { flexDirection: "row" },
-  cell: { flex: 1, height: 44, alignItems: "center", justifyContent: "center" },
+  cell: { flex: 1, alignItems: "center", justifyContent: "center" },
   weekday: { flex: 1, textAlign: "center" },
-  day: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  // Behind the number, whose line is taller than the circle in a narrow column.
+  circle: { position: "absolute" },
+  above: { textAlign: "center" },
+  // The longest name on one line, however wide that is, without taking room.
+  measure: { position: "absolute", left: 0, right: 0, height: 0, overflow: "hidden" },
+  line: { position: "absolute", left: 0, top: 0, width: 1000, alignItems: "flex-start" },
 });

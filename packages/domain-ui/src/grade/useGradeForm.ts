@@ -4,17 +4,19 @@ import type { Values } from "./GradeForm.tsx";
 import type { Graded } from "./GradeOverview.tsx";
 
 /** What a grade still needs before it can be saved, in the sheet's order. */
-type Missing = "kind" | "value";
+type Missing = "course" | "kind" | "value";
 
-const firstMissing = ({ kind, value }: Values): Missing | undefined =>
-  kind === null ? "kind" : value === null ? "value" : undefined;
+const firstMissing = ({ kind, value }: Values, hasCourse: boolean): Missing | undefined =>
+  !hasCourse ? "course" : kind === null ? "kind" : value === null ? "value" : undefined;
 
 const words = (missing: Missing, scale: Graded) =>
-  missing === "kind"
-    ? "Wähl noch: Klausur, Mündlich oder Zeugnis."
-    : scale === "Points"
-      ? "Dreh noch auf deine Punkte."
-      : "Dreh noch auf deine Note.";
+  missing === "course"
+    ? "Wähl noch ein Fach."
+    : missing === "kind"
+      ? "Wähl noch: Klausur, Mündlich oder Zeugnis."
+      : scale === "Points"
+        ? "Dreh noch auf deine Punkte."
+        : "Dreh noch auf deine Note.";
 
 /**
  * What the sheet keeps while it is open, for `GradeForm`, and its button, which stands below the form:
@@ -22,19 +24,22 @@ const words = (missing: Missing, scale: Graded) =>
  * there.
  */
 export function useGradeForm({
+  hasCourse,
   values,
   scale,
   onSave,
   onFeel,
 }: {
+  /** Whether the sheet knows the course, which it opened for or the student picked in it. */
+  readonly hasCourse: boolean;
   readonly values: Values;
   readonly scale: Graded;
   readonly onSave: () => void;
   readonly onFeel: (feel: "light" | "firm") => void;
 }) {
-  const [shakes, setShakes] = useState({ kind: 0, value: 0 });
+  const [shakes, setShakes] = useState({ course: 0, kind: 0, value: 0 });
   const [asked, setAsked] = useState<Missing>();
-  const part = firstMissing(values);
+  const part = firstMissing(values, hasCourse);
 
   // The sheet opens, from wherever it was asked for.
   useEffect(() => onFeel("light"), [onFeel]);

@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Button } from "@stu/ui/Button";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
@@ -6,6 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { download } from "../../infra/device/download.ts";
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
+import { ProblemBox } from "../account/AccountForm.tsx";
 import { AccountState } from "../account/AccountState.ts";
 import { KeysState } from "./KeysState.ts";
 
@@ -31,7 +32,7 @@ export function CardPdfButton({
   readonly text: Redacted.Redacted;
   readonly signsIn?: boolean;
 }) {
-  const save = useAtomSet(KeysState.cardPdf);
+  const [saved, save] = useAtom(KeysState.cardPdf);
 
   // Loads the writer while the card shows, so the press hands the file over at once.
   useAtomValue(PdfFile.writer);
@@ -39,11 +40,19 @@ export function CardPdfButton({
   if (!useCardPdf()) return null;
 
   return (
-    <Button
-      kind="secondary"
-      label="Als PDF sichern oder drucken"
-      block
-      onPress={() => save({ text, signsIn })}
-    />
+    <>
+      <Button
+        kind="secondary"
+        label="Als PDF sichern oder drucken"
+        block
+        onPress={() => save({ text, signsIn })}
+      />
+      {AsyncResult.isFailure(saved) && !saved.waiting ? (
+        <ProblemBox>
+          Die Druckansicht hat sich nicht geöffnet. Versuch es noch einmal, oder schreib den Code
+          ab.
+        </ProblemBox>
+      ) : null}
+    </>
   );
 }

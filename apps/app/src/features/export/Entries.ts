@@ -7,9 +7,10 @@ import {
   type School,
   Signature,
 } from "@stu/core";
-import type { SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
+import type { SignerLine } from "@stu/domain-ui/absence/AbsenceSlip";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import { GradeText } from "@stu/domain-ui/grade/GradeText";
+import { RefusalText } from "@stu/domain-ui/refusal/RefusalText";
 import type { ReplacedVersion } from "@stu/domain-ui/replaced/ReplacedCard";
 import { SignatureText } from "@stu/domain-ui/signature/SignatureText";
 import * as Arr from "effect/Array";
@@ -23,6 +24,7 @@ import type { AbsencesState } from "../absences/AbsencesState.ts";
 import { Gradebook } from "../grades/Gradebook.ts";
 import type { HomeworkState } from "../homework/HomeworkState.ts";
 import { Profile } from "../profile/Profile.ts";
+import type { RefusedEntries } from "../refusals/RefusedEntries.ts";
 
 // "Einträge sichern": the student's own entries as one PDF, made on the device from what the
 // screens read. School data such as course and teacher names is written out, because it goes with
@@ -80,7 +82,9 @@ export interface Source {
   readonly homework: ReadonlyArray<HomeworkState.Stored>;
   readonly absences: AbsencesState.Reading;
   readonly courses: ReadonlyMap<string, Course>;
-  /** The versions a change on this device replaced, which no list shows. */
+  /** The changes that were refused, which no list shows. */
+  readonly refused: ReadonlyArray<RefusedEntries.Card>;
+  /** The versions a change on this device replaced, which no list shows either. */
   readonly replaced: ReadonlyArray<ReplacedVersion>;
   /** Now at the school, when the file is made. */
   readonly now: School.Now;
@@ -89,6 +93,14 @@ export interface Source {
   /** The device is still fetching rows, so the file may lack some. */
   readonly pulling: boolean;
 }
+
+/** Whether the student entered nothing. A course choice alone is none, as the school has it too. */
+export const isEmpty = ({ grades, homework, absences, refused, replaced }: Source) =>
+  [grades.grades, homework, absences.absences, refused, replaced].every(
+    (all) => all.length === 0,
+  ) &&
+  grades.examSubjects.size === 0 &&
+  grades.examResults.size === 0;
 
 const date = (day: CivilTime.PlainDate) => DateText.formal(day);
 
@@ -217,15 +229,16 @@ const examSubjects = (source: Source): ReadonlyArray<Pdf.Block> => {
 
 const byDue = Order.mapInput(CivilTime.order, (item: HomeworkState.Stored) => item.dueOn);
 
-type Photos = PhotoFiles.Read["found"];
+/** The photos a PDF shows. `leftOut`: the student wanted it without them. */
+export type Photos = Pick<PhotoFiles.Read, "found" | "asked"> & { readonly leftOut?: boolean };
 
 /** `blocks` with the photos of `refs` under the last of them, and a note for those that lack. */
 const withPhotos = (
   blocks: Arr.NonEmptyReadonlyArray<Pdf.Block>,
   refs: HomeworkState.Stored["photos"],
-  photos: Photos,
+  { found, leftOut = false }: Photos,
 ): ReadonlyArray<Pdf.Block> => {
-  const images = refs.flatMap(({ blob }) => Option.toArray(Option.fromNullishOr(photos.get(blob))));
+  const images = refs.flatMap(({ blob }) => Option.toArray(Option.fromNullishOr(found.get(blob))));
   const missing = refs.length - images.length;
 
   return [
@@ -236,9 +249,13 @@ const withPhotos = (
       : [
           block(
             "note",
-            missing === 1
-              ? "Ein Foto fehlt. Es war nicht auf diesem Gerät."
-              : `${String(missing)} Fotos fehlen. Sie waren nicht auf diesem Gerät.`,
+            leftOut
+              ? missing === 1
+                ? "Ein Foto ist nicht in dieser PDF."
+                : `${String(missing)} Fotos sind nicht in dieser PDF.`
+              : missing === 1
+                ? "Ein Foto fehlt. Es war nicht auf diesem Gerät."
+                : `${String(missing)} Fotos fehlen. Sie waren nicht auf diesem Gerät.`,
             1,
           ),
         ]),
@@ -246,9 +263,11 @@ const withPhotos = (
 };
 
 /** Every photo the PDF shows, each once. */
-export const photosOf = ({ homework, replaced }: Source) => [
+export const photosOf = ({ homework, refused, replaced }: Source) => [
   ...new Map(
-    [...homework, ...replaced].flatMap(({ photos = [] }) => photos.map((ref) => [ref.blob, ref])),
+    [...homework, ...refused.flatMap((card) => [card, ...card.hanging]), ...replaced].flatMap(
+      ({ photos = [] }) => photos.map((ref) => [ref.blob, ref]),
+    ),
   ).values(),
 ];
 
@@ -356,7 +375,52 @@ const absences = (source: Source): ReadonlyArray<Pdf.Block> => {
   ];
 };
 
-/** Last, after what is in the notebook and what waits for the server. */
+const drawn = (strokes: Signature.Strokes) => ({
+  ...Signature.box,
+  strokes: Signature.points(strokes),
+});
+
+/** Beside what is in the notebook: each refused change as its card says it, with what it brought. */
+const refused = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> => {
+  const change = (
+    { about, text, photos: refs, drawing }: RefusedEntries.Told,
+    indent: number,
+    why?: string,
+  ) => [
+    ...withPhotos(
+      [
+        { ...lead(about), indent },
+        ...(why === undefined ? [] : [block("note", why, indent + 1)]),
+        ...(text === undefined || text.trim() === "" ? [] : [block("body", text, indent + 1)]),
+      ],
+      refs,
+      photos,
+    ),
+    ...Option.toArray(
+      Option.map(drawing, (strokes) => ({
+        ...block("note", "", indent + 1),
+        drawing: drawn(strokes),
+      })),
+    ),
+  ];
+
+  return source.refused.length === 0
+    ? []
+    : [
+        block("heading", RefusalText.title),
+        ...source.refused.flatMap((card) => [
+          ...change(card, 0, card.sentence),
+          ...(card.hanging.length === 0
+            ? []
+            : [
+                { ...block("note", RefusalText.hanging, 1), keep: true },
+                ...card.hanging.flatMap((each) => change(each, 1)),
+              ]),
+        ]),
+      ];
+};
+
+/** Last, after what is in the notebook and what was refused. */
 const replaced = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> =>
   source.replaced.length === 0
     ? []
@@ -375,7 +439,7 @@ const replaced = (source: Source, photos: Photos): ReadonlyArray<Pdf.Block> =>
               ...(drawing === undefined ? [] : [{ name: drawing.day, strokes: drawing.strokes }]),
             ].map(({ name, strokes }) => ({
               ...block("note", name, 1),
-              drawing: { ...Signature.box, strokes: Signature.points(strokes) },
+              drawing: drawn(strokes),
             })),
           ],
         ),
@@ -401,15 +465,24 @@ export const lacking = (missing: number, again: boolean) => {
   ].join(" ");
 };
 
+/**
+ * What the screen says after a save that failed, or of which the device doesn't know (`known`). `last` is
+ * the last step at a school's end. Words approved by the legal thread on 26.12.2026.
+ */
+export const notSaved = (known: boolean, last: boolean) =>
+  [
+    known
+      ? "Deine Einträge wurden gerade nicht gesichert, weil sich die Druckansicht nicht geöffnet hat. Versuch es noch einmal."
+      : "Dieses Gerät weiß nicht, ob deine Einträge gesichert wurden. Schau nach, ob du die PDF hast. Versuch es sonst noch einmal.",
+    ...(last ? ["Tipp erst auf „Weiter“, wenn du die PDF hast."] : []),
+  ].join(" ");
+
 /** The file's name, with the day it was made. */
 export const fileName = (now: School.Now) =>
   `Studienbuch-Eintraege-${CivilTime.format(now.date)}.pdf`;
 
 /** The PDF of everything the device holds of the notebook. */
-export const document = (
-  source: Source,
-  { found: photos, asked }: Pick<PhotoFiles.Read, "found" | "asked">,
-): Pdf.Document => {
+export const document = (source: Source, photos: Photos): Pdf.Document => {
   const placement = [
     ...Option.toArray(source.facts.name),
     ...Option.toArray(Profile.placement(source.facts)),
@@ -419,7 +492,7 @@ export const document = (
   const books = Gradebook.terms(source.grades, source.now.date);
 
   const footer = [
-    `Erstellt am ${moment(source.now)} auf diesem Gerät${asked ? "" : "; dabei wurde nichts gesendet"}.`,
+    `Erstellt am ${moment(source.now)} auf diesem Gerät${photos.asked ? "" : "; dabei wurde nichts gesendet"}.`,
     Option.match(source.synced, {
       onNone: () => "Dieses Gerät hat noch nie mit Studienbuch synchronisiert.",
       onSome: (at) =>
@@ -442,6 +515,7 @@ export const document = (
       ...examSubjects(source),
       ...homework(source, photos),
       ...absences(source),
+      ...refused(source, photos),
       ...replaced(source, photos),
     ],
   });

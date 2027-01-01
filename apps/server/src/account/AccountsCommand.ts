@@ -38,7 +38,8 @@ const counted = (count: number, one: string, many: string) =>
 
 /**
  * What the operator matches against the school's instruction before `--confirm`, as legal asked
- * (12.12.): each school by id and published name, the sign-up date, and whether an address exists.
+ * (12.12. and 26.12.): each school by id and published name, the sign-up date, the last day a device
+ * was there, and whether an address exists. The id alone proves nothing, as it may have been passed on.
  * The other schools are for the operator only, never for the instructing school.
  */
 const toMatch = Effect.fn("AccountsCommand.toMatch")(function* (report: AccountReport.Report) {
@@ -56,12 +57,18 @@ const toMatch = Effect.fn("AccountsCommand.toMatch")(function* (report: AccountR
 
   const signedUp = School.today(undefined, DateTime.toEpochMillis(report.account.createdAt));
 
+  // Only a demo account has no last day, which `refuseDemo` turned away, or one gone since.
+  const lastSeen = Option.flatMap(report.deletion, (deletion) =>
+    deletion._tag === "Planned" ? Option.some(deletion.lastDay) : Option.none(),
+  );
+
   return [
     "Match it against the instruction before --confirm:",
     ...schools,
     `  Angemeldet am ${DateText.numeric(signedUp)}`,
+    `  Zuletzt gemeldet am ${Option.match(lastSeen, { onNone: () => "?", onSome: DateText.numeric })}`,
     `  Adresse: ${report.account.address === "none" ? "nein" : "ja"}`,
-    "Where the instruction says when the student signed up, or whether with an address, it must fit. If it doesn't, ask the school again and delete nothing.",
+    "Where the instruction says when the student signed up, or whether with an address, it must fit. The last day must not come after the day the student lost access. If anything doesn't fit, ask the school again and delete nothing.",
   ];
 });
 

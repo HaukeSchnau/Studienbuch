@@ -29,6 +29,7 @@ const held = {
         subjectId: "ma",
         kind: Option.none(),
         ...SubjectMark.named("MA-1", Option.some({ name: "Mathematik", shortName: "MA" })),
+        short: "Mathe",
       },
     ],
   ]),
@@ -103,6 +104,12 @@ describe("GradeRefused.change", () => {
       Grade.delete.name,
       { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f" },
       "Gelöscht: eine Note",
+    ],
+    [
+      "a new value for a grade deleted elsewhere, whose course went with it",
+      Grade.update.name,
+      { notebook, id: "c7e1d2f3-4a5b-4c6d-8e7f-9a0b1c2d3e4f", value: 12 },
+      "Geändert: eine Note, 12",
     ],
     ["a Prüfungsfach", ExamSubjects.choose.name, marked, "Prüfungsfach: Mathematik"],
     [

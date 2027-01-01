@@ -34,7 +34,7 @@ describe.skipIf(Postgres18.socket === null)("CompactionJob on PostgreSQL 18", ()
 
         yield* sql`
           insert into sync_row (space_id, tbl, id, version, deleted_on)
-          values ('old-space', 'Lesson', 'gone', 2, '2026-01-05')
+          values ('old-space', 'Room', 'gone', 2, '2026-01-05')
         `;
 
         const runs = sql<{

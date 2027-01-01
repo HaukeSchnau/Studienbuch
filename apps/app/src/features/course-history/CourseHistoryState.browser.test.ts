@@ -9,6 +9,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import type { EngineScope } from "../../infra/runtime/EngineScope.ts";
@@ -37,12 +38,8 @@ const summer = { termId: "2026-2", gradeLevel: 11, courseIds: ["ma"] };
 
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-  const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      ('nb-lena', 'notebook', 'owner', 1), ('nb-tom', 'notebook', 'owner', 1)
-  `;
+  yield* PulledTesting.spaces({ "nb-lena": "notebook", "nb-tom": "notebook" });
 
   const rows = [
     ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
@@ -52,12 +49,7 @@ const seed = Effect.gen(function* () {
     ["nb-tom", "Enrollment", "2026-1", { termId: "2026-1", gradeLevel: 12, courseIds: ["ku"] }],
   ] as const;
 
-  for (const [space, table, id, data] of rows) {
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data)
-      values (${space}, ${table}, ${id}, 1, ${json(data)})
-    `;
-  }
+  yield* PulledTesting.rows(rows);
 });
 
 const terms = (copies: ReadonlyArray<CourseHistoryState.Copy>) => copies.map((each) => each.termId);
@@ -103,13 +95,9 @@ it.effect("writes each Kurswahl's copy once, and a refused copy not again", () =
 
     // A summer choice that waits for the server isn't copied: the server may still refuse it.
     yield* onEngine(
-      Effect.flatMap(
-        SqlClient.SqlClient,
-        (sql) => sql`
-          insert into pending_row (space, tbl, id, data)
-          values ('nb-lena', 'Enrollment', '2026-2', ${json({ ...summer, courseIds: ["ku"] })})
-        `,
-      ),
+      PulledTesting.waiting([
+        ["nb-lena", "Enrollment", "2026-2", { ...summer, courseIds: ["ku"] }],
+      ]),
     );
     assert.deepStrictEqual(terms(yield* owed), []);
 

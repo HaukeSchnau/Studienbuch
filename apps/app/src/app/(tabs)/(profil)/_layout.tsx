@@ -29,6 +29,14 @@ export default function ProfileLayout() {
         name="neues-halbjahr"
         options={{ title: "Neues Halbjahr", headerShown: false }}
       />
+      <Stack.Screen
+        name="profil-bearbeiten/index"
+        options={{ title: "Profil bearbeiten", headerShown: false }}
+      />
+      <Stack.Screen
+        name="profil-bearbeiten/kurse"
+        options={{ title: "Kurse", headerShown: false }}
+      />
       <Stack.Screen name="ueber" options={{ title: "Über die App", headerShown: false }} />
       <Stack.Screen
         name="lizenzen"

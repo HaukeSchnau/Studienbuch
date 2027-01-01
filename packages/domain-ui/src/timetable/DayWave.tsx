@@ -1,3 +1,4 @@
+import { Arrive } from "@stu/ui/Arrive";
 import { Drawing } from "@stu/ui/Drawing";
 import { Frame } from "@stu/ui/Frame";
 import { Text } from "@stu/ui/Text";
@@ -27,11 +28,12 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { AgendaItem } from "./AgendaItem.ts";
 import { DayArt } from "./DayArt.ts";
 import { DayLine } from "./DayLine.ts";
-import { DayStop, heightOf, labelled, type Look } from "./DayStop.tsx";
+import { DayStop, heightOf, labelled, type Look, type Missed } from "./DayStop.tsx";
 import { DayWords, endBefore } from "./DayWords.tsx";
 import { HolidayArt } from "./HolidayArt.ts";
 import { HolidaySign, signHeight } from "./HolidaySign.tsx";
 import { CoursesLine, StandLine } from "./StandFoot.tsx";
+import { moments, useCelebration } from "./useCelebration.tsx";
 
 export interface DayWaveProps {
   readonly day: DayLine.Day;
@@ -45,6 +47,9 @@ export interface DayWaveProps {
   readonly onAnswer?: ((termId: string) => void) | undefined;
   /** On a tablet and a wide page: larger, across all of it, and the mouse moves the marker. */
   readonly wide?: boolean;
+  /** Whether good news moves: once, which `onCelebrated` hears. Later its picture just stands there. */
+  readonly celebrates?: boolean;
+  readonly onCelebrated?: (() => void) | undefined;
   readonly onOpen: (id: string) => void;
   /** The finger took the marker, and it came to another lesson. */
   readonly onTake?: (() => void) | undefined;
@@ -63,10 +68,15 @@ export function DayWave({
   lastCourses,
   onAnswer,
   wide = false,
+  celebrates = false,
+  onCelebrated,
   onOpen,
   onTake,
   onLesson,
 }: DayWaveProps) {
+  const { news } = day;
+  const isOff = news === "off";
+  const { sun, layer, plays } = useCelebration(news, celebrates, onCelebrated);
   const { shown, part, reached, width, onLayout, take, enter } = useShown(day, onLesson);
   const { fontScale } = useWindowDimensions();
   const { color } = Theme.useTheme();
@@ -94,12 +104,27 @@ export function DayWave({
       : { ...usual, grown: Math.max(usual.rest, Math.min(usual.grown, clear / usual.size)) };
   };
 
-  const stops = labelled(day.stops, slot, fontScale, look).map(({ stop, label }, index) => {
+  const stops = labelled(day.stops, slot, fontScale, look, news).map(({ stop, label }, index) => {
     const x = across((index + 0.5) / day.stops.length);
     const words = day.parts.find((each) => each.stop === index)?.words ?? day.rest;
 
     return { stop, x, label, crowd: crowdAt(x, words) };
   });
+
+  const first = news === undefined || isOff ? undefined : news.missed[0];
+
+  /** What stands in the place of a lesson that good news is about, or nothing for any other. */
+  const missedAt = (id: string, index: number): Missed | undefined =>
+    news === undefined || !(isOff || news.missed.includes(id))
+      ? undefined
+      : {
+          cup: id === first,
+          all: isOff,
+          moves: plays ? (isOff ? moments.hops(index) : moments.lands) : undefined,
+          to: index % 2 === 0 ? "offLeft" : "offRight",
+        };
+
+  const shining = <Drawing xml={HolidayArt.drawings.sun} size={(wide ? wideSun : phoneSun).size} />;
 
   // The longest label sets the wave's height, so nothing below moves with the finger.
   const labels = stops.map(({ label }) => label);
@@ -134,7 +159,7 @@ export function DayWave({
           onTake?.();
         }}
         onPart={enter}
-        bare={count === 0}
+        bare={count === 0 || isOff}
         label={holidays === undefined ? "Der Tag" : "Die Ferien"}
         value={DayLine.spoken(shown)}
         part={part ?? resting(day)}
@@ -158,6 +183,21 @@ export function DayWave({
             </Rider>
           </View>
         )}
+        {isOff ? (
+          <View style={[styles.alone, { left: width * sunny }]}>
+            <Rider x={width * sunny} crowd={wide ? wideSun : phoneSun} delay={120}>
+              <View ref={sun} collapsable={false}>
+                {plays ? (
+                  <Arrive from="rise" delay={moments.rises} duration={2600}>
+                    {shining}
+                  </Arrive>
+                ) : (
+                  shining
+                )}
+              </View>
+            </Rider>
+          </View>
+        ) : null}
         {holidays?.signs.map((sign, index) => (
           <HolidaySign
             key={sign.name}
@@ -181,10 +221,11 @@ export function DayWave({
             slot={slot}
             height={height}
             look={look}
-            crowd={crowd}
+            crowd={isOff ? { ...crowd, grown: crowd.rest } : crowd}
             top={swell.floor}
             scale={fontScale}
             delay={120 + index * 75}
+            missed={missedAt(stop.id, index)}
             onOpen={onOpen}
           />
         ))}
@@ -194,6 +235,7 @@ export function DayWave({
         {note}
         {stand === undefined ? null : <StandLine stand={stand} />}
       </View>
+      {layer}
     </View>
   );
 }
@@ -259,6 +301,11 @@ const { ink } = Tokens.color.light;
 
 /** The one sticker on a wave without lessons, which no marker passes. */
 const alone: Crowd = { size: 84, rest: 0.8, grown: 0.8, near: 1, push: 0, most: 0 };
+
+/** The sun over a day whose lessons are all off, and where it stands on the wave. */
+const phoneSun: Crowd = { size: 68, rest: 1, grown: 1, near: 1, push: 0, most: 0 };
+const wideSun: Crowd = { ...phoneSun, size: 112 };
+const sunny = 0.85;
 
 /** The snow under the labels, down to the canvas. */
 const bank = 24;

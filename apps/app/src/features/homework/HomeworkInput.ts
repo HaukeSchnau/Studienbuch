@@ -1,6 +1,7 @@
 import { CivilTime, Course, Homework, Timetable } from "@stu/core";
 import { Pickable } from "@stu/domain-ui/calendar/Pickable";
-import type { Change, CourseChoice, Values } from "@stu/domain-ui/homework/HomeworkForm";
+import type { Change, Values } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";

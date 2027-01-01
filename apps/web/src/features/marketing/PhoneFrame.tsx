@@ -39,6 +39,7 @@ export function PhoneFrame({
   still = false,
   label,
   className,
+  over,
   children,
 }: {
   tab: Tab;
@@ -52,6 +53,8 @@ export function PhoneFrame({
    */
   label: string;
   className: string;
+  /** What lies over the whole screen, its tab bar too. */
+  over?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -70,6 +73,7 @@ export function PhoneFrame({
               </span>
             ))}
           </div>
+          {over}
         </div>
       </div>
     </figure>

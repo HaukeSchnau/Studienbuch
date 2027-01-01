@@ -5,8 +5,8 @@ import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
@@ -26,14 +26,11 @@ const card = Effect.fnUntraced(function* (
   yield* result(
     Atom.runtime(AccountEngine.app(accountId)).atom(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
         for (const school of schools) {
-          yield* sql`
-            insert into sync_space (id, kind, role, version, first_synced_at)
-            values (${school}, 'school', 'reader', 1, ${arrived.includes(school) ? 1 : null})
-            on conflict (id) do update set first_synced_at = excluded.first_synced_at
-          `;
+          yield* PulledTesting.spaces(
+            { [school]: "school" },
+            arrived.includes(school) ? "again" : "arriving",
+          );
         }
       }),
     ),

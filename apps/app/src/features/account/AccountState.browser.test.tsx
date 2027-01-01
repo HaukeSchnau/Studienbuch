@@ -26,6 +26,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { AuthApi } from "../../infra/auth/AuthApi.ts";
 import { AuthApiTesting } from "../../infra/auth/AuthApiTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
@@ -55,18 +56,13 @@ const lena = Schema.decodeSync(NotebookProfile.DisplayName)("Lena");
 /** A notebook at a school without terms, as a pull leaves it, so the name is all the first start asks. */
 const seed = Effect.gen(function* () {
   yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-  const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`
-    insert into sync_space (id, kind, role, version) values
-      (${notebook}, 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-  `;
+  yield* PulledTesting.spaces({ [notebook]: "notebook", demo: "school" });
 
-  yield* sql`
-    insert into base_row (space, tbl, id, version, data) values
-      (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}'),
-      ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}')
-  `;
+  yield* PulledTesting.rows([
+    [notebook, "Notebook", notebook, { schoolId: "demo" }],
+    ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+  ]);
 });
 
 /** Signs out whatever the device holds. */
@@ -755,9 +751,7 @@ it.effect("a deleted account is erased on the next try when the keychain refused
     yield* store.signedIn(signed, false);
     const engine = yield* engines.context(signed.accountId);
     yield* Context.get(engine, SyncClient.Service).setOffline(true);
-    yield* Context.get(engine, SqlClient.SqlClient)`
-      insert into sync_space (id, kind, role, version) values ('nb-deleted-lena', 'notebook', 'owner', 1)
-    `;
+    yield* PulledTesting.spaces({ "nb-deleted-lena": "notebook" }).pipe(Effect.provide(engine));
 
     const leave = (accountId: string) =>
       AccountState.leaveDeleted(accountId, "accountDeleted").pipe(
@@ -827,18 +821,15 @@ it.effect.each([
     yield* store.signedIn(signed, false);
     const engine = yield* engines.context(signed.accountId);
     yield* Context.get(engine, SyncClient.Service).setOffline(true);
-    const sql = Context.get(engine, SqlClient.SqlClient);
 
-    yield* sql`
-      insert into sync_space (id, kind, role, version) values
-        ('nb-wiped-lena', 'notebook', 'owner', 1), ('demo', 'school', 'reader', 1)
-    `;
+    yield* Effect.gen(function* () {
+      yield* PulledTesting.spaces({ "nb-wiped-lena": "notebook", demo: "school" });
 
-    yield* sql`
-      insert into base_row (space, tbl, id, version, data) values
-        ('nb-wiped-lena', 'Notebook', 'nb-wiped-lena', 1, '{"schoolId":"demo"}'),
-        ('demo', 'School', 'demo', 1, '{"name":"Demo-Gymnasium","timeZone":"Europe/Berlin"}')
-    `;
+      yield* PulledTesting.rows([
+        ["nb-wiped-lena", "Notebook", "nb-wiped-lena", { schoolId: "demo" }],
+        ["demo", "School", "demo", { name: "Demo-Gymnasium", timeZone: "Europe/Berlin" }],
+      ]);
+    }).pipe(Effect.provide(engine));
 
     if (row.endsOn === "unsent") {
       // An entry written while the device was offline, which goes with the account.
@@ -848,10 +839,9 @@ it.effect.each([
         adult: false,
       });
     } else if (row.endsOn !== undefined) {
-      yield* sql`
-        insert into base_row (space, tbl, id, version, data) values
-          ('demo', 'SchoolEnd', 'demo', 1, ${`{"endsOn":"${row.endsOn}"}`})
-      `;
+      yield* PulledTesting.rows([["demo", "SchoolEnd", "demo", { endsOn: row.endsOn }]]).pipe(
+        Effect.provide(engine),
+      );
     }
 
     yield* AccountState.leaveDeleted(signed.accountId, row.why);

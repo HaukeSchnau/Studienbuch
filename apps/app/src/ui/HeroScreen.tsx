@@ -1,19 +1,23 @@
 import { Frame } from "@stu/ui/Frame";
-import { PageBar, type PageBarProps } from "@stu/ui/PageBar";
-import { type HeaderAction, PageHeader } from "@stu/ui/PageHeader";
+import { Glyph, Leave, PageBar, type PageBarProps } from "@stu/ui/PageBar";
+import { type HeaderAction, HeaderPill } from "@stu/ui/HeaderPill";
+import { PageHeader } from "@stu/ui/PageHeader";
 import { Pages } from "@stu/ui/Pages";
 import { Pill } from "@stu/ui/Pill";
 import { Theme } from "@stu/ui/Theme";
 import { WaveHero } from "@stu/ui/WaveHero";
 import { Tokens } from "@stu/ui/Tokens";
 import { useLayout } from "@stu/ui/useLayout";
+import { SkyFade } from "@stu/ui/Way";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
+import { useStableCallback } from "@stu/ui/useStableCallback";
 import { type Href, useRouter } from "expo-router";
 import {
   type ComponentRef,
   type ReactNode,
   type Ref,
   type RefObject,
+  use,
   useImperativeHandle,
   useRef,
   useState,
@@ -31,12 +35,20 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { isIPad } from "./is-ipad.ts";
+import { columnEdge } from "./menu-line.ts";
+import { MenuLine, menuTitle } from "./MenuLine.tsx";
 import { HeaderBack } from "./navigation/HeaderBack.tsx";
 import { Navigate } from "./navigation/Navigate.ts";
 import { useTabScroll } from "./navigation/useTabScroll.ts";
 import { Scroll } from "./scroll-around.ts";
+import { OnSecondPage } from "./OnSecondPage.ts";
+import { SecondHead } from "./SecondHead.tsx";
+import { SecondPage } from "./SecondPage.tsx";
 import { TopStatusBar } from "./TopStatusBar.tsx";
-import { useClearTop } from "./useClearTop.ts";
+import { useHeroTop } from "./useHeroTop.ts";
+import { useKeptTop } from "./useKeptTop.ts";
+import { CornerTaken, useMenuLine } from "./useMenuLine.ts";
 
 /** What a screen can ask of its page. */
 export interface Scroller {
@@ -49,6 +61,7 @@ export interface Scroller {
 
 export interface HeroScreenProps {
   readonly scroller?: Ref<Scroller> | undefined;
+  /** Empty only until the page has read what it is called, as a course's. */
   readonly title: string;
   /**
    * The day on the green hero's wave, in place of the subtitle. Only the Übersicht has it; every other
@@ -69,6 +82,8 @@ export interface HeroScreenProps {
   readonly unseen?: boolean;
   /** The title names dates, as Meine Woche's: smaller, on one line with `aside`. */
   readonly dates?: boolean;
+  /** The title in fewer letters, for the line of iPadOS's menu. */
+  readonly short?: string | undefined;
   /**
    * The content takes the height left between the title and the tab bar, from edge to edge, and the
    * screen scrolls only when the content needs more, as Meine Woche's grid.
@@ -105,7 +120,7 @@ export interface HeroScreenProps {
    * The new look's top of a page: `back` as a plain chevron on every platform, and the page's one thing
    * to do at its right. Its route hides iOS's header.
    */
-  readonly bar?: Pick<PageBarProps, "action"> & {
+  readonly bar?: Pick<PageBarProps, "action" | "leave"> & {
     /** The title stands on the bar's own line, where the page has half a window's height. */
     readonly titled?: boolean;
   };
@@ -114,6 +129,8 @@ export interface HeroScreenProps {
    * it. Without this, iOS's keyboard may cover that field.
    */
   readonly field?: boolean;
+  /** Stays above the tabs while the page scrolls, such as the button that ends a step. */
+  readonly foot?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -121,17 +138,61 @@ export interface HeroScreenProps {
  * A tab's root screen, and most pages above one: its title and the content under it. The header is
  * content, so it scrolls under the native header and tab bar (design-language.md, section 3, rule 6).
  */
-export function HeroScreen({
+export function HeroScreen(props: HeroScreenProps) {
+  const second = OnSecondPage.use();
+
+  return second === undefined || second.whole ? (
+    <OwnPage {...props} leave={second?.leave} />
+  ) : (
+    <BesidePage {...props} {...second} />
+  );
+}
+
+/** The same as what stands beside a list, whose page has the title and the way back. */
+function BesidePage({
+  title,
+  subtitle,
+  leading,
+  status,
+  bar,
+  refresh,
+  field,
+  foot,
+  children,
+  arrangement,
+  sheet,
+  focuses,
+}: HeroScreenProps & OnSecondPage.Standing) {
+  return (
+    <SecondPage arrangement={arrangement} sheet={sheet} refresh={refresh} field={field}>
+      <View style={styles.second}>
+        <SecondHead
+          leading={leading}
+          title={title}
+          subtitle={subtitle}
+          action={bar?.action}
+          focuses={focuses}
+        />
+        {status}
+        {children}
+        {foot}
+      </View>
+    </SecondPage>
+  );
+}
+
+function OwnPage({
   title,
   day,
   sky,
   columns = false,
   unseen = false,
   dates = false,
+  short,
   fill = false,
   subtitle,
   action,
-  maxWidth,
+  maxWidth = Tokens.layout.contentMaxWidth,
   status,
   aside,
   leading,
@@ -140,16 +201,32 @@ export function HeroScreen({
   back,
   bar,
   field = false,
+  foot,
   scroller,
   children,
-}: HeroScreenProps) {
+  leave,
+}: HeroScreenProps & {
+  /** The way back of a page that took the place of the list and what was beside it. */
+  readonly leave: (() => void) | undefined;
+}) {
   const { color } = Theme.useTheme();
   const wave = day !== undefined;
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const cover = useHeroCover(insets.top);
-  const scroll = useTabScroll();
-  const { page, onScroll } = useScroller(scroller, scroll, Platform.OS === "ios" ? -insets.top : 0);
+  const scroll = useTabScroll(insets.top);
+
+  const kept = useKeptTop({
+    top: insets.top,
+    on: !field,
+    go: (y) => scroll.current?.scrollTo({ y, animated: false }),
+  });
+
+  const { page, onScroll } = useScroller(scroller, scroll, {
+    top: Platform.OS === "ios" ? -insets.top : 0,
+    onJump: kept.onJump,
+  });
+
   const overCanvas = !wave || cover.overCanvas;
   const { fontScale } = useWindowDimensions();
   const room = Frame.useFrame();
@@ -160,9 +237,31 @@ export function HeroScreen({
   const wide = room.width >= Tokens.layout.wideWeek;
   const top = useHeroTop(dates && !wide ? Tokens.space.sm : Tokens.space.lg);
 
+  const line = useMenuLine();
+  const edge = columns ? Tokens.layout.wideMargin : columnEdge(room.width, maxWidth);
+  const cornerTaken = use(CornerTaken);
+  const onBack = back === undefined ? undefined : (leave ?? (() => Navigate.back(router, back)));
+
+  const above =
+    line === undefined || leading !== undefined || unseen
+      ? undefined
+      : menuTitle(line, {
+          title: short ?? title,
+          label: short === undefined ? undefined : title,
+          // The Übersicht's stands on the wave.
+          subtitle: wave ? undefined : subtitle,
+          back: onBack !== undefined,
+          edge,
+        });
+
+  // The dates' buttons go with them.
+  const datesAbove = dates && above !== undefined;
+
   return (
     <View ref={page} style={[styles.screen, { backgroundColor: color.canvas }]}>
-      {back === undefined || bar !== undefined ? null : <HeaderBack to={back} />}
+      {back === undefined || bar !== undefined || leave !== undefined ? null : (
+        <HeaderBack to={back} />
+      )}
       <TopStatusBar style={overCanvas ? "auto" : "light"} />
       {/* Overscroll above the hero shows the hero's green, as it did in the legacy app. */}
       {wave ? <View style={[styles.overscroll, { backgroundColor: color.hero }]} /> : null}
@@ -182,14 +281,23 @@ export function HeroScreen({
           { backgroundColor: color.canvas },
         ]}
         contentInsetAdjustmentBehavior="automatic"
-        // Else iOS takes the page's own top for a place outside it (`Scroller.go`).
-        scrollToOverflowEnabled={scroller !== undefined}
+        // Else iOS takes the page's own top for a place outside it (`Scroller.go`, `useKeptTop`, `useTabScroll`).
+        scrollToOverflowEnabled={scroller !== undefined || isIPad}
+        // iPadOS takes a tap on the menu's line for one on the status bar. The way back and the buttons
+        // stand there, and each press would also cost a page its place, the one behind it too.
+        scrollsToTop={line === undefined}
         // Forms stay reachable above the keyboard, and a tap on a button doesn't only close it. The
         // keyboard of a sheet would move the page behind it too, and React Native then leaves that
         // page's title under the status bar.
         automaticallyAdjustKeyboardInsets={field}
         keyboardShouldPersistTaps="handled"
-        onScroll={wave ? cover.onScroll : scroller === undefined ? undefined : onScroll}
+        onScrollBeginDrag={kept.onScrollBeginDrag}
+        onScroll={(event) => {
+          kept.onScroll(event);
+
+          if (wave) cover.onScroll(event);
+          else onScroll(event);
+        }}
         scrollEventThrottle={16}
         refreshControl={
           refresh === undefined || Platform.OS === "web" ? undefined : (
@@ -211,6 +319,16 @@ export function HeroScreen({
             status={status}
             aside={aside}
             top={unseen ? top + Tokens.space.lg : top}
+            above={
+              line === undefined || above === undefined
+                ? undefined
+                : {
+                    by: line.height + greetingLift,
+                    left: above.left,
+                    room: line.room(above.left),
+                    size: Math.min(above.size, Tokens.type.greeting.size),
+                  }
+            }
             onColourEnd={cover.onHeroEnd}
             wave={day}
             sky={sky}
@@ -220,27 +338,30 @@ export function HeroScreen({
         ) : (
           <PageHeader
             title={title}
-            titled={bar?.titled}
+            titled={line === undefined ? bar?.titled : above !== undefined}
             dates={dates ? { room: datesRoom(room.width), fontScale, wide } : undefined}
             fill={fill}
             subtitle={subtitle}
             action={action}
             status={status}
-            aside={aside}
+            aside={datesAbove ? undefined : aside}
             leading={leading}
             back={
-              back === undefined ? undefined : bar !== undefined ? (
+              back === undefined || line !== undefined ? undefined : bar !== undefined ? (
                 <PageBar
                   action={bar.action}
+                  leave={bar.leave}
                   title={bar.titled === true ? title : undefined}
                   color={color.accent}
-                  onBack={() => Navigate.back(router, back)}
+                  onBack={leave ?? (() => Navigate.back(router, back))}
                 />
+              ) : leave !== undefined ? (
+                <PageBar color={color.accent} onBack={leave} />
               ) : Platform.OS === "ios" ? undefined : (
                 <Pill icon="back" label="Zurück" onPress={() => Navigate.back(router, back)} />
               )
             }
-            top={top}
+            top={above === undefined ? top : 0}
             maxWidth={maxWidth}
           >
             <Scroll value={scroll}>{children}</Scroll>
@@ -254,9 +375,39 @@ export function HeroScreen({
           <View style={[styles.footer, { backgroundColor: color.canvas }]}>{footer.children}</View>
         )}
       </ScrollView>
+      {foot === undefined ? null : (
+        <>
+          <View style={styles.edge}>
+            <SkyFade edge="bottom" into={color.canvas} />
+          </View>
+          <View style={[styles.foot, { paddingBottom: floatingBottom(insets.bottom) }]}>
+            {foot}
+          </View>
+        </>
+      )}
       {overCanvas && Platform.OS !== "web" ? (
         <View style={[styles.statusStrip, { height: insets.top, backgroundColor: color.canvas }]} />
       ) : null}
+      {line === undefined || wave ? null : (
+        <MenuLine
+          line={line}
+          edge={edge}
+          title={above}
+          onBack={onBack}
+          right={
+            datesAbove ? (
+              <View style={styles.datesRight}>
+                {action === undefined ? null : <HeaderPill action={action} style={styles.pill} />}
+                {aside}
+              </View>
+            ) : bar?.leave !== undefined ? (
+              <Leave {...bar.leave} />
+            ) : bar?.action === undefined || cornerTaken ? null : (
+              <Glyph {...bar.action} color={color.accent} />
+            )
+          }
+        />
+      )}
     </View>
   );
 }
@@ -289,9 +440,16 @@ const above = Tokens.space.xxxl + Tokens.space.xxl;
 export function useScroller(
   scroller: Ref<Scroller> | undefined,
   scroll: RefObject<ScrollViewInstance | null>,
-  /** Where its top is: iOS starts a scroll view below the status bar, at less than nothing. */
-  top: number,
+  {
+    top,
+    onJump,
+  }: {
+    /** Where its top is: iOS starts a scroll view below the status bar, at less than nothing. */
+    readonly top: number;
+    readonly onJump: (y: number) => void;
+  },
 ) {
+  const jumps = useStableCallback(onJump);
   const still = useReducedMotion();
   const page = useRef<ComponentRef<typeof View>>(null);
   const offset = useRef(top);
@@ -302,6 +460,7 @@ export function useScroller(
       place: () => offset.current,
       go: (y = top) => {
         offset.current = y;
+        jumps(y);
         scroll.current?.scrollTo({ y, animated: false });
       },
       reveal: (view) => {
@@ -313,13 +472,13 @@ export function useScroller(
         // All of it, also in a page hardly taller than itself.
         const before = Math.max(0, Math.min(above, room.height - part.height));
 
-        scroll.current?.scrollTo({
-          y: Math.max(0, offset.current + part.top - room.top - before),
-          animated: !still,
-        });
+        const y = Math.max(0, offset.current + part.top - room.top - before);
+
+        jumps(y);
+        scroll.current?.scrollTo({ y, animated: !still });
       },
     }),
-    [scroll, still, top],
+    [scroll, still, top, jumps],
   );
 
   return {
@@ -352,17 +511,6 @@ export function useHeroCover(statusBar: number) {
 }
 
 /**
- * The space above a screen's title. iOS insets the scroll view below the status bar itself, but not
- * below the dots of an iPad's window (`useClearTop`).
- */
-export function useHeroTop(space: number) {
-  const { top } = useSafeAreaInsets();
-  const clear = useClearTop();
-
-  return Platform.select({ android: clear + space, default: clear - top + space });
-}
-
-/**
  * How far a button that floats over the content stands from the screen's bottom. Only iOS draws its
  * tab bar over the screen, and counts it into the safe area's `inset`.
  */
@@ -382,8 +530,20 @@ const gap = Tokens.space.xxl;
  */
 const headed = 400;
 
+/** Puts the middle of the greeting's own line on the middle of the menu's. */
+const greetingLift = 2;
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  datesRight: { flexDirection: "row", alignItems: "center", gap: Tokens.space.sm },
+  // It stands at the foot of its 44 points.
+  pill: { top: -Tokens.space.sm },
+  second: {
+    width: "100%",
+    maxWidth: Tokens.layout.contentMaxWidth,
+    alignSelf: "center",
+    gap: Tokens.space.lg,
+  },
   grow: { flexGrow: 1 },
   overscroll: { position: "absolute", top: 0, left: 0, right: 0, height: "50%" },
   underscroll: { position: "absolute", bottom: 0, left: 0, right: 0, height: "50%" },
@@ -403,6 +563,15 @@ const styles = StyleSheet.create({
   },
   side: { flex: 1, paddingLeft: gap / 2, paddingRight: Tokens.layout.wideMargin },
   end: { height: Tokens.space.xxl },
+  // Over the end of what scrolls above the foot.
+  edge: { height: 0, pointerEvents: "none" },
+  foot: {
+    width: "100%",
+    maxWidth: Tokens.layout.contentMaxWidth,
+    alignSelf: "center",
+    paddingTop: Tokens.space.sm,
+    paddingHorizontal: Tokens.layout.margin,
+  },
   endOfFill: { height: Tokens.space.sm },
   statusStrip: { position: "absolute", top: 0, left: 0, right: 0, opacity: 0.94 },
 });

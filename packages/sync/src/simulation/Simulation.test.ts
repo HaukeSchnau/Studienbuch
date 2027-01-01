@@ -593,6 +593,7 @@ const cases = {
       Simulation.ServerRestore.make({}),
     ],
     reaches: ["settled b idle"],
+    timed: true,
   },
   // a's first pin opens the notebook's epoch 0 under the account's first key, and b renews that key
   // before the push commits. The server holds the account for the push, so the renewal waits, finds

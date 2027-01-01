@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -24,13 +25,18 @@ import { AbsencesState } from "./AbsencesState.ts";
 
 const accountId = "absences-confirmed-lena";
 
-const absence = (date: string) =>
-  JSON.stringify({
-    termId: "2026-1",
-    days: { start: date, end: date },
-    reason: "Krank",
-    courses: [{ courseId: "ma", lessons: [date] }],
-  });
+const earlier = PulledTesting.entryId(1);
+
+const saving = PulledTesting.entryId(2);
+
+const later = PulledTesting.entryId(3);
+
+const absence = (date: string) => ({
+  termId: "2026-1",
+  days: { start: date, end: date },
+  reason: "Krank",
+  courses: [{ courseId: "ma", lessons: [date] }],
+});
 
 // The view lists waiting rows first. Lena notes an absence, and the server confirms it: the absence
 // keeps its place, so the list doesn't move under her or draw again.
@@ -57,16 +63,14 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
       runtime.atom(
         Effect.gen(function* () {
           yield* Effect.flatMap(SyncClient.Service, (sync) => sync.setOffline(true));
-          const sql = yield* SqlClient.SqlClient;
 
-          yield* sql`insert into sync_space (id, kind, role, version) values ('nb-lena', 'notebook', 'owner', 1)`;
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data) values
-              ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"demo"}'),
-              ('nb-lena', 'Absence', 'a-a', 1, ${absence("2026-09-10")}),
-              ('nb-lena', 'Absence', 'a-c', 1, ${absence("2026-10-01")})
-          `;
-          yield* sql`insert into pending_row (space, tbl, id, data) values ('nb-lena', 'Absence', 'a-b', ${absence("2026-11-05")})`;
+          yield* PulledTesting.spaces({ "nb-lena": "notebook" });
+          yield* PulledTesting.rows([
+            ["nb-lena", "Notebook", "nb-lena", { schoolId: "demo" }],
+            ["nb-lena", "Absence", earlier, absence("2026-09-10")],
+            ["nb-lena", "Absence", later, absence("2026-10-01")],
+          ]);
+          yield* PulledTesting.waiting([["nb-lena", "Absence", saving, absence("2026-11-05")]]);
         }),
       ),
       { suspendOnWaiting: true },
@@ -85,7 +89,7 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
     const reading = AbsencesState.reading(accountId);
     registry.mount(reading);
 
-    /** The absences' ids once the device reads `a-b` as waiting or not. */
+    /** The absences' ids once the device reads `saving` as waiting or not. */
     const ids = (waiting: boolean) =>
       AtomRegistry.toStream(registry, reading).pipe(
         Stream.map((result) =>
@@ -93,7 +97,7 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
         ),
         Stream.filter(
           (held) =>
-            held?.absences.some((each) => each.id === "a-b" && each.waiting === waiting) === true,
+            held?.absences.some((each) => each.id === saving && each.waiting === waiting) === true,
         ),
         Stream.map((held) => held?.absences.map((each) => each.id)),
         Stream.runHead,
@@ -108,8 +112,8 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
 
-          yield* sql`delete from pending_row where id = 'a-b'`;
-          yield* sql`insert into base_row (space, tbl, id, version, data) values ('nb-lena', 'Absence', 'a-b', 2, ${absence("2026-11-05")})`;
+          yield* sql`delete from pending_row where id = ${saving}`;
+          yield* PulledTesting.rows([["nb-lena", "Absence", saving, absence("2026-11-05")]], 2);
           yield* Effect.flatMap(Reactivity.Reactivity, (reactivity) =>
             reactivity.invalidate(["Absence"]),
           );
@@ -118,7 +122,7 @@ it.effect("a confirmed absence keeps its place in what the device reads", () =>
       { suspendOnWaiting: true },
     );
 
-    expect(saved).toEqual(Option.some(["a-a", "a-b", "a-c"]));
+    expect(saved).toEqual(Option.some([earlier, saving, later]));
     expect(yield* ids(false)).toEqual(saved);
   }).pipe(Effect.scoped),
 );

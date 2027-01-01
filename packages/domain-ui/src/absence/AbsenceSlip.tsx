@@ -12,9 +12,33 @@ import { StyleSheet, View } from "react-native";
 import { SignatureText } from "../signature/SignatureText.ts";
 import { SignatureView } from "../signature/SignatureView.tsx";
 import { StatusArt } from "../status/StatusArt.ts";
-import type { AbsenceLine, SignerLine } from "./AbsenceFacts.tsx";
 import { AbsenceText } from "./AbsenceText.ts";
 import { Stamp, type StampProps } from "./Stamp.tsx";
+
+/** One signer of an absence, with the name of a teacher's course. */
+export interface SignerLine extends Absence.Signing {
+  readonly whose: SignatureText.Whose;
+  /** They are up next (`Absence.due`). */
+  readonly due: boolean;
+}
+
+/** One absence as the list and its slip show it. */
+export interface AbsenceLine {
+  readonly id: string;
+  readonly days: CivilTime.DateRange;
+  /** `undefined` where the student gave none. */
+  readonly reason: string | undefined;
+  /** Over all its courses. */
+  readonly lessons: number;
+  /** The names of the courses it missed, such as "Mathematik". */
+  readonly courses: ReadonlyArray<string>;
+  /** Who has signed it and who still has to: the parent, the class teacher, the teachers by course. */
+  readonly signers: ReadonlyArray<SignerLine>;
+  /** Everyone who has to sign has. */
+  readonly excused: boolean;
+  /** This device hasn't sent it yet. */
+  readonly waiting: boolean;
+}
 
 /** A signer with what stands under their line: "Eltern", or a teacher's course, such as "Deutsch". */
 export interface NamedSigner extends SignerLine {
@@ -27,7 +51,7 @@ export interface NamedSigner extends SignerLine {
 export interface Slip extends AbsenceLine {
   /** Its courses on a narrow line, such as "Mathe". */
   readonly brief: ReadonlyArray<string>;
-  /** Without those nobody needs any more (`Absence.Signing`). */
+  /** On the small slip without those nobody needs any more (`Absence.Signing`), on the large one with them. */
   readonly signers: ReadonlyArray<NamedSigner>;
 }
 
@@ -36,7 +60,7 @@ export interface AbsenceSlipProps {
   readonly today: CivilTime.PlainDate;
   /** Degrees it lies turned by. */
   readonly tilt?: number;
-  /** The absence's own page: its reason, its signatures and the way to delete it. */
+  /** The absence's own page: the same slip, large, with its reason and the way to delete it. */
   readonly onOpen?: (() => void) | undefined;
   /** The page a signer who is up next signs on. */
   readonly onSign: (signer: Absence.Signer) => void;

@@ -47,6 +47,7 @@ const ready = (
         term: Option.some(choices("c11")),
         refused: Option.none(),
         asked: Option.none(),
+        lacking: undefined,
         ahead: Option.none(),
         refusedAhead: Option.none(),
         examSubjects: new Map(),

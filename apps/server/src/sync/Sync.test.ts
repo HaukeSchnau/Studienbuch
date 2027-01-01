@@ -161,8 +161,10 @@ const school = Effect.fn("SyncTest.school")(function* (
     ),
   );
 
-  for (const course of courses)
-    yield* spaces.create(course, Course.Space, { parent: id, key: course });
+  for (const course of courses) {
+    const space = yield* Schools.courseSpace(School.Id.make(id), course);
+    yield* spaces.create(space, Course.Space, { parent: id, key: course });
+  }
 
   return { id, term };
 });
@@ -232,12 +234,13 @@ const decodeCourse3 = Schema.decodeUnknownEffect(
   }).codec,
 );
 
+/** The courses whose spaces the account reads. */
 const coursesOf = (account: string) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) =>
-    sql<{ readonly space: string }>`
-      select m.space_id as space from space_member m join space s on s.id = m.space_id
-      where m.account_id = ${account} and s.kind = 'course' order by m.space_id
-    `.pipe(Effect.map((rows) => rows.map((row) => row.space))),
+    sql<{ readonly course: string }>`
+      select s.key as course from space_member m join space s on s.id = m.space_id
+      where m.account_id = ${account} and s.kind = 'course' order by s.key
+    `.pipe(Effect.map((rows) => rows.map((row) => row.course))),
   );
 
 const courses = coursesOf("lena");

@@ -315,17 +315,7 @@ function Entry({
         label={label}
         heading={{ heading: "Hausaufgabe" }}
         onClose={onClosed}
-        footer={
-          <Button
-            block
-            large
-            label="Kurse wählen"
-            onPress={() => {
-              onClosed();
-              router.push(HomeworkRoutes.chooseCourses);
-            }}
-          />
-        }
+        footer={<Button block large label="Schließen" onPress={onClosed} />}
       >
         <NoCourses />
       </Sheet>

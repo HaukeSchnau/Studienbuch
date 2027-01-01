@@ -1,4 +1,4 @@
-import { expect, it, layer } from "@effect/vitest";
+import { expect, expectTypeOf, it, layer } from "@effect/vitest";
 import { and, eq } from "drizzle-orm";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -19,6 +19,7 @@ import { Notes } from "./fixture/Notes.ts";
 import { NotesDevice } from "./fixture/NotesDevice.ts";
 import { Outbox } from "./Outbox.ts";
 import { SyncClient } from "./SyncClient.ts";
+import { Ids } from "../protocol/Ids.ts";
 
 /**
  * What the typed view returns for a row the `Tx` returns: its JSON encoding, so `NaN` reads as the
@@ -57,7 +58,7 @@ layer(Engines.deviceLayer)("Drizzle on the device", (it) => {
             db
               .select()
               .from(ProbeDevice.ProbeView)
-              .where(eq(ProbeDevice.ProbeView.space, space))
+              .where(eq(ProbeDevice.ProbeView.space, Ids.SpaceId.make(space)))
               .orderBy(ProbeDevice.ProbeView.id),
           ),
         );
@@ -82,7 +83,10 @@ layer(Engines.deviceLayer)("Drizzle on the device", (it) => {
               })
               .from(ProbeDevice.ProbeView)
               .where(
-                and(eq(ProbeDevice.ProbeView.space, space), eq(ProbeDevice.ProbeView.group, "é")),
+                and(
+                  eq(ProbeDevice.ProbeView.space, Ids.SpaceId.make(space)),
+                  eq(ProbeDevice.ProbeView.group, "é"),
+                ),
               )
               .orderBy(ProbeDevice.ProbeView.id),
           ),
@@ -109,7 +113,12 @@ layer(Engines.deviceLayer)("Drizzle on the device", (it) => {
         const query = db
           .select()
           .from(ProbeDevice.ProbeView)
-          .where(and(eq(ProbeDevice.ProbeView.space, "s"), eq(ProbeDevice.ProbeView.group, "é")))
+          .where(
+            and(
+              eq(ProbeDevice.ProbeView.space, Ids.SpaceId.make("s")),
+              eq(ProbeDevice.ProbeView.group, "é"),
+            ),
+          )
           .toSQL();
 
         const plan = yield* engine.sql(
@@ -400,3 +409,12 @@ it.effect(
       { concurrency: 1, discard: true },
     ),
 );
+
+// So that no other id, such as the one a course has in its school, compares with a space's.
+it("a device's rows and spaces carry the space's id as such", () => {
+  type Row = Effect.Success<ReturnType<typeof decodeProbes>>[number];
+
+  expectTypeOf<Row["space"]>().toEqualTypeOf<Ids.SpaceId>();
+  expectTypeOf<(typeof ProbeDevice.ProbeView.space)["_"]["data"]>().toEqualTypeOf<Ids.SpaceId>();
+  expectTypeOf<(typeof SyncClient.SyncedSpace.Type)["id"]>().toEqualTypeOf<Ids.SpaceId>();
+});

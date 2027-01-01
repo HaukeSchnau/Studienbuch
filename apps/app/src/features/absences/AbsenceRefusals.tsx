@@ -16,23 +16,14 @@ export function AbsenceRefusals({
   readonly reading: AbsencesState.Reading;
   readonly today: CivilTime.PlainDate;
 }) {
-  const { courses, codes, absences } = reading;
-
   return (
     <>
       <Refusals
         accountId={accountId}
         refusals={reading.refusals}
         area={{
-          change: (rejected, created) =>
-            AbsenceRefused.change(
-              rejected,
-              { courses, codes, absences: AbsenceRefused.withCreated(absences, created) },
-              today,
-            ),
-          kept: AbsenceRefused.kept,
+          ...AbsenceRefused.words(reading, today),
           canRetry: (rejected) => AbsenceRefused.canRetry(rejected, reading),
-          holds: (id) => absences.some((each) => each.id === id),
         }}
       />
       <ReplacedCards accountId={accountId} cards={AbsenceReplaced.all(reading, today)} />

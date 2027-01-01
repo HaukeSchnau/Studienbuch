@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import type { Download } from "./download.ts";
+import type { HandOver } from "./HandOver.ts";
 
 // Safari reads an object URL after the click returns, so the URL stays a while.
 const revoke = (url: string) =>
@@ -9,10 +9,11 @@ const revoke = (url: string) =>
 
 /**
  * Hands a file to the browser, which saves it or, on iOS, opens it to share or print. It runs
- * without waiting, so it stays inside the press that asked for it.
+ * without waiting, so it stays inside the press that asked for it. The browser doesn't say what became
+ * of the file.
  */
-export const download = Option.some<Download>((file) =>
-  Effect.gen(function* () {
+export const download = Option.some<HandOver.HandOver>({
+  give: Effect.fnUntraced(function* (file) {
     const url = URL.createObjectURL(new Blob([file.bytes.slice()], { type: file.type }));
     const link = document.createElement("a");
 
@@ -24,4 +25,4 @@ export const download = Option.some<Download>((file) =>
 
     yield* revoke(url);
   }),
-);
+});

@@ -83,7 +83,9 @@ export function Datenschutz() {
         Rechtsgrundlage ist Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;b DSGVO bei
         vertragsbezogenen Anfragen, sonst Artikel&nbsp;6 Absatz&nbsp;1 Buchstabe&nbsp;f DSGVO. Wir
         löschen die Nachrichten, sobald sie nicht mehr benötigt werden und keine gesetzlichen
-        Aufbewahrungspflichten entgegenstehen.
+        Aufbewahrungspflichten entgegenstehen. An Adressen unter studienbuch.app können Sie uns
+        nicht schreiben. Solche Nachrichten verwirft unser E-Mail-Dienstleister Scaleway, ohne dass
+        wir sie erhalten.
       </p>
 
       <h2>3. Nutzung der App</h2>
@@ -419,7 +421,11 @@ export function Datenschutz() {
           Die Antworten des Stundenplansystems auf unsere Abrufe löschen wir täglich, sobald sie
           mehr als 35&nbsp;Tage alt sind. Länger behalten wir nur die jeweils neueste Antwort auf
           Abrufe, die nicht nach Tagen gegliedert sind, etwa die Angaben zur Schule mit ihren Ferien
-          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren.
+          und, je Schuljahr, die Listen der Klassen, Fächer, Lehrkräfte, Räume und Klausuren sowie,
+          ohne Namen, der Schülerinnen und Schüler. Um unseren Abgleich zu prüfen, lesen wir nachts
+          die Stundenpläne der Oberstufe. Daraus behalten wir bis zum Ende des Halbjahres, welche
+          Kurse eine Schülerin oder ein Schüler belegt, ohne Namen und nur unter der Nummer aus dem
+          Stundenplansystem.
         </li>
       </ul>
 
@@ -597,9 +603,14 @@ export function Datenschutz() {
         verknüpft. Weder Ihre Schule noch wir erheben zusätzliche Daten, nur um es einer Person
         zuzuordnen (Artikel&nbsp;11 Absatz&nbsp;1 DSGVO). Ihre Rechte üben Sie deshalb am
         einfachsten in der App aus: Dort sehen Sie Ihre Einträge vollständig und können Ihr Konto
-        löschen. Wenden Sie sich auf anderem Weg an uns, brauchen wir einen Nachweis, dass das Konto
-        Ihnen gehört, etwa eine Anmeldung mit Ihrer Notfallkarte oder Ihrem Passkey (Artikel&nbsp;12
-        Absatz&nbsp;6 DSGVO).
+        löschen. Können Sie sich nicht mehr anmelden und hat Ihr Konto eine E-Mail-Adresse, kommen
+        Sie über „Passwort vergessen“ wieder hinein. Sonst wenden Sie sich an Ihre Schule. Sie
+        prüft, ob das Konto Ihnen gehört (Artikel&nbsp;12 Absatz&nbsp;6 DSGVO), und weist uns an.
+        Dafür braucht sie die Konto-ID. Die App zeigt sie unter Profil, Diagnose auf jedem Gerät,
+        das Ihr Konto noch kennt, auch wenn Ihre Anmeldung dort abgelaufen ist, aber nicht mehr,
+        wenn Sie sich abgemeldet haben. Kennt kein Gerät mehr Ihr Konto, können wir es Ihnen nicht
+        sicher zuordnen (Artikel&nbsp;11 DSGVO). Wir löschen es dann 13&nbsp;Monate nach der letzten
+        Nutzung (Abschnitt&nbsp;5).
       </p>
 
       <h2>7. Beschwerderecht</h2>

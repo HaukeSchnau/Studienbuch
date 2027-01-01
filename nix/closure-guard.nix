@@ -9,6 +9,11 @@ let
   inherit (import ./toolchain.nix { inherit pkgs sdk; }) nodejs;
   closure = pkgs.closureInfo { rootPaths = [ bundle ]; };
   budget = 100 * 1000 * 1000;
+  # Of the JavaScript the landing page loads, by `gzip -6`. Caddy sends about 4 % more, so a visitor
+  # gets less than 300 kB. Past it, look for a module the page doesn't need before you raise it: a
+  # schema, a table or `DateTime` in what the page uses of packages/core brings Effect Schema, the
+  # sync engine's cryptography or Effect's runtime with it.
+  landingBudget = 285 * 1000;
 
   # A release runs `bun server/main.mjs` without node_modules, so the server may import only Node's
   # builtins, which Bun provides, and ws's optional native helpers, which it loads in a try block.
@@ -66,6 +71,16 @@ pkgs.runCommand "studienbuch-closure-guard"
     [ "$size" -le ${toString budget} ] \
       || fail "the bundle is $((size / 1000000)) MB, over the budget of ${toString (budget / 1000000)} MB"
 
+    # What the page asks for as it opens, without a chunk it would load later (it has none).
+    scripts=$(matching -oE '/assets/[A-Za-z0-9_.-]+\.js' ${bundle}/web/index.html | sort -u)
+    [ -n "$scripts" ] || fail "web/index.html names no script"
+    landing=0
+    for script in $scripts; do
+      landing=$((landing + $(gzip -6 -c ${bundle}/web$script | wc -c)))
+    done
+    [ "$landing" -le ${toString landingBudget} ] \
+      || fail "the landing page loads $((landing / 1000)) kB of JavaScript, over the budget of ${toString (landingBudget / 1000)} kB"
+
     # Native code by its content, whatever the file is called (ELF, Mach-O, PE), and archives, whose
     # contents no check here reads. WebAssembly is portable and stays allowed.
     types=$(find ${bundle} -type f -print0 | xargs -0 file --mime-type --no-pad)
@@ -87,6 +102,7 @@ pkgs.runCommand "studienbuch-closure-guard"
 
     {
       echo "bundle $((size / 1000)) kB, no references, no native code, no archives"
+      echo "landing page $((landing / 1000)) kB of JavaScript, gzipped"
       echo "server modules $(wc -l <<<"$sources"), all imports bundled or built in"
       for part in server migrations web app; do
         echo "$part $(du -sk --apparent-size ${bundle}/$part | cut -f1) kB"

@@ -227,7 +227,8 @@ export function useJoined(papers: ReadonlyArray<string>) {
   return (paper: string) => !first.has(paper);
 }
 
-const confetti = [Tokens.color.light.hero, Sticker.color.greenLight, Sticker.color.yellow];
+/** What a stamp on a slip throws up. */
+export const confetti = [Tokens.color.light.hero, Sticker.color.greenLight, Sticker.color.yellow];
 
 const styles = StyleSheet.create({
   // `Fold` clips a paper that closes, so its shadow and its turned corners get room beside it.

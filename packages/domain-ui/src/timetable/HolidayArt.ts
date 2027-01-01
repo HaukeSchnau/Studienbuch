@@ -1,5 +1,5 @@
 // The stickers of the days without school (D147): what the holidays are for, by where they stand.
-import { CivilTime } from "@stu/core";
+import { CivilDate, type CivilTime } from "@stu/core";
 import { Sticker } from "@stu/ui/Sticker";
 import * as Record from "effect/Record";
 
@@ -88,5 +88,5 @@ export const of = (name: string, monday: CivilTime.PlainDate, until: CivilTime.P
 
   if (month === 12 && day >= 25) return "rocket";
 
-  return CivilTime.order(until, CivilTime.addDays(monday, 6)) <= 0 ? "sled" : "snowman";
+  return CivilDate.order(until, CivilDate.addDays(monday, 6)) <= 0 ? "sled" : "snowman";
 };

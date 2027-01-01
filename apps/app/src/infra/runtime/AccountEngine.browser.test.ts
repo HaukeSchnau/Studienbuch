@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "./PulledTesting.ts";
 import { SessionStore } from "../auth/SessionStore.ts";
 import { Device } from "../device/Device.ts";
 import { Names } from "../device/Names.ts";
@@ -118,11 +119,12 @@ const lenasEngine = Effect.gen(function* () {
   yield* sessions.signedIn(signedIn("lena"), false);
   const engine = yield* engines.context("lena");
   const sync = Context.get(engine, SyncClient.Service);
-  const sql = Context.get(engine, SqlClient.SqlClient);
 
   yield* sync.setOffline(true);
-  yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
-  yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+  yield* PulledTesting.spaces({ [notebook]: "notebook" }).pipe(
+    Effect.andThen(PulledTesting.rows([[notebook, "Notebook", notebook, { schoolId: "demo" }]])),
+    Effect.provide(engine),
+  );
 
   return sync;
 });
@@ -445,7 +447,9 @@ it.effect("a late deletion of an account the device no longer holds leaves the o
 
     yield* engines.keep(sessions.signedIn(signedIn("tom"), false));
     const toms = Context.get(yield* engines.context("tom"), SqlClient.SqlClient);
-    yield* toms`insert into sync_space (id, kind, role, version) values ('nb-tom', 'notebook', 'owner', 1)`;
+    yield* PulledTesting.spaces({ "nb-tom": "notebook" }).pipe(
+      Effect.provideService(SqlClient.SqlClient, toms),
+    );
 
     yield* AccountEngine.forgetIfHeld("lena", Effect.void);
 
@@ -805,7 +809,9 @@ it.live("keeps a new session only after a sign-out that retries has ended", () =
     const engine = yield* engines.context("lena");
     const sql = Context.get(engine, SqlClient.SqlClient);
 
-    yield* sql`insert into sync_space (id, kind, role, version) values ('nb-again', 'notebook', 'owner', 1)`;
+    yield* PulledTesting.spaces({ "nb-again": "notebook" }).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
     const spaces = yield* sql<{ readonly id: string }>`select id from sync_space`;
 
     assert.deepStrictEqual(

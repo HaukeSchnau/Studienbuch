@@ -11,10 +11,9 @@ import { StyleSheet, View } from "react-native";
 
 import { FormProblem } from "../refusal/FormProblem.tsx";
 import { NewerText } from "../refusal/NewerText.tsx";
-import type { SubjectMark } from "../subject/SubjectMark.ts";
 import { DueChoice, type DueChoiceProps } from "./DueChoice.tsx";
+import { type CourseChoice, SubjectRail } from "../subject/SubjectRail.tsx";
 import { SheetPhotos, type SheetPhotosProps } from "./SheetPhotos.tsx";
-import { SubjectRail } from "./SubjectRail.tsx";
 import type { useHomeworkForm } from "./useHomeworkForm.ts";
 import type { Feel } from "./useHomeworkList.tsx";
 
@@ -33,15 +32,6 @@ export type Change = Partial<{
   readonly description: string;
   readonly dueOn: CivilTime.PlainDate;
 }>;
-
-/** A course to pick, named and marked by its subject. */
-export interface CourseChoice {
-  readonly id: string;
-  readonly subject: string;
-  /** The subject as a week's cell names it, such as "Mathe". */
-  readonly short: string;
-  readonly mark: SubjectMark.Mark;
-}
 
 type TextField = "title" | "description";
 
@@ -233,13 +223,17 @@ export function HomeworkDue({
   );
 }
 
-/** The sheet while no course is chosen for the term. The button below leads to the choice. */
+/**
+ * The sheet of a student without courses. The app asks for them before it opens as soon as the school
+ * has some, so only the school can change this.
+ */
 export function NoCourses() {
   const { color } = Theme.useTheme();
 
   return (
     <Text variant="callout" weight="bold" style={{ color: color.inkSoft }}>
-      Du hast in diesem Halbjahr noch keine Kurse gewählt.
+      Deine Schule hat für dieses Halbjahr noch keine Kurse in der App. Sobald sie da sind, fragt
+      dich Studienbuch danach.
     </Text>
   );
 }

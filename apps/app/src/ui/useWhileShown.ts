@@ -1,21 +1,14 @@
-import { useEffect, useRef } from "react";
+import { useIsOpen } from "./useIsOpen.ts";
 
 /**
- * Runs what follows a step only while the component that asks for this is on the screen. The step
- * may end after the student left the page, and then nothing should start behind them.
+ * Runs what follows a step only while the page that asks for this is in front. The step may end after
+ * the student went back or to another tab, whose pages stay mounted behind each other, and then nothing
+ * should start behind them.
  */
 export function useWhileShown() {
-  const shown = useRef(false);
-
-  useEffect(() => {
-    shown.current = true;
-
-    return () => {
-      shown.current = false;
-    };
-  }, []);
+  const isOpen = useIsOpen();
 
   return (next: () => void) => () => {
-    if (shown.current) next();
+    if (isOpen()) next();
   };
 }

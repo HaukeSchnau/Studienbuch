@@ -130,8 +130,7 @@ export const DateRange = Schema.Struct({ start: PlainDate, end: PlainDate }).che
 
 export type DateRange = typeof DateRange.Type;
 
-export const contains = (range: DateRange, date: PlainDate): boolean =>
-  order(range.start, date) <= 0 && order(date, range.end) <= 0;
+export const contains = CivilDate.contains;
 
 const zoned = (epochMillis: number, timeZone: string) =>
   InstantFns.toZonedDateTimeISO(InstantFns.fromEpochMilliseconds(epochMillis), timeZone);
