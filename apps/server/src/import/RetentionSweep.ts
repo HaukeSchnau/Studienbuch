@@ -20,6 +20,7 @@ import { Jobs } from "../infra/jobs/Jobs.ts";
 import { KeyStore } from "../keys/KeyStore.ts";
 import { SchoolExit } from "../school/SchoolExit.ts";
 import { Schools } from "../school/Schools.ts";
+import { ImportJob } from "./ImportJob.ts";
 import { ImportRun } from "./ImportRun.ts";
 import { Retention } from "./Retention.ts";
 import { SourceStore } from "./source/SourceStore.ts";
@@ -39,11 +40,13 @@ export const due = (
 /**
  * Removes the school's lessons expired on `today`, its date, drops them from its import's
  * checkpoint with the Kurswahlen of terms that ended, and prunes its raw reads as of `now`.
+ * `readsExams` is its profile's.
  */
 export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
   school: School.Id,
   today: CivilTime.PlainDate,
   now: DateTime.Utc,
+  readsExams: boolean,
 ) {
   yield* ImportRun.trimKurswahl(school, CivilTime.format(today));
 
@@ -53,7 +56,7 @@ export const sweep = Effect.fn("RetentionSweep.sweep")(function* (
       school,
       CivilTime.format(Timetable.oldestKept(today)),
     ),
-    versions: yield* SourceStore.prune(school, now),
+    versions: yield* SourceStore.prune(school, now, readsExams),
   };
 });
 
@@ -92,6 +95,13 @@ const record = Effect.fn("RetentionSweep.record")(function* (
 
 const decodeDate = Schema.decodeUnknownOption(CivilTime.PlainDate);
 
+/** Whether the import still reads the school's exams. Of a school without one, the store holds none. */
+const readsExams = (school: School.Id) => {
+  const { profile } = ImportJob.school;
+
+  return school !== profile.id || profile.readsExams;
+};
+
 /**
  * Sweeps each school that is due by the clock: every School space, and every school an import ran
  * for, also a dark one without a space. A school whose sweep fails leaves the others to theirs, and
@@ -122,7 +132,7 @@ export const sweepDue = Effect.gen(function* () {
 
       const today = School.today(Option.getOrUndefined(row), DateTime.toEpochMillis(now));
 
-      const outcome = yield* sweep(school, today, now).pipe(
+      const outcome = yield* sweep(school, today, now, readsExams(school)).pipe(
         Effect.map((counts): Outcome => ({ ...counts, failure: null })),
         Effect.catchCause((cause) =>
           Effect.succeed<Outcome>({

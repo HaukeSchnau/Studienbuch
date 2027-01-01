@@ -83,6 +83,8 @@ const withParallelMaE = (status: "REGULAR" | "CANCELLED") =>
 
     const group = object(structuredClone(entries.find((entry) => subjectOf(entry) === "MA-E")));
 
+    // The lesson it copies is an exam's, under whose mark LB would only supervise.
+    group.type = "NORMAL_TEACHING_PERIOD";
     group.ids = [9101];
     group.status = status;
     object(object(list(group.position1)[0]).current).shortName = "LB";

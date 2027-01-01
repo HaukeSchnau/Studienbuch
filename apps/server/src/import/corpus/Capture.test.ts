@@ -53,6 +53,7 @@ layer(NodeServices.layer)("Capture.run", (it) => {
       const { plan, manifest } = yield* Capture.run({
         directory: "/nonexistent",
         planOnly: true,
+        readsExams: true,
         onPlan: () => Effect.void,
       }).pipe(Effect.provide(client(TinySchool.corpus.reads)));
 
@@ -69,6 +70,26 @@ layer(NodeServices.layer)("Capture.run", (it) => {
     }),
   );
 
+  it.effect("asks for no exams where the profile reads none", () =>
+    Effect.gen(function* () {
+      yield* capturedAt.pipe(DateTime.toEpochMillis, TestClock.setTime);
+
+      // The recording has no list to answer with.
+      const reads = new Map(
+        [...TinySchool.corpus.reads].filter(([path]) => !path.endsWith("/exams")),
+      );
+
+      const { plan } = yield* Capture.run({
+        directory: "/nonexistent",
+        planOnly: true,
+        readsExams: false,
+        onPlan: () => Effect.void,
+      }).pipe(Effect.provide(client(reads)));
+
+      assert.strictEqual(plan.requests, 194);
+    }),
+  );
+
   it.effect("records what WebUntis answered, as the harness replays it", () =>
     Effect.gen(function* () {
       yield* capturedAt.pipe(DateTime.toEpochMillis, TestClock.setTime);
@@ -76,9 +97,11 @@ layer(NodeServices.layer)("Capture.run", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped();
 
-      const { manifest } = yield* Capture.run({ directory, onPlan: () => Effect.void }).pipe(
-        Effect.provide(client(answering(TinySchool.corpus.reads))),
-      );
+      const { manifest } = yield* Capture.run({
+        directory,
+        readsExams: true,
+        onPlan: () => Effect.void,
+      }).pipe(Effect.provide(client(answering(TinySchool.corpus.reads))));
 
       assert.isDefined(manifest);
       assert.strictEqual(manifest.requests, 195);

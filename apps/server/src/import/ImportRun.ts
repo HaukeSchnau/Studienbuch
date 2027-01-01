@@ -129,6 +129,8 @@ export const Report = Schema.Struct({
   unattributed: Schema.Int,
   /** Lessons beside which the school wrote words we drop. Reports before it was counted lack it. */
   otherTexts: Schema.optional(Schema.Int),
+  /** Lessons marked as an exam under the name of nobody who teaches the course, which show none. */
+  supervisedExams: Schema.optional(Schema.Int),
   /** Which of WebUntis's text fields the school uses beside its lessons. */
   writtenBeside: Schema.optional(WrittenBeside.Counts),
   /** Rows their tables refused, which stayed out of the publish. */
@@ -493,11 +495,13 @@ const readSnapshot = Effect.fn("ImportRun.readSnapshot")(function* (input: {
     { concurrency: 1 },
   );
 
-  yield* read(
-    paths.exams(year.id),
-    ofYear(client.exams.list({ start: first, end: last })),
-    encodeExams,
-  );
+  if (profile.readsExams) {
+    yield* read(
+      paths.exams(year.id),
+      ofYear(client.exams.list({ start: first, end: last })),
+      encodeExams,
+    );
+  }
 
   if (classes === undefined || Option.isNone(classes)) return done;
 
@@ -609,8 +613,8 @@ const without = (
 };
 
 /**
- * What a school's first publish builds on. Lessons only dark runs saw never were rows, and nothing
- * published says they are there. A course without a subject, an event or an outing, goes too
+ * What a school's first publish builds on. Lessons and exams only dark runs saw never were rows, and
+ * nothing published says they are there. A course without a subject, an event or an outing, goes too
  * unless the snapshot names it, so one WebUntis withdrew meanwhile isn't written. A daytime
  * snapshot offers none of the courses students choose, so the kept ones keep their offerings.
  */
@@ -623,10 +627,13 @@ const ownSnapshot = (known: SchoolImport.ImportResult, result: SchoolImport.Impo
     ),
   );
 
+  for (const { id } of known.exams) gone.add(id);
+
   const kept = without(known, () => true);
 
   return {
     ...kept,
+    exams: [],
     courses: kept.courses.filter(({ id }) => !gone.has(id)),
     offerings: kept.offerings.filter(({ courseId }) => !gone.has(courseId)),
     links: kept.links.filter(({ id }) => !gone.has(id)),
@@ -836,7 +843,7 @@ const finish = Effect.fn("ImportRun.finish")(function* (
 
 /** What the store needs of a set of reads, and what it says about them on the run's report. */
 const store = Effect.fn("ImportRun.store")(function* (
-  school: School.Id,
+  profile: SchoolProfile.SchoolProfile,
   now: DateTime.Utc,
   answered: {
     readonly reads: ReadonlyArray<SourceStore.Read>;
@@ -844,12 +851,13 @@ const store = Effect.fn("ImportRun.store")(function* (
   },
   report: Ref.Ref<Report>,
 ) {
+  const { id: school, readsExams } = profile;
   const versions: Array<SourceStore.Version> = [];
   const drift = new Set<string>();
   const failures = [...answered.failures];
 
   for (const read of answered.reads) {
-    const sanitized = SourceStore.sanitize(read);
+    const sanitized = SourceStore.sanitize(read, profile);
 
     if (Result.isFailure(sanitized)) {
       failures.push({ read: Policy.readKind(read.path), tag: sanitized.failure._tag });
@@ -865,9 +873,10 @@ const store = Effect.fn("ImportRun.store")(function* (
 
   // Pruned with every write, so a version a write supersedes never outlives its 35 days.
   const [versionsStored, versionsPruned] = yield* sql.withTransaction(
-    Effect.all([SourceStore.write(school, now, versions), SourceStore.prune(school, now)], {
-      concurrency: 1,
-    }),
+    Effect.all(
+      [SourceStore.write(school, now, versions), SourceStore.prune(school, now, readsExams)],
+      { concurrency: 1 },
+    ),
   );
 
   yield* Ref.update(report, (current) => {
@@ -1046,7 +1055,7 @@ const checkSelf = Effect.fn("ImportRun.checkSelf")(function* (input: {
   const left = Effect.map(requests.sent, (sent) => options.maximum - sent);
 
   const read = yield* readStudents({ client: input.client, left, profile, year });
-  const { versions, failures } = yield* store(profile.id, now, read, input.report);
+  const { versions, failures } = yield* store(profile, now, read, input.report);
   const account = yield* requests.account;
 
   const unmeasured = (reason: string) =>
@@ -1229,7 +1238,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
   if (snapshot.failures.some(({ tag }) => tag === "InvalidCredentials")) yield* requests.refuse;
 
   // Reads that answered are stored even when another failed: the store is a log.
-  const { versions, failures } = yield* store(school, now, snapshot, report);
+  const { versions, failures } = yield* store(profile, now, snapshot, report);
 
   // A lost session ends the run whatever a view already in flight returned.
   const account = yield* requests.account;
@@ -1284,6 +1293,7 @@ const leased = Effect.fn("ImportRun.leased")(function* (
     pending: projection.pending.length,
     unattributed: result.unattributed.length,
     otherTexts: result.lessons.filter((lesson) => lesson.hasOtherText === true).length,
+    supervisedExams: result.supervisedExams,
     writtenBeside: result.writtenBeside,
     rejected: projection.rejected.length,
     unplanned: [...log.notCaptured, ...log.outOfRange],

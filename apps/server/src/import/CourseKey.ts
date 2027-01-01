@@ -40,6 +40,13 @@ export const familyOf = (
 export const group = (familyKey: string, teachers: Iterable<string>) =>
   `${familyKey}/${sorted(teachers).join("+")}`;
 
+/** The teachers in the name of a family's {@link group}. */
+export const teachersOf = (familyKey: string, ofGroup: string): ReadonlyArray<string> => {
+  const names = ofGroup.slice(familyKey.length + 1);
+
+  return names === "" ? [] : names.split("+");
+};
+
 /** An entry as its teachers' group meets in it. */
 export interface Meeting {
   readonly family: string;

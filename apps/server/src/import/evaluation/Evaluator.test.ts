@@ -147,7 +147,7 @@ const both = {
     secondRunChanges: 0,
     reversedReadChanges: 0,
     failedReadChanges: 0,
-    injectedFailures: 7,
+    injectedFailures: 6,
   },
   // S1 and S8. `MA-E` shows each group the other's lessons, and S2 and S3 can't choose BI's course
   // of `12`, which the app offers that grade only. So no student takes it.
@@ -206,7 +206,7 @@ describe("Evaluator", () => {
         courseIdsKept: of(172, 172),
         lookahead: of(43, 43),
         runs: { total: 5, failed: 0 },
-        reads: { requests: 95, outOfRange: 18, decodeFailures: 0 },
+        reads: { requests: 90, outOfRange: 18, decodeFailures: 0 },
         passingCases: [
           "cancellation",
           "free-day",
@@ -245,7 +245,7 @@ describe("Evaluator", () => {
         courseIdsKept: of(2107, 2107),
         lookahead: of(434, 434),
         runs: { total: 50, failed: 0 },
-        reads: { requests: 1070, outOfRange: 276, decodeFailures: 0 },
+        reads: { requests: 1020, outOfRange: 276, decodeFailures: 0 },
         passingCases: [
           "cancellation",
           "free-day",
@@ -471,8 +471,8 @@ describe("Evaluator", () => {
         exams: report.exams,
         examStudents: report.examStudents,
       }),
-      // Shown to exactly its students, unlike naive's exam, and still in the wrong course.
-      expected: { exams: of(0, 1), examStudents: { recall: of(2, 2), precision: of(2, 2) } },
+      // Shown to exactly its students, and as an exam of the other subject it is none of theirs.
+      expected: { exams: of(0, 1), examStudents: { recall: of(0, 2), precision: of(0, 2) } },
     },
     {
       name: "offers its courses to nobody",
@@ -811,7 +811,7 @@ describe("Evaluator", () => {
     {
       name: "the day of a student's exam",
       student: 504,
-      days: ["2026-11-05"],
+      days: ["2026-11-09"],
       // S4 leaves the exam's roster and the students it is shown to.
       expected: {
         kurswahl: of(2, 8),

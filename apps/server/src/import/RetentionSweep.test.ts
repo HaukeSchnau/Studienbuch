@@ -166,6 +166,36 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
         }),
     );
 
+    // A paused import writes nothing and prunes nothing, so only the sweep does.
+    it.effect("while the import is paused, an exam list no run reads goes by age", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("sweep-unread");
+        const sql = yield* SqlClient.SqlClient;
+        yield* publishNovember(school);
+        yield* ImportTesting.at(morning)(Lease.pause(school, "retention-test"));
+
+        yield* SourceStore.write(school, DateTime.makeUnsafe("2026-11-09T05:00:00Z"), [
+          { path: "10/exams", body: { exams: [] } },
+          { path: "10/filter-CLASS", body: { classes: [] } },
+        ]);
+
+        const keptWhen = Effect.fnUntraced(function* (readsExams: boolean) {
+          yield* RetentionSweep.sweep(school, today, slot, readsExams);
+
+          const rows = yield* sql<{ readonly path: string }>`
+            select path from source_version where school_id = ${school} order by path
+          `;
+
+          return rows.map(({ path }) => path);
+        });
+
+        expect([yield* keptWhen(true), yield* keptWhen(false)]).toEqual([
+          ["10/exams", "10/filter-CLASS"],
+          ["10/filter-CLASS"],
+        ]);
+      }),
+    );
+
     it.effect("for a school whose import was never set up, deletes day 29 and keeps day 28", () =>
       Effect.gen(function* () {
         const school = School.Id.make("sweep-unset");

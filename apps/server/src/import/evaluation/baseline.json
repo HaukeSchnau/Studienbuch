@@ -596,7 +596,7 @@
         "injectedFailures": 6
       },
       "reads": {
-        "requests": 356,
+        "requests": 343,
         "outOfRange": 50,
         "decodeFailures": 0
       },
@@ -1221,7 +1221,7 @@
         "injectedFailures": 6
       },
       "reads": {
-        "requests": 3848,
+        "requests": 3724,
         "outOfRange": 660,
         "decodeFailures": 0
       },
