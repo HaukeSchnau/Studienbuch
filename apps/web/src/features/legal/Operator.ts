@@ -54,4 +54,4 @@ export const supervisoryAuthority = {
 } as const;
 
 /** Shown as "Stand". Update it whenever the wording of either page changes. */
-export const lastUpdated = "1. Januar 2027";
+export const lastUpdated = "2. Januar 2027";
