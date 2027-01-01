@@ -43,9 +43,6 @@ export const upperSchool = (student: TimetableFilter["students"][number]) =>
 /** School years, the app data and the time grid. */
 const masterReads = 3;
 
-/** Per school year: one directory per resource type and the exam list. */
-const yearReads = types.length + 1;
-
 export interface Range {
   readonly start: string;
   readonly end: string;
@@ -57,11 +54,14 @@ export interface Window extends Range {
 
 export interface Directory {
   readonly filters: Readonly<Record<(typeof types)[number], TimetableFilter>>;
-  readonly exams: ReadonlyArray<Pick<Exam, "examStart" | "deleted">>;
+  /** `undefined` where the profile reads no exams. */
+  readonly exams: ReadonlyArray<Pick<Exam, "examStart" | "deleted">> | undefined;
 }
 
 export interface YearPlan {
   readonly year: Schoolyear;
+  /** One request per directory, and one for the exam list where the profile reads it. */
+  readonly listReads: number;
   readonly windows: ReadonlyArray<Window>;
   readonly chunks: ReadonlyArray<Range>;
   readonly resources: Readonly<Record<(typeof types)[number], ReadonlyArray<number>>>;
@@ -172,7 +172,7 @@ const previousWindows = Effect.fn("CapturePlan.previousWindows")(function* (
 
   const byWeek = new Map<string, number>();
 
-  for (const exam of directory.exams) {
+  for (const exam of directory.exams ?? []) {
     if (exam.deleted) continue;
 
     const week = yield* monday(day(exam.examStart));
@@ -260,22 +260,25 @@ export const make = Effect.fn("CapturePlan.make")(function* (input: {
 
     years.push({
       year,
+      listReads: types.length + (directory.exams === undefined ? 0 : 1),
       windows,
       chunks: (yield* chunked(windows)).chunks,
       resources: resourcesOf(directory.filters),
     });
   }
 
-  const timetables = years.reduce(
-    (sum, { chunks, resources }) =>
-      sum + types.reduce((each, type) => each + resources[type].length * chunks.length, 0),
-    0,
+  const requests = years.reduce(
+    (sum, { listReads, chunks, resources }) =>
+      sum +
+      listReads +
+      types.reduce((each, type) => each + resources[type].length * chunks.length, 0),
+    masterReads,
   );
 
   return {
     today: input.today,
     years,
-    requests: masterReads + years.length * yearReads + timetables,
+    requests,
   } satisfies Plan;
 });
 
@@ -287,11 +290,11 @@ export const ranges = Effect.fn("CapturePlan.ranges")(function* (plan: Plan) {
 export const format = (plan: Plan) =>
   [
     `Capture plan for ${plan.today}`,
-    ...plan.years.flatMap(({ year, windows, chunks, resources }) => [
+    ...plan.years.flatMap(({ year, listReads, windows, chunks, resources }) => [
       `${year.name} (school year ${year.id}): ${chunks.length} chunks of up to ${chunkDays} days`,
       ...windows.map(({ start, end, why }) => `  ${start}..${end}  ${why}`),
       `  resources: ${types.map((type) => `${resources[type].length} ${type}`).join(", ")} (students of grades 11 to 13)`,
-      `  requests: ${yearReads} directories and exams, ${types.reduce((sum, type) => sum + resources[type].length * chunks.length, 0)} timetables`,
+      `  requests: ${listReads} directories and exams, ${types.reduce((sum, type) => sum + resources[type].length * chunks.length, 0)} timetables`,
     ]),
     `Total: ${plan.requests} requests, ${masterReads} of them master data`,
   ].join("\n");

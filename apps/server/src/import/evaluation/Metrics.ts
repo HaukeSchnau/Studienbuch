@@ -4,6 +4,7 @@
  * one WebUntis id. Teachers and rooms compare as WebUntis ids, ours resolved through `links`.
  */
 import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
 import * as Equal from "effect/Equal";
 import type { Lesson } from "@stu/core";
 import { SchoolImport } from "../SchoolImport.ts";
@@ -328,7 +329,10 @@ export interface Exam {
   readonly date: string;
   readonly start: number;
   readonly end: number;
-  /** The WebUntis exams its links claim. An exam that claims more than one matches none. */
+  /**
+   * The WebUntis exams its links claim. An exam that claims more than one matches none, and one from the
+   * class timetables claims none and is taken for the exam of its course's subject and teacher at its time.
+   */
   readonly examIds: ReadonlyArray<number>;
 }
 
@@ -351,8 +355,33 @@ export const scoreExams = (
       coursesOn(exam.date).has(exam.courseId) && sees(student, exam.date) ? [student] : [],
     );
 
+  // Of several at once, the one with the most of its students.
+  const atItsTime = (exam: Exam) => {
+    const shown = new Set(shownTo(exam));
+
+    const [best] = Arr.sort(
+      truth.filter(
+        (each) =>
+          each.date === exam.date &&
+          each.start === exam.start &&
+          each.end === exam.end &&
+          each.subject === courseSubjects.get(exam.courseId) &&
+          each.teachers.some((teacher) => courseTeachers.get(exam.courseId)?.has(teacher)),
+      ),
+      Order.combine(
+        Order.mapInput(
+          Order.flip(Order.Number),
+          (each: TruthExam) => each.students.filter((student) => shown.has(student)).length,
+        ),
+        Order.mapInput(Order.Number, (each: TruthExam) => each.id),
+      ),
+    );
+
+    return best?.id;
+  };
+
   const matched = Arr.sort(ours, SchoolImport.idOrder).map((exam) => {
-    const [examId, ...more] = [...new Set(exam.examIds)];
+    const [examId = atItsTime(exam), ...more] = [...new Set(exam.examIds)];
 
     return { exam, examId: more.length === 0 ? examId : undefined };
   });

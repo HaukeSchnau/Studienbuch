@@ -30,7 +30,9 @@ const isString = Predicate.isString;
 const known = ["notesAll", "lessonInfo", "info", "statusDetail", "name"];
 
 /** The texts the import drops, each with its field. `texts` holds several kinds, told by a code. */
-const dropped = (entry: TimetableEntry): ReadonlyArray<readonly [field: string, text: string]> => [
+export const dropped = (
+  entry: TimetableEntry,
+): ReadonlyArray<readonly [field: string, text: string]> => [
   ["notesAll", entry.notesAll ?? ""],
   ["lessonInfo", entry.lessonInfo ?? ""],
   ["statusDetail", isString(entry.statusDetail) ? entry.statusDetail : ""],

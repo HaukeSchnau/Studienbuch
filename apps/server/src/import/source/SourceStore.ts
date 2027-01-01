@@ -13,6 +13,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { RecordedWebUntis } from "../../infra/webuntis/RecordedWebUntis.ts";
 import { Policy } from "../corpus/Policy.ts";
+import { PlanText } from "../PlanText.ts";
+import type { SchoolProfile } from "../profiles/SchoolProfile.ts";
 
 export * as SourceStore from "./SourceStore.ts";
 
@@ -99,6 +101,7 @@ const isDayOf =
  */
 export const sanitize = (
   read: Read,
+  profile: SchoolProfile.SchoolProfile,
 ): Result.Result<
   { readonly versions: ReadonlyArray<Version>; readonly drift: ReadonlyArray<string> },
   Unstorable
@@ -139,7 +142,12 @@ export const sanitize = (
     );
   }
 
-  const { value, problems } = Policy.walk(rules.node, read.body, Policy.store);
+  const { value, problems } = Policy.walk(
+    rules.node,
+    read.body,
+    Policy.store(PlanText.kept(profile)),
+  );
+
   const wrong = problems.filter(({ problem }) => problem !== Policy.withoutRule);
 
   if (wrong.length > 0 || !rules.decodes(value)) {
@@ -242,11 +250,12 @@ export const write = Effect.fn("SourceStore.write")(function* (
 /**
  * Deletes versions observed more than `keptDays` before `now`, except the newest of each read
  * without a range. A directory is written only when it changes, so its newest version can be
- * older and still be what WebUntis answers.
+ * older and still be what WebUntis answers. An exam list no run reads (`readsExams`) goes by age.
  */
 export const prune = Effect.fn("SourceStore.prune")(function* (
   school: School.Id,
   now: DateTime.Utc,
+  readsExams: boolean,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const before = DateTime.subtract(now, { days: keptDays });
@@ -257,6 +266,7 @@ export const prune = Effect.fn("SourceStore.prune")(function* (
       where v.school_id = ${school} and v.observed_at < ${DateTime.toDateUtc(before)}
         and not (
           v.day is null
+          and (${readsExams} or v.path not like '%/exams')
           and v.observed_at = (
             select max(w.observed_at) from source_version w
             where w.school_id = v.school_id and w.path = v.path and w.day is null

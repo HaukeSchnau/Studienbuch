@@ -30,4 +30,18 @@ describe("Truth", () => {
       assert.deepStrictEqual([types.has("STUDENT"), types.has("TEACHER")], [false, true]);
     }),
   );
+
+  // As an export is once the school's profile reads no exams.
+  it.effect("reads a corpus without an exam list as one without exams", () =>
+    Effect.gen(function* () {
+      const reads = new Map(
+        [...TinySchool.corpus.reads].filter(([path]) => !path.endsWith("/exams")),
+      );
+
+      const corpus = { ...TinySchool.corpus, reads };
+      const { exams } = yield* Truth.build(corpus);
+
+      assert.deepStrictEqual(exams, []);
+    }),
+  );
 });

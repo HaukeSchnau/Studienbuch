@@ -1243,7 +1243,11 @@ const encode = Effect.fnUntraced(function* (school: {
     readonly resource: Resource;
   }
 
+  /** What the school writes beside a lesson an exam is written in, which WebUntis marks as one. */
+  const written = new Map<Occurrence, string>();
+
   const entry = (view: View) => (occurrence: Occurrence) => {
+    const note = written.get(occurrence);
     const { ids, date, block, course, change, added, event, outing } = occurrence;
 
     const [start, end] = outing
@@ -1268,7 +1272,7 @@ const encode = Effect.fnUntraced(function* (school: {
     return {
       ids,
       duration: { start: `${date}T${start}`, end: `${date}T${end}` },
-      type: "NORMAL_TEACHING_PERIOD",
+      type: note === undefined ? "NORMAL_TEACHING_PERIOD" : "EXAM",
       status: added ? "ADDITIONAL" : event ? "CHANGED" : (change?.status ?? "REGULAR"),
       statusDetail: null,
       name: null,
@@ -1277,7 +1281,7 @@ const encode = Effect.fnUntraced(function* (school: {
       layoutGroup: 0,
       color: "#9fc5e8",
       notesAll: "",
-      icons: [],
+      icons: note === undefined ? [] : ["NOTES"],
       position1:
         planned.length === 0 && now.length === 0 ? null : positions("TEACHER", now, planned),
       position2: event
@@ -1290,9 +1294,9 @@ const encode = Effect.fnUntraced(function* (school: {
       position4: course.classes
         .filter((each) => !(view.type === "CLASS" && each === view.resource))
         .map((each) => ({ current: position("CLASS", "REGULAR", each), removed: null })),
-      texts: [],
+      texts: note === undefined ? [] : [{ type: "LESSON_INFO", text: note }],
       lessonText: "",
-      lessonInfo: null,
+      lessonInfo: note ?? null,
       substitutionText: added ? "Vertretung" : (change?.text ?? null),
     };
   };
@@ -1364,11 +1368,6 @@ const encode = Effect.fnUntraced(function* (school: {
     ),
   ];
 
-  const entryReads = views.map(([view, shown]): readonly [string, RecordedWebUntis.Read] => [
-    RecordedWebUntis.paths.entries(year.id, view.type, view.resource.id),
-    { versions: [{ observedAt: capturedAt, ...range, body: timetable(view, shown) }] },
-  ]);
-
   // Exams of upper-school courses, each at one of its lessons after the opening weeks.
   const exams: Array<RecordedWebUntis.Version["body"]> = [];
 
@@ -1390,6 +1389,7 @@ const encode = Effect.fnUntraced(function* (school: {
       const attendees = students.filter((student) => present.has(student.id));
       const teacher = course.teachers[0];
 
+      written.set(occurrence, `Klausur ${course.subject.shortName} Nr. ${exams.length + 1}`);
       exams.push({
         examId: 900_000 + exams.length,
         examType: { ...display(resource(1, "KL", "Klausur")), gradingScaleId: 1 },
@@ -1426,6 +1426,24 @@ const encode = Effect.fnUntraced(function* (school: {
       });
     }
   }
+
+  // A resit is for a few, so nobody else of the course may be shown an exam. WebUntis marks its lesson too.
+  const resit = occurrences.find(
+    (each) =>
+      !each.course.lower &&
+      !each.added &&
+      !each.event &&
+      each.change === undefined &&
+      !opening.has(labelWeek(each.date)) &&
+      !written.has(each),
+  );
+
+  if (resit !== undefined) written.set(resit, "Nachschreibklausur");
+
+  const entryReads = views.map(([view, shown]): readonly [string, RecordedWebUntis.Read] => [
+    RecordedWebUntis.paths.entries(year.id, view.type, view.resource.id),
+    { versions: [{ observedAt: capturedAt, ...range, body: timetable(view, shown) }] },
+  ]);
 
   const reads: RecordedWebUntis.Recording = new Map([
     ...WebUntisBodies.masterReads(capturedAt, {

@@ -88,6 +88,20 @@ export const course = (school: School.Id, year: SchoolYear.Id, key: string) =>
 export const lesson = (school: School.Id, courseId: Course.Id, date: string, start: number) =>
   keyed(school, "lesson", `${courseId}/${date}/${start}`);
 
+/**
+ * An exam from the class timetables, by its course, day and hour, as {@link lesson}. It needs no memory of the
+ * last run, so an exam that comes back is the same one. At another hour or on another day it is a new one,
+ * and the student says whether it is theirs.
+ */
+export const exam = (school: School.Id, courseId: Course.Id, date: string, start: number) =>
+  keyed(school, "exam", `${courseId}/${date}/${start}`);
+
+/** An exam from WebUntis's own list, by its number there. */
+export const listedExam = (webUntisId: number) => `exam-${webUntisId}`;
+
+/** Whether an id is a {@link listedExam}'s, also of another course's row of it. */
+export const isListedExam = (id: string) => /^exam-\d+/u.test(id);
+
 /** A half of a school year, such as `2026-1`, as `Schools.simple` names them. */
 export const term = (year: SchoolYear.Id, half: SchoolYear.Half["number"]) =>
   Term.Id.make(`${year}-${half}`);
