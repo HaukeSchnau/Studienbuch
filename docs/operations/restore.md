@@ -8,6 +8,9 @@ open it ([ADR 0054](../adr/0054-prepare-notices-a-restore-and-the-server-stays-c
 email addresses and ended schools ([ADR 0059](../adr/0059-a-deletion-survives-a-restore.md)). It can do that only if
 the server is stopped first and the whole database comes back, never single tables.
 
+Restore only when nothing else helps, take the newest backup that works, and keep the server closed no
+longer than the steps need.
+
 ## Steps
 
 1. **Hold every merge to `main`.** A push to `main` deploys beta even while it is stopped, and would
@@ -293,7 +296,8 @@ everything again, and key renewals wait 35 days.
 **After a proven false alarm, open beta at once and tell the Geschäftsführer right after** (standing
 yes of 31.12.2026). It covers the two commands under "Open it" and nothing else. A real restore, a
 planned move, `--without-deletion-list` and every statement that writes to the database need the go at
-the time.
+the time. Once the false alarm is proven, opening again is right: the longer the server stays
+closed, the more changes wait on the phones.
 
 **All five checks must come out as described. When one fails, or you can't tell, it is a real restore:**
 beta stays closed, and you ask. If it still serves, ask at once whether to stop it (step 2 above).
