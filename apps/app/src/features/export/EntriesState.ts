@@ -7,12 +7,14 @@ import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as MutableRef from "effect/MutableRef";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { PdfFile } from "../../infra/pdf/PdfFile.ts";
 import { PhotoFiles } from "../../infra/photos/PhotoFiles.ts";
@@ -20,15 +22,20 @@ import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { Logging } from "../../infra/telemetry/Logging.ts";
+import { AbsenceRefused } from "../absences/AbsenceRefused.ts";
 import { AbsenceReplaced } from "../absences/AbsenceReplaced.ts";
 import { AbsencesState } from "../absences/AbsencesState.ts";
+import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { GradeRefused } from "../grades/GradeRefused.ts";
 import { GradeReplaced } from "../grades/GradeReplaced.ts";
 import { GradesState } from "../grades/GradesState.ts";
 import { HomeworkReplaced } from "../homework/HomeworkReplaced.ts";
 import { HomeworkState } from "../homework/HomeworkState.ts";
+import { Refused } from "../homework/Refused.ts";
 import { OnboardingState } from "../onboarding/OnboardingState.ts";
 import { Profile } from "../profile/Profile.ts";
+import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { Entries } from "./Entries.ts";
 
 // "Einträge sichern" as atoms for Profil's row and for the last step at the school's end: what the
@@ -123,6 +130,14 @@ export const source = Atom.family((accountId: string) =>
           homework: read.homework.homework,
           absences: read.absences,
           courses: named,
+          refused: [
+            ...RefusedEntries.cards(read.homework.refusals, Refused.words(read.homework)),
+            ...RefusedEntries.cards(read.grades.refusals, GradeRefused.words(read.grades)),
+            ...RefusedEntries.cards(
+              read.absences.refusals,
+              AbsenceRefused.words(read.absences, read.now.date),
+            ),
+          ],
           replaced: [
             ...HomeworkReplaced.all(read.homework),
             ...GradeReplaced.all(read.grades),
@@ -161,28 +176,202 @@ export const lacking = Atom.family((accountId: string) =>
   }),
 );
 
-/** "Einträge sichern": the PDF of what the device holds, handed over (`PdfFile.save`). */
+/**
+ * What became of the last save. "begun": the device can't tell, as after the app ended midway.
+ * `last`: it was made on the last step, where nothing is entered any more, so "saved" means all there is.
+ * A build that keeps another form must still read this one (`Kept`), or "Weiter" may not ask.
+ */
+const LastSave = Schema.Struct({
+  outcome: Schema.NullOr(Schema.Literals(["begun", "refused", "saved"])),
+  last: Schema.Boolean,
+  /** The entries have some, so "Ohne Fotos sichern" is a way on. */
+  photos: Schema.Boolean,
+});
+
+type Outcome = (typeof LastSave.Type)["outcome"];
+
+const lastSave = Atom.family((accountId: string) =>
+  Kept.atom({
+    runtime: runtime(accountId),
+    key: "entries-last-save",
+    schema: LastSave,
+    empty: { outcome: null, last: false, photos: false },
+  }),
+);
+
+/** The newest save, so that a platform's late word on an older one changes nothing. */
+const newest = MutableRef.make(0);
+
+/** "Einträge sichern": the PDF of what the device holds, handed over (`HandOver`). */
 export const save = Atom.family((accountId: string) =>
-  runtime(accountId).fn((_: void, get) =>
-    Effect.flatMap(
-      get.result(source(accountId)),
-      Option.match({
-        onNone: () => Effect.void,
-        onSome: (held) =>
-          Effect.gen(function* () {
-            const refs = Entries.photosOf(held);
-            const photos = yield* PhotoFiles.read(refs);
+  runtime(accountId).fn((which: "with-photos" | "without-photos", get) =>
+    Effect.gen(function* () {
+      // Right after a start the device has read the entries before it knows the time at the school.
+      const found = yield* get
+        .streamResult(source(accountId))
+        .pipe(
+          Stream.filter(Option.isSome),
+          Stream.runHead,
+          Effect.map(Option.flatten),
+          Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.succeedNone }),
+        );
 
-            const lacks = { missing: refs.length - photos.found.size, again: photos.again };
+      const platform = get.registry.get(PdfFile.handOver);
 
-            // Before the file, which may take the page away. A device that can't keep the note still
-            // gets the file.
-            yield* Effect.ignore(lacking(accountId).put(get.registry, lacks));
-            yield* PdfFile.save(get, Entries.fileName(held.now), Entries.document(held, photos));
+      if (Option.isNone(found) || Option.isNone(platform)) return;
+
+      const held = found.value;
+      const { give, tellsWithin } = platform.value;
+      const refs = Entries.photosOf(held);
+
+      const turn = MutableRef.incrementAndGet(newest);
+      const ifNewest = Effect.when(Effect.sync(() => MutableRef.get(newest) === turn));
+
+      // As the save begins: one from Profil may lack what was entered while it was made.
+      const last = Option.contains(get.registry.get(AccountState.heldAtSchoolEnd), accountId);
+
+      // A device too full to keep a note still gets the file, its only way to save anything.
+      const note = (outcome: Outcome) =>
+        Effect.ignore(
+          lastSave(accountId).put(get.registry, {
+            outcome,
+            last: outcome !== null && last,
+            photos: outcome !== null && outcome !== "saved" && refs.length > 0,
           }),
-      }),
-    ),
+        ).pipe(ifNewest, AccountEngine.inEngineScope);
+
+      const orRefused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.tapCause(effect, (cause) =>
+          Effect.andThen(Effect.logWarning("The entries weren't saved", cause), note("refused")),
+        );
+
+      // Before the file: Android may end the app for want of memory, and a browser's tab may go. Nobody
+      // could note it then.
+      yield* note("begun");
+
+      const { file, lacks } = yield* Effect.gen(function* () {
+        const read =
+          which === "with-photos" ? Option.some(yield* PhotoFiles.read(refs)) : Option.none();
+
+        const photos = Option.getOrElse(read, (): Entries.Photos => PhotoFiles.leftOut);
+
+        const file = yield* PdfFile.write(
+          get,
+          Entries.fileName(held.now),
+          Entries.document(held, photos),
+        );
+
+        return {
+          file,
+          lacks: Option.map(read, ({ found: here, again }) => ({
+            missing: refs.length - here.size,
+            again,
+          })),
+        };
+      }).pipe(orRefused);
+
+      // Without the photos the student chose it, so no note says what the file lacks.
+      const lacksNoted = Option.match(lacks, {
+        onNone: () => Effect.void,
+        onSome: (now) => Effect.ignore(lacking(accountId).put(get.registry, now)).pipe(ifNewest),
+      });
+
+      const saved = note(last ? "saved" : null);
+
+      // The iPhone's Safari takes the page away with the file, so what it lacks is noted first.
+      if (tellsWithin === undefined) {
+        yield* lacksNoted.pipe(Effect.andThen(give(file)), Effect.andThen(saved), orRefused);
+
+        return;
+      }
+
+      // The platform may still say it once this no longer waits.
+      yield* give(file).pipe(
+        Effect.andThen(lacksNoted),
+        Effect.andThen(saved),
+        orRefused,
+        AccountEngine.inEngineScope,
+        Effect.timeoutOption(tellsWithin),
+      );
+    }),
   ),
+);
+
+/** Whether a save failed before it could note anything, by a fault of the app's own. */
+const brokeEarly = (
+  saving: Atom.Type<ReturnType<typeof save>>,
+  last: Atom.Type<ReturnType<typeof lastSave>>,
+) =>
+  AsyncResult.isFailure(saving) &&
+  !saving.waiting &&
+  AsyncResult.isSuccess(last) &&
+  last.value.outcome !== "refused";
+
+/**
+ * Whether the last file never reached the student, as far as the device knows, until the next press.
+ * `known`: it saw that fail. Nothing until the device has read its note, and one it can't read may be one.
+ */
+export const failed = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const saving = get(save(accountId));
+    const last = get(lastSave(accountId));
+
+    if (brokeEarly(saving, last)) {
+      return AsyncResult.success(Option.some({ photos: true, known: true }));
+    }
+
+    if (AsyncResult.isFailure(last)) {
+      return AsyncResult.success(Option.some({ photos: false, known: false }));
+    }
+
+    // What failed on Profil weeks ago says nothing about the last step.
+    const now = Option.contains(get(AccountState.heldAtSchoolEnd), accountId);
+
+    return AsyncResult.map(last, ({ outcome, photos, last: then }) =>
+      (outcome === "begun" || outcome === "refused") && then === now && !saving.waiting
+        ? Option.some({ photos, known: outcome === "refused" })
+        : Option.none(),
+    );
+  }),
+);
+
+/** Why the entries may be lost with "Weiter" on the last step (`LastSave`). */
+export type Unsaved = "begun" | "refused" | "never";
+
+/** `Unsaved`, none once a save on the last step worked, or where there is nothing to save. */
+export const unsaved = Atom.family((accountId: string) =>
+  Atom.make((get) => {
+    const saving = get(save(accountId));
+    const last = get(lastSave(accountId));
+
+    if (brokeEarly(saving, last)) return AsyncResult.success(Option.some<Unsaved>("refused"));
+
+    if (AsyncResult.isFailure(last)) return AsyncResult.success(Option.some<Unsaved>("begun"));
+
+    // Only what the device has read whole can be nothing.
+    const read = get(source(accountId));
+
+    const held = (AsyncResult.isSuccess(read) && !read.waiting ? read.value : Option.none()).pipe(
+      Option.filter(({ pulling }) => !pulling),
+    );
+
+    const here = get(AccountState.unsent(accountId));
+
+    const nothing =
+      Option.exists(held, Entries.isEmpty) &&
+      AsyncResult.isSuccess(here) &&
+      here.value.drafts.length === 0;
+
+    return AsyncResult.map(last, ({ outcome: then, last: there }): Option.Option<Unsaved> => {
+      const outcome = there ? then : null;
+
+      if (outcome === "saved" || (outcome === null && nothing)) {
+        return Option.none();
+      }
+
+      return Option.some(outcome ?? "never");
+    });
+  }),
 );
 
 /** What a press on "Einträge sichern" does now. */
@@ -223,7 +412,7 @@ export const usePress = (accountId: string): Press => {
     case "Reload":
       return Press.Reload({ run: reload });
     case "Save":
-      return Press.Save({ run: () => run() });
+      return Press.Save({ run: () => run("with-photos") });
     case "Loading":
       return Press.Loading();
   }

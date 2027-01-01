@@ -7,6 +7,11 @@ import { GradeInput } from "./GradeInput.ts";
 
 const date = Schema.decodeSync(CivilTime.PlainDate);
 
+// As `KeyValueStore.toSchemaStore` keeps a draft.
+const Stored = Schema.fromJsonString(Schema.toCodecJson(GradeInput.Draft));
+const fromStore = Schema.decodeSync(Stored);
+const toStore = Schema.encodeSync(Stored);
+
 // The winter term up to Monday, 16 November 2026.
 const days = { range: { start: date("2026-08-01"), end: date("2026-11-16") } };
 
@@ -210,20 +215,59 @@ describe("GradeInput.sameDay", () => {
     [{ kind: "Written" as const }, undefined],
     [{ date: date("2026-11-15") }, undefined],
     [{ endOfTerm: true }, undefined],
-    [{ value: 9 }, ["a"]],
-    [{ note: "Referat" }, ["a"]],
+    [{ value: 9 }, [{ id: "a", note: "Referat" }]],
+    [{ note: "Referat" }, [{ id: "a", note: "Referat" }]],
     // Tapped again, as to close the calendar.
-    [{ kind: "Oral" as const }, ["a"]],
-    [{ date: day }, ["a"]],
-    [{ endOfTerm: false }, ["a"]],
-  ])("a choice to replace, then %j, leaves %j", (changes, replaces) => {
-    const chosen = { kind: "Oral" as const, replaces: ["a"] };
+    [{ kind: "Oral" as const }, [{ id: "a", note: "Referat" }]],
+    [{ date: day }, [{ id: "a", note: "Referat" }]],
+    [{ endOfTerm: false }, [{ id: "a", note: "Referat" }]],
+  ])("a choice to replace, then %j, leaves %j", (changes, replacing) => {
+    const chosen = { kind: "Oral" as const, replacing: [{ id: "a", note: "Referat" }] };
 
     expect(GradeInput.change(chosen, changes, { ...mark, note: "" }, undefined)).toEqual({
       kind: "Oral",
       ...changes,
-      replaces,
+      replacing,
     });
+  });
+
+  it("another course drops the choice to replace, and keeps what was picked", () => {
+    const chosen = { kind: "Oral", value: 9, course: "de" } as const;
+    const touched = { ...chosen, replacing: [{ id: "a", note: "Referat" }] };
+
+    expect(GradeInput.pick(touched, "de")).toBe(touched);
+    expect(GradeInput.pick(touched, "ma")).toEqual({ kind: "Oral", value: 9, course: "ma" });
+  });
+
+  it.each([
+    ["ma", "ma"],
+    // Dropped from the course choice since, on this device or another.
+    ["ku", undefined],
+    [undefined, undefined],
+  ])("a draft that picked %s is for %s", (course, id) => {
+    const courses = [
+      { id: "ma", chosen: true },
+      { id: "ku", chosen: false },
+    ];
+
+    const draft = course === undefined ? {} : { course };
+
+    expect(GradeInput.picked(draft, courses)?.id).toBe(id);
+  });
+
+  it.each([
+    [{ kind: "Oral" }, Option.some("de")],
+    [{ kind: "Oral", course: "ma" }, Option.some("ma")],
+    // Deutsch would show a grade that was typed for Kunst.
+    [{ kind: "Oral", course: "ku" }, Option.none()],
+  ] as const)("what was begun as %j goes to %j as Deutsch's sheet opens", (begun, heir) => {
+    const courses = [
+      { id: "de", chosen: true },
+      { id: "ma", chosen: true },
+      { id: "ku", chosen: false },
+    ];
+
+    expect(GradeInput.heir(begun, courses, "de")).toEqual(heir);
   });
 
   it("a correction keeps the topic it began from", () => {
@@ -236,18 +280,33 @@ describe("GradeInput.sameDay", () => {
   });
 
   it.each([
-    [{}, ["a"], false],
-    [{ replaces: ["a"] }, ["a"], true],
+    [{}, [{ id: "a", note: "Referat" }], false],
+    [{ replacing: [{ id: "a", note: "Referat" }] }, [{ id: "a", note: "Referat" }], true],
+    [{ replacing: [{ id: "a", note: undefined }] }, [{ id: "a", note: undefined }], true],
     // The student moved on to a day without one, or another device added a second.
-    [{ replaces: ["a"] }, [], false],
-    [{ replaces: ["a"] }, ["a", "b"], false],
-  ])("a draft %j over the grades %j replaces them: %s", (draft, ids, replacing) => {
-    expect(
-      GradeInput.isReplacing(
-        draft,
-        ids.map((id) => ({ id })),
-      ),
-    ).toBe(replacing);
+    [{ replacing: [{ id: "a" }] }, [], false],
+    [{ replacing: [{ id: "a" }] }, [{ id: "a" }, { id: "b" }], false],
+    // Another device changed the topic since the choice.
+    [{ replacing: [{ id: "a", note: "Referat" }] }, [{ id: "a", note: "Gedicht" }], false],
+    [{ replacing: [{ id: "a" }] }, [{ id: "a", note: "Gedicht" }], false],
+  ])("a draft %j over the grades %j replaces them: %s", (draft, shown, replacing) => {
+    const found = shown.map((each) => ({ note: undefined, ...each }));
+
+    expect(GradeInput.isReplacing(draft, found)).toBe(replacing);
+  });
+
+  // A draft that doesn't decode is gone, and with it the grade the student was entering.
+  it("a draft from before the choice held the topics keeps its values and asks again", () => {
+    expect(fromStore('{"kind":"Oral","value":7,"replaces":["a"]}')).toEqual({
+      kind: "Oral",
+      value: 7,
+    });
+  });
+
+  it("the choice to replace a grade without a topic holds after a restart", () => {
+    const found = [{ id: "a", note: undefined }];
+
+    expect(GradeInput.isReplacing(fromStore(toStore({ replacing: found })), found)).toBe(true);
   });
 });
 
@@ -263,4 +322,25 @@ it("keeps what was picked since a save, a value with its scale, but not a moved 
     value: 5,
     scale: "Points",
   });
+});
+
+it.each([
+  ["a topic", { note: "Ableitungen II" }, { note: "Ableitungen II", course: "ma" }],
+  ["a topic for another course", { note: "II", course: "de" }, { note: "II", course: "de" }],
+  ["another course alone", { course: "de" }, {}],
+  ["the choice to replace alone", { replacing: [{ id: "a" }] }, {}],
+  ["nothing", {}, {}],
+])("%s picked after the press of a sheet without a course", (_, picked, left) => {
+  const submitted = { course: "ma", kind: "Written", note: "Ableitungen" } as const;
+
+  // Also where the save was refused and its card holds the grade.
+  for (const saved of [true, false]) {
+    const { base: _, ...typed } = GradeInput.typedSince(
+      submitted,
+      { ...submitted, ...picked },
+      saved,
+    );
+
+    expect(typed).toEqual(left);
+  }
 });

@@ -43,6 +43,8 @@ export interface SheetProps {
  * draws the frame and closes on a swipe down; `Sheet.web.tsx` draws its own on the web.
  */
 export function Sheet({ footer, children, ...sheet }: SheetProps) {
+  SheetRoom.useStandsInFront();
+
   return (
     <SheetFrame>
       {footer === undefined ? (

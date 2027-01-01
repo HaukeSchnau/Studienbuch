@@ -1,8 +1,7 @@
 import { Absence, CivilTime, type Closure, type School, Term } from "@stu/core";
 import type { Board, Done } from "@stu/domain-ui/absence/AbsenceBoard";
 import type { MissedDay, OnDay, Week } from "@stu/domain-ui/absence/AbsenceCalendar";
-import type { AbsenceLine, SignerLine } from "@stu/domain-ui/absence/AbsenceFacts";
-import type { Slip } from "@stu/domain-ui/absence/AbsenceSlip";
+import type { AbsenceLine, SignerLine, Slip } from "@stu/domain-ui/absence/AbsenceSlip";
 import { AbsenceText } from "@stu/domain-ui/absence/AbsenceText";
 import type { MissedExam } from "@stu/domain-ui/absence/MissedExamSheet";
 import { ExamLine } from "@stu/domain-ui/exam/ExamLine";
@@ -209,10 +208,10 @@ export const line = (absence: Stored, source: Lines): AbsenceLine => ({
 });
 
 /**
- * An absence as its slip, with short subject names. A teacher's line says their course: a name under a
- * drawing would look as if that person had signed, which nobody checks.
+ * An absence as its large slip, with short subject names and every signature it holds. A teacher's line says
+ * their course: a name under a drawing would look as if that person had signed, which nobody checks.
  */
-export const slip = (absence: Stored, source: Lines & Desk): Slip => {
+export const largeSlip = (absence: Stored, source: Lines & Desk): Slip => {
   const shown = line(absence, source);
   const brief = nameIn(absence.courses, source, (id) => briefOf(source, id));
 
@@ -221,18 +220,23 @@ export const slip = (absence: Stored, source: Lines & Desk): Slip => {
     brief: absence.courses
       .map(({ courseId }) => briefOf(source, courseId))
       .sort((a, b) => a.localeCompare(b, "de")),
-    signers: shown.signers
-      .filter(({ status }) => status !== "Void")
-      .map((signing) =>
-        signing.signer._tag === "Teacher"
-          ? {
-              ...signing,
-              name: brief(signing.signer.courseId),
-              teacher: source.teachers.get(signing.signer.courseId),
-            }
-          : { ...signing, name: SignatureText.short(signing.whose) },
-      ),
+    signers: shown.signers.map((signing) =>
+      signing.signer._tag === "Teacher"
+        ? {
+            ...signing,
+            name: brief(signing.signer.courseId),
+            teacher: source.teachers.get(signing.signer.courseId),
+          }
+        : { ...signing, name: SignatureText.short(signing.whose) },
+    ),
   };
+};
+
+/** An absence as the small slip on the desk, without the signatures nobody needs any more. */
+export const slip = (absence: Stored, source: Lines & Desk): Slip => {
+  const { signers, ...large } = largeSlip(absence, source);
+
+  return { ...large, signers: signers.filter(({ status }) => status !== "Void") };
 };
 
 /** The courses of the absences that still need something, whose teachers the papers name. */

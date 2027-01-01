@@ -79,7 +79,6 @@ function Step({ atom }: { readonly atom: ReturnType<typeof step> }) {
         chosen={chosen}
         missing={new Set()}
         onChange={(next) => save({ courses, chosen: next })}
-        onPaper
       />
     </Progress>
   );

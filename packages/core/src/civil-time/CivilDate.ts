@@ -1,6 +1,7 @@
 /**
- * Arithmetic on CivilTime's dates without its schemas, which `CivilTime` exposes as well. Bundles
- * that must not load Effect Schema, such as the landing page, reach it through `HomeworkDates`.
+ * Arithmetic on CivilTime's dates without its schemas, for bundles that must not load Effect Schema,
+ * such as the landing page. What that page shows calculates with this module and takes only types
+ * from `CivilTime`, which offers the same functions to everybody else.
  */
 import * as Order from "effect/Order";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
@@ -8,12 +9,20 @@ import type { CivilTime } from "./CivilTime.ts";
 
 export * as CivilDate from "./CivilDate.ts";
 
+/** The date of a year, a month from 1 and a day of it. */
+export const on = (year: number, month: number, day: number): CivilTime.PlainDate =>
+  PlainDateFns.create(year, month, day);
+
 /** Earlier dates first. */
 export const order: Order.Order<CivilTime.PlainDate> = Order.make((self, that) => {
   const sign = PlainDateFns.compare(self, that);
 
   return sign < 0 ? -1 : sign > 0 ? 1 : 0;
 });
+
+/** Whether `date` lies in `range`, whose both ends belong to it. */
+export const contains = (range: CivilTime.DateRange, date: CivilTime.PlainDate): boolean =>
+  order(range.start, date) <= 0 && order(date, range.end) <= 0;
 
 /** The date as rows write it, such as `2026-10-29`. Such text sorts as the dates do. */
 export const format = (date: CivilTime.PlainDate): string => PlainDateFns.toString(date);

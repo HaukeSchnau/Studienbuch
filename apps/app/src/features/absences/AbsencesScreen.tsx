@@ -1,6 +1,7 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Absence, CivilTime, Term } from "@stu/core";
 import { AbsenceBoard, type AbsenceBoardProps } from "@stu/domain-ui/absence/AbsenceBoard";
+import { Glyph, type PageAction } from "@stu/ui/PageBar";
 import { PillChoice } from "@stu/ui/PillChoice";
 import { Segments } from "@stu/ui/Segments";
 import { Text } from "@stu/ui/Text";
@@ -16,7 +17,8 @@ import { screenReaderOn } from "../../infra/accessibility/screen-reader.ts";
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { HeroScreen, type Scroller } from "../../ui/HeroScreen.tsx";
 import { locked, Notice } from "../../ui/Notice.tsx";
-import { SecondPage, TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
+import { SecondPage } from "../../ui/SecondPage.tsx";
+import { TwoPages, usePages, usePlaces } from "../../ui/TwoPages.tsx";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
 import { OfflineChip } from "../device-status/OfflineChip.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -57,13 +59,14 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
   );
 
   const lessons = AbsencesState.useLessons(accountId, books);
-  const pages = usePages();
+  // The first page keeps its half while the second is empty, so its title never moves.
+  const arrangement = usePages();
   const scroller = useRef<Scroller>(null);
   const inTerm = ansicht === AbsencesRoutes.termView;
 
   // "Offen" alone adds to the term that holds today. Beside the calendar, the term it shows.
   const term = Option.flatMap(status, ({ today }) =>
-    Term.shown(books, today, inTerm || pages !== "One" ? halbjahr : undefined),
+    Term.shown(books, today, inTerm || arrangement !== "One" ? halbjahr : undefined),
   );
 
   // What both pages show, once there is something to show.
@@ -78,14 +81,27 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
     plan: Option.flatMap(lessons, ({ plan }) => plan),
   });
 
-  const arrangement = Option.isSome(content) ? pages : "One";
   const both = arrangement !== "One";
   const view = inTerm ? AbsencesRoutes.termView : "offen";
 
   usePlaces(scroller, { view: both ? "offen" : view, arrangement });
 
   if (Option.isNone(status)) {
-    return <View style={[styles.blank, { backgroundColor: color.canvas }]} />;
+    return (
+      <TwoPages
+        arrangement={arrangement}
+        onTouch={() => {}}
+        first={
+          <HeroScreen
+            title="Fehlzeiten"
+            refresh={refresh}
+            back="/"
+            bar={{ titled: arrangement === "Below" }}
+          />
+        }
+        second={null}
+      />
+    );
   }
 
   const { today, offline, reading, readable } = status.value;
@@ -151,10 +167,20 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
       ),
   });
 
+  const add: PageAction | undefined = Option.exists(reach, ({ _tag }) => _tag === "Open")
+    ? {
+        label: "Fehlzeit eintragen",
+        icon: "plus",
+        onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
+      }
+    : undefined;
+
   return (
     <TwoPages
       arrangement={arrangement}
+      sheet
       onTouch={(page) => show(page === "Second" ? AbsencesRoutes.termView : "offen")}
+      corner={add === undefined ? undefined : <Glyph {...add} color={color.accent} />}
       first={
         <HeroScreen
           scroller={scroller}
@@ -164,13 +190,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
           back="/"
           bar={{
             titled: arrangement === "Below",
-            action: Option.exists(reach, ({ _tag }) => _tag === "Open")
-              ? {
-                  label: "Fehlzeit eintragen",
-                  icon: "plus",
-                  onPress: () => router.push(AbsencesRoutes.add(Option.getOrUndefined(term)?.id)),
-                }
-              : undefined,
+            action: add,
           }}
         >
           {Option.match(reading, {
@@ -233,7 +253,7 @@ function AccountAbsences({ accountId }: { readonly accountId: string }) {
         </HeroScreen>
       }
       second={
-        <SecondPage arrangement={arrangement}>
+        <SecondPage arrangement={arrangement} sheet>
           <View style={styles.content}>
             {termView}
             {closed}
@@ -301,6 +321,5 @@ function OpenAbsences({
 }
 
 const styles = StyleSheet.create({
-  blank: { flex: 1 },
   content: { gap: Tokens.space.lg },
 });

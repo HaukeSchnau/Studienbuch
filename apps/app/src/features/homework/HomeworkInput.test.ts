@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import { CivilTime, Course, type Lesson, type Timetable } from "@stu/core";
-import type { CourseChoice } from "@stu/domain-ui/homework/HomeworkForm";
+import type { CourseChoice } from "@stu/domain-ui/subject/SubjectRail";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

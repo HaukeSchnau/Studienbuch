@@ -22,6 +22,7 @@ import { RefusedEntries } from "../refusals/RefusedEntries.ts";
 import { HomeworkPhotos } from "./HomeworkPhotos.ts";
 import { HomeworkRoutes } from "./HomeworkRoutes.ts";
 import { HomeworkState } from "./HomeworkState.ts";
+import { usePhotoInHand } from "./usePhotoInHand.ts";
 import { usePhotos } from "./usePhotos.ts";
 import { type SheetExit, useSheetExit } from "./useSheetExit.ts";
 import { useToggle } from "./useToggle.ts";
@@ -141,6 +142,7 @@ export function useHomeworkSheet({ accountId, id, screen, back, beside }: Homewo
           accountId={accountId}
           notebook={notebook.value}
           homework={lying.value.value}
+          page={beside === undefined ? "Own" : "Beside"}
           clip={subject[detail.mark.slot].text}
           ask={async (question) => (await confirm.ask(question)) === "proceed" && isHeld()}
         />
@@ -161,12 +163,14 @@ function Photos({
   accountId,
   notebook,
   homework: { id, photos: refs },
+  page,
   clip,
   ask,
 }: {
   readonly accountId: string;
   readonly notebook: Notebook.Id;
   readonly homework: HomeworkState.Stored;
+  readonly page: HomeworkPhotos.InHand["page"];
   readonly clip: string;
   /** Whether the student said yes, with the homework still there. */
   readonly ask: (question: Question) => Promise<boolean>;
@@ -175,6 +179,7 @@ function Photos({
   const onFeel = useHaptics();
   const photos = usePhotos({ accountId, place: { notebook, id }, refs });
   const send = useAtomSet(HomeworkPhotos.remove(accountId));
+  const hand = usePhotoInHand(id, page);
   const remove = (blob: string) => send({ notebook, id, blob });
 
   const removeUnseen = async (blob: string) => {
@@ -191,6 +196,7 @@ function Photos({
       insets={insets}
       onRemove={remove}
       onRemoveUnseen={(blob) => void removeUnseen(blob)}
+      hand={hand}
       onFeel={onFeel}
     />
   );

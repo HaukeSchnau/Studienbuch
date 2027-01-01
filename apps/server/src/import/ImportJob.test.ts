@@ -30,8 +30,10 @@ import { ImportCommand } from "./ImportCommand.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { ImportJob } from "./ImportJob.ts";
 import { ImportTesting } from "./ImportTesting.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 const { morning } = ImportTesting;
+const encodeCounts = Schema.encodeEffect(Schema.fromJsonString(WrittenBeside.Counts));
 const encodeSelfCheck = Schema.encodeEffect(Schema.fromJsonString(SelfCheck.Result));
 const minutesAfter = (minutes: number) => DateTime.add(morning, { minutes });
 
@@ -122,7 +124,6 @@ const reads = [
   "GET timetable/filter TEACHER",
   "GET timetable/filter SUBJECT",
   "GET timetable/filter ROOM",
-  "GET exams",
 ];
 
 /** The nightly self-check, after the publish: the students' directory and each student's view. */
@@ -169,7 +170,7 @@ const database = Layer.merge(SchoolTesting.database, ImportTesting.clock);
 
 describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => {
   layer(database, { excludeTestServices: true })((it) => {
-    it.effect("a run logs in once and reads its plan: fifteen requests, then a publish", () =>
+    it.effect("a run logs in once and reads its plan: fourteen requests, then a publish", () =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         const ran = yield* runWith("job-full");
@@ -190,7 +191,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           unplanned: Option.some([]),
           published: true,
           // The self-check reads over the run's one login, and its requests count.
-          checked: { tag: "Measured", sent: 24 },
+          checked: { tag: "Measured", sent: 23 },
         });
       }),
     );
@@ -274,7 +275,6 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
             "timetable/filter TEACHER: 10",
             "timetable/filter SUBJECT: 10",
             "timetable/filter ROOM: 10",
-            "exams: 10",
             "timetable/entries CLASS 111: 10",
             "timetable/entries CLASS 112: 10",
             "timetable/entries CLASS 113: 10",
@@ -574,10 +574,10 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
       "a run sends no more than its reservation, and no view its reservation can't hold",
       () =>
         Effect.gen(function* () {
-          // Eleven requests reach the directories: the exams read is refused unsent.
-          const short = yield* runWith("job-short", { maximum: 11 });
-          // Fourteen leave two for three class views, so the plan reads none of them.
-          const small = yield* runWith("job-small", { maximum: 14 });
+          // Ten requests reach the directories, the last of which is refused unsent.
+          const short = yield* runWith("job-short", { maximum: 10 });
+          // Thirteen leave two for three class views, so the plan reads none of them.
+          const small = yield* runWith("job-small", { maximum: 13 });
 
           const failures = (ran: typeof short) =>
             Option.map(ran.report, (report) => Object.keys(report.failures).toSorted());
@@ -588,7 +588,7 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           }).toEqual({
             short: [
               Option.some("Incomplete"),
-              [...login, ...reads.slice(0, 7)],
+              [...login, ...reads.slice(0, 6)],
               Option.some(["ImportRun.PlanTooLarge", "TransportError"]),
             ],
             small: [
@@ -635,6 +635,19 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
           `;
         }
 
+        const counts = yield* encodeCounts({
+          rows: { changed: 40, planned: 1200 },
+          classWeeks: 56,
+          fields: { notesAll: { changed: 2, planned: 9, fullWeeks: 0 } },
+        });
+
+        // The later run's report lacks the counts, as one of an older server does.
+        yield* sql`
+          update import_run
+          set report = jsonb_build_object('otherTexts', 3, 'supervisedExams', 2, 'writtenBeside', ${counts}::jsonb)
+          where school_id = ${school} and started_at = '2026-11-02T04:30:00Z'::timestamptz
+        `;
+
         const lines = yield* ImportCommand.status.pipe(
           Effect.provide(Deployment.layer),
           Effect.provideService(
@@ -645,17 +658,25 @@ describe.skipIf(Postgres18.socket === null)("ImportJob on PostgreSQL 18", () => 
 
         const start = lines.findIndex((line) => line.startsWith("self-check"));
 
-        expect(lines.slice(start, start + 9).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual([
-          "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
-          " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
-          " Student lesson recall 99.0% (9900 of 10000), at least 98%",
-          " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",
-          " Kurswahl exactly right 93.9% (170 of 181), at least 90%",
-          " Real courses split 0, at most 0",
-          " Our courses merging real ones 2, at most 0, below",
-          " Courses no student chose 0, at most 0",
-          " course identity: 0 of 120 real courses split, 2 of our 118 merge real ones",
-        ]);
+        expect(lines.slice(start, start + 11).map((line) => line.replaceAll(/\s+/gu, " "))).toEqual(
+          [
+            "self-check of the run at 2026-11-02T04:30:00.000Z: 181 students, 181 Kurswahlen taken, 0 days hidden; thresholds gate nothing",
+            " Student-weeks exactly right 82.9% (300 of 362), at least 90%, below",
+            " Student lesson recall 99.0% (9900 of 10000), at least 98%",
+            " Student lesson precision 95.0% (9500 of 10000), at least 98%, below",
+            " Kurswahl exactly right 93.9% (170 of 181), at least 90%",
+            " Real courses split 0, at most 0",
+            " Our courses merging real ones 2, at most 0, below",
+            " Courses no student chose 0, at most 0",
+            " course identity: 0 of 120 real courses split, 2 of our 118 merge real ones",
+            "written in the run at 2026-11-02T04:30:00.000Z: 40 changed rows, 1200 planned, 56 whole class weeks; 3 lessons marked",
+            " notesAll beside 2 changed rows, 9 planned, every row in 0 class weeks",
+          ],
+        );
+
+        expect(lines.find((line) => line.startsWith("exams"))).toBe(
+          "exams       from the class timetables, without 2 under the name of nobody who teaches the course; this Halbjahr in courses of 11 to 13: 0 with 0, 0 with 1, 0 with 2, 0 with 3, 0 with 4, 0 with 5 or more",
+        );
       }),
     );
 

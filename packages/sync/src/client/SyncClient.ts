@@ -105,7 +105,7 @@ interface Bound<out E> {
   readonly spaces: ReadonlyArray<string>;
   readonly run: Effect.Effect<void, E | Tx.Error, Tx.Service>;
   readonly blobs: ReadonlyArray<SealedBlob.Sealed>;
-  readonly seen: Restore.Stored | undefined;
+  readonly seen: ReadonlyArray<Replaced.Shown> | undefined;
 }
 
 export interface CallOptions {
@@ -116,11 +116,11 @@ export interface CallOptions {
    */
   readonly blobs?: ReadonlyArray<SealedBlob.Sealed>;
   /**
-   * What the student saw of the entry when they were asked whether to delete it, as the row stores
-   * it: what its table keeps, and its files. What came in before their answer goes on a card, like
-   * what a replay takes away. Left out, the entry counts as seen the way the command finds it.
+   * The entries as they were on screen when the student was asked whether to delete or replace them.
+   * What came in before their answer goes on a card, like what a replay takes away. An entry left out
+   * counts as seen the way the command finds it.
    */
-  readonly seen?: Restore.Stored | undefined;
+  readonly seen?: ReadonlyArray<Replaced.Shown> | undefined;
 }
 
 /** A command for `mutateAll`: `mutator` with its arguments, as `mutate` takes them. */
@@ -461,7 +461,7 @@ export const outbox: SyncQuery.SyncQuery<
 
 /** A space the account reads, and when the device last pulled ("zuletzt synchronisiert"). */
 export const SyncedSpace = Schema.Struct({
-  id: Schema.String,
+  id: Ids.HeldSpaceId,
   kind: Schema.String,
   role: Schema.String,
   /** The device's cursor in the space, `null` until its first patch. */

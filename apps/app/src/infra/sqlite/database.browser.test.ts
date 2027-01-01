@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { PulledTesting } from "../runtime/PulledTesting.ts";
 import { StoragePersistence } from "../offline/StoragePersistence.ts";
 import { MemoryKeychain } from "../keychain/MemoryKeychain.ts";
 import { Layers } from "../runtime/Layers.ts";
@@ -30,10 +31,9 @@ const count = Effect.gen(function* () {
 
 /** Lena opens her notebook and adds a row; how many rows were there before? */
 const visit = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
   const before = yield* count;
 
-  yield* sql`insert or replace into base_row (space, tbl, id, version, data) values ('n', 'Homework', 'h', 1, '{}')`;
+  yield* PulledTesting.rows([["n", "Homework", PulledTesting.entryId(1), {}]], (before ?? 0) + 1);
 
   return before;
 }).pipe(Effect.provide(Layers.account("lena", false)));

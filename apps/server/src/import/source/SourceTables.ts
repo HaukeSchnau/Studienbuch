@@ -22,7 +22,7 @@ export * as SourceTables from "./SourceTables.ts";
  * One version of one read: a day of a timetable, or a read without a range as a whole. A run
  * writes a version only when its body differs from the latest one of its path and day. Bodies
  * went through the storage policy (`Policy.store`): placeholders for students' and the account's
- * names, but WebUntis's free text of class views as sent, which may name anyone.
+ * names, and of a free text only whether one was there and its stock phrase (`PlanText`).
  */
 export const sourceVersion = pgTable(
   "source_version",

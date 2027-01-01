@@ -34,10 +34,11 @@ import { SchoolImport } from "./SchoolImport.ts";
 export * as Projection from "./Projection.ts";
 
 /**
- * A published lesson or closure that a snapshot lacked without evidence of where it went. It goes
+ * A published lesson, exam or closure that a snapshot lacked without evidence of where it went. It goes
  * when the next snapshot that covers it lacks it too, so one wrong answer never deletes.
  */
 export const Candidate = Schema.Struct({
+  /** What has to be read again completely. An exam stands in its day's timetables, as lessons do. */
   rows: Schema.Literals(["lessons", "closures"]),
   id: Schema.String,
   start: SchoolImport.Day,
@@ -207,7 +208,11 @@ const removalsOf = (
   );
 
   const listed = new Set(result.closures.map(({ id }) => id));
-  const present = new Set([...result.lessons.map(({ id }) => id), ...listed]);
+  const present = new Set([...[...result.lessons, ...result.exams].map(({ id }) => id), ...listed]);
+
+  const examCandidates = previous.exams
+    .filter(({ id, date }) => today <= date && !present.has(id) && deletes("lessons", date, date))
+    .map(({ id, date }): Candidate => ({ rows: "lessons", id, start: date, end: date }));
 
   const closureCandidates = previous.closures
     .filter(
@@ -232,10 +237,11 @@ const removalsOf = (
   }
 
   const pending = new Map(
-    [...waiting, ...lessons.candidates, ...closureCandidates].flatMap((candidate) =>
-      confirmed.has(candidate.id)
-        ? []
-        : [[`${candidate.rows} ${candidate.id}`, candidate] as const],
+    [...waiting, ...lessons.candidates, ...examCandidates, ...closureCandidates].flatMap(
+      (candidate) =>
+        confirmed.has(candidate.id)
+          ? []
+          : [[`${candidate.rows} ${candidate.id}`, candidate] as const],
     ),
   );
 
@@ -249,12 +255,20 @@ const removalsOf = (
     today: input.today,
     // An expired lesson goes with its change, whatever the snapshot says.
     lesson: (entry) => expired(entry) || lessons.moved.has(entry.id) || confirmed.has(entry.id),
-    // One list answers for every exam, so a complete read of its day that lacks it is evidence.
-    // Past exams stay.
+    // WebUntis's list answers for every exam at once, whoever published it, and one of the list goes at once
+    // for the class timetables. One of those waits as a lesson does. Past exams stay.
     exam: ({ id, row }) => {
       const date = CivilTime.format(row.date);
 
-      return today <= date && !refusedExams.has(id) && SchoolImport.deletes(result, "exams", date);
+      const isGone =
+        SchoolImport.deletes(result, "exams", date) &&
+        (ImportIds.isListedExam(id) || input.profile.readsExams || confirmed.has(id));
+
+      return (
+        today <= date &&
+        !refusedExams.has(id) &&
+        (isGone || SchoolImport.replaces(result, id, { ...row, date }))
+      );
     },
     // A week the run read keeps no label the profile no longer gives it.
     weekLabel: ({ id }) => unlabelled.has(id),
@@ -345,7 +359,6 @@ const withTeachers = (
   });
 };
 
-/** The lesson as its row, with WebUntis's text only when it is one of the profile's stock phrases. */
 /** The lesson with WebUntis's text only when it is one of the profile's stock phrases. */
 export const withStockPhrase = (
   profile: SchoolProfile.SchoolProfile,

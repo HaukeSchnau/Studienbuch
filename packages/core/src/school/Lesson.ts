@@ -50,6 +50,11 @@ export const Row = Sync.table("Lesson", {
         text: Schema.optional(Schema.String),
       }),
     ),
+    /**
+     * `true` when the school wrote more beside a changed lesson than `change.text` may show. The
+     * words stay in WebUntis. A field of its own, since `Evolution` counts one in `change` as breaking.
+     */
+    hasOtherText: Schema.optional(Schema.Boolean),
   },
   indexes: ["date"],
 });

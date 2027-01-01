@@ -62,6 +62,7 @@ import { Planner } from "./Planner.ts";
 import { PlannerDevice } from "./PlannerDevice.ts";
 import { Recorder } from "./Recorder.ts";
 import { Sessions } from "./Sessions.ts";
+import { Ids } from "../protocol/Ids.ts";
 
 export * as World from "./World.ts";
 
@@ -601,7 +602,7 @@ const makeDevice = Effect.fnUntraced(function* (
       const rows = yield* db
         .select({ id: Note.id })
         .from(Note)
-        .where(eq(Note.space, notebook))
+        .where(eq(Note.space, Ids.SpaceId.make(notebook)))
         .orderBy(Note.id);
 
       return rows.map((row) => row.id);

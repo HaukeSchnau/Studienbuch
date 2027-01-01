@@ -341,6 +341,21 @@ describe("Projection", () => {
     assert.strictEqual(data.lessons["ma-11"]?.changed?.change?.text, shown);
   });
 
+  it("keeps the mark of a text that may not show, also when a checkpoint's lesson passes again", () => {
+    const marked = lesson("marked", "ma-11", "2026-11-03", 8, [1], {
+      kind: "Other",
+      previousTeacherIds: [],
+      previousRoomIds: [],
+      text: "Vertretung für Wiebke",
+    });
+
+    const kept = Projection.withStockPhrase(profile, { ...marked.lesson, hasOtherText: true });
+    const { data } = project({ ...withLessons(school, [marked]), lessons: [kept] });
+
+    assert.strictEqual(data.lessons["ma-11"]?.marked?.hasOtherText, true);
+    assert.isUndefined(kept.change?.text);
+  });
+
   it("refuses rows their tables refuse and publishes the rest", () => {
     const { data, rejected } = project(
       withLessons(school, [lesson("impossible", "ma-11", "2026-02-30", 8, [1])], {
@@ -664,9 +679,70 @@ describe("Projection", () => {
     ])("an exam WebUntis no longer lists $name", ({ date, covers, removed }) =>
       Effect.gen(function* () {
         const { removals } = project({ ...school, covers });
-        const { id, ...row } = exam("gone", "ma-11", date);
+        const { id, ...row } = exam("exam-12", "ma-11", date);
 
         assert.strictEqual(removals.exam({ id, row: yield* decodeExam(row) }), removed);
+      }),
+    );
+
+    it.effect("an exam of the list goes at once for its own of the class timetables", () =>
+      Effect.gen(function* () {
+        const { id, ...row } = exam("exam-12", "ma-11", "2026-11-04");
+        const listed = { id, row: yield* decodeExam(row) };
+        const own = { ...exam("of-the-timetable", "ma-11", "2026-11-04"), start: 0 };
+
+        // No reading covers the day, as when WebUntis hid it in another class. Another day's or hour's says
+        // nothing about it.
+        const goes = [own, { ...own, date: "2026-11-05" }, { ...own, end: 1 }].map((each) =>
+          project({ ...school, exams: [each] }).removals.exam(listed),
+        );
+
+        assert.deepStrictEqual(goes, [true, false, false]);
+      }),
+    );
+
+    // The checkpoint may have forgotten it already, as when the class timetables weren't read completely.
+    it.effect(
+      "an exam of the class timetables goes at once when a school's list is read again",
+      () =>
+        Effect.gen(function* () {
+          const { id, ...row } = exam("of-the-timetable", "ma-11", "2026-11-04");
+
+          const { removals } = Projection.project({
+            profile: { ...profile, readsExams: true },
+            previous: SchoolImport.empty,
+            result: { ...school, covers: [examsRead] },
+            pending: [],
+            today: ImportTesting.today,
+          });
+
+          assert.isTrue(removals.exam({ id, row: yield* decodeExam(row) }));
+        }),
+    );
+
+    // One of the class timetables is as sure as its lesson, which one wrong answer never deletes.
+    it.effect("an exam the class timetables no longer show goes with the second reading", () =>
+      Effect.gen(function* () {
+        const covers = [examsRead, { ...examsRead, rows: "lessons" as const }];
+        const { id, ...row } = exam("of-the-timetable", "ma-11", "2026-11-04");
+        const goes = { id, row: yield* decodeExam(row) };
+        const without = { ...school, covers };
+
+        const first = project(without, { ...school, exams: [{ id, ...row }] });
+        const again = project(without, school, first.pending);
+        const back = project({ ...without, exams: [{ id, ...row }] }, school, first.pending);
+
+        assert.deepStrictEqual(
+          [first, again, back].map(({ removals, pending }) => [
+            removals.exam(goes),
+            pending.map((each) => each.id),
+          ]),
+          [
+            [false, [id]],
+            [true, []],
+            [false, []],
+          ],
+        );
       }),
     );
   });

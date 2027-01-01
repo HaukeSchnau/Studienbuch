@@ -1,25 +1,19 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { Glide } from "./Glide.tsx";
+import { type HeaderAction, HeaderPill } from "./HeaderPill.tsx";
 import { Heading } from "./Heading.tsx";
-import { LinePill, type LinePillProps, linePillWidth } from "./LinePill.tsx";
+import { linePillWidth } from "./LinePill.tsx";
 import { Text } from "./Text.tsx";
 import { TextWidth } from "./TextWidth.ts";
 import { Theme } from "./Theme.ts";
 import { Tokens } from "./Tokens.ts";
 import { useLargeFont } from "./useLargeText.ts";
 
-declare module "react-native" {
-  // What React Native for the web passes on to the browser.
-  interface ViewProps {
-    readonly inert?: boolean;
-  }
-}
-
 export interface PageHeaderProps {
+  /** Empty only until the page has read what it is called. */
   readonly title: string;
-  /** `back` shows the title on its own line (`PageBar`), so it isn't here as well. */
+  /** The title stands on the line of the way back or of iPadOS's menu, so it isn't here as well. */
   readonly titled?: boolean | undefined;
   /**
    * The title names Meine Woche's dates: smaller, on one line in `room` points where the text is
@@ -52,10 +46,6 @@ export interface PageHeaderProps {
   readonly children?: ReactNode;
 }
 
-export interface HeaderAction extends LinePillProps {
-  readonly shown: boolean;
-}
-
 /**
  * The header of every screen but the Übersicht, whose wave is `Hero`: the title on the canvas, and
  * the screen's content below it on the same margin.
@@ -86,8 +76,11 @@ export function PageHeader({
   return (
     <View style={[styles.column, fill ? styles.grow : null, { maxWidth, paddingTop: top }]}>
       {back === undefined ? null : <View style={styles.back}>{back}</View>}
-      {titled ? (
-        status
+      {titled || title === "" ? (
+        <>
+          {aside === undefined ? null : <View style={styles.back}>{aside}</View>}
+          {status}
+        </>
       ) : (
         <View
           style={[
@@ -123,22 +116,10 @@ export function PageHeader({
                 </Text>
                 {/* On a line of its own, it takes that line only while it's shown. */}
                 {action === undefined || (besideAction === undefined && !action.shown) ? null : (
-                  <View
-                    // A view of its own, so hiding it from screen readers builds nothing anew.
-                    collapsable={false}
-                    aria-hidden={!action.shown}
-                    inert={!action.shown}
-                    pointerEvents={action.shown ? "box-none" : "none"}
+                  <HeaderPill
+                    action={action}
                     style={besideAction === undefined ? null : styles.inLine}
-                  >
-                    <Glide spring="tab" scale={action.shown ? 1 : 0}>
-                      <LinePill
-                        label={action.label}
-                        focusable={action.shown}
-                        onPress={action.onPress}
-                      />
-                    </Glide>
-                  </View>
+                  />
                 )}
               </View>
             )}

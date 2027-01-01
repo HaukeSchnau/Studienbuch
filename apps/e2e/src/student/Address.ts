@@ -39,7 +39,7 @@ export const confirm = async (page: Page, code: string, password: string) => {
 export const remove = async (page: Page) => {
   await page.goto("/app/profil");
   await row(page).click();
-  await page.getByRole("button", { name: "Entfernen" }).click();
+  await page.getByRole("button", { name: "Entfernen", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Entfernen" }).click();
   await expect(page.getByRole("heading", { name: "E-Mail-Adresse hinzufügen" })).toBeVisible();
 };
@@ -51,7 +51,7 @@ export const remove = async (page: Page) => {
 export const removeWithNewCard = async (page: Page): Promise<Student.Card> => {
   await page.goto("/app/profil");
   await row(page).click();
-  await page.getByRole("button", { name: "Entfernen" }).click();
+  await page.getByRole("button", { name: "Entfernen", exact: true }).click();
   await expect(page.getByText(/Deshalb erstellst du zuerst eine neue\./)).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Weiter" }).click();
 

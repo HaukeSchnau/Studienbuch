@@ -194,8 +194,9 @@ both files deleted once the school confirms receipt.
    twice in a row with "rows still named" the school, the deletion misses those rows. Stop and ask
    Hauke: it needs a code change.
 
-3. Before you create the letter, look into the incident folders on srv-2
-   (`ssh srv-2 sudo -n ls -R /root/incidents/`). If a folder holds data of this school, such as a
+3. Before you create the letter, look into the incident folders on srv-2 and on srv-1, which holds a
+   second copy of some (`ssh srv-2 sudo -n ls -R /root/incidents/`, and the same on srv-1; neither
+   has the folder before the first incident). If a folder holds data of this school, such as a
    log extract with ids of its accounts, tell the Urbs legal thread first. The letter says that
    such extracts stay until the incident closes.
 4. Check: `school exit show --school igs-lilienthal` now prints the Löschbestätigung on standard

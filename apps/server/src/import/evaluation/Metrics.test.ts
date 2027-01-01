@@ -166,6 +166,34 @@ describe("Metrics.scoreExams", () => {
     );
   });
 
+  // Two courses of one teacher and subject may write at once, as one exam in WebUntis's list each.
+  it("takes an exam without a number for that of its students, in whichever order the list is", () => {
+    const courses = new Map([
+      [501, () => new Set(["MA-E/12"])],
+      [502, () => new Set(["MA-E/12"])],
+      [503, () => new Set(["MA-E/13"])],
+    ]);
+
+    const ours = ["MA-E/12", "MA-E/13"].map((courseId) => ({
+      ...exam,
+      id: courseId,
+      courseId,
+      examIds: [],
+    }));
+
+    const taught = new Map([...teachers, ["MA-E/13", new Set([203])]]);
+
+    const score = (exams: typeof truth) =>
+      Metrics.scoreExams(exams, ours, courses, taught, subjects).exams;
+
+    const both = truth.flatMap((each) => [each, { ...each, id: 900, students: [503] }]);
+
+    assert.deepStrictEqual(
+      [score(both), score(both.toReversed())],
+      [Metrics.fraction(2, 2), Metrics.fraction(2, 2)],
+    );
+  });
+
   it("counts the students of the course on the exam's date", () => {
     // 503 left the course before the exam, and 504 joined it.
     const moved = new Map([

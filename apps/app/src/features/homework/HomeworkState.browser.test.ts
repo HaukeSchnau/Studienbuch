@@ -16,6 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { SessionStore } from "../../infra/auth/SessionStore.ts";
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../../infra/runtime/AccountEngineTesting.ts";
@@ -49,6 +50,7 @@ const held: HomeworkState.Reading = {
       waiting: true,
     },
   ],
+  ever: true,
   refusals: [
     {
       clientId: "client-old",
@@ -220,10 +222,8 @@ const notebookAccount = (accountId: string) =>
     yield* account.result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-
-          yield* sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`;
-          yield* sql`insert into base_row (space, tbl, id, version, data) values (${notebook}, 'Notebook', ${notebook}, 1, '{"schoolId":"demo"}')`;
+          yield* PulledTesting.spaces({ [notebook]: "notebook" });
+          yield* PulledTesting.rows([[notebook, "Notebook", notebook, { schoolId: "demo" }]]);
         }),
       ),
     );
@@ -371,18 +371,12 @@ it.effect("today is the school's day from its first value, in the zone of its ro
     yield* result(
       engine.atom(
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
+          yield* PulledTesting.spaces({ "nb-lena": "notebook", ny: "school" });
 
-          yield* sql`
-            insert into sync_space (id, kind, role, version) values
-              ('nb-lena', 'notebook', 'owner', 1), ('ny', 'school', 'reader', 1)
-          `;
-
-          yield* sql`
-            insert into base_row (space, tbl, id, version, data) values
-              ('nb-lena', 'Notebook', 'nb-lena', 1, '{"schoolId":"ny"}'),
-              ('ny', 'School', 'ny', 1, '{"name":"Demo","timeZone":"America/New_York"}')
-          `;
+          yield* PulledTesting.rows([
+            ["nb-lena", "Notebook", "nb-lena", { schoolId: "ny" }],
+            ["ny", "School", "ny", { name: "Demo", timeZone: "America/New_York" }],
+          ]);
         }),
       ),
     );
@@ -424,6 +418,44 @@ it.effect("a delete that works lets the homework's refused tick go too", () =>
     yield* result(remove);
 
     assert.deepStrictEqual(yield* result(refusedBy(accountId)), []);
+  }),
+);
+
+// A deleted homework leaves no row to read, and the page would greet the student as on the first day.
+it.effect("the device remembers that there was homework once all of it is deleted", () =>
+  Effect.gen(function* () {
+    const accountId = "remembers-homework";
+    const { registry, result } = yield* notebookAccount(accountId);
+    const reading = HomeworkState.reading(accountId);
+    const save = HomeworkState.save(accountId);
+    const remove = HomeworkState.remove(accountId);
+
+    // The screen, which writes the note.
+    registry.mount(HomeworkState.screen(accountId));
+    registry.mount(reading);
+
+    /** Whether there ever was homework, once the device holds `count`. */
+    const ever = (count: number) =>
+      AtomRegistry.toStream(registry, reading).pipe(
+        Stream.map((now) => AsyncResult.value(now).pipe(Option.flatten)),
+        Stream.filter(Option.exists(({ homework }) => homework.length === count)),
+        Stream.map(Option.exists((held) => held.ever)),
+        Stream.runHead,
+      );
+
+    assert.deepStrictEqual(yield* ever(0), Option.some(false));
+
+    registry.set(save, {
+      open: () => true,
+      draft: "new",
+      save: HomeworkState.Save.Create({ notebook, id: homeworkA, valid, touched: {} }),
+    });
+    yield* result(save);
+    assert.deepStrictEqual(yield* ever(1), Option.some(true));
+
+    registry.set(remove, { notebook, id: homeworkA, seen });
+    yield* result(remove);
+    assert.deepStrictEqual(yield* ever(0), Option.some(true));
   }),
 );
 

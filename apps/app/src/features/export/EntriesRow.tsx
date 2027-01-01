@@ -8,8 +8,8 @@ import { SettingsRow } from "../../ui/SettingsRow.tsx";
 import { WayArt } from "../../ui/WayArt.ts";
 import { AccountState } from "../account/AccountState.ts";
 import { DeviceStatus } from "../device-status/DeviceStatus.ts";
+import { EntriesNotes } from "./EntriesNotes.tsx";
 import { EntriesState } from "./EntriesState.ts";
-import { LackingPhotos } from "./LackingPhotos.tsx";
 
 /**
  * "Einträge sichern" on Profil: grades, homework and absences as a PDF made on
@@ -20,17 +20,19 @@ import { LackingPhotos } from "./LackingPhotos.tsx";
 export function EntriesRow({
   accountId,
   title = "Einträge sichern",
-  tooLate = false,
+  noted = true,
 }: {
   readonly accountId: string;
   readonly title?: string;
-  /** The entries are being deleted, which would cut off a file begun now. */
-  readonly tooLate?: boolean;
+  /** Whether it says what the last press left to say. Beside a page with this row, that page does. */
+  readonly noted?: boolean;
 }) {
   const router = useRouter();
   const press = EntriesState.usePress(accountId);
   const status = useAtomValue(DeviceStatus.status(accountId));
   const keepsNothing = useAtomValue(AccountState.keepsNothing);
+  // It would cut off a file begun now.
+  const deleting = useAtomValue(AccountState.deleteAccount).waiting;
 
   const row = { art: WayArt.sheet, title };
 
@@ -61,8 +63,8 @@ export function EntriesRow({
     return <SettingsRow {...row} detail={EntriesState.reloads} onPress={press.run} />;
   }
 
-  const ready =
-    !tooLate && status.readable && AsyncResult.isSuccess(keepsNothing) && press._tag === "Save";
+  const usable = !deleting && status.readable && AsyncResult.isSuccess(keepsNothing);
+  const ready = usable && press._tag === "Save";
 
   return (
     <>
@@ -72,7 +74,7 @@ export function EntriesRow({
         pending={!ready}
         {...(ready ? { onPress: press.run } : { disabled: true as const })}
       />
-      <LackingPhotos accountId={accountId} />
+      {noted ? <EntriesNotes accountId={accountId} disabled={!usable} /> : null}
     </>
   );
 }

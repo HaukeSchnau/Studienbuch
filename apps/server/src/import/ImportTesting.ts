@@ -26,6 +26,8 @@ export interface Run {
   readonly nightly?: boolean;
   readonly now?: DateTime.Utc;
   readonly reversed?: boolean;
+  /** Monday of W45 by default. */
+  readonly today?: CivilTime.PlainDate;
   /** The invented school's by default. */
   readonly profile?: SchoolProfile.SchoolProfile;
 }
@@ -47,7 +49,7 @@ export const naive = Effect.fn("ImportTesting.naive")(function* (
     service.run({
       profile: options.profile ?? TinySchool.profile,
       now,
-      today,
+      today: options.today ?? today,
       previous: Option.fromUndefinedOr(options.previous),
       nightly: options.nightly ?? true,
     }),

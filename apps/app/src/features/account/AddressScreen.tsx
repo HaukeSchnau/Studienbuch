@@ -17,14 +17,15 @@ import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
-import { Redirect, Stack, useRouter } from "expo-router";
+import { Redirect } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 
 import { Dates } from "../../ui/Dates.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
-import { Navigate } from "../../ui/navigation/Navigate.ts";
 import { StackOptions } from "../../ui/navigation/StackOptions.ts";
+import { OnSecondPage } from "../../ui/OnSecondPage.ts";
+import { OwnRoute } from "../../ui/OwnRoute.tsx";
 import { SettingsGroup, SettingsRow } from "../../ui/SettingsRow.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
 import { useEndsWithPage } from "../../ui/useEndsWithPage.ts";
@@ -66,34 +67,19 @@ export function AddressScreen() {
   });
 }
 
-/** The way in that stays after a removal, as the screen says it. */
-type StaysBy = "mit deiner Notfallkarte" | "mit deinem Passkey";
-
-/**
- * The address typed for the next code, whether it replaces the one the account has, and what stays
- * after a removal here, in this screen's memory only. "Andere Adresse" brings the waiting one back
- * to correct.
- */
-export function useTypedAddress() {
-  const [email, setEmail] = useState("");
-  const [replacing, setReplacing] = useState(false);
-  const [removed, setRemoved] = useState(Option.none<StaysBy>());
+/** What the student typed and chose here (`AddressState.typed`). "Andere Adresse" brings a waiting one back. */
+export function useTypedAddress(accountId: string) {
+  const [typed, set] = useAtom(AddressState.typed(accountId));
 
   return {
-    email,
-    setEmail,
-    replacing,
-    replace: () => {
-      setReplacing(true);
-      setRemoved(Option.none());
-    },
-    done: () => {
-      setReplacing(false);
-      setEmail("");
-      setRemoved(Option.none());
-    },
-    removed,
-    remove: (staysBy: StaysBy) => setRemoved(Option.some(staysBy)),
+    email: typed.email,
+    setEmail: (email: string) => set((now) => ({ ...now, email })),
+    replacing: typed.replacing,
+    replace: () => set((now) => ({ ...now, replacing: true, removed: Option.none() })),
+    done: () => set(AddressState.untyped),
+    removed: typed.removed,
+    remove: (staysBy: AddressState.StaysBy) =>
+      set((now) => ({ ...now, removed: Option.some(staysBy) })),
   };
 }
 
@@ -113,7 +99,7 @@ type Typed = ReturnType<typeof useTypedAddress>;
 
 function Steps({ accountId }: { readonly accountId: string }) {
   const { known, waiting } = AddressState.useStanding(accountId);
-  const typed = useTypedAddress();
+  const typed = useTypedAddress(accountId);
 
   if (Option.isSome(waiting)) {
     return (
@@ -169,7 +155,7 @@ function Step({ title, children }: { readonly title: string; readonly children?:
   return (
     <HeroScreen title={title} back="/profil" bar={{}} field>
       {/* The new card's pages bring iOS's header (`Confirmed`), and this one has its own way back. */}
-      <Stack.Screen options={{ headerShown: false }} />
+      <OwnRoute options={{ headerShown: false }} />
       {children}
     </HeroScreen>
   );
@@ -253,7 +239,7 @@ function Unanswered({ accountId }: { readonly accountId: string }) {
 }
 
 /** That a removal here worked, read out as it shows, above the form for a new address. */
-function Removed({ staysBy }: { readonly staysBy: StaysBy }) {
+function Removed({ staysBy }: { readonly staysBy: AddressState.StaysBy }) {
   const { color } = Theme.useTheme();
   const text = `Deine E-Mail-Adresse ist entfernt. Du meldest dich jetzt ${staysBy} an. Vor einer Löschung wegen langer Nichtnutzung warnt dich jetzt nur noch die App.`;
 
@@ -375,7 +361,7 @@ function WaitingForCode({
   readonly asksPassword: boolean;
   readonly typed: Typed;
 }) {
-  const router = useRouter();
+  const leave = OnSecondPage.useLeave("/profil");
   const { email } = waiting;
   const steps = useWaitSteps();
   const [result, confirm] = useAtom(steps.confirm, { mode: "promiseExit" });
@@ -511,7 +497,7 @@ function WaitingForCode({
           variant="subhead"
           onPress={() => {
             cancel();
-            Navigate.back(router, "/profil");
+            leave();
           }}
         />
       </View>
@@ -574,8 +560,19 @@ export function useRemoval() {
   const [cardFirst, setCardFirst] = useState(Option.none<CardFirst>());
   const [after, setAfter] = useState(Option.none<{ readonly agreed: Option.Option<Agreed> }>());
   const [stopped, setStopped] = useState(Option.none<Stopped>());
+  // The new card is written down, and the address still has to go, maybe after "Kurz bestätigen".
+  const [ending, setEnding] = useState(false);
 
-  return { cardFirst, setCardFirst, after, setAfter, stopped, setStopped };
+  return {
+    cardFirst,
+    setCardFirst,
+    after,
+    setAfter,
+    stopped,
+    setStopped,
+    ending,
+    setEnding,
+  };
 }
 
 const by = (email: string) =>
@@ -617,7 +614,7 @@ function Confirmed({
   readonly accountId: string;
   readonly email: string;
   readonly onChange: () => void;
-  readonly onRemoved: (staysBy: StaysBy) => void;
+  readonly onRemoved: (staysBy: AddressState.StaysBy) => void;
 }) {
   const confirm = useConfirm();
   const [asked, ask] = useAtom(WaysInState.withoutAddress(accountId), { mode: "promiseExit" });
@@ -626,7 +623,9 @@ function Confirmed({
   useEndsWithPage(WaysInState.withoutAddress(accountId));
   useEndsWithPage(KeysState.createSignInCard(accountId));
   const whileShown = useWhileShown();
-  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped } = useRemoval();
+
+  const { cardFirst, setCardFirst, after, setAfter, stopped, setStopped, ending, setEnding } =
+    useRemoval();
 
   // The removal needs the notebook's new key first. Where only the passkey brings it, a password
   // would confirm nothing and the page would ask again. The notice above the tabs says why.
@@ -635,7 +634,12 @@ function Confirmed({
     (waits) => waits.byPasskey,
   );
 
-  const stop = (reason: Address.Reason) => setStopped(Option.some({ at: "address", reason }));
+  const halt = (why: Stopped) => {
+    setEnding(false);
+    setStopped(Option.some(why));
+  };
+
+  const stop = (reason: Address.Reason) => halt({ at: "address", reason });
 
   /** "Kurz bestätigen" where `exit` asks for it, and then on, or why it stops here. */
   const failed = (exit: Exit.Exit<unknown, unknown>, agreed: Option.Option<Agreed>) => {
@@ -649,7 +653,7 @@ function Confirmed({
             Option.getOrElse(() => "failed" as const),
           ),
         ),
-      onSome: (reason) => setStopped(Option.some({ at: "card", reason })),
+      onSome: (reason) => halt({ at: "card", reason }),
     });
   };
 
@@ -685,7 +689,7 @@ function Confirmed({
 
     const agreed = Option.exists(earlier, (yes) => yes.left === left) ? earlier : await agree(left);
 
-    if (Option.isNone(agreed)) return;
+    if (Option.isNone(agreed)) return setEnding(false);
 
     if (!needsCard(left)) {
       const gone = await remove(agreed.value.email);
@@ -713,12 +717,15 @@ function Confirmed({
 
   const busy = asked.waiting || made.waiting || removed.waiting;
 
+  // The new card shows here alone, and a press on Profil's list would take it away, or end what follows.
+  OnSecondPage.useWhole(Option.isSome(cardFirst) || ending);
+
   if (Option.isSome(cardFirst)) {
     const { email: agreedTo, text, replaces, again } = cardFirst.value;
 
     return (
       <>
-        <Stack.Screen options={StackOptions.overHero} />
+        <OwnRoute options={StackOptions.overHero} />
         <ReadBackCard
           accountId={accountId}
           text={text}
@@ -730,6 +737,8 @@ function Confirmed({
               : "Dann entfernen wir deine E-Mail-Adresse."
           }
           onDone={() => {
+            // The card promised that the address goes next.
+            setEnding(true);
             setCardFirst(Option.none());
             void go(Option.some({ email: agreedTo, left: "card" }));
           }}

@@ -62,6 +62,8 @@ const idOf = (at: DateTime.Utc) =>
 export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
   readonly directory: string;
   readonly planOnly?: boolean;
+  /** The profile's, so a capture asks for no exams either where the import doesn't. */
+  readonly readsExams: boolean;
   readonly onPlan: (plan: CapturePlan.Plan) => Effect.Effect<void, E, R>;
 }) {
   const client = yield* WebUntisClient;
@@ -125,8 +127,13 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
       { concurrency: 1 },
     );
 
-    const exams = yield* client.exams.list({ ...range, withDeleted: true }).pipe(scoped, observed);
-    yield* once(RecordedWebUntis.paths.exams(year.id), yield* encodeExams(exams.value), exams.at);
+    let exams: CapturePlan.Directory["exams"];
+
+    if (input.readsExams) {
+      const list = yield* client.exams.list({ ...range, withDeleted: true }).pipe(scoped, observed);
+      yield* once(RecordedWebUntis.paths.exams(year.id), yield* encodeExams(list.value), list.at);
+      exams = list.value.exams;
+    }
 
     const [CLASS, TEACHER, SUBJECT, ROOM, STUDENT] = filters;
 
@@ -139,7 +146,7 @@ export const run = Effect.fn("Capture.run")(function* <E, R>(input: {
     ) {
       directories.set(year.id, {
         filters: { CLASS, TEACHER, SUBJECT, ROOM, STUDENT },
-        exams: exams.value.exams,
+        exams,
       });
     }
   }

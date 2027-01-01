@@ -13,4 +13,6 @@ The import now remembers per Halbjahr which course each teacher group's lessons 
 
 A plan with a lesson too many was preferred over an empty one. The price is that a split course shows two teachers and two rooms until the student chooses again, and that the import's own measures count it as merged. We rejected moving students by the students' own timetables, which the night reads only after its publish, so that a failure there can't stop the plan.
 
+A lesson can still go when a new plan numbers everything anew. Then only the slot tells whose lesson it was, and that isn't enough where its group has no place of its own yet, as after a run by day or a single substitution. We left that, because every way we found to keep such a lesson gave students lessons of another course in ordinary plans, such as when two courses swap their times. The random check of the filing meets such a plan about once in a hundred thousand.
+
 A course whose group ends, or joins a group that has a course already, still runs out of lessons. `import status` counts the chosen courses without a lesson ahead.

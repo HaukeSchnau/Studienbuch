@@ -16,6 +16,7 @@ import { StyleSheet, View } from "react-native";
 
 import { type Calendar, DateChips, useDateCalendar } from "../calendar/DateChips.tsx";
 import { Pickable } from "../calendar/Pickable.ts";
+import { SubjectRail, type SubjectRailProps } from "../subject/SubjectRail.tsx";
 import { NewerText } from "../refusal/NewerText.tsx";
 import { GradeArt } from "./GradeArt.ts";
 import type { Graded } from "./GradeOverview.tsx";
@@ -43,6 +44,8 @@ export type Change = Partial<{
 }>;
 
 export interface GradeFormProps {
+  /** The courses to pick from, where the sheet opened without one. */
+  readonly courses?: SubjectRailProps | undefined;
   readonly scale: Graded;
   readonly values: Values;
   readonly onChange: (changes: Change) => void;
@@ -69,6 +72,7 @@ export interface GradeFormProps {
  * Zwischenstand, which an `Overall` becomes with it.
  */
 export function GradeForm({
+  courses,
   scale,
   values,
   onChange,
@@ -100,6 +104,11 @@ export function GradeForm({
 
   return (
     <View>
+      {courses === undefined ? null : (
+        <Shake times={form.shakes.course}>
+          <SubjectRail {...courses} />
+        </Shake>
+      )}
       <Shake times={form.shakes.kind}>
         <Kinds
           value={values.kind}

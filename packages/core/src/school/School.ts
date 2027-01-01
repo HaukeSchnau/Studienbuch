@@ -22,7 +22,7 @@ export const Space = Sync.spaceKind("school", {
 });
 
 /** A readable slug such as `igs-lilienthal`. It is also the id of the school's space and row. */
-export const Id = Ids.Id.pipe(Schema.brand("SchoolId"));
+export const Id = Ids.SpaceId.pipe(Schema.brand("SchoolId"));
 
 export type Id = typeof Id.Type;
 

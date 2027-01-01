@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
 
 import { AccountEngine } from "../../infra/runtime/AccountEngine.ts";
+import { Drafts } from "../../infra/runtime/Drafts.ts";
 import { Kept } from "../../infra/runtime/Kept.ts";
 import { Schema as Device } from "../../infra/sqlite/Schema.ts";
 import { NextTermPlan } from "../course-history/NextTermPlan.ts";
@@ -289,15 +290,20 @@ export const draftFor = (
     },
   });
 
-const kept = (key: string) =>
-  Atom.family((accountId: string) =>
-    Kept.atom({
-      runtime: runtime(accountId),
-      key,
-      schema: Draft,
-      empty: emptyDraft,
-    }),
-  );
+const decodeName = Schema.decodeUnknownOption(NotebookProfile.DisplayName);
+
+/** The name in the draft, or else the notebook's. `None` while it can't be saved, as an empty one. */
+export const nameOf = (draft: Draft, { profile }: Pick<Onboarding.Snapshot, "profile">) =>
+  decodeName((draft.name ?? profile.displayName ?? "").trim());
+
+/** Whether the student answered something in the draft. A page of the app then offers to drop it. */
+export const isAnswered = ({ name, adult, gradeLevel, classId, chosen }: Draft): boolean =>
+  [name, adult, gradeLevel, classId, chosen].some((each) => each !== null);
+
+const keep = (accountId: string, key: string) =>
+  Kept.atom({ runtime: runtime(accountId), key, schema: Draft, empty: emptyDraft });
+
+const kept = (key: string) => Atom.family((accountId: string) => keep(accountId, key));
 
 /** The draft of the first start, kept across a reload or a restart until it finishes. */
 export const draft = kept("onboarding-draft");
@@ -328,30 +334,17 @@ export const dropOutlived = Atom.family((accountId: string) =>
   ),
 );
 
-/**
- * The draft of an edit from Profil, kept across a reload until it is saved or dropped. Profil
- * empties it as it opens the edit, so each edit starts from what the notebook holds.
- */
-export const editDraft = kept("profile-edit-draft");
+/** The draft of "Profil und Kurse", kept until it is saved or dropped with "Verwerfen". */
+export const editDraft = kept(`${Drafts.forms.courses}edit`);
 
-/**
- * The draft of a past term's courses from Noten, which empties it as it opens the steps, with the
- * term and the Jahrgang they start from.
- */
-export const pastDraft = kept("past-term-draft");
+/** The draft of a past term's courses, kept as the edit's, one for each term. */
+export const pastDraft = Atom.family(
+  ({ accountId, termId }: { readonly accountId: string; readonly termId: string }) =>
+    keep(accountId, `${Drafts.forms.courses}past-${termId}`),
+);
 
-/** The draft of the next Halbjahr's courses, kept as the edit's. The slip empties it as it opens them. */
-export const aheadDraft = kept("next-term-draft");
-
-/**
- * Where the steps run: the first start, which the gate shows, an edit from Profil, a past term, or the
- * Halbjahr that the slip on the Übersicht asks about.
- */
-export type Flow = "start" | "edit" | "past" | "ahead";
-
-const drafts = { start: draft, edit: editDraft, past: pastDraft, ahead: aheadDraft };
-
-export const draftOf = (flow: Flow) => drafts[flow];
+/** The draft of the next Halbjahr's courses, kept as the edit's. */
+export const aheadDraft = kept(`${Drafts.forms.courses}ahead`);
 
 /** The steps for the term `termId` (`Onboarding.steps`), again whenever a table they read changes. */
 export const steps = Atom.family(
@@ -421,10 +414,11 @@ const noteFollowing = Effect.fn("OnboardingState.noteFollowing")(
  */
 export const record = Atom.family((accountId: string) =>
   runtime(accountId).fn<{
+    readonly termId: string;
     readonly choice: Option.Option<typeof CourseHistory.record.args.Type>;
     /** `useIsOpen` of the steps. */
     readonly open: () => boolean;
-  }>()(({ choice, open }, { registry }) =>
+  }>()(({ termId, choice, open }, { registry }) =>
     Effect.gen(function* () {
       const sync = yield* SyncClient.Service;
 
@@ -437,7 +431,7 @@ export const record = Atom.family((accountId: string) =>
         });
       }
 
-      registry.set(pastDraft(accountId), emptyDraft);
+      registry.set(pastDraft({ accountId, termId }), emptyDraft);
     }).pipe(AccountEngine.inEngineScope),
   ),
 );
@@ -451,7 +445,7 @@ export const removePast = Atom.family((accountId: string) =>
 
         yield* noteFollowing(args.notebook, args.termId);
         yield* sync.mutateOrFile(CourseHistory.remove, args, { open, entry: args.termId });
-        registry.set(pastDraft(accountId), emptyDraft);
+        registry.set(pastDraft({ accountId, termId: args.termId }), emptyDraft);
       }).pipe(AccountEngine.inEngineScope),
   ),
 );

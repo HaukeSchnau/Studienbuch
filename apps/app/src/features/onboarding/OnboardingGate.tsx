@@ -1,9 +1,10 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 
 import { SceneWait } from "../../ui/Scene.tsx";
+import { useAfterStart } from "../../ui/useAfterStart.ts";
 import { Walk } from "../../ui/Walk.ts";
 import { CourseHistoryState } from "../course-history/CourseHistoryState.ts";
 import { KeysState } from "../keys/KeysState.ts";
@@ -28,9 +29,10 @@ export function OnboardingGate({ children }: { readonly children: ReactNode }) {
   return Option.match(account, {
     onNone: () => children,
     onSome: (accountId) => (
-      <Gate key={accountId} accountId={accountId}>
-        {children}
-      </Gate>
+      <Fragment key={accountId}>
+        <Gate accountId={accountId}>{children}</Gate>
+        <Upkeep accountId={accountId} />
+      </Fragment>
     ),
   });
 }
@@ -77,10 +79,6 @@ function Gate({
   // So does its draft, which the card step writes as the gate moves on to the new card.
   useAtomMount(OnboardingState.finish(accountId));
   useAtomMount(OnboardingState.draft(accountId));
-  useAtomMount(OnboardingState.dropOutlived(accountId));
-  // Every Kurswahl the device holds gets its copy in the notebook, whichever screen is open.
-  useAtomMount(CourseHistoryState.keep(accountId));
-  useAtomMount(TermChangeState.settle(accountId));
 
   if (AsyncResult.isInitial(pending)) return <SceneWait />;
 
@@ -117,6 +115,22 @@ function Gate({
       );
     },
   });
+}
+
+/** What the app does by itself for the notebook, whichever screen is open. No page waits for it. */
+export function Upkeep({ accountId }: { readonly accountId: string }) {
+  // Not after the start: a student who only glances at the app each time would never be settled.
+  useAtomMount(TermChangeState.settle(accountId));
+
+  return useAfterStart() ? <Runs accountId={accountId} /> : null;
+}
+
+function Runs({ accountId }: { readonly accountId: string }) {
+  useAtomMount(OnboardingState.dropOutlived(accountId));
+  // Every Kurswahl the device holds gets its copy in the notebook.
+  useAtomMount(CourseHistoryState.keep(accountId));
+
+  return null;
 }
 
 /** The app itself, which ends the way in. */

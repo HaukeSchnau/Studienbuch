@@ -33,6 +33,7 @@ import { ImportRun } from "./ImportRun.ts";
 import { ImportTesting } from "./ImportTesting.ts";
 import { Lease } from "./Lease.ts";
 import { NaiveImport } from "./NaiveImport.ts";
+import { Projection } from "./Projection.ts";
 import { RetentionSweep } from "./RetentionSweep.ts";
 import { SelfCheck } from "./SelfCheck.ts";
 import { SourceStore } from "./source/SourceStore.ts";
@@ -201,6 +202,14 @@ const idsOf = (school: string, table: "Lesson" | "Closure" | "WeekLabel") =>
         and r.data is not null
     `,
   ).pipe(Effect.map((rows) => new Set(rows.map(({ id }) => id))));
+
+const decodeMarked = Schema.decodeUnknownOption(
+  Schema.Struct({
+    date: Schema.String,
+    status: Schema.String,
+    hasOtherText: Schema.optional(Schema.Boolean),
+  }),
+);
 
 /** The dates of the school's lessons, by id. */
 const lessonsOf = (school: string) =>
@@ -1482,7 +1491,15 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           },
         );
 
-        const ran = yield* runAt(morning, options(school, { source: recorded(namedInOwnView) }));
+        const { profile } = options(school);
+
+        const ran = yield* runAt(
+          morning,
+          options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(namedInOwnView),
+          }),
+        );
 
         const bodies = yield* sql<{ readonly body: string }>`
           select body::text as body from source_version where school_id = ${school}
@@ -1513,7 +1530,7 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           // Students stay in the students' own directory, which this plan doesn't read.
           directoryStudents: directory?.students,
           exams,
-          // The store keeps WebUntis's free text; the checkpoint only stock phrases, as rows do.
+          // Both keep only stock phrases, as rows do.
           freeText: [text.includes("Herr Beispiel"), kept.includes("Herr Beispiel")],
           // The exam's students, the account's own name, and the planted ones.
           names: ["Schüler", '"S1"', '"S4"', '"S9"', "Konto A", "secretNote", "Lena"].filter(
@@ -1524,11 +1541,19 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           drift: ["<year>/entries/CLASS/<id> days[].gridEntries[].secretNote"],
           directoryStudents: 0,
           exams: { exams: 1, students: 0 },
-          freeText: [true, false],
+          freeText: [false, false],
           names: [],
         });
 
-        assert.deepStrictEqual(fromStore.result, fromRaw.result);
+        // A text no row shows isn't the school's own any more, and neither reaches a row.
+        const [shown, expected] = [fromStore, fromRaw].map(({ result }) => ({
+          ...result,
+          lessons: result.lessons.map((lesson) =>
+            Projection.withStockPhrase(TinySchool.profile, lesson),
+          ),
+        }));
+
+        assert.deepStrictEqual(shown, expected);
       }),
     );
 
@@ -1614,6 +1639,80 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
           { days, students: 8 },
         ]);
       }),
+    );
+
+    it.effect(
+      "a device learns that the school wrote beside a lesson, and that it took it back",
+      () =>
+        Effect.gen(function* () {
+          const school = School.Id.make("tiny-other-text");
+          const words = "Arbeitsblätter liegen im Raum";
+
+          const cancelled = (text: string | null) =>
+            recorded(
+              planted(TinySchool.corpus, entriesOf(111), (body) => {
+                const entry = firstEntryOn(body, "2026-11-09");
+
+                entry.status = "CANCELLED";
+                entry.substitutionText = text;
+
+                // Beside a lesson that takes place they are counted and mark nothing.
+                if (text !== null) firstEntryOn(body, "2026-11-10").notesAll = text;
+              }),
+            );
+
+          const first = yield* runAt(morning, options(school, { source: cancelled(words) }));
+          yield* SchoolTesting.account("lena-other-text");
+          const { notebook } = yield* Access.admit("lena-other-text", school, Option.none());
+          const offered = yield* Schools.offered(school, 11);
+          yield* Access.enroll(notebook, Option.getOrThrow(offered));
+
+          const before = yield* pullOnce("lena-other-text", []);
+          const cursors = before.patches.map(({ space, to }) => ({ space, version: to }));
+          const rows = yield* published(school);
+          const kept = (yield* checkpoint(school))?.previous ?? "";
+
+          const second = yield* runAt(
+            minutesAfter(10),
+            options(school, { source: cancelled(null) }),
+          );
+
+          const after = yield* pullOnce("lena-other-text", cursors);
+
+          const marks = (response: typeof before) =>
+            response.patches.flatMap(({ ops }) =>
+              ops.flatMap(({ tbl, row }) => {
+                const lesson =
+                  tbl === "Lesson" && row._tag === "Readable"
+                    ? decodeMarked(row.data)
+                    : Option.none();
+
+                return Option.isSome(lesson) && lesson.value.date === "2026-11-09"
+                  ? [[lesson.value.status, lesson.value.hasOtherText]]
+                  : [];
+              }),
+            );
+
+          expect({
+            counted: [first.report.otherTexts, second.report.otherTexts],
+            notes: [first, second].map(({ report }) => report.writtenBeside?.fields.notesAll),
+            before: marks(before).filter(([status]) => status === "Cancelled"),
+            // The run writes that one lesson, and the phone's next pull brings it.
+            written: changed(second),
+            after: marks(after),
+            holdsWords: [...rows, kept].some((each) => each.includes("Arbeitsblätter")),
+          }).toEqual({
+            counted: [2, 1],
+            notes: [
+              { changed: 0, planned: 1, fullWeeks: 0 },
+              { changed: 0, planned: 0, fullWeeks: 0 },
+            ],
+            before: [["Cancelled", true]],
+            written: { Lesson: { written: 1, removed: 0 } },
+            after: [["Cancelled", undefined]],
+            holdsWords: false,
+          });
+        }),
     );
 
     it.effect("a device offline for six weeks loses the lessons more than 28 days past", () =>
@@ -1775,6 +1874,148 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             warned: [],
           });
         }).pipe(Effect.provide(TelemetryTesting.layer)),
+    );
+
+    /** The school's exams as devices have them: the id and the row, `-` for a removed one. */
+    const examsOf = (school: string) =>
+      Effect.map(published(school), (lines) =>
+        lines.flatMap((line) => {
+          const [, id = "", row = ""] = / Exam (?<id>\S+) (?<row>.*)$/u.exec(line) ?? [];
+
+          return id === "" ? [] : [{ id, row }];
+        }),
+      );
+
+    // The exam is on 9 November, so it is ahead of both runs, by day and by night.
+    it.effect(
+      "a profile that stops reading WebUntis's list replaces its exams at once by those of the timetables",
+      () =>
+        Effect.gen(function* () {
+          const school = "tiny-no-list";
+          const sql = yield* SqlClient.SqlClient;
+          const corpus = throughJanuary(TinySchool.corpus);
+          const lastWeek = DateTime.subtract(morning, { days: 7 });
+          const { profile } = options(school);
+
+          const listed = options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(corpus),
+          });
+
+          yield* runAt(lastWeek, listed);
+          const before = yield* examsOf(school);
+
+          const lists = Effect.map(
+            sql<{ readonly versions: number }>`
+              select count(*)::int as versions from source_version
+              where school_id = ${school} and path = ${RecordedWebUntis.paths.exams(10)}
+            `,
+            ([row]) => row?.versions,
+          );
+
+          const off = options(school, {
+            source: recorded(corpus, (client) => ({
+              ...client,
+              exams: { ...client.exams, list: () => Effect.die("the exams were asked for") },
+            })),
+          });
+
+          const byDay = yield* runAt(DateTime.add(lastWeek, { hours: 3 }), {
+            ...off,
+            nightly: false,
+          });
+
+          const after = yield* examsOf(school);
+          const byNight = yield* runAt(morning, off);
+          const later = { exams: yield* examsOf(school), lists: yield* lists };
+          const checks = yield* selfChecks(school);
+
+          // The same nights at a school whose list is read.
+          const other = "tiny-with-list";
+
+          const otherListed = {
+            ...listed,
+            profile: { ...listed.profile, id: School.Id.make(other) },
+          };
+
+          yield* runAt(lastWeek, otherListed);
+          yield* runAt(morning, otherListed);
+          const likeOther = yield* selfChecks(other);
+
+          yield* runAt(DateTime.add(morning, { days: 36 }), off);
+
+          expect({
+            before: before.map(({ id }) => id),
+            // The same course, day, time and kind, once.
+            after: after.filter(({ row }) => row !== "-").map(({ row }) => row),
+            gone: after.filter(({ row }) => row === "-").map(({ id }) => id),
+            ran: [byDay, byNight].map(({ outcome, report }) => ({
+              outcome,
+              asked: Object.keys(report.reads).filter((read) => read.includes("exams")),
+              unplanned: report.unplanned,
+              failures: report.failures,
+            })),
+            later,
+            aged: yield* lists,
+            checks,
+          }).toEqual({
+            before: ["exam-901"],
+            after: before.map(({ row }) => row),
+            gone: ["exam-901"],
+            ran: [byDay, byNight].map(() => ({
+              outcome: "Published",
+              asked: [],
+              unplanned: [],
+              failures: {},
+            })),
+            later: { exams: after, lists: 1 },
+            aged: 0,
+            checks: likeOther,
+          });
+
+          // The upper school's courses with a subject, of which one writes in this Halbjahr.
+          const [none, ...some] = yield* ImportCommand.examsByCourse(
+            School.Id.make(school),
+            "2026-11-03",
+          );
+
+          expect([none > 1, some]).toEqual([true, [1, 0, 0, 0, 0]]);
+        }),
+    );
+
+    // Nothing has confirmed it since, so it may be cancelled by now.
+    it.effect("a first publish shows no exam that only dark runs saw", () =>
+      Effect.gen(function* () {
+        const school = "tiny-dark-exam";
+        const { profile } = options(school);
+        const corpus = throughJanuary(TinySchool.corpus);
+
+        const dark = yield* runAt(
+          morning,
+          options(school, {
+            profile: { ...profile, publish: false },
+            source: recorded(corpus),
+          }),
+        );
+
+        const seen = (yield* checkpoint(school))?.previous.includes('"kind": "Klausur"');
+
+        const withoutExam = planted(corpus, entriesOf(112), (body) => {
+          firstEntryOn(body, "2026-11-09").type = "NORMAL_TEACHING_PERIOD";
+        });
+
+        const live = yield* runAt(
+          DateTime.add(morning, { days: 1 }),
+          options(school, { source: recorded(withoutExam) }),
+        );
+
+        expect({
+          outcomes: [dark.outcome, live.outcome],
+          seen,
+          exams: yield* examsOf(school),
+          kept: (yield* checkpoint(school))?.previous.includes('"kind": "Klausur"'),
+        }).toEqual({ outcomes: ["Dark", "Published"], seen: true, exams: [], kept: false });
+      }),
     );
 
     it.effect("switched off, the first run drops the kept Kurswahlen, however it ends", () =>
@@ -1944,12 +2185,18 @@ describe.skipIf(Postgres18.socket === null)("ImportRun on PostgreSQL 18", () => 
             }),
           );
 
-          const source = recorded(corpus);
-          yield* runAt(morning, options(school, { source }));
+          const { profile } = options(school);
+
+          const listed = options(school, {
+            profile: { ...profile, readsExams: true },
+            source: recorded(corpus),
+          });
+
+          yield* runAt(morning, listed);
           const release = yield* stored;
-          yield* runAt(DateTime.add(morning, { days: 34 }), options(school, { source }));
+          yield* runAt(DateTime.add(morning, { days: 34 }), listed);
           const month = yield* stored;
-          yield* runAt(DateTime.add(morning, { days: 36 }), options(school, { source }));
+          yield* runAt(DateTime.add(morning, { days: 36 }), listed);
 
           const old = ["2026-11-02"];
 

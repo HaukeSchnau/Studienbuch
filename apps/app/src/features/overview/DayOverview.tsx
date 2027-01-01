@@ -8,13 +8,14 @@ import { Pages } from "@stu/ui/Pages";
 import { PerchesContext } from "@stu/ui/usePerch";
 import { useReducedMotion } from "@stu/ui/useReducedMotion";
 import * as Option from "effect/Option";
+import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { useWindowDimensions, View } from "react-native";
 
 import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { useInFront } from "../../ui/navigation/useInFront.ts";
 import { BrowserWarning } from "../keys/BrowserWarning.tsx";
-import { useOpenCourses } from "../term-change/useOpenCourses.ts";
+import { TermChangeRoutes } from "../term-change/TermChangeRoutes.ts";
 import type { useLessonBeside } from "../timetable/useLessonBeside.ts";
 import { OverviewState } from "./OverviewState.ts";
 
@@ -32,8 +33,12 @@ export function DayOverview({
   const haptic = useHaptics();
   const wide = useWidePage();
   const agenda = useAtomValue(OverviewState.agenda(accountId));
-  const openCourses = useOpenCourses(accountId);
+  const router = useRouter();
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
   const setShower = useAtomSet(OverviewState.shower);
+  const celebration = useAtomValue(OverviewState.celebration(accountId));
+  const setCelebrated = useAtomSet(OverviewState.celebrated(accountId));
+  const inFront = useInFront();
   const touched = () => setShower((last) => Shower.more(last, performance.now()));
 
   return Option.match(agenda, {
@@ -49,6 +54,8 @@ export function DayOverview({
             lastCourses={lastCourses}
             onAnswer={openCourses}
             wide={wide}
+            celebrates={inFront && Option.isSome(celebration)}
+            onCelebrated={() => Option.map(celebration, (on) => setCelebrated({ on }))}
             onOpen={(id) => {
               const stop = day.stops.find((each) => each.id === id);
 
@@ -115,8 +122,9 @@ export function DayListOverview({
   readonly lessons: Lessons;
 }) {
   const agenda = useAtomValue(OverviewState.agenda(accountId));
-  const openCourses = useOpenCourses(accountId);
-  const { card, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
+  const router = useRouter();
+  const openCourses = (termId: string) => router.push(TermChangeRoutes.courses(termId));
+  const { card, day, stand, lastCourses } = Option.getOrUndefined(agenda) ?? {};
 
   const note = <BrowserWarning accountId={accountId} />;
 
@@ -126,6 +134,7 @@ export function DayListOverview({
     <PerchesContext value={perches}>
       <DayList
         items={card.items}
+        news={day?.news}
         notice={card.notice}
         note={note}
         stand={stand}

@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { DatabaseTesting } from "../infra/database/DatabaseTesting.ts";
 import { Jobs } from "../infra/jobs/Jobs.ts";
@@ -20,7 +21,12 @@ import { Schools } from "../school/Schools.ts";
 import { ImportTesting } from "./ImportTesting.ts";
 import { Lease } from "./Lease.ts";
 import { RetentionSweep } from "./RetentionSweep.ts";
+import { SchoolImport } from "./SchoolImport.ts";
 import { SourceStore } from "./source/SourceStore.ts";
+
+const encodeCheckpoint = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(SchoolImport.ImportResult)),
+);
 
 const { lessonDays, lessonOps, pullOnce } = SchoolTesting;
 const { morning, today } = ImportTesting;
@@ -158,6 +164,36 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
             recorded: [{ lessons: 4, checkpoint: 0, versions: 1, failure: null }],
           });
         }),
+    );
+
+    // A paused import writes nothing and prunes nothing, so only the sweep does.
+    it.effect("while the import is paused, an exam list no run reads goes by age", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("sweep-unread");
+        const sql = yield* SqlClient.SqlClient;
+        yield* publishNovember(school);
+        yield* ImportTesting.at(morning)(Lease.pause(school, "retention-test"));
+
+        yield* SourceStore.write(school, DateTime.makeUnsafe("2026-11-09T05:00:00Z"), [
+          { path: "10/exams", body: { exams: [] } },
+          { path: "10/filter-CLASS", body: { classes: [] } },
+        ]);
+
+        const keptWhen = Effect.fnUntraced(function* (readsExams: boolean) {
+          yield* RetentionSweep.sweep(school, today, slot, readsExams);
+
+          const rows = yield* sql<{ readonly path: string }>`
+            select path from source_version where school_id = ${school} order by path
+          `;
+
+          return rows.map(({ path }) => path);
+        });
+
+        expect([yield* keptWhen(true), yield* keptWhen(false)]).toEqual([
+          ["10/exams", "10/filter-CLASS"],
+          ["10/filter-CLASS"],
+        ]);
+      }),
     );
 
     it.effect("for a school whose import was never set up, deletes day 29 and keeps day 28", () =>
@@ -318,6 +354,41 @@ describe.skipIf(Postgres18.socket === null)("RetentionSweep on PostgreSQL 18", (
   // A database of its own, so each of its 43 slots sweeps its one school and not every school the
   // tests above left.
   layer(database, { excludeTestServices: true })((it) => {
+    it.effect("with the import paused, the self-check's Kurswahlen go once their term ended", () =>
+      Effect.gen(function* () {
+        const school = School.Id.make("sweep-kurswahl");
+        const sql = yield* SqlClient.SqlClient;
+        const empty = yield* encodeCheckpoint(SchoolImport.empty);
+        yield* ImportTesting.at(morning)(Lease.pause(school, "retention-test"));
+        // The slot is on 15 December, the last day of `last`.
+        yield* sql`
+          update import_school set
+            previous = jsonb_set(${empty}::jsonb, '{terms}', '[
+              {"id": "over", "schoolYearId": "2026", "name": "Over", "start": "2026-08-13", "end": "2026-12-14"},
+              {"id": "last", "schoolYearId": "2026", "name": "Last", "start": "2026-08-13", "end": "2026-12-15"}
+            ]'),
+            kurswahl = '[
+              {"student": 1, "term": "over"}, {"student": 2, "term": "last"},
+              {"student": 3, "term": "gone"}, {"student": 1, "term": "last"}
+            ]'
+          where school_id = ${school}
+        `;
+
+        yield* sweepAt(slot);
+
+        expect(
+          yield* sql`select kurswahl as kept from import_school where school_id = ${school}`,
+        ).toEqual([
+          {
+            kept: [
+              { student: 2, term: "last" },
+              { student: 1, term: "last" },
+            ],
+          },
+        ]);
+      }),
+    );
+
     it.effect(
       "a device offline through six weeks of daily sweeps gets exactly their tombstones",
       () =>

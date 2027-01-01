@@ -248,12 +248,13 @@ describe("WeekItem words", () => {
   });
 
   it.each([
-    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November" },
-    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November" },
-    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez." },
-    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan." },
-  ])("heads the week from $monday as $heading", ({ monday: first, days, heading }) => {
+    { monday: "2026-11-16", days: 5, heading: "16. bis 20.\u00A0November", short: "16.–20. Nov." },
+    { monday: "2026-11-16", days: 6, heading: "16. bis 21.\u00A0November", short: "16.–21. Nov." },
+    { monday: "2026-11-30", days: 5, heading: "30. Nov. bis 4. Dez.", short: "30. Nov.–4. Dez." },
+    { monday: "2026-12-28", days: 5, heading: "28. Dez. bis 1. Jan.", short: "28. Dez.–1. Jan." },
+  ])("heads the week from $monday as $heading", ({ monday: first, days, heading, short }) => {
     expect(WeekItem.heading(date(first), days)).toBe(heading);
+    expect(WeekItem.short(date(first), days)).toBe(short);
   });
 });
 

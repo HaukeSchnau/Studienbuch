@@ -8,8 +8,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { Kept } from "../features/device-status/Kept.ts";
 import { NotebookKeys } from "../features/keys/NotebookKeys.ts";
-import { render } from "../infra/testing/render.tsx";
+import { render, type Screen } from "../infra/testing/render.tsx";
 import { Banner } from "./Banner.tsx";
+import { SheetRoom } from "./navigation/SheetRoom.ts";
 
 const styles = StyleSheet.create({
   ways: { flexDirection: "row", flexWrap: "wrap", gap: Tokens.space.lg },
@@ -144,27 +145,61 @@ function Both() {
       }
     >
       <Banner notice={signedOut}>
+        <Taken />
         <Screens />
       </Banner>
     </Banner>
   );
 }
 
-it("on a phone the second notice waits until the first is gone", async () => {
-  await using view = await show(390, 844, <Both />);
+/** What the screens hear that the notices take. */
+function Taken() {
+  return <Text testID="taken">{SheetRoom.useTakenByBanner().height}</Text>;
+}
 
-  const update = view.getByRole("button", { name: "Aktualisieren" });
+/**
+ * The window and the notices in it, once each is measured. Until then a notice counts as a full third,
+ * so the second one isn't there yet even where it has room.
+ */
+const measured = (view: Screen) => {
+  const heights = view
+    .getByRole("banner")
+    .elements()
+    .map((notice) => notice.getBoundingClientRect().height);
 
-  await expect.element(update).toBeVisible();
+  const all = heights.reduce((sum, height) => sum + height, 0);
+  const taken = Number(view.getByTestId("taken").element().textContent);
+
+  return {
+    window: `${String(window.innerWidth)} x ${String(window.innerHeight)}`,
+    notices: Math.abs(all - taken) < 1 ? heights.length : "not measured",
+    share: all / window.innerHeight,
+  };
+};
+
+it.each([
+  { where: "a small phone", width: 375, height: 667, notices: 1 },
+  { where: "a phone", width: 390, height: 844, notices: 2 },
+  { where: "a tablet", width: 1024, height: 1366, notices: 2 },
+])(
+  "on $where $notices of two notices show, in about a third of it",
+  async ({ width, height, notices }) => {
+    await using view = await show(width, height, <Both />);
+
+    await expect
+      .poll(() => measured(view))
+      .toMatchObject({ window: `${String(width)} x ${String(height)}`, notices });
+
+    assert.isAtMost(measured(view).share, 0.36);
+  },
+);
+
+it("the notice that waits shows once the first is gone", async () => {
+  await using view = await show(375, 667, <Both />);
+
+  await expect.poll(() => measured(view)).toMatchObject({ window: "375 x 667", notices: 1 });
   await expect.element(view.getByText(signedOut.text)).not.toBeInTheDocument();
-  await userEvent.click(update);
+  await userEvent.click(view.getByRole("button", { name: "Aktualisieren" }));
   await expect.element(view.getByRole("button", { name: "Anmelden" })).toBeInViewport({ ratio: 1 });
-  await expect.element(update).not.toBeInTheDocument();
-});
-
-it("a tall window has room for two notices", async () => {
-  await using view = await show(1024, 1366, <Both />);
-
-  await expect.element(view.getByRole("button", { name: "Aktualisieren" })).toBeVisible();
-  await expect.element(view.getByRole("button", { name: "Anmelden" })).toBeVisible();
+  await expect.element(view.getByText(outdated)).not.toBeInTheDocument();
 });

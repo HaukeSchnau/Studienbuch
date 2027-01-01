@@ -18,7 +18,9 @@ import { useHaptics } from "../../infra/haptics/useHaptics.ts";
 import { AppLifecycle } from "../../infra/lifecycle/AppLifecycle.ts";
 import { HeroScreen } from "../../ui/HeroScreen.tsx";
 import { useConfirm } from "../../ui/useConfirm.tsx";
+import { useWhileShown } from "../../ui/useWhileShown.ts";
 import { EntriesRow } from "../export/EntriesRow.tsx";
+import { LackingPhotos } from "../export/EntriesNotes.tsx";
 import { EntriesState } from "../export/EntriesState.ts";
 import { ConfirmSignInHere } from "../keys/ConfirmSignIn.tsx";
 import { KeysState } from "../keys/KeysState.ts";
@@ -58,6 +60,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
   const confirm = useConfirm();
   const haptic = useHaptics();
   const [waiting, setWaiting] = useWaitingForSignIn();
+  const whileShown = useWhileShown();
   const [deleted, deleteAccount] = useAtom(AccountState.deleteAccount, { mode: "promiseExit" });
   const lifecycle = AsyncResult.value(useAtomValue(AppLifecycle.state));
   const offline = Option.exists(lifecycle, (state) => !state.online);
@@ -110,16 +113,16 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 
   return (
     <HeroScreen title="Konto löschen" back="/profil" bar={{}} field>
-      {isGone ? null : <What accountId={accountId} deleting={deleted.waiting} />}
+      {isGone ? <LackingPhotos accountId={accountId} last /> : <What accountId={accountId} />}
       {waiting ? (
         <ConfirmSignInHere
           accountId={accountId}
           purpose="deletes"
           why="Bevor du dein Konto löschst, meldest du dich einmal neu an. So kann niemand mit deinem entsperrten Gerät dein Konto löschen."
-          onConfirmed={() => {
+          onConfirmed={whileShown(() => {
             setWaiting(false);
             void run();
-          }}
+          })}
           onCancel={() => setWaiting(false)}
         />
       ) : (
@@ -155,7 +158,7 @@ function DeleteAccount({ accountId }: { readonly accountId: string }) {
 }
 
 /** What goes and what stays, and the way to keep the entries. */
-function What({ accountId, deleting }: { readonly accountId: string; readonly deleting: boolean }) {
+function What({ accountId }: { readonly accountId: string }) {
   const { color } = Theme.useTheme();
 
   return (
@@ -175,7 +178,7 @@ function What({ accountId, deleting }: { readonly accountId: string; readonly de
           verschlüsselt.
         </Text>
       </View>
-      <EntriesRow accountId={accountId} title="Einträge vorher sichern" tooLate={deleting} />
+      <EntriesRow accountId={accountId} title="Einträge vorher sichern" />
     </>
   );
 }

@@ -17,9 +17,11 @@ import { CourseFiling } from "./CourseFiling.ts";
 import { CourseKey } from "./CourseKey.ts";
 import { ImportIds } from "./ImportIds.ts";
 import { Plan } from "./Plan.ts";
+import { PlanExams } from "./PlanExams.ts";
 import { SchoolProfile } from "./profiles/SchoolProfile.ts";
 import { SchoolImport } from "./SchoolImport.ts";
 import { WebUntisEntry } from "./WebUntisEntry.ts";
+import { WrittenBeside } from "./WrittenBeside.ts";
 
 export * as NaiveImport from "./NaiveImport.ts";
 
@@ -125,6 +127,19 @@ const changeOf = (
   return { kind: isMoved ? "RoomChange" : "Other", text };
 };
 
+/**
+ * Whether the school wrote words beside a changed entry that `change.text` will not show: in its
+ * substitution text or its note for everyone.
+ */
+const hasOtherText = (profile: SchoolProfile.SchoolProfile, entry: TimetableEntry) => {
+  const text = entry.substitutionText ?? "";
+  const note = entry.notesAll ?? "";
+  const isShown = Option.isSome(SchoolProfile.stockPhrase(profile, text));
+  const isRepeated = SchoolProfile.comparable(note) === SchoolProfile.comparable(text);
+
+  return WrittenBeside.hasWords(entry, [isShown ? "" : text, isRepeated ? "" : note]);
+};
+
 /** A course's name by its entries' subject. */
 const nameOf = (subject: Option.Option<string>) => Option.getOrElse(subject, () => "?");
 
@@ -146,6 +161,8 @@ interface Seen {
   /** How its students come to it, as the profile says. Only an `Own` entry's family is split. */
   readonly kind: SchoolProfile.EntryKind;
   readonly teachers: ReadonlyArray<string>;
+  /** The entry as each class view shows it, for one marked as an exam. */
+  readonly copies: Arr.NonEmptyArray<TimetableEntry>;
 }
 
 /** One row of a class view, before rows of one course in one slot become one lesson. */
@@ -160,7 +177,10 @@ const byIds = Order.mapInput(Arr.makeOrder(Order.Number), (row: Row) => row.ids)
  * Rows of one course at one start time as one lesson: every row's teachers and rooms, the latest
  * end, and the rows' status when they agree on it.
  */
-const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesson => {
+const merge = (
+  profile: SchoolProfile.SchoolProfile,
+  rows: Arr.NonEmptyReadonlyArray<Row>,
+): SchoolImport.ImportedLesson => {
   // By their WebUntis ids, so the order of reads can't choose the first.
   const [first, ...more] = Arr.sort(rows, byIds);
   const sorted = [first, ...more];
@@ -179,7 +199,14 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
       ? (changes[0]?.kind ?? "Other")
       : "Other";
 
-  const text = changes.find((change) => change.text !== undefined)?.text;
+  // One phrase can show, so another row's different one counts as dropped. Other words are marked
+  // on their own row.
+  const phrases = changes.flatMap(({ text = "" }) =>
+    Option.toArray(SchoolProfile.stockPhrase(profile, text)),
+  );
+
+  const isOther =
+    lessons.some((lesson) => lesson.hasOtherText === true) || new Set(phrases).size > 1;
 
   return {
     ...first.lesson,
@@ -194,8 +221,9 @@ const merge = (rows: Arr.NonEmptyReadonlyArray<Row>): SchoolImport.ImportedLesso
             kind,
             previousTeacherIds: union(changes.map((change) => change.previousTeacherIds)),
             previousRoomIds: union(changes.map((change) => change.previousRoomIds)),
-            text,
+            text: phrases[0],
           },
+    ...(isOther ? { hasOtherText: true } : undefined),
   };
 };
 
@@ -283,6 +311,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const slots = new Map<string, Arr.NonEmptyArray<Row>>();
       const links = new Map<string, Array<SchoolImport.ProviderRef>>();
       const covers: Array<SchoolImport.Coverage> = [];
+      const readWhole = new Set<string>();
       const unattributed: Array<typeof SchoolImport.Unattributed.Type> = [];
       const diagnostics: Array<typeof SchoolImport.Diagnostic.Type> = [];
 
@@ -376,7 +405,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
       const seen: Array<Seen> = [];
 
       // A Kopplung's entry is in the view of each of its classes, and one lesson of its course.
-      const copies = new Set<string>();
+      const copies = new Map<string, Seen>();
 
       /**
        * Keeps the entry of `group`'s view until every week is read, since which course it is of
@@ -399,17 +428,29 @@ export const layer = Layer.effect(SchoolImport.Service)(
           return false;
         }
 
-        const subject = Option.fromUndefinedOr(WebUntisEntry.names(entry, "SUBJECT").current[0]);
-        const ofFamily = CourseKey.familyOf(subject, entry, group);
-        const copy = `${ofFamily.family}\n${date}\n${ids.join("+")}`;
+        const [first, ...others] = WebUntisEntry.names(entry, "SUBJECT").current;
+        const teachers = WebUntisEntry.names(entry, "TEACHER").planned;
 
-        if (!copies.has(copy)) {
-          copies.add(copy);
+        // An exam's entry may stand beside its lesson's under the same number, and in two parts.
+        const part = PlanExams.isMarked(entry) ? `\n${start.value}-${end.value}` : "";
 
-          const teachers = WebUntisEntry.names(entry, "TEACHER").planned;
+        // Several courses may write an exam in one entry, which is a lesson of each.
+        for (const name of [first, ...(PlanExams.isMarked(entry) ? others : [])]) {
+          const subject = Option.fromUndefinedOr(name);
+          const ofFamily = CourseKey.familyOf(subject, entry, group);
+          const copy = `${ofFamily.family}\n${date}\n${ids.join("+")}${part}`;
 
-          seen.push({
+          const twin = copies.get(copy);
+
+          if (twin !== undefined) {
+            twin.copies.push(entry);
+
+            continue;
+          }
+
+          const each: Seen = {
             entry,
+            copies: [entry],
             date,
             week,
             ids,
@@ -419,15 +460,26 @@ export const layer = Layer.effect(SchoolImport.Service)(
             ...ofFamily,
             teachers,
             kind: profile.entryKind({ subject, teachers }),
-          });
+          };
+
+          copies.set(copy, each);
+          seen.push(each);
         }
 
         return true;
       };
 
+      const marked: Array<PlanExams.Row & Seen> = [];
+
       /** Adds the row of an entry `seen` holds to the lesson of each course of `into` in its slot. */
-      const addRow = ({ entry, date, ids, start, end }: Seen, into: ReadonlyArray<Course.Id>) => {
+      const addRow = (each: Seen, into: ReadonlyArray<Course.Id>) => {
+        const { entry, date, ids, start, end } = each;
+
         if (into.length === 0) return unattributedEntry(date, ids);
+
+        if (PlanExams.isMarked(entry) && Option.isSome(each.subject)) {
+          marked.push({ ...each, entries: each.copies, courses: into });
+        }
 
         const teacherNames = WebUntisEntry.names(entry, "TEACHER");
         const roomNames = WebUntisEntry.names(entry, "ROOM");
@@ -448,6 +500,9 @@ export const layer = Layer.effect(SchoolImport.Service)(
                   previousTeacherIds: idsFor(teacherNames.removed, teacherIds, teacherId),
                   previousRoomIds: idsFor(roomNames.removed, roomIds, roomId),
                 },
+          ...(status !== "Regular" && hasOtherText(profile, entry)
+            ? { hasOtherText: true }
+            : undefined),
         };
 
         for (const courseId of into) {
@@ -488,7 +543,10 @@ export const layer = Layer.effect(SchoolImport.Service)(
           );
 
           const added = named.flatMap((day) =>
-            day.gridEntries.map((entry) => observe(week.week, day, day.resource.shortName, entry)),
+            // Outside the grid stands what has no lesson's time, which an exam may be too.
+            [...day.gridEntries, ...day.dayEntries.filter(PlanExams.isMarked)].map((entry) =>
+              observe(week.week, day, day.resource.shortName, entry),
+            ),
           );
 
           answered.push(new Set(named.map((day) => day.date.slice(0, 10))));
@@ -502,6 +560,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
             added.includes(false)
           ) {
             unread.push(resource);
+          } else if (week.weekdays.length === 5) {
+            readWhole.add(`${resource} ${week.week}`);
           }
         }
 
@@ -524,6 +584,25 @@ export const layer = Layer.effect(SchoolImport.Service)(
         }
       }
 
+      // Who teaches each family, by the lessons that are no exam. The filings hold the nights before: before
+      // holidays, an exam may be the only lesson its group has left in the window.
+      const taughtBy = Map.groupBy(
+        [
+          ...before.filings.flatMap(({ family, group }) =>
+            CourseKey.teachersOf(family, group).map((teacher) => ({ family, teacher })),
+          ),
+          ...seen.flatMap(({ entry, family, teachers }) =>
+            PlanExams.isMarked(entry) ? [] : teachers.map((teacher) => ({ family, teacher })),
+          ),
+        ],
+        ({ family }) => family,
+      );
+
+      /** Whether it is an exam's under the name of somebody who doesn't teach the course, while others do. */
+      const isSupervised = ({ entry, family, teachers }: Seen) =>
+        PlanExams.isMarked(entry) &&
+        taughtBy.get(family)?.some(({ teacher }) => teachers.includes(teacher)) === false;
+
       /** An entry of a course of its own, as `CourseFiling` reads it. */
       const rowOf = (each: Seen): CourseFiling.Row => ({
         term: termOf(each.date)?.id,
@@ -534,7 +613,8 @@ export const layer = Layer.effect(SchoolImport.Service)(
         date: each.date,
         start: each.start,
         week: each.week,
-        status: WebUntisEntry.status(each.entry),
+        // As a substitute's, whose group no filing keeps.
+        status: isSupervised(each) ? "Changed" : WebUntisEntry.status(each.entry),
         ids: each.ids,
       });
 
@@ -600,7 +680,25 @@ export const layer = Layer.effect(SchoolImport.Service)(
         if (each.kind === "Outing") addRow(each, coursesOfOuting(each));
       }
 
-      const lessons = [...slots.values()].map(merge);
+      const lessons = [...slots.values()].map((rows) => merge(profile, rows));
+
+      // A supervisor's name would show the exam to the wrong group, so then there is none. An entry of
+      // several courses names the teacher of one.
+      const known = new Set(marked.flatMap((each) => (isSupervised(each) ? [] : [each.entry])));
+
+      const written = marked.filter(({ entry }) => known.has(entry));
+
+      // An exam is as sure as the lessons of its day, so one with an entry of no known course deletes none.
+      const isSure = (day: string) =>
+        SchoolImport.deletes({ covers, unattributed }, "lessons", day);
+
+      if (!profile.readsExams) {
+        covers.push(
+          ...weeks.flatMap(({ days }) =>
+            runsOf(days, isSure).map((run) => ({ rows: "exams" as const, ...run })),
+          ),
+        );
+      }
 
       const holidays = yield* Effect.option(client.app.getData);
 
@@ -632,15 +730,25 @@ export const layer = Layer.effect(SchoolImport.Service)(
         },
       });
 
-      const examList = yield* Effect.option(
-        client.exams.list({ start: first, end: CivilTime.format(last) }),
-      );
+      const examList = profile.readsExams
+        ? yield* Effect.option(client.exams.list({ start: first, end: CivilTime.format(last) }))
+        : Option.none();
 
       const exams = Option.match(examList, {
         onNone: () => {
-          diagnostics.push({ code: "read-failed", detail: "exams" });
+          if (profile.readsExams) {
+            diagnostics.push({ code: "read-failed", detail: "exams" });
 
-          return [];
+            return [];
+          }
+
+          return PlanExams.of(school, written).map(({ exam, entries }) => {
+            for (const { date, ids } of entries) {
+              link(exam.id, SchoolImport.ProviderRef.cases.Entry.make({ date, ids }));
+            }
+
+            return exam;
+          });
         },
         onSome: (list) => {
           // Each exam's courses, the one with its own row first. Another course's row is named after
@@ -653,7 +761,7 @@ export const layer = Layer.effect(SchoolImport.Service)(
           let unread = false;
 
           const read = list.exams.flatMap((exam) => {
-            const id = `exam-${exam.examId}`;
+            const id = ImportIds.listedExam(exam.examId);
             const start = WebUntisEntry.timeOfDay(exam.examStart);
             const end = WebUntisEntry.timeOfDay(exam.examEnd);
 
@@ -797,6 +905,17 @@ export const layer = Layer.effect(SchoolImport.Service)(
         covers,
         unattributed,
         diagnostics,
+        supervisedExams: marked.length - written.length,
+        writtenBeside: WrittenBeside.count(
+          // An exam's entry of several courses is one entry.
+          Arr.dedupeWith(seen, (a, b) => a.entry === b.entry).map(({ entry, week, taughtTo }) => ({
+            entry,
+            week,
+            classIds: readOf(taughtTo).flatMap(({ classId }) =>
+              readWhole.has(`${classId} ${week}`) ? [classId] : [],
+            ),
+          })),
+        ),
       } satisfies SchoolImport.ImportResult;
     });
 

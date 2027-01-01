@@ -6,7 +6,6 @@
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Data from "effect/Data";
-import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import { CivilDate } from "../civil-time/CivilDate.ts";
@@ -61,8 +60,9 @@ export const byTime: Order.Order<Pick<Grade, "id" | "date" | "enteredAt" | "endO
   Order.combineAll([
     Order.mapInput(CivilDate.order, (grade) => grade.date),
     Order.mapInput(Order.Boolean, (grade) => grade.endOfTerm === true),
-    Order.mapInput(Option.makeOrder(DateTime.Order), (grade) =>
-      Option.fromUndefinedOr(grade.enteredAt),
+    // By the milliseconds: `DateTime.Order` would load Effect's runtime into the landing page.
+    Order.mapInput(Option.makeOrder(Order.Number), (grade) =>
+      Option.fromUndefinedOr(grade.enteredAt?.epochMilliseconds),
     ),
     Order.mapInput(Order.String, (grade) => grade.id),
   ]);

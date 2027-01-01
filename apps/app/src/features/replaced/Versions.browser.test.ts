@@ -52,7 +52,7 @@ const shown = Effect.fnUntraced(function* <R, A extends { readonly id: string },
 const areas: ReadonlyArray<
   readonly [
     area: string,
-    table: string,
+    table: AccountEngineTesting.Pulled[1],
     row: object,
     remove: (accountId: string, engine: Engine) => Effect.Effect<unknown>,
   ]

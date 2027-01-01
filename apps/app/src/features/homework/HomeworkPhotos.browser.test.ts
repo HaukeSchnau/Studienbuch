@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
+import { PulledTesting } from "../../infra/runtime/PulledTesting.ts";
 import { JpegTesting } from "../../infra/photos/JpegTesting.ts";
 import { PhotoDrafts } from "../../infra/photos/PhotoDrafts.ts";
 import { Photos } from "../../infra/photos/Photos.ts";
@@ -207,7 +208,7 @@ it.effect(
           Effect.flatMap(SqlClient.SqlClient, (sql) =>
             kind === "out"
               ? sql`delete from sync_space where id = ${notebook}`
-              : sql`insert into sync_space (id, kind, role, version) values (${notebook}, 'notebook', 'owner', 1)`,
+              : PulledTesting.spaces({ [notebook]: "notebook" }),
           ),
         );
 

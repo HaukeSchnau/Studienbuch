@@ -16,6 +16,9 @@ import ProbeMigrations from "../conformance/migrations/migrations.js";
 import { Probe } from "../conformance/Probe.ts";
 import { ProbeDevice } from "../conformance/ProbeDevice.ts";
 import { DeviceDatabase } from "./DeviceDatabase.ts";
+import { Ids } from "../protocol/Ids.ts";
+
+const bench = Ids.SpaceId.make("bench");
 
 const rows = 1_000;
 const groups = 20;
@@ -77,12 +80,12 @@ for (const [name, runtime] of builds) {
   /* oxlint-enable typescript/no-unsafe-type-assertion */
 
   const byId = and(
-    eq(ProbeDevice.ProbeView.space, "bench"),
+    eq(ProbeDevice.ProbeView.space, bench),
     eq(ProbeDevice.ProbeView.id, "row-0500"),
   );
 
   const byGroup = and(
-    eq(ProbeDevice.ProbeView.space, "bench"),
+    eq(ProbeDevice.ProbeView.space, bench),
     eq(ProbeDevice.ProbeView.group, "group-7"),
   );
 
@@ -91,7 +94,7 @@ for (const [name, runtime] of builds) {
     .from(ProbeDevice.ProbeView)
     .where(
       and(
-        eq(ProbeDevice.ProbeView.space, "bench"),
+        eq(ProbeDevice.ProbeView.space, bench),
         eq(ProbeDevice.ProbeView.id, sql.placeholder("id")),
       ),
     )
@@ -102,7 +105,7 @@ for (const [name, runtime] of builds) {
     .from(ProbeDevice.ProbeView)
     .where(
       and(
-        eq(ProbeDevice.ProbeView.space, "bench"),
+        eq(ProbeDevice.ProbeView.space, bench),
         eq(ProbeDevice.ProbeView.group, sql.placeholder("group")),
       ),
     )

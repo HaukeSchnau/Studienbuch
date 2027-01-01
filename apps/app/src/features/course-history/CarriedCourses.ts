@@ -1,4 +1,4 @@
-import { CourseOffering, Enrollment, type Term } from "@stu/core";
+import { CourseOffering, Enrollment, type Term, type School } from "@stu/core";
 import { DeviceDatabase, DeviceSchema } from "@stu/sync/client";
 import type { Tx } from "@stu/sync";
 import { and, eq, inArray } from "drizzle-orm";
@@ -13,7 +13,7 @@ export * as CarriedCourses from "./CarriedCourses.ts";
 const decode = DeviceSchema.decodeView(CourseOffering.Row);
 
 interface Held {
-  readonly schoolId: string;
+  readonly schoolId: School.Id;
   /** The choices to carry from, such as the Kurswahlen, or with their copies `CourseHistory.taken`. */
   readonly chosen: ReadonlyArray<Enrollment.Row>;
   readonly terms: ReadonlyArray<Tx.Entry<Term.Row>>;

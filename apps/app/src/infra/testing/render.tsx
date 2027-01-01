@@ -25,12 +25,16 @@ export interface RenderOptions {
   readonly routes?: Readonly<Record<string, ComponentType>>;
   /** What the root layout exports as its `ErrorBoundary`. */
   readonly errorBoundary?: ComponentType<ErrorBoundaryProps>;
+  /** The address the app starts at, "/" without one. */
+  readonly at?: string;
+  /** The root layout's `unstable_settings.anchor`: the page below one opened by its address. */
+  readonly anchor?: string;
 }
 
 /** expo-router's view of a directory of routes, as Metro's `require.context` hands it. */
 function routeContext(
   screens: Readonly<Record<string, ComponentType>>,
-  errorBoundary: ComponentType<ErrorBoundaryProps> | undefined,
+  { errorBoundary, anchor }: Pick<RenderOptions, "errorBoundary" | "anchor">,
 ): RouteContext {
   const modules = new Map(
     Object.entries(screens).map(([path, screen]) => [`./${path}.tsx`, screen]),
@@ -39,6 +43,7 @@ function routeContext(
   const load = (id: string) => ({
     default: modules.get(id),
     ErrorBoundary: id === "./_layout.tsx" ? errorBoundary : undefined,
+    unstable_settings: id === "./_layout.tsx" && anchor !== undefined ? { anchor } : undefined,
   });
 
   // SAFETY: `RequireContext` also declares a generic call signature, which only `require` itself
@@ -76,7 +81,7 @@ function browserSteps() {
  */
 export async function render(
   ui: ReactNode,
-  { routes = {}, errorBoundary }: RenderOptions = {},
+  { routes = {}, at, ...root }: RenderOptions = {},
 ): Promise<Screen> {
   const address = window.location.href;
   const container = document.createElement("div");
@@ -85,7 +90,7 @@ export async function render(
 
   document.body.append(container);
 
-  const root = createRoot(container);
+  const reactRoot = createRoot(container);
 
   // Registered after React's own listener on the container, so it sees what the handlers did.
   container.addEventListener("click", (event) => {
@@ -97,9 +102,12 @@ export async function render(
     event.preventDefault();
   });
 
-  const context = routeContext({ _layout: Slot, index: () => ui, ...routes }, errorBoundary);
+  const context = routeContext({ _layout: Slot, index: () => ui, ...routes }, root);
 
-  root.render(<ExpoRoot context={context} />);
+  // The router reads the frame's own address once, as it loads.
+  const location = at === undefined ? undefined : new URL(at, window.location.origin);
+
+  reactRoot.render(<ExpoRoot context={context} location={location} />);
 
   return {
     ...utils.getElementLocatorSelectors(container),
@@ -111,7 +119,7 @@ export async function render(
         await steps.allTaken();
       } finally {
         steps[Symbol.dispose]();
-        root.unmount();
+        reactRoot.unmount();
         container.remove();
         window.history.replaceState(null, "", address);
       }

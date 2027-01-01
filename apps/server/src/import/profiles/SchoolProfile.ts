@@ -48,6 +48,11 @@ export interface SchoolProfile {
    * lessons a run reads. With none it asks WebUntis for no student at all and measures nothing.
    */
   readonly studentViewLevels: ReadonlyArray<School.GradeLevel>;
+  /**
+   * Whether a run asks WebUntis for its list of the school's exams. Without it they come from the class
+   * timetables (`PlanExams`).
+   */
+  readonly readsExams: boolean;
   /** By the class's WebUntis short name. */
   readonly classify: (name: string) => Classification;
   /**
@@ -132,8 +137,8 @@ export const readsStudent = (
     isOf(profile.studentViewLevels, profile.classify(each.shortName)),
   );
 
-// Compatibility forms such as full-width letters and composed umlauts compare as their plain forms.
-const comparable = (text: string) =>
+/** A text for comparing: full-width letters and composed umlauts as their plain forms, in lower case. */
+export const comparable = (text: string) =>
   text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLocaleLowerCase("de");
 
 /**

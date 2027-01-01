@@ -3,7 +3,7 @@
  * days not published yet and those the server no longer keeps, and the words around them. The app builds it from its rows through
  * `Timetable.week`, and the landing page writes one directly.
  */
-import { CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
+import { CivilDate, type CivilTime, DateText, type HomeworkDates, Timetable } from "@stu/core";
 import * as Option from "effect/Option";
 import * as PlainDateFns from "temporal-polyfill/fns/PlainDate";
 
@@ -73,7 +73,7 @@ export interface Week {
   readonly now?: { readonly day: number; readonly time: number } | undefined;
 }
 
-const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilTime.order(a, b) === 0;
+const sameDate = (a: CivilTime.PlainDate, b: CivilTime.PlainDate) => CivilDate.order(a, b) === 0;
 
 /** What the week's columns lack lessons for, joined where neighbours say the same. */
 const spans = (columns: ReadonlyArray<Timetable.Column<AgendaItem.Source>>) => {
@@ -127,7 +127,7 @@ export const week = (
 
   return {
     days: shown.columns.map((column, index) => ({
-      id: CivilTime.format(column.date),
+      id: CivilDate.format(column.date),
       short: DateText.shortWeekday(column.date),
       long: DateText.weekday(column.date),
       date: column.date.day,
@@ -185,7 +185,11 @@ export const lastCourses = (
 
 /** The hero's line under "Meine Woche": "16. bis 20. November", to Saturday when it shows. */
 export const heading = (monday: CivilTime.PlainDate, days: number): string =>
-  DateText.span(monday, CivilTime.addDays(monday, days - 1));
+  DateText.span(monday, CivilDate.addDays(monday, days - 1));
+
+/** The heading beside iPadOS's menu: "16.–20. Nov." */
+export const short = (monday: CivilTime.PlainDate, days: number): string =>
+  DateText.shortSpan(monday, CivilDate.addDays(monday, days - 1));
 
 /**
  * "A" as "A-Woche"; a longer label as the school writes it. A word joiner keeps its line from breaking
@@ -230,7 +234,7 @@ export const day = (
             items: [],
             // One of a missing course may still come.
             notice:
-              shown.lacking !== undefined && CivilTime.contains(shown.lacking, column.date)
+              shown.lacking !== undefined && CivilDate.contains(shown.lacking, column.date)
                 ? undefined
                 : { lines: ["Kein Unterricht."] },
           }

@@ -5,6 +5,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
+import * as SqlError from "effect/sql/SqlError";
 
 import { AccountEngine } from "../runtime/AccountEngine.ts";
 import { AccountEngineTesting } from "../runtime/AccountEngineTesting.ts";
@@ -89,5 +90,22 @@ it.effect("a photo that never comes is left out, and holds the others back only 
     );
 
     assert.deepStrictEqual(sizes(yield* run(online)), { ...here, asked: true });
+
+    // The database fails on one of them, and the others still make the file.
+    const broken = PhotoFiles.read([elsewhere, ref]).pipe(
+      Effect.updateService(SyncClient.Service, (sync) => ({
+        ...sync,
+        file: (wanted) =>
+          wanted.blob === ref.blob
+            ? sync.file(wanted)
+            : Effect.fail(
+                SqlError.SqlError.make({
+                  reason: SqlError.UnknownError.make({ cause: "corrupt" }),
+                }),
+              ),
+      })),
+    );
+
+    assert.deepStrictEqual(sizes(yield* run(broken)), { ...here, asked: false });
   }).pipe(Effect.scoped),
 );
