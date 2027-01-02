@@ -45,6 +45,13 @@ export interface Environment {
    * (docs/operations/incident-response.md).
    */
   readonly previousAuthSecretUntil: Option.Option<string>;
+  /**
+   * The bucket at Scaleway for the list of deletions, which the server repeats after a restore
+   * (`DELETIONS_S3_BUCKET`). fleet's `just studienbuch-eu-setup` makes it with a key of its own, and
+   * puts that and the encryption key into SOPS. A deploy that names a key srv-2's SOPS file lacks
+   * fails, so the setup comes first. A preview has demo data only and gets no list.
+   */
+  readonly deletionsBucket: Option.Option<string>;
   /** Where the server keeps photos, or none, and photos are off (ADR 0058), as on beta for now. */
   readonly photos: Option.Option<PhotoStore>;
 }
@@ -110,6 +117,7 @@ const preview = (pr: number): Environment => ({
   nativeApps: Option.none(),
   webuntis: Option.none(),
   previousAuthSecretUntil: Option.none(),
+  deletionsBucket: Option.none(),
   photos: Option.some({ store: "previews", prefix: `pr-${pr}/` }),
 });
 
@@ -128,6 +136,7 @@ const beta: Environment = {
     serverUrl: "https://igs-lilienthal.webuntis.com",
   }),
   previousAuthSecretUntil: Option.none(),
+  deletionsBucket: Option.some("urbs-studienbuch-deletions-beta"),
   photos: Option.none(),
 };
 
@@ -143,6 +152,7 @@ const prod: Environment = {
   nativeApps: Option.some(productionApps),
   webuntis: Option.none(),
   previousAuthSecretUntil: Option.none(),
+  deletionsBucket: Option.none(),
   photos: Option.none(),
 };
 

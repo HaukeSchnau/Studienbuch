@@ -12,6 +12,7 @@ import { Deletion } from "./account/Deletion.ts";
 import { FreshSignIn } from "./auth/FreshSignIn.ts";
 import { SourceStore } from "./import/source/SourceStore.ts";
 import { KeyStore } from "./keys/KeyStore.ts";
+import { DeletionList } from "./restore/DeletionList.ts";
 import { AccessCodes } from "./school/AccessCodes.ts";
 import { SchoolExit } from "./school/SchoolExit.ts";
 
@@ -66,6 +67,8 @@ const periods = [
   `Datensicherungen bewahren wir bis zu ${SchoolExit.lasting.backups} Tage auf`,
   `die verschlüsselte Bilddatei spätestens ${SchoolExit.lasting.photos} Tage danach`,
   `bleibt darin bis zu ${SchoolExit.lasting.backups} Tage länger`,
+  // The server's days and up to three more, as the store's own cleanup needs when the server is off.
+  `bis zu ${DeletionList.keptDays + 3} Tage außerhalb der Datenbank`,
   `Absturzberichte bewahren wir bis zu ${SchoolExit.lasting.logs} Tage auf`,
 ];
 

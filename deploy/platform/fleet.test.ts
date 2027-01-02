@@ -70,7 +70,7 @@ describe("Platform.spec", () => {
     });
   });
 
-  it("keeps beta's database and reads its mail, demo password, WebUntis account and keys from SOPS", () => {
+  it("keeps beta's database and reads its mail, demo password, WebUntis account and every key from SOPS", () => {
     const beta = environment("beta");
     const spec = Platform.spec(beta, release, Platform.sopsSecrets(beta));
 
@@ -87,7 +87,16 @@ describe("Platform.spec", () => {
       DEMO_PASSWORD: { sops: "projects/studienbuch/beta/demo-password" },
       WEBUNTIS_USERNAME: { sops: "projects/studienbuch/beta/webuntis-username" },
       WEBUNTIS_PASSWORD: { sops: "projects/studienbuch/beta/webuntis-password" },
+      DELETIONS_S3_ACCESS_KEY_ID: { sops: "projects/studienbuch/s3/beta-deletions/access-key-id" },
+      DELETIONS_S3_SECRET_ACCESS_KEY: {
+        sops: "projects/studienbuch/s3/beta-deletions/secret-access-key",
+      },
+      DELETIONS_ENCRYPTION_KEY: { sops: "projects/studienbuch/s3/beta-deletions/encryption-key" },
     });
+    assert.deepStrictEqual(
+      [spec.env.DELETIONS_S3_ENDPOINT, spec.env.DELETIONS_S3_REGION, spec.env.DELETIONS_S3_BUCKET],
+      ["https://s3.fr-par.scw.cloud", "fr-par", "urbs-studienbuch-deletions-beta"],
+    );
     assert.deepStrictEqual(
       [spec.env.WEBUNTIS_SCHOOL_LOGIN_NAME, spec.env.WEBUNTIS_SERVER_URL],
       ["igs-lilienthal", "https://igs-lilienthal.webuntis.com"],
@@ -142,25 +151,32 @@ describe("Platform.spec", () => {
     );
   });
 
-  it("gives production neither the WebUntis account nor the school", () => {
+  it("gives production neither the WebUntis account nor the school, and no list of deletions yet", () => {
     const prod = environment("prod");
     const spec = Platform.spec(prod, release, Platform.sopsSecrets(prod));
     const names = [...Object.keys(spec.secrets), ...Object.keys(spec.env)];
 
     assert.deepStrictEqual(
-      names.filter((name) => name.startsWith("WEBUNTIS_")),
+      names.filter((name) => name.startsWith("WEBUNTIS_") || name.startsWith("DELETIONS_")),
       [],
     );
   });
 
-  // With the keys but without the bucket the server doesn't start, and without the accounts nobody may
-  // upload.
-  it("gives a preview every variable of the photo store, and beta and production none yet", () => {
-    const names = [
-      ...["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
-      ...["S3_PREFIX", "PHOTO_ACCOUNTS"],
-    ];
-    const given = (stage: string) => {
+  // With a store's keys but without its bucket the server doesn't start, and without the accounts
+  // nobody may upload photos.
+  it("gives a server all of a store's variables or none of them", () => {
+    const stores = {
+      photos: [
+        ...["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
+        ...["S3_PREFIX", "PHOTO_ACCOUNTS"],
+      ],
+      deletions: [
+        ...["DELETIONS_S3_ENDPOINT", "DELETIONS_S3_REGION", "DELETIONS_S3_BUCKET"],
+        ...["DELETIONS_S3_ACCESS_KEY_ID", "DELETIONS_S3_SECRET_ACCESS_KEY"],
+        "DELETIONS_ENCRYPTION_KEY",
+      ],
+    };
+    const given = (stage: string, names: ReadonlyArray<string>) => {
       const spec = Platform.spec(
         environment(stage),
         release,
@@ -170,6 +186,16 @@ describe("Platform.spec", () => {
       return names.filter((name) => name in held).length;
     };
 
-    assert.deepStrictEqual(["pr-7", "beta", "prod"].map(given), [7, 0, 0]);
+    assert.deepStrictEqual(
+      ["pr-7", "beta", "prod"].map((stage) => [
+        given(stage, stores.photos),
+        given(stage, stores.deletions),
+      ]),
+      [
+        [7, 0],
+        [0, 6],
+        [0, 0],
+      ],
+    );
   });
 });

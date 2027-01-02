@@ -574,6 +574,12 @@ export function Datenschutz() {
         bis zu dessen Abschluss. Gesetzliche Aufbewahrungspflichten, etwa aus Handels- und
         Steuerrecht, bleiben unberührt.
       </p>
+      <p>
+        Damit eine Löschung auch nach dem Einspielen einer Datensicherung bestehen bleibt, merken
+        wir uns gelöschte Konten und entfernte E-Mail-Adressen bis zu 35&nbsp;Tage außerhalb der
+        Datenbank: nur die zufällige Kennung des Kontos, bei der Löschung für eine einzelne Schule
+        auch deren Kennung, die Art der Löschung und den Zeitpunkt.
+      </p>
 
       <h2>6. Ihre Rechte</h2>
       <p>Sie haben nach der DSGVO das Recht auf</p>
