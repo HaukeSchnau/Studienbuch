@@ -99,22 +99,26 @@ const native = {
   },
 } satisfies Record<string, Change>;
 
-// Resolved while the file loads, all at once, so no test waits on a resolve of its own.
-const [unchanged, production, released, ...changed] = await Promise.all([
-  runtimes({}),
-  runtimes({ env: ["STUDIENBUCH_CHANNEL=production"] }),
-  runtimes({
-    files: (app) =>
-      edit(
-        app,
-        "package.json",
-        `"version": "${version}"`,
-        `"version": "${Number(version.split(".")[0]) + 1}.0.0"`,
-      ),
-    env: ["IOS_BUILD_NUMBER=202701130800", "ANDROID_VERSION_CODE=29960000"],
-  }),
-  ...Object.values(native).map(runtimes),
-]);
+// Resolved while the file loads, so no test waits on a resolve of its own, and one copy after the other.
+// Every resolve starts a tree of Node processes, and all of them at once took the cores from the files
+// that run beside this one, whose tests then ran past their limit.
+const unchanged = await runtimes({});
+const production = await runtimes({ env: ["STUDIENBUCH_CHANNEL=production"] });
+
+const released = await runtimes({
+  files: (app) =>
+    edit(
+      app,
+      "package.json",
+      `"version": "${version}"`,
+      `"version": "${Number(version.split(".")[0]) + 1}.0.0"`,
+    ),
+  env: ["IOS_BUILD_NUMBER=202701130800", "ANDROID_VERSION_CODE=29960000"],
+});
+
+const changed: Array<Awaited<ReturnType<typeof runtimes>>> = [];
+
+for (const change of Object.values(native)) changed.push(await runtimes(change));
 
 describe("the native fingerprint", () => {
   it("stays when the version and the build numbers move, as after every store release", () => {

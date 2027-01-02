@@ -31,7 +31,7 @@ is private, holds the contacts and the message templates this page refers to.
    post in the fleet's Telegram alert chat. If there is no answer, keep trying and note each attempt. The clocks still run, and a late notice still goes
    once they approve it, with its reasons (as Art. 33(1) asks of a late notification). Every write in this page
    needs the Geschäftsführer's go, as every change to srv-2 does (AGENTS.md, "The four ways to
-   hurt yourself"). The incident's folder is the one exception: create it and write the record and
+   hurt yourself"). The incident's folder is the one exception on this page: create it and write the record and
    the evidence into it without a go.
 3. **Send the record to the Urbs legal thread** as soon as it is open, with the incident id and the
    time from step 1, and again right after each larger entry
